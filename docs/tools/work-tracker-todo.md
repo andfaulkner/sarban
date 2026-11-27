@@ -60,7 +60,7 @@
 
 ## Phase 3: CLI Dashboard
 
-- [ ] `scripts/work-tracker/dashboard.sh` — Terminal dashboard (`cb wt`)
+- [ ] `scripts/work-tracker/dashboard.sh` — Terminal dashboard (`sb wt`)
   - [ ] Auto-run sync-branches on open
   - [ ] Use cached github/jira if fresh enough, else background sync
   - [ ] Render color-coded table: priority #, ticket ID, summary, status, repos, PRs
@@ -69,7 +69,7 @@
   - [ ] Show commitments section if any pending
   - [ ] Show lastSync timestamps in header
 
-- [ ] `scripts/work-tracker/show-ticket.sh` — Ticket detail view (`cb wt show <ID>`)
+- [ ] `scripts/work-tracker/show-ticket.sh` — Ticket detail view (`sb wt show <ID>`)
   - [ ] Repos + branches + PR status + CI + review decision
   - [ ] Testing status (stage/prod) with notes
   - [ ] Slack threads with summaries
@@ -80,7 +80,7 @@
 
 ## Phase 4: Branch Switching
 
-- [ ] `scripts/work-tracker/switch-ticket.sh` — Cross-repo checkout (`cb wt switch <ID>`)
+- [ ] `scripts/work-tracker/switch-ticket.sh` — Cross-repo checkout (`sb wt switch <ID>`)
   - [ ] Read state.json for ticket's repos + branches
   - [ ] For each repo: detect uncommitted changes, warn user
   - [ ] Offer to stash uncommitted changes (interactive prompt)
@@ -92,9 +92,9 @@
 
 ## Phase 5: Priority Management
 
-- [ ] `scripts/work-tracker/manage-priority.sh` — Priority reorder (`cb wt priority`)
-  - [ ] Interactive mode: arrow keys to reorder (reuse cb interactive selector pattern)
-  - [ ] Direct mode: `cb wt priority <ID> <position>` (move to position)
+- [ ] `scripts/work-tracker/manage-priority.sh` — Priority reorder (`sb wt priority`)
+  - [ ] Interactive mode: arrow keys to reorder (reuse sb interactive selector pattern)
+  - [ ] Direct mode: `sb wt priority <ID> <position>` (move to position)
   - [ ] Persist priorityOrder array in state.json
   - [ ] New tickets without explicit priority go to the bottom
 
@@ -102,14 +102,14 @@
 
 - [ ] `.claude/skills/tracker/SKILL.md` — Claude skill for conversational access
   - [ ] Read state.json via Read tool, format as text
-  - [ ] Delegate writes to `cb wt` subcommands via Bash
+  - [ ] Delegate writes to `sb wt` subcommands via Bash
   - [ ] Handle: status queries, mutations, sync triggers, context switching
   - [ ] Trigger patterns: "what am I working on", "ticket status", "switch to ticket", "mark tested"
 
 ## Phase 7: Integration
 
-- [ ] Wire into `cb` CLI
-  - [ ] Add `wt|tracker` case to run_command in `cb` script
+- [ ] Wire into `sb` CLI
+  - [ ] Add `wt|tracker` case to run_command in `sb` script
   - [ ] Add subcommand routing (sync, show, switch, test, note, priority, etc.)
   - [ ] Add to COMMANDS array for interactive selector
   - [ ] Add to show_help output
@@ -119,10 +119,10 @@
 
 ## Verification
 
-- [ ] Bootstrap: `cb wt` on fresh state discovers branches, PRs, Jira tickets
-- [ ] Sync accuracy: output matches `cb branches` + `cb github-prs` + `cb jira-tickets`
-- [ ] Branch switching: `cb wt switch <ticket>` then `cb branches` confirms correct state
-- [ ] Mutations: `cb wt test <ticket> stage` persists and shows in `cb wt show`
-- [ ] Priority reorder: `cb wt priority <ticket> 1` reflected in dashboard
+- [ ] Bootstrap: `sb wt` on fresh state discovers branches, PRs, Jira tickets
+- [ ] Sync accuracy: output matches `sb branches` + `sb github-prs` + `sb jira-tickets`
+- [ ] Branch switching: `sb wt switch <ticket>` then `sb branches` confirms correct state
+- [ ] Mutations: `sb wt test <ticket> stage` persists and shows in `sb wt show`
+- [ ] Priority reorder: `sb wt priority <ticket> 1` reflected in dashboard
 - [ ] Graceful degradation: missing JIRA_API_TOKEN still shows git + github data
 - [ ] Claude skill: `/tracker` reads state and formats output correctly

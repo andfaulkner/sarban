@@ -19,7 +19,7 @@ old jobs. `[AIW]` renders blue in the dash/CLI (`CATEGORY_COLORS` in
    deterministic and pre-filtered.
 3. Where a job's thread centres on a Jira ticket or PR whose substance isn't
    clear from its prompts, batch those lookups too — chain the needed
-   `gh pr view <n> --repo cloudbeds/<repo> --json title` / Jira REST calls in
+   `gh pr view <n> --repo <owner>/<repo> --json title` / Jira REST calls in
    **one** Bash call — so every name describes the actual subject, not just
    an ID.
 4. Skip running jobs (`rename` refuses non-terminal states by design) and

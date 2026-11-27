@@ -36,7 +36,7 @@ const IS_NESTED_CLAUDE_SESSION = Boolean(process.env.CLAUDECODE);
 const TEST_UUID = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 const REPO_NAME = `e2e-test-${TEST_UUID}`;
 
-const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'cb-e2e-'));
+const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'sb-e2e-'));
 const OLD_REPOS = join(TEMP_ROOT, 'old-repos');
 const WORKSPACE = join(TEMP_ROOT, 'workspace');
 const REPOS_DIR = join(WORKSPACE, 'repos');

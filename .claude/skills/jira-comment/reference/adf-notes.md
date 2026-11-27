@@ -1,6 +1,6 @@
 # ADF and attachment notes for jira-comment
 
-Evidence gathered 2026-09-04 against `cloudbeds.atlassian.net`, read-only,
+Evidence gathered 2026-09-04 against a Jira Cloud site, read-only,
 plus one write-and-delete self-test on 2026-09-08.
 
 ## Attachment id vs media id
@@ -9,11 +9,11 @@ plus one write-and-delete self-test on 2026-09-08.
 
 ```json
 {"id": "204278", "filename": "dev-tools-flag-toggle.png", "mimeType": "image/png",
- "content": "https://cloudbeds.atlassian.net/rest/api/3/attachment/content/204278"}
+ "content": "https://your-org.atlassian.net/rest/api/3/attachment/content/204278"}
 ```
 
 The numeric `id` is useless inside a comment body. Comments authored in the
-Jira UI contain nodes shaped like this (taken from real PAYM comments):
+Jira UI contain nodes shaped like this (taken from real comments):
 
 ```json
 {"type": "mediaSingle", "attrs": {"layout": "center"},
@@ -43,17 +43,17 @@ location: https://api.media.atlassian.com/file/993f64b2-10e3-4bd2-b3fd-be54432ea
 
 The UUID in that Location is the media id. Cross-check: attachment `203411`
 (`step-1-add-item-form.png`) redirects to `c858309c-fa87-453e-ac02-269f870c23a3`,
-which is exactly the media id inside comment `523368` on PAYM-16447 where that
+which is exactly the media id inside comment `523368` on PROJ-1234 where that
 screenshot appears inline. `jira-attach.sh` performs this lookup per file.
 
 ## What is and is not verified
 
 | Step | Status |
 |------|--------|
-| Upload via REST with `X-Atlassian-Token: no-check` and `-F file=@path;filename=name` | Verified in earlier use (the PAYM-16447 attachments were uploaded this way) |
+| Upload via REST with `X-Atlassian-Token: no-check` and `-F file=@path;filename=name` | Verified in earlier use (the PROJ-1234 attachments were uploaded this way) |
 | Media UUID via redirect | Verified read-only, matches UI-authored comments |
 | MCP `addCommentToJiraIssue` accepts `contentFormat: "adf"` | Verified from the tool schema |
-| Posting a comment containing `mediaSingle` with a recovered UUID, and Jira rendering it as `<img>` | Verified 2026-09-08 by `scripts/selftest.sh` on PAYM-13196 (comment and attachment deleted afterwards) |
+| Posting a comment containing `mediaSingle` with a recovered UUID, and Jira rendering it as `<img>` | Verified 2026-09-08 by `scripts/selftest.sh` on a scratch ticket (comment and attachment deleted afterwards) |
 | Wiki-markup `!file.png!` through the v2 comment endpoint | Not tested; not used by the skill |
 
 ## Known failure
@@ -64,7 +64,7 @@ this skill hit and wrongly concluded inline images were impossible.
 
 ## Environment facts that shaped the scripts
 
-- The Bash sandbox allows outbound requests to `cloudbeds.atlassian.net`;
+- The Bash sandbox allows outbound requests to your Jira site (`JIRA_DOMAIN`);
   disabling the sandbox is unnecessary.
 - The sandbox denies writes under `.claude/skills/` and under the background
   job directory (`$CLAUDE_JOB_DIR`). Scratch output goes to `tmp/jira-comment/`.

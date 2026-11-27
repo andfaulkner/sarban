@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# sb-git — Multi-repo git utility for the Cloudbeds polyrepo
+# sb-git — Multi-repo git utility for a polyrepo
 #
 # Usage:
 #   sb-git status          Show git status across all selected repos
@@ -89,7 +89,7 @@ cmd_status() {
   local meta_status
   meta_status=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | head -20)
   if [[ -n "$meta_status" ]]; then
-    echo -e "${BOLD}${CYAN}cloudbeds (meta-repo)${RESET}"
+    echo -e "${BOLD}${CYAN}workspace (meta-repo)${RESET}"
     echo "$meta_status" | while IFS= read -r line; do
       local code="${line:0:2}"
       local file="${line:3}"
@@ -174,7 +174,7 @@ cmd_changes() {
   local meta_count
   meta_count=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
   if [[ "$meta_count" -gt 0 ]]; then
-    echo -e "  ${CYAN}cloudbeds${RESET} (meta-repo)  ${YELLOW}${meta_count} change(s)${RESET}"
+    echo -e "  ${CYAN}workspace${RESET} (meta-repo)  ${YELLOW}${meta_count} change(s)${RESET}"
     found=true
   fi
 
@@ -453,7 +453,7 @@ cmd_pr() {
 }
 
 cmd_help() {
-  echo -e "${BOLD}sb-git${RESET} — Multi-repo git utility for Cloudbeds"
+  echo -e "${BOLD}sb-git${RESET} — Multi-repo git utility"
   echo ""
   echo -e "  ${CYAN}status${RESET}            Show git status across all selected repos"
   echo -e "  ${CYAN}branches${RESET}          Show current branch in each repo"

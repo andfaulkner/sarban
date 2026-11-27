@@ -18,6 +18,17 @@ from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
+_PREFIX_PATCH = mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "web-"})
+
+
+def setUpModule():
+    _PREFIX_PATCH.start()
+
+
+def tearDownModule():
+    _PREFIX_PATCH.stop()
+
+
 _spec = importlib.util.spec_from_file_location(
     "docker_data", SCRIPTS_DIR / "sb-agents-docker.py"
 )
@@ -109,7 +120,7 @@ class ParseTests(unittest.TestCase):
 
 
 class PhaseTests(unittest.TestCase):
-    def phase(self, logs, uptime=500, serving=None, name="mfd-core", state="running"):
+    def phase(self, logs, uptime=500, serving=None, name="web-core", state="running"):
         return dd.detect_phase(state, name, logs, uptime, serving)
 
     def test_stopped(self):
@@ -157,10 +168,16 @@ class PhaseTests(unittest.TestCase):
             with self.subTest(uptime=uptime):
                 self.assertEqual(self.phase("nothing useful", uptime=uptime), expected)
 
-    def test_is_mfe(self):
-        self.assertTrue(dd.is_mfe("mfd-core"))
-        self.assertFalse(dd.is_mfe("mfd-core-1"))
-        self.assertFalse(dd.is_mfe("redis"))
+    def test_is_dev_container(self):
+        self.assertTrue(dd.is_dev_container("web-core"))
+        self.assertFalse(dd.is_dev_container("web-core-1"))
+        self.assertFalse(dd.is_dev_container("redis"))
+
+    def test_is_dev_container_needs_prefix_config(self):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": ""}):
+            self.assertFalse(dd.is_dev_container("web-core"))
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "a-, b-"}):
+            self.assertTrue(dd.is_dev_container("b-ui"))
 
 
 class OrderingTests(unittest.TestCase):
@@ -193,14 +210,14 @@ class OrderingTests(unittest.TestCase):
         )
 
     def test_filter(self):
-        cs = [make("mfd-core"), make("redis"), make("mfd-root", state="exited")]
+        cs = [make("web-core"), make("redis"), make("web-root", state="exited")]
         names = lambda q: [c.name for c in dd.filter_containers(cs, q)]
-        self.assertEqual(names(""), ["mfd-core", "redis", "mfd-root"])
-        self.assertEqual(names("mfd"), ["mfd-core", "mfd-root"])
-        self.assertEqual(names("mfd -root"), ["mfd-core"])
-        self.assertEqual(names("exited"), ["mfd-root"])
-        self.assertEqual(names("img running"), ["mfd-core", "redis"])
-        self.assertEqual(names("-"), ["mfd-core", "redis", "mfd-root"])
+        self.assertEqual(names(""), ["web-core", "redis", "web-root"])
+        self.assertEqual(names("web"), ["web-core", "web-root"])
+        self.assertEqual(names("web -root"), ["web-core"])
+        self.assertEqual(names("exited"), ["web-root"])
+        self.assertEqual(names("img running"), ["web-core", "redis"])
+        self.assertEqual(names("-"), ["web-core", "redis", "web-root"])
 
     def test_totals(self):
         cs = [make("a", cpu_pct=1.0, mem_bytes=100, mem_limit=1000),
@@ -235,7 +252,7 @@ class FormatTests(unittest.TestCase):
 
     def test_tones(self):
         tones = lambda c, **kw: [t for _, t in dd.format_container_row(c, 100, False, **kw)]
-        running = make("mfd-core", phase="ready")
+        running = make("web-core", phase="ready")
         self.assertIn("state.running", tones(running))
         self.assertIn("phase.ready", tones(running))
         self.assertIn("phase.busy", tones(make("m", phase="compiling")))
@@ -281,7 +298,7 @@ def fake_docker(containers_state="running", port="3000", serving_rc=0,
         verb = cmd[1]
         if verb == "ps":
             lines = [
-                json.dumps({"ID": "aaa111", "Names": "mfd-core", "Image": "node",
+                json.dumps({"ID": "aaa111", "Names": "web-core", "Image": "node",
                             "State": containers_state, "Status": "Up 10 minutes",
                             "Ports": "3000/tcp"}),
                 json.dumps({"ID": "bbb222", "Names": "redis", "Image": "redis",
@@ -293,7 +310,7 @@ def fake_docker(containers_state="running", port="3000", serving_rc=0,
             return completed("\n".join(lines))
         if verb == "stats":
             stats = [
-                json.dumps({"ID": "aaa111", "Name": "mfd-core", "CPUPerc": "12.50%",
+                json.dumps({"ID": "aaa111", "Name": "web-core", "CPUPerc": "12.50%",
                             "MemUsage": "100MiB / 2GiB", "MemPerc": "4.88%",
                             "NetIO": "1kB / 2kB", "PIDs": "9"}),
                 json.dumps({"ID": "bbb222", "Name": "redis", "CPUPerc": "0.10%",
@@ -321,7 +338,7 @@ class FetchTests(unittest.TestCase):
         snap = dd.fetch_snapshot(dev_ports, {}, True, run=run)
         self.assertEqual(snap.error, "")
         by_name = {c.name: c for c in snap.containers}
-        core = by_name["mfd-core"]
+        core = by_name["web-core"]
         self.assertEqual(core.phase, "ready")
         self.assertIs(core.serving, True)
         self.assertEqual(core.cpu_pct, 12.5)
@@ -339,14 +356,14 @@ class FetchTests(unittest.TestCase):
 
     def test_not_serving_means_starting(self):
         snap = dd.fetch_snapshot({}, {}, True, run=fake_docker(serving_rc=1))
-        core = next(c for c in snap.containers if c.name == "mfd-core")
+        core = next(c for c in snap.containers if c.name == "web-core")
         self.assertIs(core.serving, False)
         self.assertEqual(core.phase, "starting")
 
     def test_no_probe_carries_previous_serving(self):
         run = fake_docker(serving_rc=1)
         snap = dd.fetch_snapshot({}, {"aaa111": True}, False, run=run)
-        core = next(c for c in snap.containers if c.name == "mfd-core")
+        core = next(c for c in snap.containers if c.name == "web-core")
         self.assertIs(core.serving, True)
         self.assertEqual(core.phase, "ready")
         self.assertFalse([c for c in run.calls if c[1] in ("exec", "inspect")])
@@ -359,7 +376,7 @@ class FetchTests(unittest.TestCase):
 
     def test_no_dev_port_leaves_serving_unknown(self):
         snap = dd.fetch_snapshot({}, {}, True, run=fake_docker(port=""))
-        core = next(c for c in snap.containers if c.name == "mfd-core")
+        core = next(c for c in snap.containers if c.name == "web-core")
         self.assertIsNone(core.serving)
         self.assertEqual(core.phase, "ready")
 
@@ -449,9 +466,9 @@ class ConfigTests(unittest.TestCase):
             path = Path(tmp) / "sub" / "pins.json"
             with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_PINS": str(path)}):
                 self.assertEqual(dd.load_docker_pins(), [])
-                self.assertTrue(dd.save_docker_pins({"mfd-core", "redis"}))
-                self.assertEqual(json.loads(path.read_text()), ["mfd-core", "redis"])
-                self.assertEqual(sorted(dd.load_docker_pins()), ["mfd-core", "redis"])
+                self.assertTrue(dd.save_docker_pins({"web-core", "redis"}))
+                self.assertEqual(json.loads(path.read_text()), ["redis", "web-core"])
+                self.assertEqual(sorted(dd.load_docker_pins()), ["redis", "web-core"])
                 path.write_text("not json")
                 self.assertEqual(dd.load_docker_pins(), [])
 

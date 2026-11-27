@@ -32,7 +32,7 @@ Developer tagging:
 Same content as the standup summary above, but formatted for Slack:
 - Links: <url|display text> (NOT markdown links)
 - Bold: *bold* (NOT **bold**)
-- Jira tickets: <https://cloudbeds.atlassian.net/browse/TICKET-ID|'Ticket Name'>
+- Jira tickets: <https://JIRA_DOMAIN/browse/TICKET-ID|'Ticket Name'> (JIRA_DOMAIN is your Jira site host from .env)
 - PR links: <pr-url|PR>
 - Bulleted lists with - or bullet character
 

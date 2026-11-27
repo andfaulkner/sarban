@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Notification hook: for bg-agent sessions, send a replacement notification via
-# terminal-notifier whose click action opens the job via `cb agents --open` in iTerm2.
+# terminal-notifier whose click action opens the job via `sb agents --open` in iTerm2.
 #
 # This is a belt-and-suspenders complement to ~/scripts/claude-resume-fix.sh
 # (the shell wrapper that intercepts `claude --resume` for bg agents).

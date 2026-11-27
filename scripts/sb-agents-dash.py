@@ -2464,7 +2464,7 @@ def job_matches_jira_token(value, keys):
     """
     Does a job linked to Jira `keys` satisfy one `jira:` filter value?
     none / any test for links; an exact key matches case-insensitively; a
-    bare project (PAYM) matches that project's keys; anything else is a
+    bare project (PROJ) matches that project's keys; anything else is a
     substring of any key.
     """
     v = (value or "").strip().lower()
@@ -2503,7 +2503,7 @@ def job_matches_pr_token(value, prs, abbrevs, pr_by_url=None):
     repo_m = _PR_TOKEN_REPO_RE.fullmatch(v)
     num_m = None if repo_m else _PR_TOKEN_NUM_RE.fullmatch(v)
     # A value that is exactly a repo's short label ("mf") means that repo,
-    # never a substring of other urls ("mf" in "mfd-core").
+    # never a substring of other urls ("mf" in "mf-core").
     is_abbrev = v in {a.lower() for a in abbrevs.values()}
     for url in prs:
         um = PR_URL_RE.search(url)
@@ -6249,7 +6249,8 @@ def _resolve_channels(store, names, token, api_get):
 
 
 def _slack_permalink(channel_id, ts):
-    return f"https://cloudbeds.slack.com/archives/{channel_id}/p{ts.replace('.', '')}"
+    base = (_env_value("SLACK_WORKSPACE_URL") or "").strip().rstrip("/") or "https://app.slack.com"
+    return f"{base}/archives/{channel_id}/p{ts.replace('.', '')}"
 
 
 SLACK_PERMALINK_RE = re.compile(r"slack\.com/archives/([A-Z0-9]+)/p(\d{10})(\d{6})")
@@ -7900,7 +7901,7 @@ def _grown_abbrev(name, k):
 
 def repo_abbrevs(repo_names, overrides=None):
     """
-    {repo: short label}: segment initials (`mfd-folio` → `MF`); repos whose
+    {repo: short label}: segment initials (`my-frontend` → `MF`); repos whose
     initials collide grow their last segment letter by letter (`MCor`,
     `MCom`) until distinct. Overridden repos keep their override verbatim
     and reserve it, so other repos grow past it.
@@ -8055,7 +8056,7 @@ def open_in_logged_in_chrome(url, hints, run=None):
 
 
 def review_skill_name(skills):
-    return "review-pr" if "review-pr" in skills else "cb:review"
+    return "review-pr" if "review-pr" in skills else "code-review"
 
 
 def review_job_name(pr):
@@ -8071,7 +8072,7 @@ FIX_CATEGORY = "FIX"
 
 
 def fix_skill_name(skills):
-    return "fix-pr-checks" if "fix-pr-checks" in skills else "cb:address-review"
+    return "fix-pr-checks" if "fix-pr-checks" in skills else "fix-pr-checks"
 
 
 def fix_job_name(pr):
@@ -8106,7 +8107,7 @@ def loop_fix_job_prompt(pr):
 
 
 def thread_job_name(repo_short, number, thread):
-    """Job name for a thread-address job: `Fix mfd#5 a.py:2 — bob: first line`, capped at 60 chars like fix_job_name."""
+    """Job name for a thread-address job: `Fix my-repo#5 a.py:2 — bob: first line`, capped at 60 chars like fix_job_name."""
     first = thread.comments[0] if thread.comments else None
     tail = ""
     if first:
@@ -8745,7 +8746,7 @@ class Dashboard:
             self._tab_state[TAB_JIRA] = (0, 0, set(), self.jira_preset, (None, 0))
         email, token = _jira.jira_credentials(_helper.env_value)
         client = (
-            _jira.JiraClient(_jira.jira_base_url(), email, token)
+            _jira.JiraClient(_jira.jira_base_url(_env_value), email, token)
             if email and token else None
         )
         self.jira = _jira.JiraState(
@@ -10580,7 +10581,7 @@ class Dashboard:
             self.flash_msg = "No current ticket - press c to mark one"
             return
         issues = self.jira.cache.get("issues") or {}
-        base_url = _jira.jira_base_url().rstrip("/")
+        base_url = _jira.jira_base_url(_env_value).rstrip("/")
         urls = [
             (issues.get(key) or {}).get("url") or "%s/browse/%s" % (base_url, key)
             for key in keys
@@ -11142,7 +11143,7 @@ class Dashboard:
             return ""
         if self._jira_sprint_join_session is None:
             ok = self._confirm(
-                f"Add {key} to the active sprint? (Cloudbeds convention for In Progress / In Review)",
+                f"Add {key} to the active sprint? (common convention for In Progress / In Review)",
                 ['Yes for this session; S → Jira → "Add to active sprint" changes the default'],
             )
             self._jira_sprint_join_session = bool(ok)
@@ -18703,8 +18704,8 @@ class Dashboard:
             ("Enter / o / click", "Open the PR in the browser"),
             (".", "Actions menu for the selected PR(s) — or the job row under the cursor — with hotkeys; type to filter, Tab sorts by menu order / name / hotkey, Enter runs it"),
             ("O", "Open every PR awaiting your review (confirms first)"),
-            ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
-            ("n", "New job to fix the PR (/fix-pr-checks if installed, else /cb:address-review): one PR opens the prompt editor pre-filled, a selection confirms and launches one job each; the job is linked to the PR (category FIX when registered)"),
+            ("R", "Dispatch an AI review job (/review-pr if installed, else /code-review) — confirms first"),
+            ("n", "New job to fix the PR (/fix-pr-checks if installed): one PR opens the prompt editor pre-filled, a selection confirms and launches one job each; the job is linked to the PR (category FIX when registered)"),
             ("U", "Fix the PR until clean (/fix-pr-loop): loops over failing checks, review threads and a self-review until everything is green and resolved, asking in-session when something is ambiguous. Launches a Claude job (the skill is symlinked into .claude/skills); the . menu's 'as Devin' entry launches a Devin session instead. One PR opens the prompt editor pre-filled, a selection confirms and launches one each; linked to the PR (category FIX when registered)"),
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
@@ -18749,8 +18750,8 @@ class Dashboard:
     HELP_JOBS_SECTIONS = [
         ("Find a job", [
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
-            ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
-            ("", "jira:none / jira:any / jira:PAYM-17456 / jira:PAYM narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
+            ("", "pr:none / pr:any / pr:MF#234 / pr:my-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
+            ("", "jira:none / jira:any / jira:PROJ-17456 / jira:PROJ narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
             ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned (Settings, or p in the Sort-by picker)"),
             ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
@@ -18804,8 +18805,8 @@ class Dashboard:
         ("PR links", [
             ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
             ("P", "Open every PR linked to the job under the cursor"),
-            ("R (PR row / pr: group / job with linked PRs)", "Dispatch an AI review job for that PR (/review-pr if installed, else /cb:review) — confirms first; a job with several linked PRs asks which"),
-            ("F (same rows)", "New job to fix that PR's failing checks and review comments (/fix-pr-checks if installed, else /cb:address-review): prompt editor pre-filled, job linked to the PR (category FIX when registered)"),
+            ("R (PR row / pr: group / job with linked PRs)", "Dispatch an AI review job for that PR (/review-pr if installed, else /code-review) — confirms first; a job with several linked PRs asks which"),
+            ("F (same rows)", "New job to fix that PR's failing checks and review comments (/fix-pr-checks if installed): prompt editor pre-filled, job linked to the PR (category FIX when registered)"),
             ("U (same rows)", "Fix that PR until clean via /fix-pr-loop (see the PRs tab help)"),
             ("J (same rows)", "Jump to that PR in the PRs tab (a job with several linked PRs asks which); bounces back if the PRs tab doesn't list it"),
             ("click [± diff] / [R review] / [F fix] / [U loop]", "Buttons at the right of an expanded PR row — same as d / R / F / U"),
@@ -18815,7 +18816,7 @@ class Dashboard:
             ("d / v (on a PR row)", "Review that PR's diff and comment threads inline (same modal as d on the PRs tab)"),
             ("← (on a PR row)", "Collapse back to the job"),
             ("L (on a PR row)", "Unlink that PR from the job"),
-            ("", "MF#234 = mfd-folio #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
+            ("", "MF#234 = my-frontend #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
             ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
@@ -19016,7 +19017,7 @@ class Dashboard:
             ("/ or f", "Filter by name, image, state or phase (-word excludes; Esc clears)"),
             ("r", "Refresh now; the list also refreshes every few seconds (SB_AGENTS_DOCKER_REFRESH_SECS, 0 = off) while this tab is open"),
             (".", "Actions menu for the container under the cursor, with hotkeys"),
-            ("", "PHASE for mfd-* dev containers: starting → installing → compiling → ready, or error; read from the container logs, and ready only once the dev server answers an HTTP probe (SERVING). Other containers show running"),
+            ("", "PHASE for dev containers (name prefixes in SB_AGENTS_DOCKER_DEV_PREFIXES): starting → installing → compiling → ready, or error; read from the container logs, and ready only once the dev server answers an HTTP probe (SERVING). Other containers show running"),
         ]),
     ]
 
@@ -21740,12 +21741,12 @@ class Dashboard:
         new_email, new_token = _jira.jira_credentials(_helper.env_value)
         if self.jira is not None:
             if new_email != cur_email:
-                self.jira.cache = _jira.fresh_cache(_jira.jira_base_url())
+                self.jira.cache = _jira.fresh_cache(_jira.jira_base_url(_env_value))
                 _jira.save_jira_cache(self.jira.cache)
                 self.jira_ghosts_session = set()
                 self.jira_cursor, self.jira_scroll = 0, 0
             self.jira.client = _jira.JiraClient(
-                _jira.jira_base_url(), new_email, new_token
+                _jira.jira_base_url(_env_value), new_email, new_token
             )
             self.jira_error = ""
             self._start_jira_sync("full", announce=True, force=True)
@@ -23683,7 +23684,7 @@ def main():
                 print("jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env",
                       file=sys.stderr)
                 sys.exit(1)
-            client = _jira.JiraClient(_jira.jira_base_url(), email, token)
+            client = _jira.JiraClient(_jira.jira_base_url(_env_value), email, token)
             result = _jira.perform_sync(client, cache, "full", config)
             cache, _, summary = _jira.apply_sync_result(
                 cache, result, time.time()

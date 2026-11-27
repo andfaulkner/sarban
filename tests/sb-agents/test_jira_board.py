@@ -59,7 +59,7 @@ class NormalizeTests(unittest.TestCase):
         self.assertTrue(issue["flagged"])
         self.assertEqual(issue["feature_flag"], "payments.example-flag")
         self.assertTrue(issue["description"].startswith("h2. Context"))
-        self.assertEqual(issue["url"], "https://cloudbeds.atlassian.net/browse/PROJ-17456")
+        self.assertEqual(issue["url"], "https://your-org.atlassian.net/browse/PROJ-17456")
         self.assertEqual(issue["fetched_at"], jira.iso_utc(NOW))
 
     def test_assignee_only_has_id_and_name(self):
@@ -1014,12 +1014,12 @@ class PlainFormatTests(unittest.TestCase):
     def test_osc8_wraps_only_the_key_and_keeps_visible_width(self):
         plain = plain_text(self.board(), width=80)
         text = plain_text(self.board(), width=80, hyperlinks=True)
-        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PROJ-4\x1b\\PROJ-4\x1b]8;;\x1b\\"
+        link = "\x1b]8;;https://your-org.atlassian.net/browse/PROJ-4\x1b\\PROJ-4\x1b]8;;\x1b\\"
         self.assertIn(link, text)
         self.assertEqual(text.count("\x1b]8;;\x1b\\"), 4)
         stripped = text
         for key in ("PROJ-1", "PROJ-22", "PROJ-3", "PROJ-4"):
-            url = "https://cloudbeds.atlassian.net/browse/" + key
+            url = "https://your-org.atlassian.net/browse/" + key
             stripped = stripped.replace("\x1b]8;;%s\x1b\\" % url, "").replace("\x1b]8;;\x1b\\", "")
         self.assertEqual(stripped, plain)
 
@@ -1844,7 +1844,7 @@ class AnsiRenderTests(unittest.TestCase):
 
     def test_osc8_inside_ansi(self):
         text = plain_text(self.board(), hyperlinks=True, ansi=True, width=80)
-        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PROJ-1\x1b\\PROJ-1\x1b]8;;\x1b\\"
+        link = "\x1b]8;;https://your-org.atlassian.net/browse/PROJ-1\x1b\\PROJ-1\x1b]8;;\x1b\\"
         self.assertIn("\x1b[1;31m" + link + "\x1b[0m", text)
 
     def test_ansi_strips_to_the_plain_text(self):

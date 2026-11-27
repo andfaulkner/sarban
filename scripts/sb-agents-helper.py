@@ -460,7 +460,7 @@ def _make_jira_client(jira):
     email, token = jira.jira_credentials(env_value)
     if not (email and token):
         return None
-    return jira.JiraClient(jira.jira_base_url(), email, token)
+    return jira.JiraClient(jira.jira_base_url(env_value), email, token)
 
 
 def repo_abbrevs_path():

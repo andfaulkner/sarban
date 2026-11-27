@@ -2,7 +2,7 @@
 
 ## Backlog
 
-- [ ] Identify which service group each container belongs to (e.g. frontend MFEs from mfd-docker-frontend vs backend services from mfd, vs standalone infra). Not just which compose file launched it — some containers are logically part of the same "stack" even if started separately. Needs a clear label/column and a way to discover the grouping automatically.
+- [ ] Identify which service group each container belongs to (e.g. frontend dev servers vs backend services vs standalone infra). Not just which compose file launched it — some containers are logically part of the same "stack" even if started separately. Needs a clear label/column and a way to discover the grouping automatically.
 
 ## Done
 
@@ -25,7 +25,7 @@
 - [x] `?` correctly opens help over info overlay
 - [x] SERVING column — HTTP probe checks if dev server responds
 - [x] Confirm prompt only dismisses on y/n/Esc
-- [x] Fix mfd-root/mfd-remotes serving detection — probe `/` not `/remoteEntry.js`
+- [x] Fix dev-server serving detection — probe `/` not `/remoteEntry.js`
 - [x] Rename columns: STATUS→PHASE (lifecycle phase), BUILT→SERVING
 - [x] PHASE integrates serving signal: SERVING=yes → ready, SERVING=no + logs say ready → starting
 - [x] New status values: starting, compiling (was building)

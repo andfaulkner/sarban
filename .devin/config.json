@@ -1,7 +1,6 @@
 {
   "permissions": {
     "allow": [
-      "Exec(./psw)",
       "Exec(.claude/statusline.sh)",
       "Exec(ack)",
       "Exec(afplay)",
@@ -100,7 +99,6 @@
       "Exec(prettier)",
       "Exec(printf)",
       "Exec(ps)",
-      "Exec(psw)",
       "Exec(pushd)",
       "Exec(pwd)",
       "Exec(python)",

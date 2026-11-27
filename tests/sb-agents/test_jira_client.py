@@ -211,8 +211,19 @@ class TransportTests(unittest.TestCase):
         self.assertEqual((status, len(found)), (200, 2))
 
     def test_base_url_default(self):
-        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_BASE_URL": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_BASE_URL": "", "JIRA_DOMAIN": ""}):
             self.assertEqual(jira.jira_base_url(), jira.JIRA_BASE_URL_DEFAULT)
+
+    def test_base_url_from_jira_domain(self):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_BASE_URL": "", "JIRA_DOMAIN": ""}):
+            self.assertEqual(
+                jira.jira_base_url({"JIRA_DOMAIN": "acme.atlassian.net"}.get),
+                "https://acme.atlassian.net")
+            self.assertEqual(
+                jira.jira_base_url({"JIRA_DOMAIN": "https://acme.atlassian.net/"}.get),
+                "https://acme.atlassian.net")
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_BASE_URL": "https://x.test", "JIRA_DOMAIN": "acme.atlassian.net"}):
+            self.assertEqual(jira.jira_base_url(), "https://x.test")
 
 
 class PerformSyncTests(unittest.TestCase):

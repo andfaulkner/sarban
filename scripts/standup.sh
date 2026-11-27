@@ -61,6 +61,8 @@ JIRA_EMAIL=""
 JIRA_API_TOKEN=""
 slack_user_id=""
 SLACK_USER_TOKEN=""
+GITHUB_ORG=""
+JIRA_DOMAIN=""
 
 while IFS= read -r line; do
   line="${line%%#*}"
@@ -77,6 +79,8 @@ while IFS= read -r line; do
     JIRA_API_TOKEN)     JIRA_API_TOKEN="$val" ;;
     slack_user_id)     slack_user_id="$val" ;;
     SLACK_USER_TOKEN)  SLACK_USER_TOKEN="$val" ;;
+    GITHUB_ORG)        GITHUB_ORG="$val" ;;
+    JIRA_DOMAIN)       JIRA_DOMAIN="$val" ;;
   esac
 done < "$ENV_FILE"
 
@@ -84,6 +88,12 @@ if [[ -z "$full_name" || -z "$email" || -z "$github_username" ]]; then
   error "Missing required .env values: full_name, email, github_username"
   exit 1
 fi
+
+# GitHub owner to search (org or user); falls back to the user's own account.
+SEARCH_OWNER="${GITHUB_ORG:-$github_username}"
+# Jira site host, e.g. your-org.atlassian.net (strip any scheme or trailing slash).
+JIRA_DOMAIN="${JIRA_DOMAIN#https://}"; JIRA_DOMAIN="${JIRA_DOMAIN%/}"
+JIRA_DOMAIN="${JIRA_DOMAIN:-your-org.atlassian.net}"
 
 # ─── Parse flags ────────────────────────────────────────────────────────────
 
@@ -432,7 +442,7 @@ GH_EVENTS_PID=$!
 (
   if review_json=$(gh api graphql -f query="
 {
-  search(query: \"is:pr reviewed-by:$github_username updated:>=${CUTOFF_ISO} org:cloudbeds\", type: ISSUE, first: 50) {
+  search(query: \"is:pr reviewed-by:$github_username updated:>=${CUTOFF_ISO} user:$SEARCH_OWNER\", type: ISSUE, first: 50) {
     nodes {
       ... on PullRequest {
         number
@@ -461,7 +471,7 @@ REVIEW_PRS_PID=$!
   if commenter_json=$(gh search issues --commenter="$github_username" \
       --updated=">=${CUTOFF_DATE}" \
       --json number,title,url,repository,state \
-      --limit 50 -- org:cloudbeds is:pr 2>/dev/null); then
+      --limit 50 -- user:$SEARCH_OWNER is:pr 2>/dev/null); then
     echo "$commenter_json" > "$TMPDIR_STANDUP/commenter_prs_raw.json"
   else
     touch "$TMPDIR_STANDUP/gh_fail_commenter_prs"
@@ -504,7 +514,7 @@ REVIEW_AWAITING_PID=$!
   if created_json=$(gh search prs --author="$github_username" \
       --created="${CUTOFF_DATE}..${TODAY_DATE}" \
       --json number,title,url,state,createdAt,repository,isDraft \
-      --limit 50 -- org:cloudbeds 2>/dev/null); then
+      --limit 50 -- user:$SEARCH_OWNER 2>/dev/null); then
     echo "$created_json" | python3 "$SCRIPT_DIR/_standup-prs.py" created \
       > "$TMPDIR_STANDUP/prs_created" 2>/dev/null || true
     echo "$created_json" | python3 "$SCRIPT_DIR/_standup-prs.py" created-ids \
@@ -519,7 +529,7 @@ PRS_CREATED_PID=$!
 (
   if commits_json=$(gh search commits --author="$github_username" \
       --committer-date="${CUTOFF_DATE}..${TODAY_DATE}" \
-      --json sha,commit,repository --limit 100 -- org:cloudbeds 2>/dev/null); then
+      --json sha,commit,repository --limit 100 -- user:$SEARCH_OWNER 2>/dev/null); then
     if [[ "$ACTIVITY_LOG" == "true" ]]; then
       echo "$commits_json" > "$TMPDIR_STANDUP/commits_window.json"
     fi
@@ -563,7 +573,7 @@ for repo in "${PR_SCAN_REPOS[@]}"; do
       --state all \
       --limit 15 \
       --json number,title,createdAt,updatedAt,state,url,headRefName,mergedAt,reviewDecision,isDraft,reviewRequests \
-      --repo "cloudbeds/$repo" 2>/dev/null); then
+      --repo "$SEARCH_OWNER/$repo" 2>/dev/null); then
       touch "$TMPDIR_STANDUP/gh_fail_authored_${repo}"
       pr_data=""
     fi
@@ -692,7 +702,7 @@ pr_detail_pids=()
 while IFS=',' read -r d_repo d_num; do
   [[ -z "$d_repo" || -z "$d_num" ]] && continue
   (
-    if pr_json=$(gh pr view "$d_num" -R "cloudbeds/$d_repo" \
+    if pr_json=$(gh pr view "$d_num" -R "$SEARCH_OWNER/$d_repo" \
         --json author,createdAt,mergedAt,mergedBy,reviews,reviewRequests,statusCheckRollup,url,title,state,isDraft \
         2>/dev/null); then
       echo "$pr_json" > "$TMPDIR_STANDUP/prdetail_${d_repo}_${d_num}"
@@ -762,7 +772,7 @@ if [[ -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
   jira_cutoff_local=$(TZ=America/Toronto date -r "$CUTOFF_EPOCH" '+%Y-%m-%d %H:%M')
   (
     myself_resp=$(curl -sf -w '\n%{http_code}' -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
-      "https://cloudbeds.atlassian.net/rest/api/3/myself" 2>&1)
+      "https://$JIRA_DOMAIN/rest/api/3/myself" 2>&1)
     myself_status="${myself_resp##*$'\n'}"
     myself_body="${myself_resp%$'\n'*}"
     if [[ "$myself_status" != "200" ]]; then
@@ -787,7 +797,7 @@ print(json.dumps({
 ' "$jql")
     search_resp=$(curl -sf -w '\n%{http_code}' -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
       -X POST -H "Content-Type: application/json" \
-      "https://cloudbeds.atlassian.net/rest/api/3/search/jql" \
+      "https://$JIRA_DOMAIN/rest/api/3/search/jql" \
       -d "$payload" 2>&1)
     search_status="${search_resp##*$'\n'}"
     search_body="${search_resp%$'\n'*}"
@@ -811,7 +821,7 @@ if [[ -n "$jira_ids" && -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
     [[ -z "$ticket_id" ]] && continue
     (
       summary=$(curl -sf -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
-        "https://cloudbeds.atlassian.net/rest/api/3/issue/${ticket_id}?fields=summary" \
+        "https://$JIRA_DOMAIN/rest/api/3/issue/${ticket_id}?fields=summary" \
         2>/dev/null | jq -r '.fields.summary // empty' 2>/dev/null || true)
       if [[ -n "$summary" ]]; then
         echo "${ticket_id}: ${summary}" > "$TMPDIR_STANDUP/jira/${ticket_id}"
@@ -865,7 +875,7 @@ for issue in data.get("issues", []):
     issuetype = (f.get("issuetype") or {}).get("name", "")
     updated = f.get("updated", "")
     summary = f.get("summary", "")
-    url = f"https://cloudbeds.atlassian.net/browse/{key}"
+    url = f"https://{sys.argv[4]}/browse/{key}"
     lines.append(f"{key} | {status} | {issuetype} | updated={updated} | {summary} | {url}")
 
     comments = ((f.get("comment") or {}).get("comments")) or []
@@ -890,7 +900,7 @@ for issue in data.get("issues", []):
         lines.append("  (no user activity in window: assignee only)")
 
 print("\n".join(lines))
-' "$TMPDIR_STANDUP/jira_account_id" "$CUTOFF_ISO" "$TMPDIR_STANDUP/jira_assigned_raw" 2>/dev/null || true)
+' "$TMPDIR_STANDUP/jira_account_id" "$CUTOFF_ISO" "$TMPDIR_STANDUP/jira_assigned_raw" "$JIRA_DOMAIN" 2>/dev/null || true)
 else
   jira_status_line="Jira: failed (no response)"
 fi
@@ -1139,6 +1149,7 @@ if [[ "$ACTIVITY_LOG" == "true" ]]; then
     --window-end "$WINDOW_END_ISO" \
     --github-username "$github_username" \
     --header-hint "$HEADER_HINT" \
+    --jira-domain "$JIRA_DOMAIN" \
     --coworkers "$CLAUDE_DIR/coworkers-common.md"
   echo ""
 fi
@@ -1169,7 +1180,7 @@ Produce TWO sections:
 1. === Comprehensive Activity Log ===
 Dense, exhaustive list of everything done. Include every commit (hash, subject, branch, time),
 every PR (repo, number, title, state, URL), all uncommitted work, all GitHub events,
-all Jira tickets referenced (extract IDs like PAYM-12345 from commit messages and branch names),
+all Jira tickets referenced (extract IDs like PROJ-12345 from commit messages and branch names),
 and cross-repo patterns. Include ticket IDs — this is for the user's own reference.
 
 2. === Standup Summary ===

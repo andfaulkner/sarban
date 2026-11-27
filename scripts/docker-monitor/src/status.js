@@ -3,7 +3,7 @@ const ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]/g;
 export const Status = {
   UNKNOWN: 'unknown',
   STOPPED: 'stopped',
-  RUNNING: 'running',    // non-MFE container, running normally
+  RUNNING: 'running',    // non-dev container, running normally
   STARTING: 'starting',  // container just started, not yet installing/building
   INSTALLING: 'installing',
   COMPILING: 'compiling',
@@ -11,8 +11,15 @@ export const Status = {
   ERROR: 'error',
 };
 
+// Dev-server containers are the ones whose names start with a prefix listed in
+// SB_DOCKER_DEV_PREFIXES (comma-separated, e.g. "web-,ui-"). Empty: none.
+function devPrefixes() {
+  return (process.env.SB_DOCKER_DEV_PREFIXES || '')
+    .split(',').map((p) => p.trim()).filter(Boolean);
+}
+
 export function isMFE(name) {
-  return name.startsWith('mfd-') &&
+  return devPrefixes().some((p) => name.startsWith(p)) &&
     !name.endsWith('-1');
 }
 
@@ -115,13 +122,18 @@ function hasSuccessAfter(lines, fromIndex) {
   return false;
 }
 
-export const depGraph = {
-  'mfd-translations':       ['mfd-common'],
-  'mfd-common-permissions':  ['mfd-common'],
-  'mfd-common-externals':    ['mfd-common'],
-  'mfd-common-libs':         ['mfd-common'],
-  'mfd-common':              ['mfd-root', 'mfd-core'],
-};
+// Optional dependency graph: { "<container>": ["<container that depends on it>", ...] }.
+// Set SB_DOCKER_DEP_GRAPH to a JSON object to enable it; default is empty.
+function loadDepGraph() {
+  try {
+    const parsed = JSON.parse(process.env.SB_DOCKER_DEP_GRAPH || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export const depGraph = loadDepGraph();
 
 export function getDependencies(name) {
   const dependsOn = [];

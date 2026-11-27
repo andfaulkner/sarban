@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# sb-ticket — Ticket-aware branch management for the Cloudbeds polyrepo
+# sb-ticket — Ticket-aware branch management for a polyrepo
 #
 # Tracks which repos and branches belong to each Jira ticket, so you can
 # switch context atomically instead of manually checking out N branches.
@@ -99,13 +99,17 @@ fetch_jira_info() {
     jira_token=$(grep -E '^JIRA_API_TOKEN=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
   fi
   [[ -z "$jira_email" || -z "$jira_token" ]] && return 0
+  local jira_domain=""
+  [[ -f "$ENV_FILE" ]] && jira_domain=$(grep -E '^JIRA_DOMAIN=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"'" || true)
+  jira_domain="${jira_domain#https://}"; jira_domain="${jira_domain%/}"
+  jira_domain="${jira_domain:-your-org.atlassian.net}"
 
   local tmp_file="${TICKETS_FILE}.jira-tmp"
   curl -sf --max-time 5 \
     -u "${jira_email}:${jira_token}" \
     -H "Accept: application/json" \
     -o "$tmp_file" \
-    "https://cloudbeds.atlassian.net/rest/api/3/issue/${ticket_id}?fields=summary,issuetype" 2>/dev/null || { rm -f "$tmp_file"; return 0; }
+    "https://${jira_domain}/rest/api/3/issue/${ticket_id}?fields=summary,issuetype" 2>/dev/null || { rm -f "$tmp_file"; return 0; }
 
   JIRA_SUMMARY=$(python3 -c "
 import json

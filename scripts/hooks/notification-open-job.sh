@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Open a background-agent job in a NEW TAB of the user's current iTerm2
-# window and run `cb agents --open <job-id>` there: the workspace dashboard
+# window and run `sb agents --open <job-id>` there: the workspace dashboard
 # attaches to the job straight away, and leaving the job with ← lands on
 # the `./sb agents` table (not Claude's built-in `claude agents` view).
 #
@@ -32,7 +32,7 @@
 #   SB_BIN            the workspace `sb` CLI (default: ../../sb next to this
 #                     script)
 #   SB_OPEN_JOB_CMD   full shell command to run in the tab instead of the
-#                     default `cd <dir> && <cb> agents --open <id>` (tests)
+#                     default `cd <dir> && <sb> agents --open <id>` (tests)
 #   SB_OSASCRIPT      osascript executable (tests substitute a fake)
 #   SB_CLOSE_DELAY    seconds before closing our throwaway window (default 0.6)
 #
@@ -46,7 +46,7 @@
 set -uo pipefail
 
 job_id="${1:-}"
-project_dir="${2:-$HOME/projects/cloudbeds}"
+project_dir="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 pr_url="${3:-}"
 [[ -z "$job_id" ]] && { echo "usage: $0 <job-id> [project-dir] [pr-url]" >&2; exit 1; }
 if [[ "$pr_url" =~ ^https://github\.com/ ]]; then
@@ -62,7 +62,7 @@ own_window=""
 if [[ -n "${ITERM_SESSION_ID:-}" ]]; then
   session_uuid="${ITERM_SESSION_ID#*:}"
   own_window="$("$OSA" - "$session_uuid" <<'SCPT' 2>/dev/null
--- cb:find-own-window   argv: <session-uuid>
+-- sb:find-own-window   argv: <session-uuid>
 on run argv
   set wanted to item 1 of argv
   tell application "iTerm"
@@ -84,7 +84,7 @@ fi
 
 # ── Target: frontmost window that is not ours and has tabs ───────────────
 target="$("$OSA" - "$own_window" <<'SCPT' 2>/dev/null
--- cb:pick-target-window   argv: <excluded-window-id>
+-- sb:pick-target-window   argv: <excluded-window-id>
 on run argv
   set excluded to item 1 of argv
   tell application "iTerm"
@@ -108,7 +108,7 @@ if [[ -z "$target" ]]; then
   fi
   # No iTerm2 windows at all: create one and run there.
   "$OSA" - "$cmd" <<'SCPT' >/dev/null 2>&1
--- cb:create-window   argv: <command>
+-- sb:create-window   argv: <command>
 on run argv
   set theCmd to item 1 of argv
   tell application "iTerm"
@@ -124,7 +124,7 @@ fi
 
 # ── Open the tab in the target window and bring it forward ───────────────
 "$OSA" - "$target" "$cmd" <<'SCPT' >/dev/null 2>&1 || exit 1
--- cb:open-tab   argv: <target-window-id> <command>
+-- sb:open-tab   argv: <target-window-id> <command>
 on run argv
   set targetId to item 1 of argv
   set theCmd to item 2 of argv
@@ -148,7 +148,7 @@ if [[ -n "$own_window" ]]; then
   (
     sleep "${SB_CLOSE_DELAY:-0.6}"
     "$OSA" - "$own_window" <<'SCPT' >/dev/null 2>&1
--- cb:close-window   argv: <window-id>
+-- sb:close-window   argv: <window-id>
 -- End the sessions first, then close the window. Closing the window alone
 -- leaves it visible when its shell has already exited (profiles that keep a
 -- window on session end); ending the sessions first hides it in both cases.

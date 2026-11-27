@@ -1,15 +1,15 @@
 {
   "expand": "",
   "id": "373994",
-  "self": "https://cloudbeds.atlassian.net/rest/api/2/issue/373994",
+  "self": "https://your-org.atlassian.net/rest/api/2/issue/373994",
   "key": "PROJ-17456",
   "fields": {
     "summary": "Add retry handling to the sample payments flow",
     "issuetype": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/issuetype/6",
+      "self": "https://your-org.atlassian.net/rest/api/2/issuetype/6",
       "id": "6",
       "description": "A big user story that needs to be broken down. Created by JIRA Software - do not edit or delete.",
-      "iconUrl": "https://cloudbeds.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/11307?size=medium",
+      "iconUrl": "https://your-org.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/11307?size=medium",
       "name": "Bug",
       "subtask": false,
       "avatarId": 11307,
@@ -21,13 +21,13 @@
       "fields": {
         "summary": "Sample parent epic",
         "status": {
-          "self": "https://cloudbeds.atlassian.net/rest/api/2/status/3",
+          "self": "https://your-org.atlassian.net/rest/api/2/status/3",
           "description": "This work item is being actively worked on at the moment by the assignee.",
-          "iconUrl": "https://cloudbeds.atlassian.net/images/icons/statuses/inprogress.png",
+          "iconUrl": "https://your-org.atlassian.net/images/icons/statuses/inprogress.png",
           "name": "In Progress",
           "id": "3",
           "statusCategory": {
-            "self": "https://cloudbeds.atlassian.net/rest/api/2/statuscategory/4",
+            "self": "https://your-org.atlassian.net/rest/api/2/statuscategory/4",
             "id": 4,
             "key": "indeterminate",
             "colorName": "yellow",
@@ -35,16 +35,16 @@
           }
         },
         "priority": {
-          "self": "https://cloudbeds.atlassian.net/rest/api/2/priority/10000",
-          "iconUrl": "https://cloudbeds.atlassian.net/images/icons/priorities/low.svg",
+          "self": "https://your-org.atlassian.net/rest/api/2/priority/10000",
+          "iconUrl": "https://your-org.atlassian.net/images/icons/priorities/low.svg",
           "name": "Standard",
           "id": "10000"
         },
         "issuetype": {
-          "self": "https://cloudbeds.atlassian.net/rest/api/2/issuetype/10674",
+          "self": "https://your-org.atlassian.net/rest/api/2/issuetype/10674",
           "id": "10674",
           "description": "Cross-Epic Initiative",
-          "iconUrl": "https://cloudbeds.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/12801?size=medium",
+          "iconUrl": "https://your-org.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/12801?size=medium",
           "name": "Initiative",
           "subtask": false,
           "avatarId": 12801,
@@ -57,7 +57,7 @@
     "description": "h2. Context\n\nSome *bold* text and a {{mono}} span.\n\n* item one\n* item two\n\n{code}echo hi{code}",
     "customfield_12021": "payments.example-flag",
     "project": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/project/12749",
+      "self": "https://your-org.atlassian.net/rest/api/2/project/12749",
       "id": "12749",
       "key": "PROJ",
       "name": "Payments",
@@ -65,7 +65,7 @@
       "simplified": false
     },
     "reporter": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/user?accountId=712020%3Aaaaa0000",
+      "self": "https://your-org.atlassian.net/rest/api/2/user?accountId=712020%3Aaaaa0000",
       "accountId": "712020:aaaa0000-0000-0000-0000-000000000002",
       "displayName": "John Roe",
       "active": true,
@@ -75,13 +75,13 @@
     },
     "customfield_10100": [
       {
-        "self": "https://cloudbeds.atlassian.net/rest/api/2/customFieldOption/10000",
+        "self": "https://your-org.atlassian.net/rest/api/2/customFieldOption/10000",
         "value": "Impediment",
         "id": "10000"
       }
     ],
     "priority": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/priority/3",
+      "self": "https://your-org.atlassian.net/rest/api/2/priority/3",
       "iconUrl": "",
       "name": "Major",
       "id": "3"
@@ -112,7 +112,7 @@
     ],
     "resolutiondate": null,
     "assignee": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/user?accountId=712020%3Aaaaa0001",
+      "self": "https://your-org.atlassian.net/rest/api/2/user?accountId=712020%3Aaaaa0001",
       "accountId": "712020:aaaa0000-0000-0000-0000-000000000001",
       "displayName": "Jane Doe",
       "active": true,
@@ -122,13 +122,13 @@
     },
     "updated": "2026-09-17T12:20:37.468-0700",
     "status": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/status/3",
+      "self": "https://your-org.atlassian.net/rest/api/2/status/3",
       "description": "This work item is being actively worked on at the moment by the assignee.",
-      "iconUrl": "https://cloudbeds.atlassian.net/images/icons/statuses/inprogress.png",
+      "iconUrl": "https://your-org.atlassian.net/images/icons/statuses/inprogress.png",
       "name": "In Progress",
       "id": "3",
       "statusCategory": {
-        "self": "https://cloudbeds.atlassian.net/rest/api/2/statuscategory/4",
+        "self": "https://your-org.atlassian.net/rest/api/2/statuscategory/4",
         "id": 4,
         "key": "indeterminate",
         "colorName": "yellow",

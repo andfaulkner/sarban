@@ -24,7 +24,9 @@ done
 
 log() { [[ "$QUIET" == true ]] || wt_info "$@"; }
 
-JIRA_DOMAIN="cloudbeds.atlassian.net"
+# Jira site host from .env (JIRA_DOMAIN); strip any scheme or trailing slash.
+JIRA_DOMAIN="${wt_jira_domain#https://}"; JIRA_DOMAIN="${JIRA_DOMAIN%/}"
+JIRA_DOMAIN="${JIRA_DOMAIN:-your-org.atlassian.net}"
 
 # ─── Preflight ───────────────────────────────────────────────────────────────
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dispatch a background job (./cb bg) that fixes PR review threads."""
+"""Dispatch a background job (./sb bg) that fixes PR review threads."""
 
 import argparse
 import json
@@ -243,11 +243,11 @@ def find_root() -> str:
         return env
     d = os.path.dirname(os.path.realpath(__file__))
     while True:
-        if os.path.isfile(os.path.join(d, "cb")):
+        if os.path.isfile(os.path.join(d, "sb")):
             return d
         parent = os.path.dirname(d)
         if parent == d:
-            die("workspace root (directory containing `cb`) not found")
+            die("workspace root (directory containing `sb`) not found")
         d = parent
 
 
@@ -303,8 +303,8 @@ def main() -> int:
     with open(path, "w") as f:
         f.write(prompt)
 
-    cb = os.environ.get("SB_BIN") or os.path.join(root, "cb")
-    cmd = [cb, "bg"]
+    sb = os.environ.get("SB_BIN") or os.path.join(root, "sb")
+    cmd = [sb, "bg"]
     if args.devin:
         cmd.append("--devin")
     if args.dry_run:

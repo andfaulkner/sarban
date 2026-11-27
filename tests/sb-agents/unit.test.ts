@@ -3030,14 +3030,14 @@ proj, home = root / "proj", root / "home"
 (proj / ".claude/commands/qc.md").write_text("quick commit")
 (home / ".claude/skills/user-skill").mkdir(parents=True)
 (home / ".claude/skills/user-skill/SKILL.md").write_text("---" + chr(10) + "name: user-skill" + chr(10) + "---")
-plug = home / ".claude/plugins/cache/mkt/cb/1.0"
+plug = home / ".claude/plugins/cache/mkt/acme/1.0"
 (plug / "skills/review").mkdir(parents=True)
 (plug / "skills/review/SKILL.md").write_text("x")
 (plug / "commands").mkdir(parents=True)
 (plug / "commands/ship.md").write_text("x")
 (home / ".claude/plugins").mkdir(parents=True, exist_ok=True)
 (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps(
-    {"version": 2, "plugins": {"cb@mkt": [{"installPath": str(plug)}],
+    {"version": 2, "plugins": {"acme@mkt": [{"installPath": str(plug)}],
                                "gone@mkt": [{"installPath": str(root / "missing")}]}}))
 print("DISCOVER=" + repr(mod.discover_skills(proj, home)))
 
@@ -3047,7 +3047,7 @@ print("TOK_MID=" + repr(mod.slash_token("/review-pr https://x", 3)))
 print("TOK_AFTER_SPACE=" + repr(mod.slash_token("/review-pr https://x", 12)))
 print("TOK_NOT_SLASH=" + repr(mod.slash_token("fix /rev", 8)))
 print("TOK_EMPTY=" + repr(mod.slash_token("/", 1)))
-skills = ["cb:review", "commit", "review-pr", "rename-job", "qc"]
+skills = ["acme:review", "commit", "review-pr", "rename-job", "qc"]
 print("MATCH_PREFIX_FIRST=" + repr(mod.match_skills(skills, "re")))
 print("MATCH_SUBSTR=" + repr(mod.match_skills(skills, "view")))
 print("MATCH_ALL=" + repr(mod.match_skills(skills, "")))
@@ -3089,17 +3089,17 @@ print("HIDDEN_POPUP=" + str(popups[4] is None))
 out, popups = run_ac(typed("fix /re") + [13])
 print("NO_POPUP_MID_TEXT=" + str(all(p_ is None for p_ in popups)) + " " + repr(out))
 `]);
-    expect(stdout).toContain("DISCOVER=['cb:review', 'cb:ship', 'dirname-only', 'qc', 'review-pr', 'user-skill']");
+    expect(stdout).toContain("DISCOVER=['acme:review', 'acme:ship', 'dirname-only', 'qc', 'review-pr', 'user-skill']");
     expect(stdout).toContain("TOK_START='rev'");
     expect(stdout).toContain("TOK_MID='review-pr'");
     expect(stdout).toContain("TOK_AFTER_SPACE=None");
     expect(stdout).toContain("TOK_NOT_SLASH=None");
     expect(stdout).toContain("TOK_EMPTY=''");
-    expect(stdout).toContain("MATCH_PREFIX_FIRST=['review-pr', 'rename-job', 'cb:review']");
-    expect(stdout).toContain("MATCH_SUBSTR=['cb:review', 'review-pr']");
-    expect(stdout).toContain("MATCH_ALL=['cb:review', 'commit', 'review-pr', 'rename-job', 'qc']");
+    expect(stdout).toContain("MATCH_PREFIX_FIRST=['review-pr', 'rename-job', 'acme:review']");
+    expect(stdout).toContain("MATCH_SUBSTR=['acme:review', 'review-pr']");
+    expect(stdout).toContain("MATCH_ALL=['acme:review', 'commit', 'review-pr', 'rename-job', 'qc']");
     expect(stdout).toContain("TAB_ACCEPT='/review-pr https://x'");
-    expect(stdout).toContain("POPUP_SHOWN=(['review-pr', 'cb:review'], 0)");
+    expect(stdout).toContain("POPUP_SHOWN=(['review-pr', 'acme:review'], 0)");
     expect(stdout).toContain("POPUP_GONE_AFTER=True");
     expect(stdout).toContain("ENTER_PICKS_SECOND='/rename-job x'");
     expect(stdout).toContain("ENTER_EXACT_SUBMITS='/review-pr'");

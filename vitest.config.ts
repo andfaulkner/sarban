@@ -36,12 +36,6 @@ export default defineConfig({
       },
       {
         test: {
-          name: "fix-environment",
-          include: ["tests/fix-environment/drift.test.ts"],
-        },
-      },
-      {
-        test: {
           name: "install-pinchtab",
           include: ["tests/install-pinchtab/integration.test.ts"],
           testTimeout: 300_000,
@@ -50,26 +44,8 @@ export default defineConfig({
       },
       {
         test: {
-          name: "staging-tools",
-          include: ["scripts/staging/__tests__/*.test.ts"],
-        },
-      },
-      {
-        test: {
-          name: "regenerate-api-routes",
-          include: ["tests/regenerate-api-routes/unit.test.ts"],
-        },
-      },
-      {
-        test: {
           name: "sb-menu",
           include: ["tests/sb-menu/unit.test.ts"],
-        },
-      },
-      {
-        test: {
-          name: "testing-tools",
-          include: ["scripts/testing/__tests__/*.test.ts"],
         },
       },
       {

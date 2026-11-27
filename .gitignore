@@ -9,7 +9,7 @@
 !.claudeignore
 !.env.example
 !.mcp.json.example
-!cb
+!sb
 !Makefile
 !package.json
 !package-lock.json

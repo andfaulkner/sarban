@@ -33,7 +33,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-JIRA_DOMAIN="cloudbeds.atlassian.net"
+# Jira site host: JIRA_DOMAIN from the environment or .env (e.g. your-org.atlassian.net)
+if [[ -z "${JIRA_DOMAIN:-}" && -f "$ROOT_DIR/.env" ]]; then
+  JIRA_DOMAIN="$(grep -E '^JIRA_DOMAIN=' "$ROOT_DIR/.env" | tail -1 | cut -d= -f2- | tr -d "\"'" || true)"
+fi
+JIRA_DOMAIN="${JIRA_DOMAIN:-}"; JIRA_DOMAIN="${JIRA_DOMAIN#https://}"; JIRA_DOMAIN="${JIRA_DOMAIN%/}"
+JIRA_DOMAIN="${JIRA_DOMAIN:-your-org.atlassian.net}"
 BASE="https://$JIRA_DOMAIN"
 
 die() { echo "jira-attach: $*" >&2; exit 1; }
@@ -76,7 +81,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$MAXW" ]] && ! command -v sips >/dev/null 2>&1 && die "--max-width needs sips (macOS). Resize the images yourself and drop the flag."
 RESIZE_DIR=""
-[[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || die "first argument must be an issue key like PAYM-12345 (got '${ISSUE:-}')"
+[[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || die "first argument must be an issue key like PROJ-12345 (got '${ISSUE:-}')"
 [[ ${#FILES[@]} -gt 0 ]] || die "no files given"
 
 # --- preflight: auth, issue, files -----------------------------------------

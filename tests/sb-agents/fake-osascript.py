@@ -3,7 +3,7 @@
 Fake `osascript` for notification-open-job.sh tests.
 
 The opener invokes each AppleScript as `osascript - <args...>` with the
-script on stdin. Each script starts with a `-- cb:<marker>` comment. This
+script on stdin. Each script starts with a `-- sb:<marker>` comment. This
 fake reads that marker, logs the call (marker + the positional args after
 the leading "-"), and returns a scripted result, so the opener's control
 flow can be tested without a real iTerm2.
@@ -22,8 +22,8 @@ data = sys.stdin.read()
 marker = ""
 for line in data.splitlines():
     line = line.strip()
-    if line.startswith("-- cb:"):
-        marker = line[len("-- cb:"):].strip().split()[0]
+    if line.startswith("-- sb:"):
+        marker = line[len("-- sb:"):].strip().split()[0]
         break
 
 # argv after the leading "-": osascript - a b c  ->  ['a', 'b', 'c']

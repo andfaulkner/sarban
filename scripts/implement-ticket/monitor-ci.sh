@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Monitor CI checks across multiple PRs until all pass or timeout.
 # Usage: monitor-ci.sh <timeout-minutes> <gh-repo1>#<pr-number> [gh-repo2#pr-number] ...
-# Example: monitor-ci.sh 30 cloudbeds/mfd-common#1234 cloudbeds/mfd-folio#567
+# Example: monitor-ci.sh 30 my-org/shared-lib#1234 my-org/web-app#567
 # Polls every 60s. Outputs final status per PR. Exit 0 if all pass, 1 if any fail.
 
 set -euo pipefail

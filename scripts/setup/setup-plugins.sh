@@ -34,7 +34,6 @@ fi
 # Maps marketplace name to the GitHub repo that hosts it.
 # Add new marketplaces here as needed.
 declare -A MARKETPLACE_REPOS=(
-  [cloudbeds-ai-agents]="cloudbeds/ai-agents"
   [claude-plugins-official]="anthropics/claude-plugins-official"
 )
 

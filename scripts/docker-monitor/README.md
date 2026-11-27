@@ -16,9 +16,9 @@ node bin/docker-monitor.js --snapshot
 
 - **Real-time stats** — CPU, memory, and network I/O stream continuously via Docker's streaming API (~1/sec)
 - **Instant lifecycle events** — container start/stop/restart appear immediately via Docker event stream
-- **MFE build status** — detects `ready`, `building`, `installing`, `error` from container logs for `mfd-*` containers
+- **MFE build status** — detects `ready`, `building`, `installing`, `error` from container logs for dev-server containers (names starting with a prefix in `SB_DOCKER_DEV_PREFIXES`, comma-separated; optional dependency graph in `SB_DOCKER_DEP_GRAPH` as JSON)
 - **Sorted display** — running containers cluster at top, stopped at bottom. Click column headers or press number keys to sort.
-- **Pinning** — pin important containers to the top; persisted to `~/.config/cb-docker-monitor/pins.json`
+- **Pinning** — pin important containers to the top; persisted to `~/.config/sb-docker-monitor/pins.json`
 - **Log viewer** — split-pane streaming log viewer with follow mode and search
 - **Container actions** — restart, start, stop with inline confirmation
 
@@ -88,7 +88,7 @@ src/
 
 ### v2.0
 - Rename columns: STATUS → BUILD, BUILT → SERVING
-- Fix mfd-root and mfd-remotes showing perpetual "no" — health check now probes `/` instead of `/remoteEntry.js`
+- Fix dev servers showing perpetual "no" — health check now probes `/` instead of `/remoteEntry.js`
 - Confirm prompt (y/n) no longer dismisses on random keypresses — only y/Y, n/N, or Esc
 - SERVING column widened to fit header + sort arrow
 
@@ -158,9 +158,9 @@ src/
 - Keys 1-6 sort by column, repeat toggles ascending/descending
 - Pin immediately updates row position and follows cursor
 - Uptime column added (extracted from Docker status string)
-- MFE status detection uses 80-line log tail (handles noisy containers like mfd-heads-and-beds)
+- MFE status detection uses 80-line log tail (handles noisy containers like chatty dev servers)
 - ANSI escape stripping in log parser for accurate status detection
-- Vite dev server patterns recognized (mfd-root: "built in", "Listening at")
+- Vite dev server patterns recognized ("built in", "Listening at")
 
 ### v1.0
 - Initial Go implementation with Bubbletea TUI

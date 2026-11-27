@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-PLIST_NAME="com.cloudbeds.morning-briefing"
+PLIST_NAME="com.sarban.morning-briefing"
 PLIST_PATH="$HOME/Library/LaunchAgents/${PLIST_NAME}.plist"
 
 GREEN=$'\033[32m' YELLOW=$'\033[33m' RESET=$'\033[0m'

@@ -269,7 +269,7 @@ class PureHelperTests(unittest.TestCase):
 
     def test_extract_jira_key(self):
         for text in ("PROJ-17456", "proj-17456", "  proj-17456 ",
-                     "https://cloudbeds.atlassian.net/browse/PROJ-17456",
+                     "https://your-org.atlassian.net/browse/PROJ-17456",
                      "PROJ-17456?focused=x"):
             self.assertEqual(self.j.extract_jira_key(text), "PROJ-17456", text)
         for text in ("", "garbage", "12-34", None):

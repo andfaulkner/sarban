@@ -1187,7 +1187,7 @@ class ClipboardTextTest(unittest.TestCase):
 
     def test_failing_or_missing_command_is_none(self):
         self.assertIsNone(self._run("false"))
-        self.assertIsNone(self._run("/nonexistent-cb-clip"))
+        self.assertIsNone(self._run("/nonexistent-sb-clip"))
         self.assertIsNone(self._run("printf ''"))
 
 

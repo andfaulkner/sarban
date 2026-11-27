@@ -22,8 +22,8 @@ class DispatchTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         os.makedirs(os.path.join(self.root, ".claude"))
         self.set_categories("# categories\n\nPR\nFIX\n")
-        self.argv_file = os.path.join(self.root, "cb-argv.txt")
-        self.cb = self.write_exec("cb", f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.argv_file}"\n'
+        self.argv_file = os.path.join(self.root, "sb-argv.txt")
+        self.sb = self.write_exec("sb", f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.argv_file}"\n'
                                         'echo "Launching: $*"\n')
         self.gh = self.write_exec("gh", f'#!/bin/sh\ncat "{FIXTURE}"\n')
 

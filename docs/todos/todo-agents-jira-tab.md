@@ -1,4 +1,4 @@
-# cb agents: Jira tab
+# sb agents: Jira tab
 
 Plan for a third tab in the `./sb agents` dashboard (`scripts/sb-agents-dash.py`)
 that shows the current user's Jira tickets as a kanban board, lets them be
@@ -32,7 +32,7 @@ Jira key already links jobs to PRs (`JIRA_KEY_RE` in `sb-agents-helper.py`);
 the same key links a ticket card to its PRs (CI / review state from the PRs
 cache) and to the jobs working on it, and `n` launches an "implement this
 ticket" job with the ticket's content as the prompt. Out of scope: creating
-tickets (that is `/cb:spec-assistant`), sprint planning / ranking, worklogs,
+tickets (that is `a spec-assistant skill`), sprint planning / ranking, worklogs,
 attachments, and anything that writes to Jira without the user pressing a key
 in the TUI (the data layer never auto-transitions or auto-assigns).
 
@@ -53,7 +53,7 @@ It is curses-free so it unit-tests in isolation.
 - HTTP Basic (`Authorization: Basic base64(email:token)`), `Accept` /
   `Content-Type: application/json`, `urllib.request` with a 20 s timeout
   (30 s for search pages). No third-party deps - the dash has none.
-- Base URL `https://cloudbeds.atlassian.net`, overridable with
+- Base URL `https://your-org.atlassian.net`, overridable with
   `SB_AGENTS_JIRA_BASE_URL` (tests point it at a local `http.server`).
 - Identity: `GET /rest/api/2/myself` once per cache lifetime →
   `{accountId, displayName, emailAddress}` stored in the cache; used to tell
@@ -64,7 +64,7 @@ It is curses-free so it unit-tests in isolation.
 Jira Cloud serves the same resources at `/rest/api/2/` and `/rest/api/3/`;
 the difference is the body format of rich-text fields: v3 returns and expects
 Atlassian Document Format (a JSON tree - `{"type":"doc","version":1,
-"content":[…]}`, confirmed on PAYM-17456), v2 returns and expects Jira wiki
+"content":[…]}`, confirmed on PROJ-17456), v2 returns and expects Jira wiki
 markup (a string - confirmed with `GET /rest/api/2/search/jql?fields=
 description`, which returned a plain `str`). Everything else (status,
 transitions, editmeta, assignee, user search, labels, options) is identical.
@@ -98,7 +98,7 @@ once ("has media / rich blocks; editing here may flatten them - continue?").
 | One ticket (modal refresh, after a write) | `GET /rest/api/2/issue/{key}?fields=<same list>` | |
 | Edit fields | `PUT /rest/api/2/issue/{key}` body `{"fields": {...}}` or `{"update": {"labels": [{"add": "x"}]}}` | 204 on success; 400 body `{errorMessages: [], errors: {field: msg}}` |
 | What is editable | `GET /rest/api/2/issue/{key}/editmeta` | `fields.<id>.{name, required, schema{type, items, custom}, operations[], allowedValues[]}`; cached per `(project, issuetype)` for 1 h |
-| Transitions | `GET /rest/api/2/issue/{key}/transitions` → `POST` same URL `{"transition": {"id": "…"}}` | PAYM lists two transitions to the same destination (`In Review` id 91 and `In Review (2)` id 201): dedupe by `to.name`, display the destination, never the button label |
+| Transitions | `GET /rest/api/2/issue/{key}/transitions` → `POST` same URL `{"transition": {"id": "…"}}` | PROJ lists two transitions to the same destination (`In Review` id 91 and `In Review (2)` id 201): dedupe by `to.name`, display the destination, never the button label |
 | Assign | `PUT /rest/api/2/issue/{key}/assignee` `{"accountId": "…"}`; `{"accountId": null}` unassigns | 204 |
 | User picker | `GET /rest/api/2/user/assignable/search?issueKey={key}&query={q}&maxResults=20` | returns only users who may be assigned; works with the user token (confirmed 200) |
 | Comments | `GET /rest/api/2/issue/{key}/comment?orderBy=-created&maxResults=25`; `POST …/comment` `{"body": "<wiki>"}` | |
@@ -142,29 +142,29 @@ write like `save_prs_cache`:
 ```json
 {
   "version": 1,
-  "base_url": "https://cloudbeds.atlassian.net",
+  "base_url": "https://your-org.atlassian.net",
   "identity": {"accountId": "712020:…", "displayName": "Andrew Faulkner", "emailAddress": "…"},
   "jql": "<base query actually used>",
   "full_synced_at": "2026-10-08T09:00:00Z",
   "synced_at": "2026-10-08T09:12:00Z",
   "issues": {
-    "PAYM-17456": {
-      "key": "PAYM-17456", "id": "123456", "project": "PAYM",
+    "PROJ-17456": {
+      "key": "PROJ-17456", "id": "123456", "project": "PROJ",
       "summary": "…", "status": "In Progress", "status_category": "indeterminate",
       "type": "Bug", "priority": "Major", "labels": ["x"],
       "assignee": {"accountId": "…", "displayName": "…"}, "reporter": {…},
       "created": "…", "updated": "…", "resolved": null,
-      "parent": {"key": "PAYM-17000", "summary": "…"},
-      "sprint": {"id": 1234, "name": "PAYM 2026-20", "state": "active"},
+      "parent": {"key": "PROJ-17000", "summary": "…"},
+      "sprint": {"id": 1234, "name": "PROJ 2026-20", "state": "active"},
       "flagged": true, "feature_flag": "payments.foo",
-      "description": "h2. Context\n…", "url": "https://cloudbeds.atlassian.net/browse/PAYM-17456",
+      "description": "h2. Context\n…", "url": "https://your-org.atlassian.net/browse/PROJ-17456",
       "fetched_at": "…"
     }
   },
-  "ghosts": {"PAYM-17300": {"reason": "reassigned", "to": "Jane Doe", "at": "…"}},
-  "hidden": {"PAYM-17300": "<updated stamp when hidden>"},
-  "editmeta": {"PAYM/Bug": {"fetched_at": "…", "fields": {…}}},
-  "comments": {"PAYM-17456": {"fetched_at": "…", "items": [...]}},
+  "ghosts": {"PROJ-17300": {"reason": "reassigned", "to": "Jane Doe", "at": "…"}},
+  "hidden": {"PROJ-17300": "<updated stamp when hidden>"},
+  "editmeta": {"PROJ/Bug": {"fetched_at": "…", "fields": {…}}},
+  "comments": {"PROJ-17456": {"fetched_at": "…", "items": [...]}},
   "assignees_recent": [{"accountId": "…", "displayName": "…"}],
   "error": {"kind": "auth|rate|net", "msg": "…", "at": "…", "retry_at": "…"}
 }
@@ -217,11 +217,11 @@ Error handling (`error` block in the cache, mirrored to `self.jira_error`):
 
 ### 2.6 Status → column map
 
-Statuses actually present on the user's board today (72 tickets, PAYM /
-CAB / SEC / BENG): Ready for Development 17, Staged 8, Product Definition 7,
+Statuses actually present on the user's board today (72 tickets, PROJ /
+CAB / SEC / ACME): Ready for Development 17, Staged 8, Product Definition 7,
 In Progress 7, In Review 6, Staging 6, In Refinement 6, Done 4, Closed 3,
-Pending 3, Deployed 2, Done - Deployed 2, Backlog 1. PAYM's workflow also has
-Open, To Do and Deploying. There is **no "Blocked" status** in PAYM; blocked
+Pending 3, Deployed 2, Done - Deployed 2, Backlog 1. PROJ's workflow also has
+Open, To Do and Deploying. There is **no "Blocked" status** in PROJ; blocked
 is the `Flagged = Impediment` field, so the Blocked column is derived from it.
 
 Default map (`JIRA_COLUMNS`, in display order; matching is case-insensitive
@@ -307,10 +307,10 @@ word-wrapped over 2 rows, the second ellipsised if it still overflows; 1 = key
 + summary on one line for dense boards; 3 = adds the links line always):
 
 ```
-🔥● PAYM-17456 ⚠B  3d  MC#2674✓ ⚙2         ← line 1: tier glyph, selection dot, key, badges
+🔥● PROJ-17456 ⚠B  3d  MC#2674✓ ⚙2         ← line 1: tier glyph, selection dot, key, badges
    Fix webhook retries for 3DS declines     ← lines 2-3: summary word-wrapped over 2 rows,
    when the issuer times out…                  the second fitted with "…"
-   MC#2674✓~ PSW#547●  jobs: 2 working     ← line 4 only in 3-line mode or when expanded
+   MC#2674✓~ MF#547●  jobs: 2 working     ← line 4 only in 3-line mode or when expanded
 ```
 
 Line 1, left to right, each dropped from the right when the column is too
@@ -365,7 +365,7 @@ the selected cards in board order if `selected` is non-empty, else the
 cursor card - the exact `_pr_targets` contract. Keys that cannot sensibly
 act on several tickets (expand, edit description, modal, status menu,
 assignee picker) act on the cursor card and say so in the flash when a
-selection exists ("Acting on PAYM-17456 (cursor); 3 selected ignored") -
+selection exists ("Acting on PROJ-17456 (cursor); 3 selected ignored") -
 except status and assignee, which apply the chosen transition / user to
 every selected ticket after a `_confirm` listing them (bulk move to In
 Review, bulk hand-off to a colleague are the two real use cases).
@@ -405,7 +405,7 @@ that meaning.
 | `y` | Copy key(s), one per line | yes | 1 |
 | `Y` | Copy URL(s) | yes | 1 |
 | `c` / `t` or `p` / `+` / `-` | Current 🔥 / pin 📌 / promote / demote, hoisted to the top of their column; `jira-pins.json` | yes | 6 |
-| `/` or `f` | Filter (fuzzy over key, summary, labels, status, assignee, sprint, linked PR / job names; `-word` excludes; tokens `type:bug`, `pri:major`, `label:x`, `sprint:active`, `proj:PAYM`, `pr:any`/`pr:none`, `job:any`/`job:none`, `flag:any`) | n/a | 1 (tokens 6) |
+| `/` or `f` | Filter (fuzzy over key, summary, labels, status, assignee, sprint, linked PR / job names; `-word` excludes; tokens `type:bug`, `pri:major`, `label:x`, `sprint:active`, `proj:PROJ`, `pr:any`/`pr:none`, `job:any`/`job:none`, `flag:any`) | n/a | 1 (tokens 6) |
 | `F` | Filter presets picker: project, sprint, type, mine / watched / ghosts (§5.4) | n/a | 6 |
 | `S` | Settings; new items "Jira columns", "Jira: done window", "Jira: card lines", "Jira: ghost TTL" | n/a | 1 (first item) |
 | `x` | Collapse / expand the cursor column to a count strip (§5.6) | n/a | 6 |
@@ -438,7 +438,7 @@ Footer (fits 180 cells, truncated to `w` like the others):
   kept, `{noformat}` as code, `----` → a dim rule, blank lines collapsed to
   one. Capped at 12 lines + the "…" line. An empty description expands to
   one dim line `(no description)`.
-- `D` opens `_edit_text("Edit description — PAYM-17456", multiline=True,
+- `D` opens `_edit_text("Edit description — PROJ-17456", multiline=True,
   initial=<wiki text>, confirm_cancel=True, allow_images=False,
   complete_slash=False, hint=JIRA_DESC_EDITOR_HINT)` - the prompt editor
   with its word movement, soft wrap, Shift-Enter newlines, Ctrl-Y copy, and
@@ -448,7 +448,7 @@ Footer (fits 180 cells, truncated to `w` like the others):
   Shift-Enter / Ctrl-J for newlines).
 - Save: `PUT /issue/{key}` `{"fields": {"description": text}}`; on 204 the
   card's description is replaced locally, `updated` bumped, the card
-  re-expanded if it was, flash `Saved description for PAYM-17456`; one
+  re-expanded if it was, flash `Saved description for PROJ-17456`; one
   follow-up GET merges Jira's canonical copy. On error the editor reopens
   with the text intact and the error flashed (the pattern `_edit_and_launch`
   uses for a missing image).
@@ -467,19 +467,19 @@ settings and picker screens (the dashboard has no windowed modals; every
 `_jira_modal(key)`). Layout:
 
 ```
- PAYM-17456  Bug · Major · In Progress · PAYM 2026-20 · updated 3d ago         [o=browser]
+ PROJ-17456  Bug · Major · In Progress · PROJ 2026-20 · updated 3d ago         [o=browser]
  ─────────────────────────────────────────────────────────────────────────────
  Summary      Fix webhook retries for 3DS declines                              ← Enter: single-line editor
  Status       In Progress                      ▸ s / Enter: transition menu
  Assignee     Andrew Faulkner                  ▸ a / Enter: picker
  Priority     Major                            ▸ Enter: ◂ Blocker Critical [Major] Standard Minor Trivial ▸
  Labels       payments, 3ds                    ▸ Enter: comma-separated editor (add/remove diff → update ops)
- Parent       PAYM-17000 Webhook hardening     (read-only; Enter opens it in the modal)
+ Parent       PROJ-17000 Webhook hardening     (read-only; Enter opens it in the modal)
  Flagged      [x] Impediment                   ▸ Space toggles (multicheckboxes)
  Quality Ch.  [ ] Unit tests  [x] E2E  [ ] …   ▸ ←/→ moves between boxes, Space toggles (multiselect)
  Red Alert?   ( ) Yes  (•) No                  ▸ ←/→ picks (select)
  Feature Flag payments.foo                     ▸ Enter: single-line editor (textfield)
- Links        MC#2674 ✓ A   PSW#547 ●          ▸ Enter opens; jobs: 2 (J jumps)
+ Links        MC#2674 ✓ A   MF#547 ●          ▸ Enter opens; jobs: 2 (J jumps)
  ─────────────────────────────────────────────────────────────────────────────
  Description  (D=edit · e=expand/collapse)
    h2. Context
@@ -538,7 +538,7 @@ alphabetically. Rows show `→ In Review` and dim `(via "In Review (2)")` when
 the button label differs. `↑` / `↓` / digits / click pick, `Enter` applies,
 `Esc` cancels. Applying = `POST /transitions` `{"transition": {"id"}}`;
 success moves the card to its new column immediately (optimistic), keeps the
-cursor on it (column changes, `jira_row` follows), flashes `PAYM-17456 → In
+cursor on it (column changes, `jira_row` follows), flashes `PROJ-17456 → In
 Review`; the follow-up GET confirms. A transition that returns 400 with
 required-field errors flashes `Needs fields (Resolution): o to finish in the
 browser` - the modal is not reused for transition screens in this plan
@@ -580,7 +580,7 @@ flickers out.
 
 `a` (or click on the assignee badge in the modal; the board card does not
 show the assignee because it is me, except on ghosts and watched tickets):
-`_fuzzy_pick("Assign PAYM-17456", …)`, the existing full-screen picker, with
+`_fuzzy_pick("Assign PROJ-17456", …)`, the existing full-screen picker, with
 entries in this order: `● Me (Andrew Faulkner)`, `○ Unassigned`, up to 10
 `assignees_recent` from the cache (people picked before, newest first, plus
 reporters / assignees seen on the board), then live results from
@@ -588,7 +588,7 @@ reporters / assignees seen on the board), then live results from
 last keystroke (one request in flight at a time; the picker re-renders when
 it lands - `_fuzzy_pick` gains an optional `fetch(query)` callback for
 this). Each row: `displayName  <emailAddress, dim>`; `✓` marks the current
-assignee. `Enter` → `PUT /issue/{key}/assignee` → flash `PAYM-17456 → Jane
+assignee. `Enter` → `PUT /issue/{key}/assignee` → flash `PROJ-17456 → Jane
 Doe`; the ghost rule from §3.7 kicks in when the new assignee is not me.
 `A` is the shortcut for the first entry. With several targets the picker
 runs once and a `_confirm` lists the tickets. The chosen user is pushed to
@@ -665,7 +665,7 @@ the help for each key in the footer keeps passing.
   `read_jira_pins`, `JIRA_LINK_KEYS` sidecar handling shared with
   `agents-cli doctor` / `link` / `jira-for` (phase 5/7),
   `prune_jira_links_cache` on archive / delete.
-- **`cb`**: `jira)` case (`--render --tab jira --jira-from-cache "$@"`), the
+- **`sb`**: `jira)` case (`--render --tab jira --jira-from-cache "$@"`), the
   help row, and `jira` added to the no-setup-check list on line ~763.
 - **`CLAUDE.md`**: the runtime-state paragraph gains the Jira cache, pins
   and columns files; the file-map table gains `scripts/sb-agents-jira.py`.
@@ -717,7 +717,7 @@ pipe) in `JIRA_COLUMNS` order:
 
 ```
 ## In Progress (7)
-  PAYM-17456  Bug  Major     3d  Fix webhook retries for 3DS declines        MC#2674✓  jobs:2
+  PROJ-17456  Bug  Major     3d  Fix webhook retries for 3DS declines        MC#2674✓  jobs:2
   …
 ```
 
@@ -733,7 +733,7 @@ sequence `my-jira-tickets.sh` emits. `--render-json` prints the board as
 |---|---|---|
 | `SB_AGENTS_JIRA_CACHE` | `~/.claude/aiw-agents-jira.json` | cache file |
 | `SB_AGENTS_JIRA_COLUMNS` | `~/.claude/aiw-jira-columns.json` | status → column map |
-| `SB_AGENTS_JIRA_BASE_URL` | `https://cloudbeds.atlassian.net` | tests / other sites |
+| `SB_AGENTS_JIRA_BASE_URL` | `https://your-org.atlassian.net` | tests / other sites |
 | `SB_AGENTS_JIRA_REFRESH_SECS` | `120` | incremental interval on the tab; 0 = off |
 | `SB_AGENTS_JIRA_FULL_SYNC_SECS` | `900` | full sync interval |
 | `SB_AGENTS_JIRA_DONE_DAYS` | `14` | Done window (pref wins when set) |
@@ -775,7 +775,7 @@ in `unit.test.ts` (`execaSync("python3", [SUITE])`, `expect(stderr)
   hidden / empty columns, filter tokens; `card_lines` at widths 24 / 40 / 60
   with badge dropping; `render_wiki_lines`; `plan_sync` / `merge_sync`
   (ghost creation on reassign / resolve / unwatch, TTL expiry, `H` hidden
-  cleared on `updated` change); `dedupe_transitions` on the real PAYM list;
+  cleared on `updated` change); `dedupe_transitions` on the real PROJ list;
   `format_board_plain` with and without OSC 8.
 - `test_dash_jira.py` (phase 1, grows): a `make_dash(tab=TAB_JIRA)` like
   the one in `test_dash_prs.py` with a `FakeJira` client injected
@@ -813,7 +813,7 @@ name / prompt contains the key (`name`), or the branch in its `cwd` does
 (`branch`; `branch_of_cwd` already exists) - `jiraUnlinks` removes an auto
 link; a PR links when its title or `head_ref` contains the key (the existing
 `_jira_pr_index`). Cards show the first PR label with CI glyph and `⚙N`; the
-modal lists all. The Jobs tab gains a `jira:` filter token (`jira:PAYM-17456`,
+modal lists all. The Jobs tab gains a `jira:` filter token (`jira:PROJ-17456`,
 `jira:any`, `jira:none`) and the PRs tab's `/` matches ticket keys through the
 same map. Persistence: sidecar lists; the derived map is recomputed in
 `_recompute_pr_links` (it already walks jobs + PRs) so there is no new cache.
@@ -825,7 +825,7 @@ reduced to one glyph (`✓` green mergeable, `✗` red, `●` yellow pending, `�
 unknown) plus `A`/`C` when reviewed; a merged PR (tombstoned in the Slack
 store, or absent from an open-PR fetch while linked manually) shows `⇡`.
 Cards whose ticket is In Review with no PR get a dim `no PR` hint in the
-badge slot - the mismatch `/cb-squad-reports:reviews` nags about.
+badge slot - the mismatch `a squad-reports skill` nags about.
 
 ### 5.3 Dispatch a job from a ticket (phase 5)
 `n`: `implement_prompt(issue, prs)` builds
@@ -846,7 +846,7 @@ Persistence: sidecar; prompt history records the prompt as usual.
 (keys seen in the cache with counts), Sprint (`active` / `future` / `none` /
 each sprint name seen), Type, and Scope (mine / watched / ghosts / all).
 Choosing one sets the corresponding filter token(s) in `self.search` (so the
-filter line shows `proj:PAYM sprint:active` and `/` can refine it). The last
+filter line shows `proj:PROJ sprint:active` and `/` can refine it). The last
 preset is remembered in `jira_filters` and re-applied on start; `Esc` in the
 picker clears the preset. Data source: the cached issues only.
 
@@ -875,7 +875,7 @@ the cursor column after a confirm. `jira_hide_empty_columns` toggle in `S`.
 `v` opens `_jira_comments(key)`: a scrollable full-screen pane (the
 `_view_thread` loop with a static list) showing the newest 25 comments
 (`author · age`, body through `render_wiki_lines`), newest last, `G` jumps to
-the end; `a` opens the prompt editor (`Add comment — PAYM-17456`, multiline,
+the end; `a` opens the prompt editor (`Add comment — PROJ-17456`, multiline,
 wiki hint) and `POST`s it; the pane refreshes from the response. Comments are
 cached per key with `fetched_at` and re-fetched when older than 5 minutes or
 on `r` inside the pane. The modal's Comments section is the same data,
@@ -891,7 +891,7 @@ into a ghost (`unwatched`) so it fades out rather than vanishing. The
 `F` Scope preset isolates them.
 
 ### 5.9 Sprint join on In Progress / In Review (phase 7)
-Cloudbeds convention: a ticket moving to In Progress or In Review joins its
+common convention: a ticket moving to In Progress or In Review joins its
 project's active sprint. When `S` → "Jira: add to active sprint on In
 Progress / In Review" is on (default **on**, confirm-per-transition the first
 time per session), a transition into those two columns looks up the active
@@ -902,7 +902,7 @@ per project for an hour) - and calls `POST /rest/agile/1.0/sprint/{id}/issue`.
 Failure is a flash, never a rollback of the transition.
 
 ### 5.10 `./sb jira` and OSC 8 (phase 1)
-Described in §4.3. `./sb jira --filter 'proj:PAYM sprint:active'` is the
+Described in §4.3. `./sb jira --filter 'proj:PROJ sprint:active'` is the
 non-interactive view; `./sb jira --json` for scripts; links clickable in
 iTerm2.
 
@@ -910,7 +910,7 @@ iTerm2.
 After each sync, `notifications_for(before, after, watched ∪ pinned ∪
 current)` yields `(key, "In Review → Staged")` for status changes and `(key,
 "assigned to Jane Doe")` for assignee changes on those tickets. Delivered
-through `terminal-notifier -title "PAYM-17456 → Staged" -subtitle "<summary>"
+through `terminal-notifier -title "PROJ-17456 → Staged" -subtitle "<summary>"
 -open "<url>"` when it is installed (the same binary
 `notification-redirect.sh` relies on), else `osascript -e 'display
 notification …'` via the dash's `_osascript`; at most one notification per
@@ -946,7 +946,7 @@ three tabs, and appends a dated status section to this file.
 ### Phase 1 - data layer + read-only kanban tab + `./sb jira`
 
 Files: `scripts/sb-agents-jira.py` (new), `scripts/sb-agents-dash.py`,
-`scripts/sb-agents-helper.py` (`env_value`), `cb`, `CLAUDE.md`,
+`scripts/sb-agents-helper.py` (`env_value`), `sb`, `CLAUDE.md`,
 `tests/sb-agents/fake_jira.py`, `tests/sb-agents/fixtures/jira-issue-v2.json`,
 `tests/sb-agents/test_jira_client.py`, `test_jira_board.py`,
 `test_dash_jira.py`, `tests/sb-agents/unit.test.ts`.
@@ -965,7 +965,7 @@ per-column vertical scroll, `_handle_jira_key` with navigation, Space, `o`,
 `y` / `Y`, `/` (free text + `-word`), `S` → "Jira columns" (hide / show
 only), `HELP_JIRA_SECTIONS`, footer, mouse: header click, card click (opens
 the browser for now), wheel. `main()`: `--tab jira`, `--jira-from-cache`,
-`--hyperlinks`; `cb jira`.
+`--hyperlinks`; `sb jira`.
 
 Acceptance: `./sb agents --tab jira` shows the user's tickets in the right
 columns within 100 ms from cache and refreshes in the background; a missing
@@ -1011,7 +1011,7 @@ TTL" and "Jira: done window"), tests.
 Build: §3.7 and §3.8 in full; the three visibility rules and their
 combination; `jira_ghosts_session`; the settings items.
 
-Acceptance: `s` lists destinations once each (the PAYM duplicate case),
+Acceptance: `s` lists destinations once each (the PROJ duplicate case),
 applies the transition, moves the card and keeps the cursor on it; a failed
 transition rolls the card back; `a` finds a user by typing and the ticket
 turns into a dim `↷ jane` ghost that survives a restart within the TTL and
@@ -1039,7 +1039,7 @@ whose body matches the fake's expectation (`fields` + `update.labels`
 add/remove); read-only fields say so; Esc with pending changes asks; status
 and assignee open the phase-3 menus from inside the modal.
 
-Tests: widget derivation from the captured PAYM editmeta fixture (schema →
+Tests: widget derivation from the captured PROJ editmeta fixture (schema →
 widget per field, `operations == []` → read-only); body builder for each
 widget type; modal key loop: stage, save, discard, paging; click map.
 
@@ -1053,12 +1053,12 @@ through the map, `_recompute_pr_links` extension), `sb-agents-helper.py`
 
 Build: §5.1, §5.2, §5.3; the modal's Links section.
 
-Acceptance: a job named `[PAYM-17456] …` and a PR titled `… PAYM-17456 …`
+Acceptance: a job named `[PROJ-17456] …` and a PR titled `… PROJ-17456 …`
 both show on the card without any manual step; `L` links / unlinks through
 the sidecar; `n` on a ticket opens the editor with the generated prompt and
-the launched job carries `jiraLinks: ["PAYM-17456"]` and category
-`PAYM-17456`; `P` opens the PRs; `J` lands on the Jobs tab with
-`jira:PAYM-17456` in the filter; `jira:none` on the Jobs tab lists jobs with
+the launched job carries `jiraLinks: ["PROJ-17456"]` and category
+`PROJ-17456`; `P` opens the PRs; `J` lands on the Jobs tab with
+`jira:PROJ-17456` in the filter; `jira:none` on the Jobs tab lists jobs with
 no ticket.
 
 Tests: map building from jobs / sidecar / PR cache fixtures with every
@@ -1101,7 +1101,7 @@ as the click target; moving a ticket to In Progress with the setting on
 adds it to the active sprint through the agile endpoint (fake records the
 call) and a failure there leaves the transition in place; `agents-cli
 doctor` reports and `--fix` prunes dead links and stale ghosts; `agents-cli
-link <job> PAYM-1` writes `jiraLinks`.
+link <job> PROJ-1` writes `jiraLinks`.
 
 Tests: notification diffing and throttling; sprint lookup order (own field →
 sibling issue → board API) and failure isolation; doctor checks as in
@@ -1116,12 +1116,12 @@ Decisions taken without being able to ask:
   and the agile board endpoint answer 200 with the user's token. If Atlassian
   announces a v2 sunset, the client boundary is the switch point.
 - **"Blocked" is derived from `Flagged = Impediment`** (plus any status
-  literally named Blocked / On Hold); PAYM has no Blocked status. A flagged
+  literally named Blocked / On Hold); PROJ has no Blocked status. A flagged
   ticket leaves its status column for Blocked and carries its status as a
   badge. Toggle `blocked_by_flag: false` in the columns file to keep flagged
   tickets in their status column with a `⚑`.
 - **"Stage/Staging" is one column** holding both `Staged` and `Staging`
-  (both are live in PAYM today), plus the QA-flavoured statuses.
+  (both are live in PROJ today), plus the QA-flavoured statuses.
 - **Done window = 14 days** by resolution date; `Done - Deployed` and
   `Closed` count as Done.
 - **"Other" is a visible ninth column** rather than an invisible bucket,
@@ -1139,8 +1139,8 @@ Decisions taken without being able to ask:
 - **Keep-visible = (session OR TTL) AND NOT hidden**, TTL 10 minutes,
   persisted in the cache; pinned / current / watched never ghost.
 - **Field ids** (`customfield_10100` Flagged, `customfield_10105` Sprint,
-  `customfield_12021` Feature Flag) are the Cloudbeds site's, confirmed on
-  PAYM-17456; they are overridable in the columns file.
+  `customfield_12021` Feature Flag) are the Jira site's, confirmed on
+  PROJ-17456; they are overridable in the columns file.
 - **Description is fetched with the list** (one search, no per-ticket GET on
   expand); editmeta and comments are lazy.
 - **No Jira write without a keypress**; the only automatic writes are the
@@ -1150,7 +1150,7 @@ Decisions taken without being able to ask:
   cursor and say so.
 - **Transition screens with required fields are not handled in the TUI**;
   the dash flashes the missing field and `o` finishes in the browser.
-- **Sprint-join default on** because it is the written Cloudbeds convention;
+- **Sprint-join default on** because it is the written common convention;
   it asks the first time per session.
 - **No new dependencies**: `urllib`, `json`, `threading`, `curses` only, as
   the dash today.
@@ -1162,7 +1162,7 @@ Open questions for whoever reviews phase 1:
    auto-hidden when empty.)
 2. Is a 2-line card the right default, or should wide terminals (≥ 200
    cells) default to 1 line? (Plan: 2, pref to change.)
-3. Should `n` prefer `/implement-ticket` or `/cb:tandem` when both are
+3. Should `n` prefer `/implement-ticket` or `a tandem skill` when both are
    installed? (Plan: `/implement-ticket`, then a plain prompt; `tandem`
    assigns and transitions on its own, which the dash user may not want.)
 4. Transition screens: worth a generic required-fields prompt in a later
@@ -1185,7 +1185,7 @@ in `tests/sb-agents/unit.test.ts` + `test_dash_prs.py`.
 
 Verified against Jira with read-only GETs using the `.env` credentials (no
 ticket was modified; probe files were deleted): the statuses actually on the
-user's board (72 tickets; no `Blocked` status exists in PAYM, `Flagged =
+user's board (72 tickets; no `Blocked` status exists in PROJ, `Flagged =
 Impediment` is the blocked marker; `Staged` and `Staging` both exist;
 `Done - Deployed` and `Closed` are done-category), the `editmeta` shape and
 field ids (`customfield_10100` multicheckboxes Flagged, `customfield_10105`
@@ -1320,12 +1320,12 @@ What was built:
   `_settings_jira_columns` (S → "Jira columns", pref `jira_hidden_columns`),
   `HELP_JIRA_SECTIONS`, `JIRA_FOOTER`, `--jira-from-cache`, `--hyperlinks`,
   the `--render --tab jira` branch in `main()`.
-- `cb`: `jira)` case, help row, no-setup-check entry. `CLAUDE.md`: file-map
+- `sb`: `jira)` case, help row, no-setup-check entry. `CLAUDE.md`: file-map
   row, command-table row, runtime-state sentence.
 
 Tests: `tests/sb-agents/fake_jira.py` (opener + `serve()` http.server mode,
 `fail_next`, `rate_limit`, `set_headers`, `incremental_keys`),
-`fixtures/jira-issue-v2.json` (one live GET of PAYM-17456, scrubbed; Flagged /
+`fixtures/jira-issue-v2.json` (one live GET of PROJ-17456, scrubbed; Flagged /
 Sprint / Feature Flag were null on the real ticket and were added by hand),
 `test_jira_client.py` 31, `test_jira_board.py` 65, `test_dash_jira.py` 44, all
 wired into `unit.test.ts` with `SB_AGENTS_JIRA_CACHE` / `_COLUMNS` /
@@ -1359,7 +1359,7 @@ Assumptions / deviations from the plan:
   the three-tab cycle (the only change in that file).
 - `JIRA_FOOTER` is ~110 cells and is clipped to the width like the other
   footers (at 80 columns `r=sync` is off-screen).
-- The `cb` help string and the CLAUDE.md row avoid a bare `|` inside the table.
+- The `sb` help string and the CLAUDE.md row avoid a bare `|` inside the table.
 
 For phase 2 (expand / edit description, comments):
 
@@ -1511,12 +1511,12 @@ so the work is 14 small commits rather than one `feat(agents):` commit:
 `8ceb3dd`, `5edc424`, `19efd8f`, `100ff80`, `8ad8c9c`, `08bd264`, `09b2b69`,
 `30ae79c` (every line under 100 chars, no AI trailers, history not rewritten),
 plus the closing docs commit. Nothing pushed; no PR. The only real-site call
-was one `GET /rest/api/2/issue/PAYM-17456/transitions` to capture the fixture;
+was one `GET /rest/api/2/issue/PROJ-17456/transitions` to capture the fixture;
 every POST / PUT in the tests hit `tests/sb-agents/fake_jira.py`.
 
 What was built:
 
-- `tests/sb-agents/fixtures/jira-transitions-paym.json`: the live PAYM-17456
+- `tests/sb-agents/fixtures/jira-transitions-proj.json`: the live PROJ-17456
   transition list (`self` / `iconUrl` URLs stripped, otherwise verbatim): nine
   transitions; `In Review` twice (`201 "In Review (2)"` listed *before*
   `91 "In Review"`), and `In Progress` reachable only through
@@ -1557,7 +1557,7 @@ What was built:
   `hidden` after the GET. Keys: `s` `_action_jira_status` → one transitions
   GET per target (`_jira_write_targets` refuses ghosts / no client / auth
   error up front), `_jira_status_menu(keys, per_key, dests)` full-screen list
-  (`Move PAYM-2 (In Progress) →` / `Move 3 tickets →`; rows ` 1  → In Review`
+  (`Move PROJ-2 (In Progress) →` / `Move 3 tickets →`; rows ` 1  → In Review`
   with dim ` (via "In Review (2)")` when the label differs; ↑/↓/j/k move,
   `1`-`9` move the cursor, Enter applies, click applies, Esc/q cancel), one
   `_confirm` for several targets, then `_jira_apply_transition` per key:
@@ -1577,7 +1577,7 @@ What was built:
   and added to the session set unless the key is watched / pinned / current,
   assigning to me clears the ghost; `PUT`; success pushes the person to
   `assignees_recent` (not me / unassigned) and merges the GET; failure
-  restores issue, ghost entry and session membership; flashes `PAYM-2 → Jane
+  restores issue, ghost entry and session membership; flashes `PROJ-2 → Jane
   Doe` / `→ Unassigned` / `→ me`; multi: picker once, `_confirm` lists the
   keys, `Assigned N → Jane Doe; failed …`. `H` `_action_jira_hide`: acts on
   ghosts and Done-column cards only (`H hides ghosts and Done tickets only`
@@ -1674,12 +1674,12 @@ so the work is 11 small commits rather than one `feat(agents):` commit:
 `fb71f08`, `988c6a1`, `bd487bc`, `5d6d5bf`, `9b569e4` (every line under 100
 chars, no AI trailers, history not rewritten), plus the closing docs commit.
 Nothing pushed; no PR. The only real-site call was one
-`GET /rest/api/2/issue/PAYM-17456/editmeta` to capture the fixture; every PUT
+`GET /rest/api/2/issue/PROJ-17456/editmeta` to capture the fixture; every PUT
 in the tests hit `tests/sb-agents/fake_jira.py`.
 
 What was built:
 
-- `tests/sb-agents/fixtures/jira-editmeta-paym.json`: the live PAYM-17456
+- `tests/sb-agents/fixtures/jira-editmeta-proj.json`: the live PROJ-17456
   editmeta, scrubbed (`self` / `iconUrl` / `autoCompleteUrl` / `avatarUrls`
   dropped) and trimmed to 20 of the 55 fields with long `allowedValues` lists
   cut (Quality Check 28 → 6, Responsibility 41 → 8, Components 24 → 2):
@@ -1741,7 +1741,7 @@ What was built:
   `_jira_modal_rows` (header `KEY  Type · Priority · Status · Sprint · updated
   Nd ago`, right-aligned `N unsaved` + `[o=browser]`; one row per editable
   field plus read-only rows only when fixed (Parent) or carrying a value (so
-  Sprint shows `(edit in browser)` while the 30-odd valueless read-only PAYM
+  Sprint shows `(edit in browser)` while the 30-odd valueless read-only PROJ
   fields stay out); `*` before a pending label; radios `(•) Yes  ( ) No` and
   boxes `[x] Impediment` wrapped across continuation rows with a `box` hit per
   token; pickers show the value + dim `▸ Enter: choose`; `[ Save ]` row; dim
@@ -1804,7 +1804,7 @@ What was built:
 Assumptions / deviations:
 
 - Read-only editmeta fields are listed in the modal only when the issue
-  carries a value for them (plus Parent always); PAYM's editmeta has ~55
+  carries a value for them (plus Parent always); PROJ's editmeta has ~55
   fields and listing every valueless one would bury the editable rows. Their
   values arrive through the same single issue GET (`extra_fields_for`).
 - Comments in the modal come from the cache only (no fetch on open); the
@@ -1899,7 +1899,7 @@ What was built:
   Jobs tab, `search = "jira:KEY"`); `_edit_and_launch(link_jira_key=)` →
   `_launch_job(link_jira_key=)` appends the key to the new job's `jiraLinks`;
   Jobs tab: `FILTER_TOKEN_PREFIXES` gains `jira`, `job_matches_jira_token`
-  (`none` / `any` / exact key / bare project `PAYM` / substring),
+  (`none` / `any` / exact key / bare project `PROJ` / substring),
   `enrich_job(..., jira_keys=)` adds `jira_keys` (also in the fuzzy haystack),
   `prepare_rows(..., jira_keys=)`; PRs tab: `build_pr_rows(..., jira_keys=)`
   and `_pr_matches` match `jira_text`; modal: `Links` row (field `"links"`,
@@ -1913,10 +1913,10 @@ What was built:
 - Tests: new `tests/sb-agents/test_dash_jira_links.py` **69** (map sources +
   unlinks, glyph matrix, prompt with / without the skill, board / card badges /
   drop order / `no PR` rule / 3-line / plain render, dash acceptance - a job
-  named `[PAYM-2] …` and a PR titled `… PAYM-2 …` both on the card with no
+  named `[PROJ-2] …` and a PR titled `… PROJ-2 …` both on the card with no
   sidecar, `n` single / bulk / declined / failure / ghost / Ctrl-N, real
-  `_launch_job` argv + on-disk sidecar `{"category": "PAYM-2", "jiraLinks":
-  ["PAYM-2"]}`, `_edit_and_launch` pass-through, `L` link / unlink /
+  `_launch_job` argv + on-disk sidecar `{"category": "PROJ-2", "jiraLinks":
+  ["PROJ-2"]}`, `_edit_and_launch` pass-through, `L` link / unlink /
   unlink-auto / bulk / cancel, `P`, `J` + cursor restore, Jobs-tab token,
   PRs-tab `/` by head_ref key, modal links row + keys + click, mouse hits,
   `toggle_jira_link` / `prune_jira_links` / `_archive_devin_row`, help),
@@ -2005,7 +2005,7 @@ What was built:
   tokens can read it; each column dict carries `"collapsed"`; a collapsed
   column survives `hide_empty` when empty. Token grammar: `parse_filter` →
   `(negate, prefix | None, value)` with a leading `-` negating a word OR a
-  token and double-quoted values (`sprint:"PAYM 2026-20"`); `filter_matches
+  token and double-quoted values (`sprint:"PROJ 2026-20"`); `filter_matches
   (card, query, identity, watched)` with `type:` / `pri:` (equal or prefix,
   so `type:sub`), `label:`, `proj:`, `sprint:active|future|none|<name
   substring>`, `pr:any|none`, `job:any|none`, `flag:any|none|<substring>`,
@@ -2109,7 +2109,7 @@ Assumptions / deviations:
   value and matches everything.
 - `created` / `updated` sort newest first; `rank` is the cache's insertion
   order (full sync = Jira Rank; an incremental sync appends new keys).
-- Sprint names containing spaces are quoted in the token (`sprint:"PAYM
+- Sprint names containing spaces are quoted in the token (`sprint:"PROJ
   2026-20"`); the tokenizer keeps quotes in `preset_tokens` / `strip_prefix`
   output and an unbalanced quote runs to the end.
 - A `prune_jira_pins` pass refreshes `seen` for every pinned key that is in
@@ -2169,7 +2169,7 @@ What was built:
   gains `"sprints": {}`; pref readers `jira_notify_enabled(prefs)` (env
   `SB_AGENTS_JIRA_NOTIFY=0` wins, else pref `jira_notify_watched`, default on)
   and `jira_sprint_join(prefs)` (pref `jira_sprint_join`, default on);
-  `extract_jira_key(text)` (key, lowercase key or Jira URL → `PAYM-17456`);
+  `extract_jira_key(text)` (key, lowercase key or Jira URL → `PROJ-17456`);
   `JiraClient.active_sprint(project)` (`GET /rest/agile/1.0/board?projectKeyOrId`
   → first board → `GET /board/{id}/sprint?state=active` → first `{id, name}`;
   `(200, None)` when there is no board / sprint) and `add_to_sprint(id, keys)`
@@ -2206,8 +2206,8 @@ What was built:
   into the cache, watched, selected, and an incremental sync starts). Sprint
   join: `_jira_apply_transition` calls `_jira_sprint_join_after(key, status)`
   after the 2xx and before the follow-up GET; it returns a note that
-  `_action_jira_status` appends to the flash (`PAYM-2 → In Review · added to
-  PAYM 2026-20`, or `… · sprint: <msg>`); the setting must be on and the
+  `_action_jira_status` appends to the flash (`PROJ-2 → In Review · added to
+  PROJ 2026-20`, or `… · sprint: <msg>`); the setting must be on and the
   destination must map to the `progress` / `review` column; the first time per
   session a `_confirm` asks, the answer is remembered for the session (declined
   → `sprint join off for this session`, no further asks); lookup order own
@@ -2247,7 +2247,7 @@ What was built:
   the `link` / `unlink` / `jira-for` subcommands, the doctor pruning and
   `SB_AGENTS_JIRA_NOTIFY=0`.
 - Tests: `fake_jira.py` gained `FakeJira(boards=, sprints=)` (default board 7
-  for PAYM with one active sprint 1234 "PAYM 2026-20"), `sprint_adds`, and the
+  for PROJ with one active sprint 1234 "PROJ 2026-20"), `sprint_adds`, and the
   agile routes (`GET board?projectKeyOrId`, `GET board/{id}/sprint?state=`,
   `POST sprint/{id}/issue` validating the exact body, 404 for an unknown sprint
   / issue, writing the issue's sprint field). New
@@ -2338,7 +2338,7 @@ plan) followed by the **105 Jira-tab commits** below (`f1426ad` plan …
 is recorded by its end SHAs so the PR reviewer knows to diff against
 `feat/add-devin` (or land that branch first).
 
-`3bee56f` fix(agents): list the jira command in cb help next to prs
+`3bee56f` fix(agents): list the jira command in sb help next to prs
 `03e72a6` docs(agents): log phase 7 jira tab work (watch, notifications, sprint join, hygiene)
 `e70a292` test: default jira_sprint_join in dash jira change fixture
 `65287d7` test: widen jira draw width in watch tests, register CLI doctor Jira suite
@@ -2393,7 +2393,7 @@ is recorded by its end SHAs so the PR reviewer knows to diff against
 `a69b44c` fix: correct editmeta field lookup fallback in fake Jira server
 `9166361` test: support Jira editmeta-driven field updates in fake server
 `d0ffb8f` feat: add Jira editmeta support for issue edit modal fields
-`706c2e3` test: add Jira editmeta fixture for PAYM project
+`706c2e3` test: add Jira editmeta fixture for PROJ project
 `84d29d7` docs: log phase 3 jira tab work (status/assignee/hide) in todo
 `30ae79c` test: wire up Jira transitions/assignee change unit tests in vitest suite
 `09b2b69` test: fix Jira status/assignee test assertions to match actual UI output
@@ -2420,7 +2420,7 @@ is recorded by its end SHAs so the PR reviewer knows to diff against
 `5a7e7b6` fix: correct wiki code-block logic and extend fake Jira for comment/description tests
 `19c3291` feat: add Jira comments, description edits, and wiki-markup rendering to Jira tab
 `d10a3e3` feat(agents): record phase 1 of the Jira tab and fix the ./sb jira CLAUDE.md row
-`756bae4` docs: fix markdown table pipe conflict in cb jira help text
+`756bae4` docs: fix markdown table pipe conflict in sb jira help text
 `936fe90` test: fix tab switch test to account for new Jira tab
 `d0ca585` test: fix sb-agents Jira dash test fixtures and register test file
 `a735fc1` fix: guard Jira sync keys behind credential check in dashboard
@@ -2435,14 +2435,14 @@ is recorded by its end SHAs so the PR reviewer knows to diff against
 `683416f` test: add Jira client unit tests for sb-agents dashboard
 `513c45a` test: add FakeJira helper for sb-agents Jira tests
 `baaceaf` refactor: simplify ghost-tracking condition in Jira full-sync merge
-`359c893` feat: add Jira data layer for cb agents dashboard Jira tab
+`359c893` feat: add Jira data layer for sb agents dashboard Jira tab
 `24d26eb` refactor: dedupe env-file helpers into sb-agents-helper, import from dash
 `42e8d72` test: add v2 Jira issue fixture with parent epic and sprint fields
 `1691403` docs: clarify when chain state file for agents Jira tab appears
 `4e292a8` docs: log step 3 status for agents Jira tab implementation chain
 `66f51b2` docs: log step 2 status for agents Jira tab implementation chain
 `f905d23` docs: clarify render_wiki_lines deferral note in jira tab todo
-`f1426ad` docs: plan Jira tab for cb agents dashboard
+`f1426ad` docs: plan Jira tab for sb agents dashboard
 
 ### Verification results
 
@@ -2455,23 +2455,23 @@ is recorded by its end SHAs so the PR reviewer knows to diff against
 | `python3 scripts/sb-agents-dash.py --render --tab jira --render-json --jira-from-cache` | 0 | valid JSON (`{}`) on stdout plus the same stderr hint |
 | `./sb jira --hyperlinks never` | 0 | same hint on stderr, empty stdout |
 | `./sb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md --dry-run` | 0 | 8 steps listed, all `backend: devin`, all `dry-run`, no warnings |
-| Live smoke `--render --tab jira --hyperlinks never` (no `--jira-from-cache`; GETs only) | 0 | full sync against cloudbeds.atlassian.net with the `.env` credentials; wrote `~/.claude/aiw-agents-jira.json` (187 KB, 70 issues, `synced_at` 2026-10-09T03:13:06Z); printed Ready (17), In Progress (7), In Review (6), Stage (14), Deployed (2), Done (7), Other (17) - Blocked / Deploying auto-hidden as empty; empty stderr |
+| Live smoke `--render --tab jira --hyperlinks never` (no `--jira-from-cache`; GETs only) | 0 | full sync against your-org.atlassian.net with the `.env` credentials; wrote `~/.claude/aiw-agents-jira.json` (187 KB, 70 issues, `synced_at` 2026-10-09T03:13:06Z); printed Ready (17), In Progress (7), In Review (6), Stage (14), Deployed (2), Done (7), Other (17) - Blocked / Deploying auto-hidden as empty; empty stderr |
 | Live smoke `--render --tab jira --render-json` | 0 | valid JSON with keys `ready, progress, review, stage, deployed, done, other`; empty stderr |
-| `git status --porcelain` | - | empty before and after; no probe scripts, no fixtures outside `tests/sb-agents/fixtures/` (`jira-editmeta-paym.json`, `jira-issue-v2.json`, `jira-transitions-paym.json`), no temp caches in the tree |
+| `git status --porcelain` | - | empty before and after; no probe scripts, no fixtures outside `tests/sb-agents/fixtures/` (`jira-editmeta-proj.json`, `jira-issue-v2.json`, `jira-transitions-proj.json`), no temp caches in the tree |
 
-Fix committed this step: `3bee56f` `fix(agents): list the jira command in cb
-help next to prs` (one `_row jira` line in `cb`'s `show_help`). Nothing else
+Fix committed this step: `3bee56f` `fix(agents): list the jira command in sb
+help next to prs` (one `_row jira` line in `sb`'s `show_help`). Nothing else
 was broken.
 
 ### Per-phase cross-check against §6
 
 | Phase | Files listed in §6 → touched on the branch | Acceptance bullets → covering tests | Not covered |
 |---|---|---|---|
-| 1 data layer + board + `./sb jira` | all: `sb-agents-jira.py` (new), `sb-agents-dash.py`, `sb-agents-helper.py` (`env_value`), `cb`, `CLAUDE.md`, `fake_jira.py`, `fixtures/jira-issue-v2.json`, `test_jira_client.py`, `test_jira_board.py`, `test_dash_jira.py`, `unit.test.ts` | columns from cache + background refresh (`test_columns_in_default_order_and_flagged_is_blocked`, `test_empty_cache_with_client_plans_full_sync_on_tab_entry`, `test_r_runs_incremental_and_keeps_cursor`); missing token → hint, no call (`test_no_client_makes_no_call_and_shows_hint`); `./sb jira` sections + OSC 8 (`test_text_render_and_hyperlinks`, `test_osc8_wraps_key_and_pads_visible_width`); hidden columns persist (`test_settings_toggle_persists_and_hides_column`); 401 / 429 / offline (`test_auth_error_blocks_until_forced_retry`, `test_rate_limit_shows_countdown_and_blocks_auto_refresh`, `test_backoff_doubles_and_caps`); Jobs / PRs tabs unchanged (`test_dash_prs.py` 127, `test_dash_nav.py` 36 green; one `test_dash_prs` case updated for the 3-tab cycle); counts client 38 ≥ 12, board 155 ≥ 25, dash 76 ≥ 20 | "within 100 ms from cache" (no timing test; manual) |
+| 1 data layer + board + `./sb jira` | all: `sb-agents-jira.py` (new), `sb-agents-dash.py`, `sb-agents-helper.py` (`env_value`), `sb`, `CLAUDE.md`, `fake_jira.py`, `fixtures/jira-issue-v2.json`, `test_jira_client.py`, `test_jira_board.py`, `test_dash_jira.py`, `unit.test.ts` | columns from cache + background refresh (`test_columns_in_default_order_and_flagged_is_blocked`, `test_empty_cache_with_client_plans_full_sync_on_tab_entry`, `test_r_runs_incremental_and_keeps_cursor`); missing token → hint, no call (`test_no_client_makes_no_call_and_shows_hint`); `./sb jira` sections + OSC 8 (`test_text_render_and_hyperlinks`, `test_osc8_wraps_key_and_pads_visible_width`); hidden columns persist (`test_settings_toggle_persists_and_hides_column`); 401 / 429 / offline (`test_auth_error_blocks_until_forced_retry`, `test_rate_limit_shows_countdown_and_blocks_auto_refresh`, `test_backoff_doubles_and_caps`); Jobs / PRs tabs unchanged (`test_dash_prs.py` 127, `test_dash_nav.py` 36 green; one `test_dash_prs` case updated for the 3-tab cycle); counts client 38 ≥ 12, board 155 ≥ 25, dash 76 ≥ 20 | "within 100 ms from cache" (no timing test; manual) |
 | 2 description + comments | `sb-agents-jira.py`, `sb-agents-dash.py`, `test_jira_board.py`, split `test_dash_jira_edit.py` | `e` draws the description (`test_e_toggles_and_draws_rendered_description`, `test_vscroll_keeps_cursor_card_visible_below_tall_card`); `D` exact body + 400 reopen (`test_save_puts_exact_body_then_refetches`, `test_error_reopens_editor_and_keeps_local_copy`); `v` newest last + `a` posts (`test_loads_newest_25_newest_last_and_draws_them`, `test_post_appends_without_refetch`); unchanged → no request (`test_unchanged_text_sends_nothing`); conflict reload (`test_stale_copy_is_refetched_and_reloaded`); render cases (19 `render_wiki_lines` tests) | - |
-| 3 transitions, assignee, keep-visible | `sb-agents-jira.py`, `sb-agents-dash.py`, `fixtures/jira-transitions-paym.json`, `test_jira_change.py`, `test_dash_jira_change.py` | dedupe on the PAYM list (`test_in_review_keeps_the_exact_name_transition`, `test_in_progress_shows_via_label`); apply + cursor follows (`test_menu_rows_and_apply`); rollback (`test_needs_fields_rolls_back`, `test_transport_error_rolls_back`); `a` live search → ghost → TTL / restart / `H` (`test_live_search_debounced_single_request`, `test_ghost_matrix`, `test_hide_ghost`, `test_hidden_returns_when_ticket_changes`); bulk `s` / `a` confirm once, 3 requests (`test_multi_moves_all_after_one_confirm`, `test_bulk_picker`, `test_to_me_bulk_confirms_once`); `A` (`test_to_me_single`); settings (`test_ghost_ttl`, `test_done_window_starts_full_sync_once`) | - |
-| 4 ticket detail modal | `sb-agents-jira.py`, `sb-agents-dash.py`, `fixtures/jira-editmeta-paym.json`, `test_dash_jira_modal.py` (+ `test_jira_board.py`, `test_jira_client.py`) | Enter opens (`test_enter_opens_modal_and_o_opens_browser`); seven editable fields, one PUT with `fields` + `update.labels` (`test_stage_everything_then_one_put`, `test_labels_add_and_remove`); read-only say so (`test_readonly_rows_flash`); Esc asks (`test_escape_with_pending_asks_and_can_stay`); status / assignee from inside (`test_status_menu_inside_modal`, `test_assign_to_me_key`); widget table (`test_widget_for_every_fixture_field`), body builder (`test_each_widget`, `test_no_field_in_both_sections`), paging (`test_brackets_move_between_cards`), click map (`test_click_map`) | - |
-| 5 jobs / PRs bridge, dispatch | `sb-agents-jira.py`, `sb-agents-dash.py`, `sb-agents-helper.py`, `test_dash_jira_links.py` | job `[PAYM-2]` + PR title on the card with no manual step (`test_board_shows_badges_without_sidecar`); `L` (`test_link_then_unlink_manual`, `test_unlinking_auto_linked_job_remembers_it`); `n` → editor, `jiraLinks` + category on disk (`test_n_single_opens_prefilled_editor`, `test_launch_job_records_manual_jira_link`); `P` (`test_opens_linked_prs`); `J` (`test_jump_filters_jobs_and_returns`); `jira:none` (`test_tokens`); PRs-tab key filter (`test_build_pr_rows_matches_head_ref_key`); prompt with / without skill (`test_prompt_exact`, `test_prompt_with_skill_and_empty_bits`) | `cmd_archive`'s prune call has no direct CLI test (`prune_jira_links` itself is covered) |
+| 3 transitions, assignee, keep-visible | `sb-agents-jira.py`, `sb-agents-dash.py`, `fixtures/jira-transitions-proj.json`, `test_jira_change.py`, `test_dash_jira_change.py` | dedupe on the PROJ list (`test_in_review_keeps_the_exact_name_transition`, `test_in_progress_shows_via_label`); apply + cursor follows (`test_menu_rows_and_apply`); rollback (`test_needs_fields_rolls_back`, `test_transport_error_rolls_back`); `a` live search → ghost → TTL / restart / `H` (`test_live_search_debounced_single_request`, `test_ghost_matrix`, `test_hide_ghost`, `test_hidden_returns_when_ticket_changes`); bulk `s` / `a` confirm once, 3 requests (`test_multi_moves_all_after_one_confirm`, `test_bulk_picker`, `test_to_me_bulk_confirms_once`); `A` (`test_to_me_single`); settings (`test_ghost_ttl`, `test_done_window_starts_full_sync_once`) | - |
+| 4 ticket detail modal | `sb-agents-jira.py`, `sb-agents-dash.py`, `fixtures/jira-editmeta-proj.json`, `test_dash_jira_modal.py` (+ `test_jira_board.py`, `test_jira_client.py`) | Enter opens (`test_enter_opens_modal_and_o_opens_browser`); seven editable fields, one PUT with `fields` + `update.labels` (`test_stage_everything_then_one_put`, `test_labels_add_and_remove`); read-only say so (`test_readonly_rows_flash`); Esc asks (`test_escape_with_pending_asks_and_can_stay`); status / assignee from inside (`test_status_menu_inside_modal`, `test_assign_to_me_key`); widget table (`test_widget_for_every_fixture_field`), body builder (`test_each_widget`, `test_no_field_in_both_sections`), paging (`test_brackets_move_between_cards`), click map (`test_click_map`) | - |
+| 5 jobs / PRs bridge, dispatch | `sb-agents-jira.py`, `sb-agents-dash.py`, `sb-agents-helper.py`, `test_dash_jira_links.py` | job `[PROJ-2]` + PR title on the card with no manual step (`test_board_shows_badges_without_sidecar`); `L` (`test_link_then_unlink_manual`, `test_unlinking_auto_linked_job_remembers_it`); `n` → editor, `jiraLinks` + category on disk (`test_n_single_opens_prefilled_editor`, `test_launch_job_records_manual_jira_link`); `P` (`test_opens_linked_prs`); `J` (`test_jump_filters_jobs_and_returns`); `jira:none` (`test_tokens`); PRs-tab key filter (`test_build_pr_rows_matches_head_ref_key`); prompt with / without skill (`test_prompt_exact`, `test_prompt_with_skill_and_empty_bits`) | `cmd_archive`'s prune call has no direct CLI test (`prune_jira_links` itself is covered) |
 | 6 prioritise, colour, presets, ergonomics | `sb-agents-jira.py`, `sb-agents-dash.py`, `test_jira_board.py`, `test_dash_jira_board.py` | pins hoist + persist (`test_c_t_p_plus_minus_hoist_and_persist`, `test_persistence_across_dashboards`); `F` sets + remembers (`test_pick_accumulates_and_replaces`, `test_preset_reapplied_on_start`); colouring in TUI + ANSI (`test_blocker_major_and_cursor`, `test_stale_and_old_ages`, `test_color_always`, `test_ansi_tones`); `x` re-flows incl. hscroll at 80 (`test_collapse_expand_and_layout`, `test_cursor_always_inside_slots_and_markers`); `S` edits statuses, file round-trips (`test_edit_statuses_round_trip_and_regroup`); every token (`test_type_and_prefix_form` … `test_is_tokens`); settings sub-screens (`test_stale_days_setting`, `test_card_lines_cycle_and_height`, `test_hide_empty_toggle`) | - |
 | 7 watching, notifications, sprint, hygiene | `sb-agents-jira.py`, `sb-agents-dash.py`, `sb-agents-helper.py`, `scripts/sb-agents`, `test_cli_doctor_jira.py`, `test_dash_jira.py`, `CLAUDE.md` | `👁` + assignee, unwatch → ghost (`test_w_watches_then_unwatches_with_ghost`); exactly one notification with the URL (`test_status_change_notifies_once`, `test_throttle_per_ticket`); sprint join via agile + failure isolation (`test_sibling_sprint_posts_without_board_lookup`, `test_board_lookup_cached_for_next_ticket`, `test_failure_only_flashes_and_keeps_status`); lookup order (`test_own_active_sprint_skips_agile`); doctor report + `--fix` (`test_dead_links_reported_and_fixed`, `test_stale_ghosts_and_hidden_pruned`, `test_watched_missing_ticket_unwatched`); `link` writes `jiraLinks` (`test_link_is_idempotent_and_clears_unlink`) | - |
 
@@ -2492,7 +2492,7 @@ the plan's scope (noted, not changed).
   `tests/sb-agents/fake_jira.py`.
 - **Cosmetic in `./sb jira` text output**: the issue-type column is sized for
   short names, so `Improvement` runs into the priority column (seen in the
-  live render: `PAYM-15098    Improvement Minor     149d …`). Not an acceptance
+  live render: `PROJ-15098    Improvement Minor     149d …`). Not an acceptance
   bullet; a one-constant widening in `format_board_plain`.
 - **Phase 1 "within 100 ms from cache"** has no automated check.
 - **Branch lineage**: the branch sits on `feat/add-devin` (250 commits not on
@@ -2502,7 +2502,7 @@ the plan's scope (noted, not changed).
 - **§7 open questions still open** (none were decided during the chain):
   1 `Other` visible by default (built: visible, auto-hidden when empty);
   2 two-line card default (built: 2, pref `jira_card_lines`); 3 `n` prefers
-  `/implement-ticket` over `/cb:tandem` (built that way); 4 no in-TUI
+  `/implement-ticket` over `a tandem skill` (built that way); 4 no in-TUI
   transition screen for required fields (flash + `o`); 5 off-tab incremental
   cadence 600 s (built); 6 description cap for 500-ticket boards (not built;
   70 tickets ≈ 187 KB cache today).
