@@ -104,6 +104,33 @@ class ViewFocusTests(unittest.TestCase):
             self.assertTrue(d._handle_key(key))
             self.assertIsNone(d._view_focus, key)
 
+    def test_shift_left_right_jump_to_ends_in_view_block(self):
+        d = _make_dash()
+        d._view_focus = 0
+        d._handle_key(curses.KEY_SRIGHT)
+        self.assertEqual(d._view_focus, 1)
+        d._handle_key(curses.KEY_SLEFT)
+        self.assertEqual(d._view_focus, 0)
+
+    def test_shift_left_right_jump_to_ends_in_tab_strip_and_topbar(self):
+        d = _make_dash()
+        d._tab_focus = 1
+        d._handle_key(curses.KEY_SRIGHT)
+        self.assertEqual(d._tab_focus, len(dash.TABS) - 1)
+        d._handle_key(curses.KEY_SLEFT)
+        self.assertEqual(d._tab_focus, 0)
+        d._tab_focus = None
+        d._topbar_items = ((1, 8, "a"), (9, 16, "b"), (17, 24, "c"))
+        d._topbar_focus = 1
+        d._handle_key(curses.KEY_SRIGHT)
+        self.assertEqual(d._topbar_focus, 2)
+        d._handle_key(curses.KEY_SLEFT)
+        self.assertEqual(d._topbar_focus, 0)
+
+    def test_raw_shift_arrow_escape_decodes(self):
+        self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2D"), curses.KEY_SLEFT)
+        self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2C"), curses.KEY_SRIGHT)
+
     def test_tab_key_clears_focus_and_switches(self):
         d = _make_dash()
         d._view_focus = 1

@@ -13271,6 +13271,9 @@ class Dashboard:
         KEY_MOVE_*. Shift-arrows become KEY_SR / KEY_SF. Returns None for
         anything else.
         """
+        m = re.match(r"\[1;2([CD])$", seq)
+        if m:  # Shift-←/→ (plain Shift only)
+            return curses.KEY_SLEFT if m.group(1) == "D" else curses.KEY_SRIGHT
         m = re.match(r"\[1;(\d+)([AB])$", seq)
         if not m:
             return None
@@ -13511,6 +13514,12 @@ class Dashboard:
             elif ch == curses.KEY_LEFT:
                 self._tab_focus = max(self._tab_focus - 1, 0)
                 return True
+            elif ch == curses.KEY_SLEFT:
+                self._tab_focus = 0
+                return True
+            elif ch == curses.KEY_SRIGHT:
+                self._tab_focus = len(TABS) - 1
+                return True
             elif ch in (10, curses.KEY_ENTER, ord(" ")):
                 name = TABS[self._tab_focus]
                 if name != self.tab:
@@ -13564,6 +13573,12 @@ class Dashboard:
             elif ch == curses.KEY_LEFT:
                 self._topbar_focus = max(self._topbar_focus - 1, 0)
                 return True
+            elif ch == curses.KEY_SLEFT:
+                self._topbar_focus = 0
+                return True
+            elif ch == curses.KEY_SRIGHT:
+                self._topbar_focus = len(self._topbar_items) - 1
+                return True
             elif ch in (10, curses.KEY_ENTER):
                 _, _, action = self._topbar_items[self._topbar_focus]
                 self._topbar_focus = None
@@ -13591,6 +13606,12 @@ class Dashboard:
                 return True
             elif ch == curses.KEY_LEFT:
                 self._view_focus = max(self._view_focus - 1, 0)
+                return True
+            elif ch == curses.KEY_SLEFT:
+                self._view_focus = 0
+                return True
+            elif ch == curses.KEY_SRIGHT:
+                self._view_focus = len(self._view_items) - 1
                 return True
             elif ch in (10, curses.KEY_ENTER):
                 focus = self._view_focus
