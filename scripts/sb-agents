@@ -124,8 +124,8 @@ if [[ "$1" == "dash" ]]; then
   # jobs can open beside the dashboard. The backend execs tmux, or exits 3 when
   # it should not host (no tmux, too old, plain mode…) and we carry on here.
   # tmux exits 0 when the session ends; any other code means the host failed,
-  # so fall back to the dashboard without the panel. Off (SB_AGENTS_PANEL=0,
-  # or unset while PANEL_DEFAULT_ON is False) costs one grep and nothing else.
+  # so fall back to the dashboard without the panel. Off (SB_AGENTS_PANEL=0)
+  # costs nothing; unset costs one grep of PANEL_DEFAULT_ON and nothing else.
   PANEL="$SCRIPT_DIR/sb-agents-panel.py"
   if [[ -z "${SB_AGENTS_PANEL_HOST:-}" && -t 0 && -t 1 && -f "$PANEL" ]]; then
     panel_on=0

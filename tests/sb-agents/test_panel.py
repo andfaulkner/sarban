@@ -111,11 +111,11 @@ class TestEnablement(unittest.TestCase):
         with mock.patch.object(panel, "PANEL_DEFAULT_ON", False):
             self.assertFalse(panel.panel_enabled({}))
 
-    def test_ships_off(self):
-        self.assertIs(panel.PANEL_DEFAULT_ON, False)
+    def test_ships_on(self):
+        self.assertIs(panel.PANEL_DEFAULT_ON, True)
         # scripts/sb-agents greps for this exact line shape.
         src = (REPO / "scripts" / "sb-agents-panel.py").read_text()
-        self.assertIn("\nPANEL_DEFAULT_ON = False\n", src)
+        self.assertIn("\nPANEL_DEFAULT_ON = True\n", src)
         self.assertIn("'^PANEL_DEFAULT_ON = True'", (REPO / "scripts" / "sb-agents").read_text())
 
     def test_in_host(self):

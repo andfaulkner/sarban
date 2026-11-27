@@ -48,9 +48,10 @@ import tempfile
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-# Ships off until the last chain step has checked the feature (see the plan's
-# "Rollout"). scripts/sb-agents greps this line, so keep its exact shape.
-PANEL_DEFAULT_ON = False
+# On by default since the last chain step checked the feature (see the plan's
+# "Rollout"); SB_AGENTS_PANEL=0 turns it off. scripts/sb-agents greps this
+# line, so keep its exact shape.
+PANEL_DEFAULT_ON = True
 
 DEFAULT_SOCKET = "sb-agents-ui"
 CONF_FILE = Path(__file__).resolve().parent / "sb-agents-panel.conf"

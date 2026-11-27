@@ -544,10 +544,14 @@ def scenario_wrapper_crash():
 
 
 def scenario_wrapper_off():
-    for label, extra in (("SB_AGENTS_PANEL=0", {"SB_AGENTS_PANEL": "0"}), ("unset", {})):
-        up, running, rc, left, log, _ = _wrapper_run(extra)
-        check(f"wrapper {label}: no tmux, dashboard runs as before",
-              up and not running and "host=None tmux=False" in log and rc == 0, (up, running, log, rc))
+    up, running, rc, left, log, _ = _wrapper_run({"SB_AGENTS_PANEL": "0"})
+    check("wrapper SB_AGENTS_PANEL=0: no tmux, dashboard runs as before",
+          up and not running and "host=None tmux=False" in log and rc == 0, (up, running, log, rc))
+    # On by default since step 5: unset hosts, like SB_AGENTS_PANEL=1.
+    up, running, rc, left, log, _ = _wrapper_run({})
+    check("wrapper unset: hosts by default (PANEL_DEFAULT_ON)",
+          up and running and "host=1 tmux=True" in log and rc == 0 and not left,
+          (up, running, log, rc, left))
 
 
 # ─── The real dashboard in the host ────────────────────────────────────────
