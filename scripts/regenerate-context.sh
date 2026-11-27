@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-# refresh-context.sh — Regenerate stale .claude/ context files
+# regenerate-context.sh — Regenerate stale .claude/ context files
 #
 # Regenerates repo-details.md and integration-map/ without running full
 # setup. Uses Claude Code (sonnet) to analyze the current repo set.
 #
 # Usage:
-#   ./scripts/refresh-context.sh [--all | --repo-details | --integration-map]
+#   ./sb regenerate-context [--all | --repo-details | --integration-map]
 #
 #   --all               Regenerate repo-details.md and integration-map/ (default)
 #   --repo-details      Only regenerate repo-details.md

@@ -36,7 +36,7 @@ SCRIPT_DIR="${path.dirname(SETUP)}"
 WORKSPACE="${REPO_ROOT}"
 ORG_NAME="my-org"
 GITHUB_HOST="github.com"
-EXCLUDED_REPOS=("ai-workspace")
+EXCLUDED_REPOS=("sarban")
 info()  { echo "INFO: $*"; }
 warn()  { echo "WARN: $*" >&2; }
 error() { echo "ERROR: $*" >&2; }
@@ -471,17 +471,17 @@ describe('discover_repos: default mode unchanged', () => {
     expect(out).toMatch(new RegExp(`foo=${workspace}/repos/foo`));
   });
 
-  it('skips ai-workspace via EXCLUDED_REPOS', () => {
-    mkdirSync(path.join(workspace, 'repos', 'ai-workspace', '.git'), { recursive: true });
-    execFileSync('git', ['init', '-q', path.join(workspace, 'repos', 'ai-workspace')], { stdio: 'ignore' });
-    execFileSync('git', ['-C', path.join(workspace, 'repos', 'ai-workspace'), 'remote', 'add', 'origin',
-      'git@github.com:my-org/ai-workspace.git'], { stdio: 'ignore' });
+  it('skips sarban via EXCLUDED_REPOS', () => {
+    mkdirSync(path.join(workspace, 'repos', 'sarban', '.git'), { recursive: true });
+    execFileSync('git', ['init', '-q', path.join(workspace, 'repos', 'sarban')], { stdio: 'ignore' });
+    execFileSync('git', ['-C', path.join(workspace, 'repos', 'sarban'), 'remote', 'add', 'origin',
+      'git@github.com:my-org/sarban.git'], { stdio: 'ignore' });
     const out = runDiscovery(`
       WORKSPACE="${workspace}"
       unset REPO_SOURCES
       discover_repos 2>&1 >/dev/null
       for k in "\${!DIR_PATH[@]}"; do echo "$k"; done | sort
     `);
-    expect(out).not.toMatch(/^ai-workspace$/m);
+    expect(out).not.toMatch(/^sarban$/m);
   });
 });
