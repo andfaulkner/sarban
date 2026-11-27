@@ -24,7 +24,7 @@ Run immediately (unsandboxed — `~/.claude/jobs` is sandbox-denied):
 
 ```bash
 d="$(jq -r '.createdAt // ""' "$CLAUDE_JOB_DIR/state.json" 2>/dev/null | cut -c3-10)"
-python3 scripts/cb-agents-helper.py rename "$(basename "$CLAUDE_JOB_DIR")" --force "[TAG] ${d:-$(date +%y-%m-%d)} | Description"
+python3 scripts/sb-agents-helper.py rename "$(basename "$CLAUDE_JOB_DIR")" --force "[TAG] ${d:-$(date +%y-%m-%d)} | Description"
 ```
 
 **Tag — always present, never omitted.** Pick the closest fit: `AIW`
@@ -58,5 +58,5 @@ outweigh the opening ask:
 - `$CLAUDE_JOB_DIR` unset → not a background job; point the user at
   `/rename` and stop.
 - Conversation compacted (early prompts not verbatim) → recover them first:
-  `python3 scripts/cb-agents-helper.py prompts "$(basename "$CLAUDE_JOB_DIR")"`.
+  `python3 scripts/sb-agents-helper.py prompts "$(basename "$CLAUDE_JOB_DIR")"`.
 - Bulk / other jobs → read [bulk-rename.md](bulk-rename.md) first.

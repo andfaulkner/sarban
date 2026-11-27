@@ -102,13 +102,13 @@ sends the required auth cookies automatically.
   tab, then retry."
 - `channel_not_found` — "Check the channel ID and that you're a member."
 - Any other error — Report the error and suggest manual posting via
-  `./cb post-pr`.
+  `./sb post-pr`.
 
 ## Standalone terminal mode
 
 For posting without Claude Code:
 ```bash
-./cb post-pr <PR_URL>
+./sb post-pr <PR_URL>
 ```
 Interactive TUI for reviewer selection. Copies formatted message to clipboard
 and opens the Slack channel in the browser.
