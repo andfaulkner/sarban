@@ -48,8 +48,7 @@ SOURCE_BY_LOGIN = {
         "github",
     ),
     **dict.fromkeys(
-        ["cbmicrofrontends", "dependabot", "renovate", "greptile-apps", "sonarcloud",
-         "codecov", "greenkeeper"],
+        ["dependabot", "renovate", "greptile-apps", "sonarcloud", "codecov", "greenkeeper"],
         "bot",
     ),
 }
