@@ -180,19 +180,18 @@ Use it whenever a ticket, Slack thread, PR or code identifier uses a domain term
 
 ## Git Workflow (for Child Repos)
 
-- `dev` branch — Development (deploys to dev environment)
-- `main` branch — Release (deploys to stage/prod)
+- Each repo has its own base branch (commonly `dev` or `main`) — see "Base Branch Per Repo" below
 - Feature branches: `feature/JIRA-123-description` or `feat/JIRA-123-description`
 - Defect branches: `defect/JIRA-456-description` or `fix/JIRA-456-description`
 
 ### Base Branch Per Repo
 
-**When creating a new feature or fix branch, always branch from the correct base branch for that repo.** Read `.claude/base-branches.txt` to determine whether a repo uses `dev` or `main` as its base. Some repos use `dev`, others use `main` — do NOT assume one or the other.
+**When creating a new feature or fix branch, always branch from the correct base branch for that repo.** Read `.claude/base-branches.txt` to determine which branch a repo uses as its base. Repos differ (for example `dev` in one, `main` in another) — do NOT assume one or the other.
 
 ```bash
 # Example: .claude/base-branches.txt
-mfd-modules	dev        # → branch from dev
-mfd-root	main       # → branch from main
+my-backend	dev        # → branch from dev
+my-frontend	main       # → branch from main
 ```
 
 This applies to worktrees, manual branch creation, and PR base branches.
@@ -201,8 +200,8 @@ This applies to worktrees, manual branch creation, and PR base branches.
 ```
 type(scope): JIRA-ID description
 
-feat(core): CORE-123 add payment method selector
-fix(common): COMMON-456 resolve race condition in query cache
+feat(api): PROJ-123 add pagination to the search endpoint
+fix(ui): PROJ-456 resolve race condition in query cache
 ```
 
 Essential rules for commit messages:
@@ -223,15 +222,15 @@ The `/create-pr` skill:
 
 ## Verification Before Claiming Done
 
-- After fixes that require a build (rspack, Docker, SDK bundles), verify the change is in the actually-built/deployed artifact (bundle, container, remoteEntry) before claiming completion — not just in source
+- After fixes that require a build (bundler output, Docker image, generated SDK), verify the change is in the actually-built/deployed artifact before claiming completion — not just in source
 - For browser-based verification, check session validity first — re-auth if redirected to login
 - Do not declare a fix complete based solely on source-file edits
 - Before claiming any task is complete, invoke `/superpowers:verification-before-completion` to run verification commands and confirm output
 
 ## Investigation Discipline
 
-- When a page crashes or a module federation remote fails to load, check branch alignment across repos first (`./cb branches`) — a repo on `main` while others are on `dev` (or vice versa) causes incompatible remote entries that cascade into misleading errors in unrelated local code
-- Before debugging frontend/container issues, check for stale build caches (rspack, Docker layers, deployed bundles) as a first-class hypothesis — not as a last resort
+- When something breaks across repos, check branch alignment first (`./sb branches`) — one repo on a different base branch than the others can cause incompatible builds that cascade into misleading errors in unrelated local code
+- Before debugging build or container issues, check for stale build caches (bundler output, Docker layers, deployed artifacts) as a first-class hypothesis — not as a last resort
 - When debugging, enumerate 2-3 hypotheses upfront and check the cheapest one first — do not commit to a single theory and go deep
 - If an investigation path produces no progress within 2-3 steps, pivot autonomously — do not block waiting for user input. Classify stalled theories as **disproven** (evidence contradicts) or **inconclusive** (couldn't verify). Inconclusive theories stay in the pool for revisit with a different approach; disproven ones are eliminated
 - **After each pivot, synthesize what you learned and generate new hypotheses.** The hypothesis list should grow and evolve based on evidence, not just shrink. If you're cycling over the same 2-3 theories without progress, stop and reassess: what do you actually know, and what class of problem haven't you examined yet?
