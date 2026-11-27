@@ -13,8 +13,8 @@ docs/tickets/[project]/[project]-[ticket-number]-[short-description-in-dash-case
 - **Description**: short, dash-case summary of the work
 
 Examples:
-- `docs/tickets/proj/proj-1234-add-authorization-drawer.md`
-- `docs/tickets/web/web-8901-fix-method-selector.md`
+- `docs/tickets/proj/proj-1234-add-export-button.md`
+- `docs/tickets/web/web-8901-fix-date-picker.md`
 - `docs/tickets/common/common-4567-migrate-query-cache-to-v2.md`
 
 For documents covering multiple tickets from the same project, use the primary ticket ID or a descriptive name following the same format.
