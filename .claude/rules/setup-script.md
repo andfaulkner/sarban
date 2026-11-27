@@ -3,7 +3,7 @@ paths:
   - "scripts/setup/**"
 ---
 
-# `./cb setup` — The Setup Script
+# `./sb setup` — The Setup Script
 
 The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The order of operations:
 
