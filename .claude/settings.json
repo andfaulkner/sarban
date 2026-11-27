@@ -1,7 +1,6 @@
 {
   "permissions": {
     "allow": [
-      "Bash(./psw:*)",
       "Bash(.claude/statusline.sh)",
       "Bash(ack:*)",
       "Bash(afplay:*)",
@@ -132,7 +131,6 @@
       "Bash(npx turbo:*)",
       "Bash(npx vitest:*)",
       "Bash(npx webpack:*)",
-      "Bash(open ./repos/payment-sdk-workspaces/packages/payment-element-webcomponent/dist/example.html)",
       "Bash(open:*)",
       "Bash(osascript:*)",
       "Bash(ping:*)",
@@ -141,7 +139,6 @@
       "Bash(prettier:*)",
       "Bash(printf:*)",
       "Bash(ps:*)",
-      "Bash(psw:*)",
       "Bash(pushd:*)",
       "Bash(pwd:*)",
       "Bash(python3:*)",
@@ -195,20 +192,13 @@
       "LS",
       "MultiEdit",
       "Read",
-      "Skill(cb-mfe:add-mfe-translations)",
-      "Skill(open-property-puppeteer)",
       "Skill(update-config)",
       "WebFetch(domain:anthropic.com)",
-      "WebFetch(domain:api.cloudbeds-stage.com)",
-      "WebFetch(domain:api.cloudbeds.com)",
       "WebFetch(domain:argo-cd.readthedocs.io)",
       "WebFetch(domain:axios-http.com)",
       "WebFetch(domain:cashfree.github.io)",
       "WebFetch(domain:cdn.jsdelivr.net)",
       "WebFetch(domain:chakra-ui.com)",
-      "WebFetch(domain:cloudbeds-stage.com)",
-      "WebFetch(domain:cloudbeds.atlassian.net)",
-      "WebFetch(domain:cloudbeds.com)",
       "WebFetch(domain:community.vercel.com)",
       "WebFetch(domain:conventionalcommits.org)",
       "WebFetch(domain:developer.hashicorp.com)",
@@ -221,8 +211,6 @@
       "WebFetch(domain:emotion.sh)",
       "WebFetch(domain:eslint.org)",
       "WebFetch(domain:github.com)",
-      "WebFetch(domain:hotels.cloudbeds-stage.com)",
-      "WebFetch(domain:hotels.cloudbeds.com)",
       "WebFetch(domain:hub.docker.com)",
       "WebFetch(domain:i18next.com)",
       "WebFetch(domain:jestjs.io)",
@@ -246,8 +234,6 @@
       "WebFetch(domain:typescriptlang.org)",
       "WebFetch(domain:typicode.github.io)",
       "WebFetch(domain:unpkg.com)",
-      "WebFetch(domain:us2.cloudbeds-stage.com)",
-      "WebFetch(domain:us2.cloudbeds.com)",
       "WebFetch(domain:v2.chakra-ui.com)",
       "WebFetch(domain:w3schools.com)",
       "WebFetch(domain:webpack.js.org)",
@@ -420,24 +406,14 @@
     "padding": 2
   },
   "enabledPlugins": {
-    "cb@cloudbeds-ai-agents": true,
-    "cb-mfe@cloudbeds-ai-agents": true,
     "slack@claude-plugins-official": true,
     "superpowers@claude-plugins-official": true,
     "frontend-design@claude-plugins-official": true,
     "skill-creator@claude-plugins-official": true,
-    "cb-design@cloudbeds-ai-agents": true,
     "claude-md-management@claude-plugins-official": true,
     "figma@claude-plugins-official": true
   },
-  "extraKnownMarketplaces": {
-    "cloudbeds-ai-agents": {
-      "source": {
-        "source": "github",
-        "repo": "cloudbeds/ai-agents"
-      }
-    }
-  },
+  "extraKnownMarketplaces": {},
   "sandbox": {
     "enabled": true,
     "autoAllowBashIfSandboxed": true,
