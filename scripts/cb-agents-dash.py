@@ -16724,6 +16724,18 @@ class Dashboard:
         overrides passed as --model/--effort to claude.
         """
         full_name = f"[{cat}] {name}" if cat else name
+        cwd = os.getcwd()
+        if not _helper.dir_trusted(cwd):
+            if not self._confirm(
+                "Trust this directory? Claude can't launch jobs here until you do",
+                [cwd],
+            ):
+                self.flash_msg = "Launch cancelled: directory not trusted"
+                return
+            err = _helper.trust_dir(cwd)
+            if err:
+                self.flash_msg = f"Could not save trust: {err[:60]}"
+                return
         before = {j["_id"] for j in self.jobs}
         prompt, images = prompt_with_attachments(prompt)
         cmd = ["claude", "--bg", "--name", full_name]

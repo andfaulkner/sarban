@@ -3471,6 +3471,52 @@ def _launch_queued_devin(entry, cwd, env_override=None):
         time.sleep(1)
 
 
+CLAUDE_CONFIG_FILE = Path(
+    os.environ.get("CB_AGENTS_CLAUDE_CONFIG") or Path.home() / ".claude.json"
+)
+
+
+def dir_trusted(cwd, config_path=None):
+    """True when Claude Code already trusts `cwd` (or a parent of it).
+    `claude --bg` exits at once in an untrusted directory, so the job
+    vanishes. Unreadable config counts as trusted: don't block on guesses."""
+    path = Path(config_path or CLAUDE_CONFIG_FILE)
+    try:
+        projects = json.loads(path.read_text()).get("projects") or {}
+    except FileNotFoundError:
+        projects = {}
+    except (OSError, ValueError, AttributeError):
+        return True
+    cur = Path(os.path.realpath(cwd or os.getcwd()))
+    for d in [cur, *cur.parents]:
+        if (projects.get(str(d)) or {}).get("hasTrustDialogAccepted"):
+            return True
+    return False
+
+
+def trust_dir(cwd, config_path=None):
+    """Mark `cwd` trusted in Claude Code's config (what its trust dialog
+    does). Returns an error string, or "" on success."""
+    path = Path(config_path or CLAUDE_CONFIG_FILE)
+    key = os.path.realpath(cwd or os.getcwd())
+    try:
+        with open(path.with_name(path.name + ".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                data = json.loads(path.read_text())
+            except FileNotFoundError:
+                data = {}
+            data.setdefault("projects", {}).setdefault(key, {})[
+                "hasTrustDialogAccepted"
+            ] = True
+            tmp = path.with_name(path.name + ".cb-tmp")
+            tmp.write_text(json.dumps(data, indent=2))
+            os.replace(tmp, path)
+    except (OSError, ValueError) as exc:
+        return str(exc)
+    return ""
+
+
 def launch_queued(entry, jobs_dir, sidecar_path):
     """Start a queued entry -> (job_id, error). Devin may return ("", "") when
     the session started but could not be identified."""
