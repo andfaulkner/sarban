@@ -63,13 +63,23 @@ class Grid:
         return self.h, self.w
 
     def addnstr(self, y, x, text, n, attr=0):
-        for i, ch in enumerate(text[:n]):
+        i = 0
+        for ch in text:
+            wd = dash.char_width(ch)
+            if i + wd > n:
+                break
             if 0 <= y < self.h and 0 <= x + i < self.w:
                 self.cells[y][x + i] = ch
                 self.attrs[(y, x + i)] = attr
+                if wd == 2 and x + i + 1 < self.w:
+                    self.cells[y][x + i + 1] = ""  # right half of a wide char
+            i += wd
 
     def row(self, y):
         return "".join(self.cells[y])
+
+    def span(self, y, x0, x1):
+        return "".join(self.cells[y][x0:x1])
 
     def erase(self):
         pass
@@ -142,9 +152,9 @@ class ButtonDrawTests(Base):
         d = make_dash(120)
         clock_x = draw_header(d)
         x0, x1 = d._awake_span
-        self.assertEqual(d.scr.row(dash.TABS_TOP_Y)[x0:x1], "[awake]")
-        self.assertEqual(x1 + 1, clock_x)
-        self.assertEqual(d.scr.row(dash.TABS_TOP_Y)[x1], " ")
+        self.assertEqual(d.scr.span(dash.TABS_TOP_Y, x0, x1), " ☕ Stay Awake ")
+        self.assertEqual(x1 + 2, clock_x)
+        self.assertEqual(d.scr.span(dash.TABS_TOP_Y, x1, x1 + 2), "  ")
 
     def test_idle_label_is_dim_and_active_is_bold_green(self):
         d = make_dash(120)
@@ -156,13 +166,14 @@ class ButtonDrawTests(Base):
             draw_header(d, active_state())
             x0, _ = d._awake_span
             self.assertTrue(d.scr.attrs[(0, x0)] & curses.A_BOLD)
-            self.assertEqual(d.scr.attrs[(0, x0)] & ~curses.A_BOLD, dash.C_GREEN << 8)
+            self.assertTrue(d.scr.attrs[(0, x0)] & curses.A_REVERSE)
+            self.assertEqual(d.scr.attrs[(0, x0)] & ~(curses.A_BOLD | curses.A_REVERSE), dash.C_GREEN << 8)
 
     def test_active_label_shows_remaining_time(self):
         d = make_dash(120)
         draw_header(d, active_state(3 * 3600 + 12 * 60 - 30))
         x0, x1 = d._awake_span
-        self.assertEqual(d.scr.row(0)[x0:x1], "[awake 3h12m]")
+        self.assertEqual(d.scr.span(0, x0, x1), " ☕ Stay Awake 3h12m ")
 
     def test_focused_button_is_reversed(self):
         d = make_dash(120)
@@ -176,15 +187,15 @@ class ButtonDrawTests(Base):
         clock_x = draw_header(d)
         self.assertIsNone(d._awake_span)
         self.assertEqual(d.scr.row(0)[clock_x:clock_x + 8], dash.format_clock()[:8])
-        self.assertNotIn("[awake", d.scr.row(0))
+        self.assertNotIn("Stay Awake", d.scr.row(0))
 
     def test_header_row_at_80_and_120_columns(self):
         for w in (80, 120):
             d = make_dash(w)
             draw_header(d, active_state())
             row = d.scr.row(0)
-            self.assertEqual(len(row), w)
-            self.assertRegex(row.rstrip(), r"\[awake \d+h\d{2}m\] \d{2}:\d{2}:\d{2}$")
+            self.assertEqual(dash.display_width(row), w)
+            self.assertRegex(row.rstrip(), r"☕ Stay Awake \d+h\d{2}m   \d{2}:\d{2}:\d{2}$")
             self.assertEqual(row[:tabs_end()].strip().strip("╭─╮ "), "")
 
 

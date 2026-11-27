@@ -114,6 +114,7 @@ def make_dash(tab=dash.TAB_JIRA, issues=None, jobs=None, sidecar=None, prs=None)
     d.sidecar_path = d.jobs_dir / "meta.json"
     d.sidecar = json.loads(json.dumps(sidecar or {}))
     d.jobs = default_jobs() if jobs is None else jobs
+    d.job_scope = dash.JOB_SCOPE_ALL  # fixture jobs carry made-up cwds
     d.prs = default_prs() if prs is None else prs
     d.pr_link_scan = {}
     d.expanded_prs, d.groups = set(), []

@@ -119,8 +119,33 @@ if [ -n "$EFFORT" ]; then
   esac
 fi
 
-# Line 1: model + effort + folder + cost + clock
-echo -e "${PURPLE}[${MODEL}]${RESET}${EFFORT_BLOCK} ${WHITE}📁 ${SHORT_DIR} | ${COST_FMT} | ⏱️  ${MINS}m ${SECS}s${RESET}"
+# Sidekick: a cheaper helper agent that Opus/Fable sessions delegate to
+# (.claude/agents/sidekick.md). Shown only when the main model is Opus or Fable
+# and SB_SIDEKICK is not 0. Model and effort are read from the agent file, so
+# the bar always matches what the agent really runs with.
+SIDEKICK_BLOCK=""
+MODEL_ID=$(echo "$input" | jq -r '.model.id // .model.display_name // empty' | tr '[:upper:]' '[:lower:]')
+if [ "${SB_SIDEKICK:-1}" != "0" ]; then
+  case "$MODEL_ID" in
+    *opus*|*fable*)
+      PROJ=$(echo "$input" | jq -r '.workspace.project_dir // .workspace.current_dir // empty')
+      SK_FILE="${CLAUDE_PROJECT_DIR:-$PROJ}/.claude/agents/sidekick.md"
+      if [ -f "$SK_FILE" ]; then
+        SK_FRONT=$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$SK_FILE")
+        SK_MODEL=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^model:[[:space:]]*//p' | head -1 | tr -d '"'"'")
+        SK_EFFORT=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^effort:[[:space:]]*//p' | head -1 | tr -d '"'"'")
+        [ "$SK_MODEL" = "inherit" ] && SK_MODEL="$MODEL_ID"
+        if [ -n "$SK_MODEL" ]; then
+          SIDEKICK_BLOCK=" ${CYAN}🤝 ${SK_MODEL}${SK_EFFORT:+ ⚡${SK_EFFORT}}${RESET} |"
+          [ -z "$EFFORT_BLOCK" ] && SIDEKICK_BLOCK=" |${SIDEKICK_BLOCK}"
+        fi
+      fi
+      ;;
+  esac
+fi
+
+# Line 1: model + effort + sidekick + folder + cost + clock
+echo -e "${PURPLE}[${MODEL}]${RESET}${EFFORT_BLOCK}${SIDEKICK_BLOCK} ${WHITE}📁 ${SHORT_DIR} | ${COST_FMT} | ⏱️  ${MINS}m ${SECS}s${RESET}"
 
 # Line 2: progress bar + lines + branch + repo link + rate warning
 if [ -n "$BRANCH" ]; then
