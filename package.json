@@ -1,7 +1,7 @@
 {
-  "name": "cloudbeds",
+  "name": "sarban",
   "version": "0.1.0",
-  "description": "A meta-repository that provides a shared development environment for the Cloudbeds ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.",
+  "description": "A meta-repository that provides a shared development environment for a polyrepo ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.",
   "main": "index.js",
   "directories": {
     "doc": "docs"
@@ -19,16 +19,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cloudbeds/ai-workspace.git"
+    "url": "git+https://github.com/andfaulkner/sarban.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/cloudbeds/ai-workspace/issues"
+    "url": "https://github.com/andfaulkner/sarban/issues"
   },
-  "homepage": "https://github.com/cloudbeds/ai-workspace#readme",
+  "homepage": "https://github.com/andfaulkner/sarban#readme",
   "devDependencies": {
     "@types/node": "^26.2.0",
     "@types/uuid": "^10.0.0",
