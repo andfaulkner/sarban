@@ -37,7 +37,7 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   fi
 
   # Repos excluded from all lists (must match setup.sh)
-  EXCLUDED_REPOS=("ai-workspace")
+  EXCLUDED_REPOS=("sarban")
 
   # Shared helpers: env_get/env_set, resolve_github_org, load_org_repo_list
   source "$SCRIPT_DIR/_env-utils.sh"

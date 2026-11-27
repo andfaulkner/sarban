@@ -32,7 +32,7 @@ ORG_NAME=""  # GitHub org or username; resolved from GITHUB_ORG (.env) by resolv
 GITHUB_HOST="github.com"
 
 # Repos excluded from all lists (discovery, selection, cloning)
-EXCLUDED_REPOS=("ai-workspace")
+EXCLUDED_REPOS=("sarban")
 
 # Colors (disabled if not a terminal)
 if [[ -t 1 ]]; then
@@ -124,10 +124,17 @@ setup_env() {
   ok "Saved .env"
 }
 
-# ─── Squad setup ───────────────────────────────────────────────────────────
+# ─── Coworkers setup ────────────────────────────────────────────────────────
 
-setup_squad() {
-  bash "$WORKSPACE/scripts/setup/setup-squad.sh"
+# Builds .claude/coworkers-common.md. It prompts for names, so it only runs in
+# interactive mode; a failure here never stops the rest of setup.
+setup_coworkers() {
+  local mode="${1:-interactive}"
+  if [[ "$mode" != "interactive" || ! -t 0 ]]; then
+    info "Skipping coworkers setup (non-interactive) — run scripts/setup/setup-coworkers.sh later"
+    return 0
+  fi
+  bash "$SCRIPT_DIR/setup-coworkers.sh" || warn "Coworkers setup did not finish — re-run scripts/setup/setup-coworkers.sh"
 }
 
 # ─── Dependency checks ──────────────────────────────────────────────────────
@@ -235,7 +242,7 @@ _record_repo() {
   # Skip hidden dirs and the .claude directory itself
   [[ "$dirname" == .* ]] && return 1
 
-  # Skip globally excluded repos (e.g. ai-workspace itself)
+  # Skip globally excluded repos (the workspace itself)
   local ex
   for ex in "${EXCLUDED_REPOS[@]}"; do
     [[ "$dirname" == "$ex" ]] && return 1
@@ -327,9 +334,9 @@ discover_from_repos_dir() {
 # (my-repo.worktrees/feat-x → my-repo-wt-feat-x) so branch-name
 # collisions across repos can't clobber each other.
 #
-# Compatible producers: anything that writes the format above. The
-# `goto-repo` shell helper's cache at ~/.cache/g-repos.cache is one
-# example — point REPO_EXTERNAL_FILE at it directly.
+# Compatible producers: anything that writes the format above — a shell
+# helper that lists your repos, a hand-edited file, etc. Point
+# REPO_EXTERNAL_FILE at it directly.
 discover_from_external() {
   local file_path="${REPO_EXTERNAL_FILE:-}"
   local types="${REPO_EXTERNAL_TYPES:-repo,wt}"
@@ -341,14 +348,13 @@ discover_from_external() {
 
   # REPO_EXTERNAL_FILE has no default — there's no canonical place to put
   # an external index inside the workspace. Users either point at their
-  # own tool's output (~/.cache/g-repos.cache, etc.) or curate a file
-  # somewhere they own.
+  # own tool's output or curate a file somewhere they own.
   if [[ -z "$file_path" ]]; then
     if [[ ",$sources_trimmed," == ",external," ]]; then
       error "REPO_SOURCES=external requires REPO_EXTERNAL_FILE to be set."
       error "  Set it in .env to an absolute path (or ~/...) of an index file"
       error "  containing absolute paths (one per line) or <type><TAB><path> rows."
-      error "  Example: REPO_EXTERNAL_FILE=~/.cache/g-repos.cache"
+      error "  Example: REPO_EXTERNAL_FILE=~/my-repos.txt"
       return 1
     fi
     warn "REPO_EXTERNAL_FILE not set (skipping external source)"
@@ -968,9 +974,14 @@ generate_base_branches() {
     [[ -z "$repo_dir" ]] && continue
     [[ ! -d "$repo_dir/.git" && ! -f "$repo_dir/.git" ]] && continue
 
-    local base_branch="main"
-    if git -C "$repo_dir" branch -r 2>/dev/null | grep -qE 'origin/dev$'; then
+    # Prefer origin/dev, then origin/main, then origin/master; else main.
+    local base_branch="main" remote_branches
+    remote_branches="$(git -C "$repo_dir" branch -r 2>/dev/null || true)"
+    if grep -qE 'origin/dev$' <<< "$remote_branches"; then
       base_branch="dev"
+    elif ! grep -qE 'origin/main$' <<< "$remote_branches" \
+         && grep -qE 'origin/master$' <<< "$remote_branches"; then
+      base_branch="master"
     fi
     printf '%s\t%s\n' "$repo" "$base_branch" >> "$branches_file"
   done
@@ -1358,7 +1369,7 @@ main() {
 
   maybe_migrate_repos
   setup_env
-  setup_squad
+  setup_coworkers "$mode"
   check_dependencies
   resolve_github_org "$mode"
   install_pinchtab

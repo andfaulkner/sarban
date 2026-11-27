@@ -41,9 +41,8 @@ display_path() {
 # REPO_SOURCES=external). The file format accepts either:
 #
 #   1. Typed rows:  "<type><TAB><path>" — type is `repo` / `wt` / etc.
-#      Leading whitespace on the type is trimmed (the goto-repo cache
-#      pads its single-letter types with spaces, e.g. "  wt", for
-#      vertical alignment in the fzf picker).
+#      Leading whitespace on the type is trimmed (some tools pad their
+#      type column with spaces, e.g. "  wt", for vertical alignment).
 #   2. Bare paths:  "<path>" starting with `/` or `~`. Treated as type
 #      `repo` and re-emitted as "repo<TAB>$path" so callers always see
 #      the same shape.
