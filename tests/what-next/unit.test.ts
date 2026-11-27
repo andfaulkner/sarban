@@ -18,7 +18,7 @@ type Json = any;
 
 function pr(over: Json = {}): Json {
   return {
-    repo: "cloudbeds/r1", repo_short: "r1", number: 1, title: "T", url: "https://github.com/cloudbeds/r1/pull/1",
+    repo: "my-org/r1", repo_short: "r1", number: 1, title: "T", url: "https://github.com/my-org/r1/pull/1",
     author: "me", is_draft: false, is_issue: false, created: daysAgo(1), updated: hoursAgo(1),
     head_ref: "feat/x", review_decision: null, mergeable: "MERGEABLE", ci: "SUCCESS", unresolved_threads: 0,
     ...over,
@@ -185,7 +185,7 @@ describe("jira buckets", () => {
 describe("pr flags and ordering", () => {
   it("emits flags, suppresses approved when CI fails, sorts and filters lists", () => {
     const mk = (n: number, over: Json) =>
-      pr({ number: n, url: `https://github.com/cloudbeds/r1/pull/${n}`, head_ref: `b${n}`, ...over });
+      pr({ number: n, url: `https://github.com/my-org/r1/pull/${n}`, head_ref: `b${n}`, ...over });
     env.writePrs(
       [
         mk(1, { review_decision: "APPROVED", updated: hoursAgo(30) }),
@@ -266,11 +266,11 @@ describe("git", () => {
 
     const pay = env.addRepo("payrepo", "main");
     env.withRemote(pay);
-    git(pay, "checkout", "-q", "-b", "ci/PAYM-17979-x");
+    git(pay, "checkout", "-q", "-b", "ci/PROJ-17979-x");
     fs.writeFileSync(path.join(pay, "b.txt"), "b\n");
     git(pay, "add", "b.txt");
     git(pay, "commit", "-q", "-m", "b");
-    git(pay, "push", "-q", "-u", "origin", "ci/PAYM-17979-x");
+    git(pay, "push", "-q", "-u", "origin", "ci/PROJ-17979-x");
     fs.writeFileSync(path.join(pay, "c.txt"), "c\n");
     git(pay, "add", "c.txt");
     git(pay, "commit", "-q", "-m", "c");
@@ -289,7 +289,7 @@ describe("git", () => {
     git(path.join(env.dir, "repos", "noup"), "checkout", "-q", "-b", "feat/NOUP-5-y");
 
     env.writePrs([
-      pr({ number: 77, repo: "cloudbeds/payrepo", repo_short: "payrepo", head_ref: "ci/PAYM-17979-x" }),
+      pr({ number: 77, repo: "my-org/payrepo", repo_short: "payrepo", head_ref: "ci/PROJ-17979-x" }),
     ]);
     const { json, stdout } = env.run([], { text: false });
     const by = (name: string, wtp?: string) =>
@@ -297,7 +297,7 @@ describe("git", () => {
 
     expect(by("cleanrepo").in_flight).toBe(false);
     const p = by("payrepo");
-    expect(p).toMatchObject({ in_flight: true, ticket: "PAYM-17979", uncommitted: 1, unpushed: 1, pr: 77 });
+    expect(p).toMatchObject({ in_flight: true, ticket: "PROJ-17979", uncommitted: 1, unpushed: 1, pr: 77 });
     const l = by("lockrepo");
     expect(l).toMatchObject({ uncommitted: 0, lockfile_only: true, in_flight: false });
     expect(by("wtrepo", fs.realpathSync(wtPath)) ?? by("wtrepo", wtPath)).toMatchObject({
@@ -307,7 +307,7 @@ describe("git", () => {
     expect(stdout.length).toBeGreaterThan(0);
 
     const text = env.run([], { text: true }).stdout;
-    expect(text).toMatch(/payrepo \| ci\/PAYM-17979-x \| base=main \| ticket=PAYM-17979 \| uncommitted=1 \| unpushed=1 \| pr=#77/);
+    expect(text).toMatch(/payrepo \| ci\/PROJ-17979-x \| base=main \| ticket=PROJ-17979 \| uncommitted=1 \| unpushed=1 \| pr=#77/);
     expect(text).toMatch(/lockrepo/s);
     expect(text).toMatch(/clean: .*cleanrepo.*lockrepo/);
     expect(text).not.toMatch(/lockrepo \|/);
@@ -341,12 +341,12 @@ describe("rework round", () => {
 
   it("collapses bot PRs into a summary line and drops them from snapshot", () => {
     const mk = (n: number, author: string) =>
-      pr({ number: n, author, url: `https://github.com/cloudbeds/r1/pull/${n}`, head_ref: `b${n}` });
+      pr({ number: n, author, url: `https://github.com/my-org/r1/pull/${n}`, head_ref: `b${n}` });
     env.writePrs([], { review: [mk(1, "dependabot[bot]"), mk(2, "dependabot[bot]"), mk(3, "alice")] });
     const { json } = env.run();
     expect(json.review_prs.map((p: Json) => [p.number, p.is_bot]).sort()).toEqual([[1, true], [2, true], [3, false]]);
     expect(Object.keys(JSON.parse(fs.readFileSync(path.join(env.snap, env.snapFiles()[0]), "utf-8")).items).filter((k) => k.startsWith("review:"))).toEqual([
-      "review:https://github.com/cloudbeds/r1/pull/3",
+      "review:https://github.com/my-org/r1/pull/3",
     ]);
     const text = env.run([], { text: true }).stdout;
     expect(text).toContain("author=alice");
@@ -394,23 +394,23 @@ describe("crossref", () => {
   it("lists keys present in 2+ sources and omits single-source keys", () => {
     const r = env.addRepo("payrepo", "main");
     env.withRemote(r);
-    git(r, "checkout", "-q", "-b", "ci/PAYM-17979-x");
-    env.writePrs([pr({ number: 5, repo_short: "payrepo", title: "PAYM-17979: t", head_ref: "ci/PAYM-17979-x" })]);
-    env.writeJira([issue("PAYM-17979", "In Review"), issue("ONLY-1", "In Progress")]);
+    git(r, "checkout", "-q", "-b", "ci/PROJ-17979-x");
+    env.writePrs([pr({ number: 5, repo_short: "payrepo", title: "PROJ-17979: t", head_ref: "ci/PROJ-17979-x" })]);
+    env.writeJira([issue("PROJ-17979", "In Review"), issue("ONLY-1", "In Progress")]);
     const { json } = env.run();
-    expect(Object.keys(json.crossref)).toEqual(["PAYM-17979"]);
-    const x = json.crossref["PAYM-17979"];
+    expect(Object.keys(json.crossref)).toEqual(["PROJ-17979"]);
+    const x = json.crossref["PROJ-17979"];
     expect(x.jira.status).toBe("In Review");
     expect(x.prs[0].number).toBe(5);
-    expect(x.branches[0].branch).toBe("ci/PAYM-17979-x");
+    expect(x.branches[0].branch).toBe("ci/PROJ-17979-x");
     const text = env.run([], { text: true }).stdout;
-    expect(text).toMatch(/PAYM-17979: jira=In Review \(age 1d\) \| pr=#5 \(ready, ci=SUCCESS, review=none\) \| branch=payrepo:ci\/PAYM-17979-x/);
+    expect(text).toMatch(/PROJ-17979: jira=In Review \(age 1d\) \| pr=#5 \(ready, ci=SUCCESS, review=none\) \| branch=payrepo:ci\/PROJ-17979-x/);
     expect(text).not.toMatch(/ONLY-1:/);
   });
 });
 
 describe("snapshot", () => {
-  const url = (n: number) => `https://github.com/cloudbeds/r1/pull/${n}`;
+  const url = (n: number) => `https://github.com/my-org/r1/pull/${n}`;
   const mk = (n: number) => pr({ number: n, url: url(n), head_ref: `b${n}` });
 
   it("computes new, cleared and carried across runs", () => {

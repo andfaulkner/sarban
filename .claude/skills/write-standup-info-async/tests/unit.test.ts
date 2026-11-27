@@ -61,10 +61,10 @@ function makePR(overrides: Partial<PR> = {}): PR {
   return {
     number: 1,
     title: "test PR",
-    url: "https://github.com/cloudbeds/mfd/pull/1",
+    url: "https://github.com/my-org/my-app/pull/1",
     state: "open",
     createdAt: "2026-06-16T15:00:00Z",
-    repository: { name: "mfd" },
+    repository: { name: "my-app" },
     ...overrides,
   };
 }
@@ -75,8 +75,8 @@ function makeCommit(overrides: Partial<Commit> = {}): Commit {
     message: "test commit",
     authorDate: "2026-06-16T15:00:00Z",
     committerDate: "2026-06-16T15:00:00Z",
-    authorEmail: "andrew@cloudbeds.com",
-    repository: "mfd",
+    authorEmail: "sam@example.com",
+    repository: "my-app",
     ...overrides,
   };
 }
@@ -194,28 +194,28 @@ describe("filterCommitsByAuthorDate batch", () => {
 
 describe("PR classification (Bucket A vs B)", () => {
   it("classifies authored PR as Bucket A", () => {
-    const pr = makePR({ author: { login: "andrew-s-faulkner" } });
-    expect(classifyPR(pr, "andrew-s-faulkner", new Set())).toBe("bucket-a");
+    const pr = makePR({ author: { login: "sam-example" } });
+    expect(classifyPR(pr, "sam-example", new Set())).toBe("bucket-a");
   });
 
   it("classifies review-only PR as Bucket B", () => {
     const pr = makePR({ author: { login: "someone-else" } });
-    expect(classifyPR(pr, "andrew-s-faulkner", new Set())).toBe("bucket-b");
+    expect(classifyPR(pr, "sam-example", new Set())).toBe("bucket-b");
   });
 
   it("classifies PR with no author as Bucket B", () => {
     const pr = makePR({ author: undefined });
-    expect(classifyPR(pr, "andrew-s-faulkner", new Set())).toBe("bucket-b");
+    expect(classifyPR(pr, "sam-example", new Set())).toBe("bucket-b");
   });
 
   it("classifyAllPRs separates buckets correctly", () => {
     const prs = [
-      makePR({ number: 1, author: { login: "andrew-s-faulkner" } }),
+      makePR({ number: 1, author: { login: "sam-example" } }),
       makePR({ number: 2, author: { login: "teammate" } }),
-      makePR({ number: 3, author: { login: "andrew-s-faulkner" } }),
+      makePR({ number: 3, author: { login: "sam-example" } }),
       makePR({ number: 4, author: { login: "other-person" } }),
     ];
-    const result = classifyAllPRs(prs, "andrew-s-faulkner", new Set());
+    const result = classifyAllPRs(prs, "sam-example", new Set());
     expect(result.bucketA.map((p) => p.number)).toEqual([1, 3]);
     expect(result.bucketB.map((p) => p.number)).toEqual([2, 4]);
   });
@@ -226,7 +226,7 @@ describe("Jira ticket eligibility", () => {
 
   it("eligible: assigned to user with comment in window", () => {
     const ticket: JiraTicket = {
-      key: "PAYM-100",
+      key: "PROJ-100",
       summary: "Test ticket",
       status: "In Progress",
       assigneeAccountId: userId,
@@ -241,7 +241,7 @@ describe("Jira ticket eligibility", () => {
 
   it("eligible: assigned to user and referenced by Bucket A PR", () => {
     const ticket: JiraTicket = {
-      key: "PAYM-200",
+      key: "PROJ-200",
       summary: "Test",
       status: "In Progress",
       assigneeAccountId: userId,
@@ -256,7 +256,7 @@ describe("Jira ticket eligibility", () => {
 
   it("NOT eligible: assigned to user but no in-window activity", () => {
     const ticket: JiraTicket = {
-      key: "PAYM-300",
+      key: "PROJ-300",
       summary: "Stale ticket",
       status: "In Progress",
       assigneeAccountId: userId,
@@ -271,7 +271,7 @@ describe("Jira ticket eligibility", () => {
 
   it("NOT eligible: has activity but assigned to someone else", () => {
     const ticket: JiraTicket = {
-      key: "PAYM-400",
+      key: "PROJ-400",
       summary: "Someone else's ticket",
       status: "In Progress",
       assigneeAccountId: "other-user",
@@ -287,7 +287,7 @@ describe("Jira ticket eligibility", () => {
 
   it("eligible: user created ticket in window", () => {
     const ticket: JiraTicket = {
-      key: "PAYM-500",
+      key: "PROJ-500",
       summary: "New ticket",
       status: "To Do",
       assigneeAccountId: userId,
@@ -618,7 +618,7 @@ function runSlackDraft(opts: { tmpdir: string; headerHint: string }): string {
       "--window-end",
       "2026-09-17T00:58:00-04:00",
       "--github-username",
-      "andrew-s-faulkner",
+      "sam-example",
       "--header-hint",
       opts.headerHint,
       "--coworkers",
@@ -677,7 +677,7 @@ describe("slack draft", () => {
 
   it("leads a Bucket A PR bullet with a squad reviewer's first name", () => {
     const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
-    expect(block).toContain("Leandro: Changes requested for PAYM-12345");
+    expect(block).toContain("Leandro: Changes requested for PROJ-12345");
   });
 
   it("adds a Reviews bullet listing Bucket B PRs by repo and number", () => {
@@ -687,15 +687,15 @@ describe("slack draft", () => {
 
   it("adds a standalone bullet for a qualifying ticket with no PR", () => {
     const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
-    expect(block).toContain("PAYM-99999: Fix billing edge case");
-    expect(block).toContain("PAYM-77777: Investigate flaky test");
+    expect(block).toContain("PROJ-99999: Fix billing edge case");
+    expect(block).toContain("PROJ-77777: Investigate flaky test");
   });
 
   it("does not headline a Bucket A PR that was neither created nor merged in the window", () => {
     const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
     const headline = block.split("*Today*")[0];
-    expect(headline).not.toContain("PAYM-55555");
-    expect(block).toContain("Continue PAYM-55555: PAYM-55555 old still-open work");
+    expect(headline).not.toContain("PROJ-55555");
+    expect(block).toContain("Continue PROJ-55555: PROJ-55555 old still-open work");
   });
 
   it("includes *Blockers* only when activity_slack_blockers.txt has content", () => {
@@ -733,7 +733,7 @@ describe("standup-post", () => {
 
   it("prints a valid JSON payload and posts nothing on --dry-run", () => {
     const result = runPostDryRun(
-      "*Yesterday*\n• Shipped X https://github.com/cloudbeds/x/pull/1\n",
+      "*Yesterday*\n• Shipped X https://github.com/my-org/x/pull/1\n",
     );
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout);
@@ -742,11 +742,11 @@ describe("standup-post", () => {
 
   it("wraps bare URLs in angle brackets for Slack webhook mrkdwn", () => {
     const result = runPostDryRun(
-      "*Yesterday*\n• Shipped X https://github.com/cloudbeds/x/pull/1\n",
+      "*Yesterday*\n• Shipped X https://github.com/my-org/x/pull/1\n",
     );
     const payload = JSON.parse(result.stdout);
-    expect(payload.text).toContain("<https://github.com/cloudbeds/x/pull/1>");
-    expect(payload.text).not.toMatch(/[^<]https:\/\/github\.com\/cloudbeds\/x\/pull\/1/);
+    expect(payload.text).toContain("<https://github.com/my-org/x/pull/1>");
+    expect(payload.text).not.toMatch(/[^<]https:\/\/github\.com\/my-org\/x\/pull\/1/);
   });
 
   it("strips the paste markers before building the payload", () => {

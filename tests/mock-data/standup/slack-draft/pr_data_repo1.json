@@ -1,12 +1,12 @@
 [
   {
     "number": 500,
-    "title": "PAYM-12345 add authorization drawer",
+    "title": "PROJ-12345 add authorization drawer",
     "createdAt": "2026-09-16T10:00:00Z",
     "updatedAt": "2026-09-16T12:00:00Z",
     "state": "OPEN",
-    "url": "https://github.com/cloudbeds/repo1/pull/500",
-    "headRefName": "feature/PAYM-12345",
+    "url": "https://github.com/my-org/repo1/pull/500",
+    "headRefName": "feature/PROJ-12345",
     "mergedAt": null,
     "reviewDecision": "CHANGES_REQUESTED",
     "isDraft": false,

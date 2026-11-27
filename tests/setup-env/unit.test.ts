@@ -156,13 +156,13 @@ setup_env
 
   it('creates .env with the six identity keys on a fresh workspace', () => {
     // full_name, email, username, github_username, slack_user_id, slack_webhook_url
-    runSetupEnv('\n\nandrew\n\n\n\n');
+    runSetupEnv('\n\nsam\n\n\n\n');
     expect(readFileSync(envPath(), 'utf-8')).toBe(
       [
         'full_name=Git Name',
         'email=git@example.com',
-        'username=andrew',
-        'github_username=andrew',
+        'username=sam',
+        'github_username=sam',
         'slack_user_id=',
         'slack_webhook_url=',
         '',
@@ -176,7 +176,7 @@ setup_env
       envPath(),
       '# JIRA\nJIRA_API_TOKEN=secret\nfull_name=Old\nsquad_name=pay\n',
     );
-    runSetupEnv('y\n\n\nandrew\nnew-gh\n\n\n');
+    runSetupEnv('y\n\n\nsam\nnew-gh\n\n\n');
     const lines = readFileSync(envPath(), 'utf-8').split('\n');
     expect(lines.slice(0, 4)).toEqual([
       '# JIRA',
@@ -185,7 +185,7 @@ setup_env
       'squad_name=pay',
     ]);
     expect(lines).toContain('email=git@example.com');
-    expect(lines).toContain('username=andrew');
+    expect(lines).toContain('username=sam');
     expect(lines).toContain('github_username=new-gh');
   });
 
