@@ -201,7 +201,7 @@ class ColumnTests(unittest.TestCase):
             )
             good = Path(tmp) / "env.json"
             good.write_text(json.dumps({"columns": [{"id": "ready", "title": "Todo"}]}))
-            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_COLUMNS": str(good)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_COLUMNS": str(good)}):
                 self.assertEqual(jira.jira_columns_path(), good)
                 self.assertEqual(jira.load_columns_config()["columns"][0]["title"], "Todo")
 
@@ -698,8 +698,8 @@ class SyncPlanTests(unittest.TestCase):
         self.assertEqual(jira.plan_sync(cache, NOW + 31, True), "full")
 
     def test_env_readers(self):
-        env = {"CB_AGENTS_JIRA_REFRESH_SECS": "30", "CB_AGENTS_JIRA_FULL_SYNC_SECS": "-5",
-               "CB_AGENTS_JIRA_DONE_DAYS": "3", "CB_AGENTS_JIRA_GHOST_TTL_MINS": "abc"}
+        env = {"SB_AGENTS_JIRA_REFRESH_SECS": "30", "SB_AGENTS_JIRA_FULL_SYNC_SECS": "-5",
+               "SB_AGENTS_JIRA_DONE_DAYS": "3", "SB_AGENTS_JIRA_GHOST_TTL_MINS": "abc"}
         with mock.patch.dict(os.environ, env):
             self.assertEqual(jira.jira_refresh_secs(), 30)
             self.assertEqual(jira.jira_full_sync_secs(), 0)
@@ -922,7 +922,7 @@ class CacheTests(unittest.TestCase):
             self.assertFalse(jira.save_jira_cache(jira.fresh_cache(), blocker / "sub" / "c.json"))
 
     def test_cache_path_env(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_CACHE": "/tmp/x/jira.json"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_CACHE": "/tmp/x/jira.json"}):
             self.assertEqual(jira.jira_cache_path(), Path("/tmp/x/jira.json"))
 
     def test_pins(self):
@@ -1441,10 +1441,10 @@ class SortTests(unittest.TestCase):
         self.assertTrue(jira.jira_hide_empty())
         self.assertFalse(jira.jira_hide_empty({"jira_hide_empty_columns": False}))
         self.assertEqual(jira.jira_stale_days({"jira_stale_days": 9}), 9)
-        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_STALE_DAYS": "7"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_STALE_DAYS": "7"}):
             self.assertEqual(jira.jira_stale_days({}), 7)
         with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("CB_AGENTS_JIRA_STALE_DAYS", None)
+            os.environ.pop("SB_AGENTS_JIRA_STALE_DAYS", None)
             self.assertEqual(jira.jira_stale_days(), 5)
 
 
@@ -1932,7 +1932,7 @@ class ColumnsFileTests(unittest.TestCase):
     def test_default_round_trip_and_env_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "c.json"
-            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_COLUMNS": str(target)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_COLUMNS": str(target)}):
                 self.assertTrue(jira.save_columns_config(jira.default_columns_config()))
                 self.assertEqual(jira.load_columns_config(), jira.default_columns_config())
             self.assertTrue(target.exists())

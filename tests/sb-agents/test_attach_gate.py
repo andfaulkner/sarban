@@ -772,23 +772,23 @@ class PasteChunksTest(unittest.TestCase):
 class DevinChildEnvTest(unittest.TestCase):
     def test_visual_wins_over_editor(self):
         env = attach.devin_child_env("/d", {"VISUAL": "code -w", "EDITOR": "nano"})
-        self.assertEqual(env["CB_AGENTS_REAL_EDITOR"], "code -w")
+        self.assertEqual(env["SB_AGENTS_REAL_EDITOR"], "code -w")
 
     def test_editor_when_visual_unset(self):
         env = attach.devin_child_env("/d", {"EDITOR": "nano"})
-        self.assertEqual(env["CB_AGENTS_REAL_EDITOR"], "nano")
+        self.assertEqual(env["SB_AGENTS_REAL_EDITOR"], "nano")
 
     def test_vi_when_neither(self):
-        self.assertEqual(attach.devin_child_env("/d", {})["CB_AGENTS_REAL_EDITOR"], "vi")
+        self.assertEqual(attach.devin_child_env("/d", {})["SB_AGENTS_REAL_EDITOR"], "vi")
 
     def test_visual_and_editor_point_at_wrapper(self):
         env = attach.devin_child_env("/d", {})
         self.assertEqual(env["VISUAL"], attach.STASH_EDITOR_SCRIPT)
         self.assertEqual(env["EDITOR"], attach.STASH_EDITOR_SCRIPT)
-        self.assertEqual(env["CB_AGENTS_STASH_DIR"], "/d")
+        self.assertEqual(env["SB_AGENTS_STASH_DIR"], "/d")
 
     def test_stash_enabled_toggle(self):
-        self.assertFalse(attach.stash_enabled({"CB_AGENTS_DEVIN_STASH": "0"}))
+        self.assertFalse(attach.stash_enabled({"SB_AGENTS_DEVIN_STASH": "0"}))
         self.assertTrue(attach.stash_enabled({}))
 
 
@@ -953,7 +953,7 @@ class StashEditorScriptTest(unittest.TestCase):
 
     def test_request_copies_draft_and_empties_file(self):
         open(os.path.join(self.dir, "request"), "w").close()
-        result = self._run(CB_AGENTS_STASH_DIR=self.dir)
+        result = self._run(SB_AGENTS_STASH_DIR=self.dir)
         self.assertEqual(result.returncode, 0)
         with open(os.path.join(self.dir, "stash")) as fh:
             self.assertEqual(fh.read(), "my draft\nsecond")
@@ -965,8 +965,8 @@ class StashEditorScriptTest(unittest.TestCase):
         with open(fake, "w") as fh:
             fh.write('#!/bin/sh\nprintf "%s" "$1" > "$2.seen"\n')
         os.chmod(fake, 0o755)
-        result = self._run(CB_AGENTS_STASH_DIR=self.dir,
-                           CB_AGENTS_REAL_EDITOR=f"{fake} --flag")
+        result = self._run(SB_AGENTS_STASH_DIR=self.dir,
+                           SB_AGENTS_REAL_EDITOR=f"{fake} --flag")
         self.assertEqual(result.returncode, 0)
         with open(self.draft + ".seen") as fh:
             self.assertEqual(fh.read(), "--flag")
@@ -1172,15 +1172,15 @@ class DevinGateKeysTest(unittest.TestCase):
 
 class ClipboardTextTest(unittest.TestCase):
     def _run(self, cmd):
-        old = os.environ.get("CB_AGENTS_CLIPBOARD_CMD")
-        os.environ["CB_AGENTS_CLIPBOARD_CMD"] = cmd
+        old = os.environ.get("SB_AGENTS_CLIPBOARD_CMD")
+        os.environ["SB_AGENTS_CLIPBOARD_CMD"] = cmd
         try:
             return attach.clipboard_text()
         finally:
             if old is None:
-                del os.environ["CB_AGENTS_CLIPBOARD_CMD"]
+                del os.environ["SB_AGENTS_CLIPBOARD_CMD"]
             else:
-                os.environ["CB_AGENTS_CLIPBOARD_CMD"] = old
+                os.environ["SB_AGENTS_CLIPBOARD_CMD"] = old
 
     def test_reads_command_output(self):
         self.assertEqual(self._run("printf 'a\\nb'"), "a\nb")
@@ -1393,19 +1393,19 @@ class CaptureEnvTest(unittest.TestCase):
 
     def test_capture_dir_override_and_off_switch(self):
         self.assertEqual(
-            attach.capture_dir_from_env({"CB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
+            attach.capture_dir_from_env({"SB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
             "/x")
         self.assertEqual(
-            attach.capture_dir_from_env({"CB_AGENTS_ATTACH_CAPTURE": "0",
-                                         "CB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
+            attach.capture_dir_from_env({"SB_AGENTS_ATTACH_CAPTURE": "0",
+                                         "SB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
             "")
 
     def test_capture_input_is_opt_in(self):
         self.assertFalse(attach.capture_input_from_env({}))
         self.assertFalse(
-            attach.capture_input_from_env({"CB_AGENTS_ATTACH_CAPTURE_INPUT": "0"}))
+            attach.capture_input_from_env({"SB_AGENTS_ATTACH_CAPTURE_INPUT": "0"}))
         self.assertTrue(
-            attach.capture_input_from_env({"CB_AGENTS_ATTACH_CAPTURE_INPUT": "1"}))
+            attach.capture_input_from_env({"SB_AGENTS_ATTACH_CAPTURE_INPUT": "1"}))
 
     def test_full_repaint_on_by_default(self):
         self.assertEqual(attach.claude_child_env({}),
@@ -1413,7 +1413,7 @@ class CaptureEnvTest(unittest.TestCase):
 
     def test_full_repaint_opt_out_and_user_value_wins(self):
         self.assertEqual(
-            attach.claude_child_env({"CB_AGENTS_ATTACH_FULL_REPAINT": "0"}), {})
+            attach.claude_child_env({"SB_AGENTS_ATTACH_FULL_REPAINT": "0"}), {})
         self.assertEqual(
             attach.claude_child_env({"CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT": "0"}),
             {})

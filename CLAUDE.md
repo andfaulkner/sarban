@@ -31,7 +31,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb git <cmd>` | Any multi-repo git subcommand — use this instead of looping `git -C` over repos |
 | `./sb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
 | `./sb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
-| `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `CB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
+| `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `SB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
 | `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./sb jira` | Print your Jira board by column from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
@@ -44,7 +44,7 @@ Run `./sb help` for the full command list.
 
 ### Where the `./sb agents` code lives
 
-The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace code under `scripts/` (`sb-agents`, `sb-agents-*.py`, `sb-bg`), not in any repo under `repos/`; its tests are the `sb-agents` Vitest project in `tests/sb-agents/`. Before touching any of it, read `docs/reference/sb-agents-code-map.md` — the per-file role table plus every runtime-state location (`~/.claude/jobs`, caches, dash prefs, `CB_AGENTS_*` env overrides, Devin working/idle detection). Do not search for these files or guess the paths.
+The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace code under `scripts/` (`sb-agents`, `sb-agents-*.py`, `sb-bg`), not in any repo under `repos/`; its tests are the `sb-agents` Vitest project in `tests/sb-agents/`. Before touching any of it, read `docs/reference/sb-agents-code-map.md` — the per-file role table plus every runtime-state location (`~/.claude/jobs`, caches, dash prefs, `SB_AGENTS_*` env overrides, Devin working/idle detection). Do not search for these files or guess the paths.
 
 ## Dynamic Repository Context
 

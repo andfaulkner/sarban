@@ -201,7 +201,7 @@ class TransportTests(unittest.TestCase):
         fake = fake_jira.FakeJira(issues(2))
         base, stop = fake.serve()
         try:
-            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_BASE_URL": base + "/"}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_BASE_URL": base + "/"}):
                 url = jira.jira_base_url()
                 self.assertEqual(url, base)
                 client = jira.JiraClient(url, "e", "t")
@@ -211,7 +211,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual((status, len(found)), (200, 2))
 
     def test_base_url_default(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_BASE_URL": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_BASE_URL": ""}):
             self.assertEqual(jira.jira_base_url(), jira.JIRA_BASE_URL_DEFAULT)
 
 
@@ -315,7 +315,7 @@ class PerformSyncTests(unittest.TestCase):
         client = make_client(fake)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cache.json"
-            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_CACHE": str(path)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_CACHE": str(path)}):
                 cache = jira.fresh_cache()
                 result = jira.perform_sync(client, cache, "full", self.config, now=NOW)
                 cache, ghosts, summary = jira.apply_sync_result(cache, result, NOW)
@@ -326,7 +326,7 @@ class PerformSyncTests(unittest.TestCase):
     def test_apply_sync_result_error_summaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cache.json"
-            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_CACHE": str(path)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_CACHE": str(path)}):
                 cache = jira.fresh_cache()
                 err = {"ok": False, "error": {"kind": "rate", "msg": "x", "retry_after": 42}}
                 cache, _, summary = jira.apply_sync_result(cache, err, NOW)
@@ -389,7 +389,7 @@ class PerformSyncTests(unittest.TestCase):
         fake.fail_path("/rest/api/2/myself", 401, {"message": "no"})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cache.json"
-            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_CACHE": str(path)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_CACHE": str(path)}):
                 cache = jira.fresh_cache("https://jira.test")
                 cache["identity"] = dict(fake_jira.ME)
                 cache["synced_at"] = jira.iso_utc(NOW - 3600)

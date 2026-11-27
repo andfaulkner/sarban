@@ -65,8 +65,8 @@ class _EnvCase(unittest.TestCase):
         tmp = Path(self._tmp.name)
         self.path = tmp / ".env"
         env = {
-            "CB_AGENTS_ENV_FILE": str(self.path),
-            "CB_AGENTS_JIRA_CACHE": str(tmp / "jira-cache.json"),
+            "SB_AGENTS_ENV_FILE": str(self.path),
+            "SB_AGENTS_JIRA_CACHE": str(tmp / "jira-cache.json"),
         }
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()

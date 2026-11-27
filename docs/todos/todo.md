@@ -32,6 +32,6 @@ Inspired by https://herdr.dev/ comparison (2026-10-22).
 - [ ] Process ownership for attach/detach - dashboard or daemon holds the PTY so attach/detach is instant reconnection, not a fresh PTY setup
 
 ### Nice to have
-- [ ] Lifecycle hooks - on-job-start, on-job-done, on-state-change events that external scripts can subscribe to (composable replacement for `CB_AGENTS_*` env vars)
+- [ ] Lifecycle hooks - on-job-start, on-job-done, on-state-change events that external scripts can subscribe to (composable replacement for `SB_AGENTS_*` env vars)
 - [ ] Layout persistence - restore pinned-job positions, tab state, and scroll position after dashboard restart
 - [ ] Devin session recovery - auto-detect and reconnect to orphaned Devin sessions after machine restart

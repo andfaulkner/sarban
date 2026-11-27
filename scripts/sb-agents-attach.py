@@ -58,7 +58,7 @@ last prompt line (`❭ …`) says what the ← means:
   forwarded unchanged, so cursor movement and history recall via ↑
   behave normally.
 Devin has no prompt stash, so Ctrl-S is emulated (needs tmux for the screen
-read; CB_AGENTS_DEVIN_STASH=0 turns it off, CB_AGENTS_STASH_ROOT
+read; SB_AGENTS_DEVIN_STASH=0 turns it off, SB_AGENTS_STASH_ROOT
 relocates its temp dir). With text in the prompt the gate
 sends Ctrl-G; Devin opens its editor, which is the wrapper
 sb-agents-stash-editor.sh: it copies the draft out and hands Devin an empty
@@ -96,10 +96,10 @@ Blank first paint: `claude attach` occasionally opens on an empty thread
 view (just the prompt line). It never reproduced headlessly and matches
 Claude Code's fullscreen-renderer first-paint bugs, so the supervisor (a)
 runs claude with CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1, which makes every
-frame a full repaint of the alternate screen (CB_AGENTS_ATTACH_FULL_REPAINT=0
+frame a full repaint of the alternate screen (SB_AGENTS_ATTACH_FULL_REPAINT=0
 turns that off), and (b) records the first 5 s of output/input and the PTY
-size under tmp/attach-debug/ (CB_AGENTS_ATTACH_CAPTURE=0 turns that off,
-CB_AGENTS_ATTACH_CAPTURE_DIR relocates it) so the next occurrence leaves
+size under tmp/attach-debug/ (SB_AGENTS_ATTACH_CAPTURE=0 turns that off,
+SB_AGENTS_ATTACH_CAPTURE_DIR relocates it) so the next occurrence leaves
 evidence. See StartupCapture below.
 
 Standalone usage:
@@ -294,7 +294,7 @@ class AttachGate:
 # tmp/attach-debug/. Replay the .out file through a terminal emulator
 # (python3 -m pip install pyte; feed the bytes to a pyte.Screen of the
 # recorded size) to see exactly what claude painted. Input is timings and
-# lengths only unless CB_AGENTS_ATTACH_CAPTURE_INPUT=1 (raw keystrokes can
+# lengths only unless SB_AGENTS_ATTACH_CAPTURE_INPUT=1 (raw keystrokes can
 # include credentials).
 
 CAPTURE_WINDOW_S = 5.0
@@ -422,13 +422,13 @@ class StartupCapture:
 
 
 def capture_dir_from_env(env=None):
-    """Capture directory from CB_AGENTS_ATTACH_CAPTURE_DIR, the default
+    """Capture directory from SB_AGENTS_ATTACH_CAPTURE_DIR, the default
     tmp/attach-debug next to the workspace scripts, or "" when
-    CB_AGENTS_ATTACH_CAPTURE=0 turns capturing off."""
+    SB_AGENTS_ATTACH_CAPTURE=0 turns capturing off."""
     env = os.environ if env is None else env
-    if env.get("CB_AGENTS_ATTACH_CAPTURE", "1") == "0":
+    if env.get("SB_AGENTS_ATTACH_CAPTURE", "1") == "0":
         return ""
-    explicit = env.get("CB_AGENTS_ATTACH_CAPTURE_DIR", "")
+    explicit = env.get("SB_AGENTS_ATTACH_CAPTURE_DIR", "")
     if explicit:
         return explicit
     return os.path.join(
@@ -438,10 +438,10 @@ def capture_dir_from_env(env=None):
 
 
 def capture_input_from_env(env=None):
-    """True when CB_AGENTS_ATTACH_CAPTURE_INPUT=1 opts in to recording raw
+    """True when SB_AGENTS_ATTACH_CAPTURE_INPUT=1 opts in to recording raw
     keystrokes in the startup capture."""
     env = os.environ if env is None else env
-    return env.get("CB_AGENTS_ATTACH_CAPTURE_INPUT", "0") == "1"
+    return env.get("SB_AGENTS_ATTACH_CAPTURE_INPUT", "0") == "1"
 
 
 def claude_child_env(env=None):
@@ -452,11 +452,11 @@ def claude_child_env(env=None):
     against what it believes is already on screen - the knob Claude itself
     turns on for background sessions on Windows. It sidesteps the
     first-paint bug where the thread view opens blank. Set
-    CB_AGENTS_ATTACH_FULL_REPAINT=0 to leave the renderer's default, and a
+    SB_AGENTS_ATTACH_FULL_REPAINT=0 to leave the renderer's default, and a
     value the user already exported always wins.
     """
     env = os.environ if env is None else env
-    if env.get("CB_AGENTS_ATTACH_FULL_REPAINT", "1") == "0":
+    if env.get("SB_AGENTS_ATTACH_FULL_REPAINT", "1") == "0":
         return {}
     if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT" in env:
         return {}
@@ -563,14 +563,14 @@ def devin_child_env(stash_dir, env=None):
     return {
         "VISUAL": STASH_EDITOR_SCRIPT,
         "EDITOR": STASH_EDITOR_SCRIPT,
-        "CB_AGENTS_STASH_DIR": stash_dir,
-        "CB_AGENTS_REAL_EDITOR": env.get("VISUAL") or env.get("EDITOR") or "vi",
+        "SB_AGENTS_STASH_DIR": stash_dir,
+        "SB_AGENTS_REAL_EDITOR": env.get("VISUAL") or env.get("EDITOR") or "vi",
     }
 
 
 def stash_enabled(env=None):
     env = os.environ if env is None else env
-    return env.get("CB_AGENTS_DEVIN_STASH", "1") != "0"
+    return env.get("SB_AGENTS_DEVIN_STASH", "1") != "0"
 
 
 def _placeholder_shown(shown, placeholder):
@@ -640,7 +640,7 @@ def pane_cursor():
 def clipboard_text():
     """What Devin's own Ctrl-V would paste (pbpaste by default); None when
     the command fails, times out or prints nothing."""
-    cmd = os.environ.get("CB_AGENTS_CLIPBOARD_CMD") or "pbpaste"
+    cmd = os.environ.get("SB_AGENTS_CLIPBOARD_CMD") or "pbpaste"
     try:
         out = subprocess.run(shlex.split(cmd), capture_output=True, timeout=1)
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -1451,7 +1451,7 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
 
 # ── Devin hosted in tmux ───────────────────────────────────────────────────
 
-TMUX_SOCKET = os.environ.get("CB_AGENTS_TMUX_SOCKET") or "sb-agents"
+TMUX_SOCKET = os.environ.get("SB_AGENTS_TMUX_SOCKET") or "sb-agents"
 TMUX_CONF = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "sb-agents-tmux.conf"
 )
@@ -1489,7 +1489,7 @@ def _tmux(*args, **kwargs):
 
 
 def _devin_lock_pid(session_id):
-    data_dir = os.environ.get("CB_AGENTS_DEVIN_DATA_DIR") or os.path.expanduser(
+    data_dir = os.environ.get("SB_AGENTS_DEVIN_DATA_DIR") or os.path.expanduser(
         "~/.local/share/devin/cli"
     )
     try:
@@ -1661,7 +1661,7 @@ def main(argv=None):
             # same machine hold their own sb-agents-stash-* dirs
             stash_dir = tempfile.mkdtemp(
                 prefix="sb-agents-stash-",
-                dir=os.environ.get("CB_AGENTS_STASH_ROOT") or None)
+                dir=os.environ.get("SB_AGENTS_STASH_ROOT") or None)
             child_env = devin_child_env(stash_dir)
         child, gate = devin_argv, DevinGate(
             detach=bool(can_detach),

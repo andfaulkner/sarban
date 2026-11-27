@@ -19,17 +19,17 @@ function meetsMinimum(bin: string): boolean {
 }
 
 function resolvePython(): string {
-  const override = process.env.CB_TEST_PYTHON;
+  const override = process.env.SB_TEST_PYTHON;
   if (override) {
     if (!meetsMinimum(override)) {
-      throw new Error(`CB_TEST_PYTHON=${override} is not a Python >= ${MIN_VERSION.join(".")}`);
+      throw new Error(`SB_TEST_PYTHON=${override} is not a Python >= ${MIN_VERSION.join(".")}`);
     }
     return override;
   }
   const found = CANDIDATES.find(meetsMinimum);
   if (!found) {
     throw new Error(
-      `No Python >= ${MIN_VERSION.join(".")} found on PATH (tried ${CANDIDATES.join(", ")}); set CB_TEST_PYTHON`,
+      `No Python >= ${MIN_VERSION.join(".")} found on PATH (tried ${CANDIDATES.join(", ")}); set SB_TEST_PYTHON`,
     );
   }
   return found;

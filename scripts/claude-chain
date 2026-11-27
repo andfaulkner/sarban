@@ -38,7 +38,7 @@
 # overrides chain-level; default claude):
 #   claude   each step is a `claude --bg` job (default)
 #   devin    each step is a detached `devin -p` session, run with
-#            CB_AGENTS_DEVIN_ARGS (default: --permission-mode dangerous), the
+#            SB_AGENTS_DEVIN_ARGS (default: --permission-mode dangerous), the
 #            same as `sb bg --devin`. The session is renamed to the step's
 #            agent name so ./sb agents folds it into the chain.
 # Devin steps ignore model/effort/permissions (Claude-only); use
@@ -104,9 +104,9 @@ REPO_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 PROMPTS_DIR="$REPO_ROOT/docs/prompts"
 HELPER="$SELF_DIR/sb-agents-helper.py"
 
-DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"
+DEVIN_BIN="${SB_AGENTS_DEVIN_BIN:-devin}"
 DEVIN_DEFAULT_ARGS="--permission-mode dangerous"
-read -r -a DEVIN_ARGS <<< "${CB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
+read -r -a DEVIN_ARGS <<< "${SB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
 
 # ─── Colors ─────────────────────────────────────────────────────────────────
 

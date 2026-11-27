@@ -5,9 +5,9 @@ import { tmpdir } from "os";
 import { PYTHON } from "../python-bin";
 
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
-const CB_AGENTS = join(SCRIPTS_DIR, "sb-agents");
-const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "sb-agents-helper.py");
-const CB_AGENTS_DASH = join(SCRIPTS_DIR, "sb-agents-dash.py");
+const SB_AGENTS = join(SCRIPTS_DIR, "sb-agents");
+const SB_AGENTS_HELPER = join(SCRIPTS_DIR, "sb-agents-helper.py");
+const SB_AGENTS_DASH = join(SCRIPTS_DIR, "sb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
 const DASH_TAB_FOCUS_TESTS = join(__dirname, "test_dash_tab_focus.py");
 const DASH_MENU_NAV_TESTS = join(__dirname, "test_dash_menu_nav.py");
@@ -66,26 +66,26 @@ const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
 const DASH_PR_GROUPING_TESTS = join(__dirname, "test_dash_pr_grouping.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "sb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
-const CB_BG = join(SCRIPTS_DIR, "sb-bg");
+const SB_BG = join(SCRIPTS_DIR, "sb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
 // Keep the dashboard from listing the developer's real Devin sessions.
-process.env.CB_AGENTS_DEVIN_BIN = "sb-agents-test-no-devin";
+process.env.SB_AGENTS_DEVIN_BIN = "sb-agents-test-no-devin";
 // Same for the PR-link caches the dashboard writes on every recompute.
-process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "sb-agents-test-pr-links.json");
-process.env.CB_AGENTS_LIVE_CACHE = join(tmpdir(), "sb-agents-test-live-cache.json");
-process.env.CB_AGENTS_JIRA_CACHE = join(tmpdir(), "sb-agents-test-jira.json");
-process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "sb-agents-test-jira-columns.json");
-process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "sb-agents-test-no-such.env");
-process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "sb-agents-test-prompt-history.json");
-process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "sb-agents-test-repo-abbrevs.json");
-process.env.CB_AGENTS_DOCKER_BIN = "sb-agents-test-no-docker";
-process.env.CB_AGENTS_DOCKER_PINS = join(tmpdir(), "sb-agents-test-docker-pins.json");
+process.env.SB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "sb-agents-test-pr-links.json");
+process.env.SB_AGENTS_LIVE_CACHE = join(tmpdir(), "sb-agents-test-live-cache.json");
+process.env.SB_AGENTS_JIRA_CACHE = join(tmpdir(), "sb-agents-test-jira.json");
+process.env.SB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "sb-agents-test-jira-columns.json");
+process.env.SB_AGENTS_ENV_FILE = join(tmpdir(), "sb-agents-test-no-such.env");
+process.env.SB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "sb-agents-test-prompt-history.json");
+process.env.SB_AGENTS_REPO_ABBREVS = join(tmpdir(), "sb-agents-test-repo-abbrevs.json");
+process.env.SB_AGENTS_DOCKER_BIN = "sb-agents-test-no-docker";
+process.env.SB_AGENTS_DOCKER_PINS = join(tmpdir(), "sb-agents-test-docker-pins.json");
 // Same for the Anthropic usage endpoint behind the Jobs-tab rate limits.
-process.env.CB_AGENTS_USAGE_POLL_SECS = "0";
+process.env.SB_AGENTS_USAGE_POLL_SECS = "0";
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
-process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "sb-agents-devin-"));
+process.env.SB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "sb-agents-devin-"));
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -130,13 +130,13 @@ async function run(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const { execaSync } = await import("execa");
   try {
-    const result = execaSync(PYTHON, [CB_AGENTS_HELPER, ...args], {
+    const result = execaSync(PYTHON, [SB_AGENTS_HELPER, ...args], {
       env: {
         ...process.env,
-        CB_AGENTS_JOBS_DIR: jobsDir,
-        CB_AGENTS_SIDECAR: sidecarPath,
-        CB_AGENTS_ARCHIVE_DIR: archiveDir,
-        CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+        SB_AGENTS_JOBS_DIR: jobsDir,
+        SB_AGENTS_SIDECAR: sidecarPath,
+        SB_AGENTS_ARCHIVE_DIR: archiveDir,
+        SB_AGENTS_ARCHIVE_LOG: archiveLogPath,
       },
     });
     return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
@@ -174,12 +174,12 @@ afterEach(() => {
 describe("script syntax", () => {
   it("sb-agents passes bash -n", async () => {
     const { execaSync } = await import("execa");
-    execaSync("bash", ["-n", CB_AGENTS]);
+    execaSync("bash", ["-n", SB_AGENTS]);
   });
 
   it("sb-agents-helper.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
-    execaSync(PYTHON, ["-m", "py_compile", CB_AGENTS_HELPER]);
+    execaSync(PYTHON, ["-m", "py_compile", SB_AGENTS_HELPER]);
   });
 });
 
@@ -844,34 +844,34 @@ describe("auto-categorize regex patterns", () => {
 describe("sb bg", () => {
   it("passes bash -n syntax check", async () => {
     const { execaSync } = await import("execa");
-    execaSync("bash", ["-n", CB_BG]);
+    execaSync("bash", ["-n", SB_BG]);
   });
 
   it("dry-run formats name as [CAT] name", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [CB_BG, "--dry-run", "WCAG", "Fix accessibility", "prompt text"]);
+    const result = execaSync("bash", [SB_BG, "--dry-run", "WCAG", "Fix accessibility", "prompt text"]);
     expect(result.stdout).toContain("agent name: [WCAG] Fix accessibility");
     expect(result.stdout).toContain("category: WCAG");
   });
 
   it("dry-run accepts Jira keys as categories", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [CB_BG, "--dry-run", "PROJ-16872", "Fix payment", "prompt"]);
+    const result = execaSync("bash", [SB_BG, "--dry-run", "PROJ-16872", "Fix payment", "prompt"]);
     expect(result.stdout).toContain("agent name: [PROJ-16872] Fix payment");
   });
 
   it("--devin dry-run shows the devin command without launching", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"]);
+    const result = execaSync("bash", [SB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"]);
     expect(result.stdout).toContain("backend: devin");
     expect(result.stdout).toContain("--permission-mode dangerous --respect-workspace-trust false -p \"## Task");
     expect(result.stdout).toContain("agent name: [WCAG] Audit");
   });
 
-  it("--devin dry-run omits the permission mode when CB_AGENTS_DEVIN_ARGS is empty", async () => {
+  it("--devin dry-run omits the permission mode when SB_AGENTS_DEVIN_ARGS is empty", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"], {
-      env: { ...process.env, CB_AGENTS_DEVIN_ARGS: "" },
+    const result = execaSync("bash", [SB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"], {
+      env: { ...process.env, SB_AGENTS_DEVIN_ARGS: "" },
     });
     expect(result.stdout).toContain("-p \"## Task");
     expect(result.stdout).not.toContain("--permission-mode");
@@ -880,7 +880,7 @@ describe("sb bg", () => {
   it("rejects --dry-run placed after the positionals without launching", async () => {
     const { execaSync } = await import("execa");
     try {
-      execaSync("bash", [CB_BG, "WCAG", "name", "prompt", "--dry-run"]);
+      execaSync("bash", [SB_BG, "WCAG", "name", "prompt", "--dry-run"]);
       expect.fail("should have thrown");
     } catch (err: any) {
       expect(err.exitCode).toBe(1);
@@ -892,7 +892,7 @@ describe("sb bg", () => {
   it("rejects --devin placed after the positionals without launching", async () => {
     const { execaSync } = await import("execa");
     try {
-      execaSync("bash", [CB_BG, "WCAG", "name", "prompt", "--devin"]);
+      execaSync("bash", [SB_BG, "WCAG", "name", "prompt", "--devin"]);
       expect.fail("should have thrown");
     } catch (err: any) {
       expect(err.exitCode).toBe(1);
@@ -903,14 +903,14 @@ describe("sb bg", () => {
 
   it("allows a flag name mentioned mid-prompt", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [CB_BG, "--dry-run", "WCAG", "name", "explain the --devin flag"]);
+    const result = execaSync("bash", [SB_BG, "--dry-run", "WCAG", "name", "explain the --devin flag"]);
     expect(result.stdout).toContain("prompt: explain the --devin flag");
   });
 
   it("--devin still validates the category", async () => {
     const { execaSync } = await import("execa");
     try {
-      execaSync("bash", [CB_BG, "--devin", "--dry-run", "BOGUS", "name", "prompt"]);
+      execaSync("bash", [SB_BG, "--devin", "--dry-run", "BOGUS", "name", "prompt"]);
       expect.fail("should have thrown");
     } catch (err: any) {
       expect(err.exitCode).toBe(1);
@@ -921,7 +921,7 @@ describe("sb bg", () => {
   it("rejects invalid categories", async () => {
     const { execaSync } = await import("execa");
     try {
-      execaSync("bash", [CB_BG, "--dry-run", "BOGUS", "name", "prompt"]);
+      execaSync("bash", [SB_BG, "--dry-run", "BOGUS", "name", "prompt"]);
       expect.fail("should have thrown");
     } catch (err: any) {
       expect(err.exitCode).toBe(1);
@@ -932,7 +932,7 @@ describe("sb bg", () => {
   it("rejects too few arguments", async () => {
     const { execaSync } = await import("execa");
     try {
-      execaSync("bash", [CB_BG, "WCAG", "name-only"]);
+      execaSync("bash", [SB_BG, "WCAG", "name-only"]);
       expect.fail("should have thrown");
     } catch (err: any) {
       expect(err.exitCode).toBe(1);
@@ -950,16 +950,16 @@ async function runDash(
   try {
     const result = execaSync(
       PYTHON,
-      [CB_AGENTS_DASH, ...args],
+      [SB_AGENTS_DASH, ...args],
       {
         env: {
           ...process.env,
           // Keep the developer's ~/.claude dash prefs (hidden columns) out.
           HOME: mkdtempSync(join(tmpdir(), "sb-agents-test-home-")),
-          CB_AGENTS_JOBS_DIR: jobsDir,
-          CB_AGENTS_SIDECAR: sidecarPath,
-          CB_AGENTS_ARCHIVE_DIR: archiveDir,
-          CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+          SB_AGENTS_JOBS_DIR: jobsDir,
+          SB_AGENTS_SIDECAR: sidecarPath,
+          SB_AGENTS_ARCHIVE_DIR: archiveDir,
+          SB_AGENTS_ARCHIVE_LOG: archiveLogPath,
         },
       },
     );
@@ -980,7 +980,7 @@ async function runDash(
 describe("dash", () => {
   it("sb-agents-dash.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
-    execaSync(PYTHON, ["-m", "py_compile", CB_AGENTS_DASH]);
+    execaSync(PYTHON, ["-m", "py_compile", SB_AGENTS_DASH]);
   });
 
   it("cursor navigation unit tests pass", async () => {
@@ -1651,7 +1651,7 @@ describe("dash navigation", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._handle_key)
@@ -1671,7 +1671,7 @@ for i, line in enumerate(lines):
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._enter_job)
@@ -1685,7 +1685,7 @@ print(src)
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._handle_key)
@@ -1702,7 +1702,7 @@ for i, line in enumerate(lines):
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._view_thread)
@@ -1716,7 +1716,7 @@ print("LEFT_ARROW_RETURNS=" + str(has_left_return))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._view_thread)
@@ -1739,7 +1739,7 @@ describe("dash mouse and new actions", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._handle_key)
@@ -1756,7 +1756,7 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, re
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._handle_key)
@@ -1786,7 +1786,7 @@ print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" 
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -1814,7 +1814,7 @@ main_src = inspect.getsource(mod.main)
 print("SIGINT_RESET=" + str("signal.signal(signal.SIGINT, signal.default_int_handler)" in main_src))
 print("EXIT_130=" + str("sys.exit(130)" in main_src))
 # every interactive key loop reads through _getch (raw-ETX safe)
-cls_src = open('${CB_AGENTS_DASH}').read()
+cls_src = open('${SB_AGENTS_DASH}').read()
 loops = cls_src.count("ch = self._getch()")
 direct = cls_src.count("ch = self.scr.getch()")
 print("LOOPS_USE_GETCH=" + str(loops >= 4 and direct == 1))  # the 1 is inside _getch itself
@@ -1836,8 +1836,8 @@ except OSError:
     print("PTY_UNAVAILABLE"); sys.exit(0)
 jobs = '${jobsDir}'
 env = dict(os.environ, TERM="xterm-256color", LINES="30", COLUMNS="100",
-           CB_AGENTS_JOBS_DIR=jobs, CB_AGENTS_SIDECAR=jobs + "/sidecar.json",
-           CB_AGENTS_ARCHIVE_DIR=jobs + "/archive", CB_AGENTS_ARCHIVE_LOG=jobs + "/archive.log")
+           SB_AGENTS_JOBS_DIR=jobs, SB_AGENTS_SIDECAR=jobs + "/sidecar.json",
+           SB_AGENTS_ARCHIVE_DIR=jobs + "/archive", SB_AGENTS_ARCHIVE_LOG=jobs + "/archive.log")
 def pre():
     if hasattr(os, "login_tty"):
         os.login_tty(s)
@@ -1850,7 +1850,7 @@ def pre():
         if s > 2:
             os.close(s)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-p = subprocess.Popen([sys.executable, '${CB_AGENTS_DASH}'], env=env, preexec_fn=pre,
+p = subprocess.Popen([sys.executable, '${SB_AGENTS_DASH}'], env=env, preexec_fn=pre,
                      close_fds=True, pass_fds=(s,))
 os.close(s)
 got = [b""]
@@ -1892,7 +1892,7 @@ print("RC=" + str(rc))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 D = mod.Dashboard.decode_csi_key
@@ -1917,7 +1917,7 @@ print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 D = mod.Dashboard.decode_ctrl_alt_key
@@ -1946,7 +1946,7 @@ print("EMPTY=" + repr(D("")))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import curses, importlib.util, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -1988,7 +1988,7 @@ print("RAW=" + str(calls == ["new_devin"]))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import curses, importlib.util, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -2075,7 +2075,7 @@ print("SHIFT_ARROW_CSI=" + str(r is True and calls == [("jump", mod.JUMP_ROWS)]
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
@@ -2101,7 +2101,7 @@ print("HIT_TEST=" + str(ok))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 offs = {}
@@ -2134,7 +2134,7 @@ print("ROW=" + full)
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 G = mod.DEVIN_GLYPH
@@ -2164,7 +2164,7 @@ print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 an
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 VS = "\\ufe0f"
@@ -2198,7 +2198,7 @@ print("CLOUD=" + str(mod.icon_cell("\u2601" + VS) == "  "))
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, tempfile
 from pathlib import Path
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 tmp = Path(tempfile.mkdtemp()) / "sub" / "aiw-tag-icons.json"
@@ -2224,7 +2224,7 @@ print("NOTDICT=" + str(mod._load_tag_icons() == {}))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 VS = "\\ufe0f"
@@ -2254,7 +2254,7 @@ print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == "   Today"
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
@@ -2268,7 +2268,7 @@ print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I  ", None, "icon")))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER}")):
+for name, path in (("dash", "${SB_AGENTS_DASH}"), ("helper", "${SB_AGENTS_HELPER}")):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -2299,7 +2299,7 @@ for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 jobs = [
@@ -2329,7 +2329,7 @@ print("FMT_NONE=" + mod.format_mem_short(None))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, curses
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -2389,7 +2389,7 @@ print("CURSOR=" + str(fake.cursor))
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, json
 from pathlib import Path
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -2435,7 +2435,7 @@ print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, json, inspect
 from pathlib import Path
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -2515,7 +2515,7 @@ fake._action_tier(-1); print("DN4 " + state() + " | " + fake.flash_msg)
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, inspect, curses
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -2607,7 +2607,7 @@ print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, curses
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 curses.color_pair = lambda n: 0
@@ -2686,7 +2686,7 @@ print("Q_KEYS_LEFT=" + str(len(d.keys)))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 # n delegates to _edit_and_launch (shared with d/duplicate); inspect both
@@ -2727,7 +2727,7 @@ print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, os, types
 from pathlib import Path
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 jd = Path('${jobsDir}')
@@ -2784,7 +2784,7 @@ print("SIDECAR_CAT=" + sc.get("newjob01", {}).get("category", ""))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 f = mod.name_from_prompt
@@ -2811,7 +2811,7 @@ print("EMPTY=" + repr(f("   \\n  ")))
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 b = "hello world  foo\\nbar baz"
@@ -2836,7 +2836,7 @@ print("CURSOR_FNS=" + str(ok))
   // written as 27, <bytes...>, -1 (the -1 ends the nodelay read).
   const EDITOR_DRIVER = `
 import importlib.util, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod.curses.curs_set = lambda *_: None
@@ -3145,7 +3145,7 @@ describe("dash hand-off to claude", () => {
 
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -3182,7 +3182,7 @@ print("HANDOFF=" + str(fake.handoff_exit))
 
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -3282,8 +3282,8 @@ print("HANDOFF=" + str(fake.handoff_exit))
       `sys.exit(0)`,
     ].join("\n"));
 
-    const result = execaSync("bash", [CB_AGENTS, "dash"], {
-      env: { ...process.env, CB_AGENTS_DASH_BIN: fakeDash },
+    const result = execaSync("bash", [SB_AGENTS, "dash"], {
+      env: { ...process.env, SB_AGENTS_DASH_BIN: fakeDash },
     });
     expect(result.stdout).toContain("DASHBOARD_RESTORED");
     expect(result.stdout).toContain("--select devin:latest:AIW");
@@ -3351,7 +3351,7 @@ describe("dash image attachments", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, json, os
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 ${body}
@@ -3438,7 +3438,7 @@ describe("dash chain expansion persistence", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, os, tempfile, pathlib
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -3581,7 +3581,7 @@ describe("dash chain tier inheritance", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, pathlib, tempfile
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -3640,7 +3640,7 @@ ${body}
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
@@ -3764,7 +3764,7 @@ describe("dash refresh hotkey", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, types
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 ${body}
@@ -3851,8 +3851,8 @@ describe("dash chain header glyph", () => {
     makeJob("c0000001", { name: "Alpha [1/2] one" });
     makeJob("c0000002", { name: "Alpha [2/2] two" });
     makeJob("d0000001", { name: "Plain job" });
-    const { stdout } = execaSync(PYTHON, [CB_AGENTS_DASH, "--render", "--expand-chains"], {
-      env: { ...process.env, HOME: jobsDir, CB_AGENTS_JOBS_DIR: jobsDir, CB_AGENTS_SIDECAR: sidecarPath },
+    const { stdout } = execaSync(PYTHON, [SB_AGENTS_DASH, "--render", "--expand-chains"], {
+      env: { ...process.env, HOME: jobsDir, SB_AGENTS_JOBS_DIR: jobsDir, SB_AGENTS_SIDECAR: sidecarPath },
     });
     const lines = stdout.split("\n");
     const header = lines.find((l) => l.includes("Alpha (2/2 steps"));
@@ -3870,7 +3870,7 @@ describe("dash chain header glyph", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 gs = (mod.CHAIN_HEADER_GLYPH, mod.CHAIN_CATEGORY_GLYPH)
@@ -3885,7 +3885,7 @@ describe("dash chain rename", () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, os, tempfile, pathlib
-spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod.DASH_PREFS_FILE = pathlib.Path(tempfile.mkdtemp()) / "prefs.json"
@@ -4028,7 +4028,7 @@ describe("dash --open launch (notification click path)", () => {
     let exitCode = 0;
     try {
       execaSync(PYTHON, [
-        CB_AGENTS_DASH, "--open", "e0000001", "--resume-file", resumeFile,
+        SB_AGENTS_DASH, "--open", "e0000001", "--resume-file", resumeFile,
         "--jobs-dir", jobsDir, "--sidecar", sidecarPath,
       ], { stdin: "ignore" });
     } catch (err: any) {
@@ -4050,7 +4050,7 @@ describe("dash --open launch (notification click path)", () => {
     let stderr = "";
     try {
       execaSync(PYTHON, [
-        CB_AGENTS_DASH, "--open", "nope0000", "--resume-file", resumeFile,
+        SB_AGENTS_DASH, "--open", "nope0000", "--resume-file", resumeFile,
         "--jobs-dir", jobsDir, "--sidecar", sidecarPath,
       ], { stdin: "ignore" });
     } catch (err: any) {
@@ -4076,8 +4076,8 @@ describe("dash --open launch (notification click path)", () => {
       "    sys.exit(42)",
       "print('TABLE_SHOWN')",
     ].join("\n"));
-    const result = execaSync("bash", [CB_AGENTS, "dash", "--open", "job1234", "--sort", "name"], {
-      env: { ...process.env, CB_AGENTS_DASH_BIN: fakeDash },
+    const result = execaSync("bash", [SB_AGENTS, "dash", "--open", "job1234", "--sort", "name"], {
+      env: { ...process.env, SB_AGENTS_DASH_BIN: fakeDash },
     });
     expect(result.stdout).toContain("TABLE_SHOWN");
     const launches = readFileSync(argLog, "utf8").trim().split("\n");

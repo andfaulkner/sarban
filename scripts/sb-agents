@@ -113,7 +113,7 @@ fi
 # table is ever drawn; the flag only applies to the first launch, so it is
 # stripped before the dashboard is re-launched on the way back.
 if [[ "$1" == "dash" ]]; then
-  DASH="${CB_AGENTS_DASH_BIN:-$SCRIPT_DIR/sb-agents-dash.py}"
+  DASH="${SB_AGENTS_DASH_BIN:-$SCRIPT_DIR/sb-agents-dash.py}"
   if [[ ! -f "$DASH" ]]; then
     echo -e "${RED}Error: dash not found at $DASH${RESET}" >&2
     exit 1

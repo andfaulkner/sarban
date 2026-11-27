@@ -238,7 +238,7 @@ def job_name(pr: Pr, threads: list[Thread]) -> str:
 
 
 def find_root() -> str:
-    env = os.environ.get("CB_ROOT")
+    env = os.environ.get("SB_ROOT")
     if env:
         return env
     d = os.path.dirname(os.path.realpath(__file__))
@@ -303,7 +303,7 @@ def main() -> int:
     with open(path, "w") as f:
         f.write(prompt)
 
-    cb = os.environ.get("CB_BIN") or os.path.join(root, "cb")
+    cb = os.environ.get("SB_BIN") or os.path.join(root, "cb")
     cmd = [cb, "bg"]
     if args.devin:
         cmd.append("--devin")

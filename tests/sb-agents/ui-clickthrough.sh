@@ -106,10 +106,10 @@ ok "job state: $state"
 mkdir -p "$FIXTURE/jobs"
 cp -R "$HOME/.claude/jobs/$JOB_ID" "$FIXTURE/jobs/$JOB_ID"
 
-DASH_ENV="CB_AGENTS_JOBS_DIR='$FIXTURE/jobs'"
-DASH_ENV+=" CB_AGENTS_SIDECAR='$FIXTURE/meta.json'"
-DASH_ENV+=" CB_AGENTS_ARCHIVE_DIR='$FIXTURE/archive'"
-DASH_ENV+=" CB_AGENTS_ARCHIVE_LOG='$FIXTURE/archive.log'"
+DASH_ENV="SB_AGENTS_JOBS_DIR='$FIXTURE/jobs'"
+DASH_ENV+=" SB_AGENTS_SIDECAR='$FIXTURE/meta.json'"
+DASH_ENV+=" SB_AGENTS_ARCHIVE_DIR='$FIXTURE/archive'"
+DASH_ENV+=" SB_AGENTS_ARCHIVE_LOG='$FIXTURE/archive.log'"
 
 run_pass() { # pass_label open_key exit_mode
   local label="$1" open_key="$2" exit_mode="$3"

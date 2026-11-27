@@ -35,10 +35,10 @@ _tmp = tempfile.TemporaryDirectory()
 TMP = Path(_tmp.name)
 _patches = [
     mock.patch.dict(os.environ, {
-        "CB_AGENTS_JIRA_CACHE": str(TMP / "jira-cache.json"),
-        "CB_AGENTS_JIRA_COLUMNS": str(TMP / "jira-columns.json"),
-        "CB_AGENTS_ENV_FILE": str(TMP / "no-such.env"),
-        "CB_AGENTS_PRS_CACHE": str(TMP / "prs.json"),
+        "SB_AGENTS_JIRA_CACHE": str(TMP / "jira-cache.json"),
+        "SB_AGENTS_JIRA_COLUMNS": str(TMP / "jira-columns.json"),
+        "SB_AGENTS_ENV_FILE": str(TMP / "no-such.env"),
+        "SB_AGENTS_PRS_CACHE": str(TMP / "prs.json"),
     }),
     mock.patch.object(dash, "DASH_PREFS_FILE", TMP / "prefs.json"),
 ]
@@ -1112,7 +1112,7 @@ class RenderCliTests(unittest.TestCase):
               "kind": "mine", "ci": "SUCCESS", "review_decision": "APPROVED", "head_ref": "x"}
         prs = {k: [] for k in dash.PR_KINDS}
         prs["mine"] = [pr]
-        env = {"CB_AGENTS_JOBS_DIR": str(jobs_dir), "CB_AGENTS_SIDECAR": str(sidecar)}
+        env = {"SB_AGENTS_JOBS_DIR": str(jobs_dir), "SB_AGENTS_SIDECAR": str(sidecar)}
         with mock.patch.object(dash, "load_prs_cache", return_value=(prs, "")):
             out, _ = self.run_main("--render", "--tab", "jira", "--jira-from-cache",
                                    "--hyperlinks", "never", "--width", "100", env=env)
@@ -1145,7 +1145,7 @@ class RenderCliTests(unittest.TestCase):
         self.assertEqual(len(data["progress"]), 4)
 
     def test_empty_cache_prints_hint_to_stderr(self):
-        Path(os.environ["CB_AGENTS_JIRA_CACHE"]).unlink(missing_ok=True)
+        Path(os.environ["SB_AGENTS_JIRA_CACHE"]).unlink(missing_ok=True)
         out, err = self.run_main("--render", "--tab", "jira", "--jira-from-cache", "--hyperlinks", "never")
         self.assertEqual(out, "")
         self.assertIn("No Jira cache yet", err)
@@ -1362,7 +1362,7 @@ class NotifyTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_env_silences(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_NOTIFY": "0"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_NOTIFY": "0"}):
             self.assertFalse(_jira.jira_notify_enabled({"jira_notify_watched": True}))
 
     def test_default_delivery_prefers_terminal_notifier(self):
@@ -1522,17 +1522,17 @@ class SprintJoinTests(unittest.TestCase):
     def test_notify_settings_toggle(self):
         d = self.make()
         with mock.patch.dict(os.environ):
-            os.environ.pop("CB_AGENTS_JIRA_NOTIFY", None)
+            os.environ.pop("SB_AGENTS_JIRA_NOTIFY", None)
             d._settings_jira_notify()
             self.assertFalse(d.jira_notify)
             self.assertEqual(d.flash_msg, "Jira notifications off")
             self.assertFalse(json.loads((TMP / "prefs.json").read_text())["jira_notify_watched"])
             d._settings_jira_notify()
             self.assertTrue(d.jira_notify)
-            os.environ["CB_AGENTS_JIRA_NOTIFY"] = "0"
+            os.environ["SB_AGENTS_JIRA_NOTIFY"] = "0"
             d._settings_jira_notify()
             self.assertFalse(d.jira_notify)
-            self.assertIn("CB_AGENTS_JIRA_NOTIFY=0", d.flash_msg)
+            self.assertIn("SB_AGENTS_JIRA_NOTIFY=0", d.flash_msg)
 
 
 class WatchHelpTests(unittest.TestCase):

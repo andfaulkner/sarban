@@ -62,10 +62,10 @@ class CliTestCase(unittest.TestCase):
 
         env = mock.patch.dict(
             os.environ, {
-                "CB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin",
-                "CB_AGENTS_PR_LINKS_CACHE": str(root / "pr-links.json"),
-                "CB_AGENTS_REPO_ABBREVS": str(root / "abbrevs.json"),
-                "CB_AGENTS_JIRA_CACHE": str(root / "jira-cache.json"),
+                "SB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin",
+                "SB_AGENTS_PR_LINKS_CACHE": str(root / "pr-links.json"),
+                "SB_AGENTS_REPO_ABBREVS": str(root / "abbrevs.json"),
+                "SB_AGENTS_JIRA_CACHE": str(root / "jira-cache.json"),
             }
         )
         env.start()

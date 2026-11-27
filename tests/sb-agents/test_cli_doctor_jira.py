@@ -38,8 +38,8 @@ class JiraCliCase(CliTestCase):
         super().setUp()
         root = Path(self.tmp.name)
         env = mock.patch.dict(os.environ, {
-            "CB_AGENTS_JIRA_CACHE": str(root / "jira.json"),
-            "CB_AGENTS_ENV_FILE": str(root / "none.env"),
+            "SB_AGENTS_JIRA_CACHE": str(root / "jira.json"),
+            "SB_AGENTS_ENV_FILE": str(root / "none.env"),
         })
         env.start()
         self.addCleanup(env.stop)
@@ -345,10 +345,10 @@ class PureHelperTests(unittest.TestCase):
         self.assertIsNone(self.j.column_id_for_status("Nope", self.j.default_columns_config()))
 
     def test_flags(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_NOTIFY": "0"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JIRA_NOTIFY": "0"}):
             self.assertFalse(self.j.jira_notify_enabled({"jira_notify_watched": True}))
         with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("CB_AGENTS_JIRA_NOTIFY", None)
+            os.environ.pop("SB_AGENTS_JIRA_NOTIFY", None)
             self.assertTrue(self.j.jira_notify_enabled(None))
             self.assertFalse(self.j.jira_notify_enabled({"jira_notify_watched": False}))
         self.assertTrue(self.j.jira_sprint_join(None))

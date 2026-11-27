@@ -24,8 +24,8 @@ _spec.loader.exec_module(dash)
 
 _tmp_dir = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
-    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
-    "CB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
+    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
+    "SB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
 })
 _prefs_patch = mock.patch.object(
     dash, "DASH_PREFS_FILE", Path(_tmp_dir.name) / "prefs.json"
@@ -546,10 +546,10 @@ class RenderCliTests(unittest.TestCase):
         }))
         self.env = dict(
             os.environ,
-            CB_AGENTS_JOBS_DIR=str(self.jobs),
-            CB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
-            CB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
-            CB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
+            SB_AGENTS_JOBS_DIR=str(self.jobs),
+            SB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
+            SB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
+            SB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
         )
 
     def render(self, *args):
@@ -571,7 +571,7 @@ class RenderCliTests(unittest.TestCase):
     def test_prs_render_expands_linked_jobs(self):
         prs = {k: [] for k in dash.PR_KINDS}
         prs["mine"] = [pr_item("my-frontend", 234, "frontend thing")]
-        dash.save_prs_cache(prs, Path(self.env["CB_AGENTS_PRS_CACHE"]))
+        dash.save_prs_cache(prs, Path(self.env["SB_AGENTS_PRS_CACHE"]))
         collapsed = self.render("--render", "--tab", "prs", "--prs-from-cache")
         self.assertIn("▸", collapsed)
         self.assertIn("[1 job]", collapsed)

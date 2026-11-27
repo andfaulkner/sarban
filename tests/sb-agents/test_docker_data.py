@@ -436,18 +436,18 @@ class ActionTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_refresh_secs(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_DOCKER_REFRESH_SECS": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_REFRESH_SECS": ""}):
             self.assertEqual(dd.docker_refresh_secs(), 3)
         for raw, expected in (("0", 0), ("7", 7.0), ("bad", 3), ("-1", 0)):
             with self.subTest(raw=raw), mock.patch.dict(
-                os.environ, {"CB_AGENTS_DOCKER_REFRESH_SECS": raw}
+                os.environ, {"SB_AGENTS_DOCKER_REFRESH_SECS": raw}
             ):
                 self.assertEqual(dd.docker_refresh_secs(), expected)
 
     def test_pins_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sub" / "pins.json"
-            with mock.patch.dict(os.environ, {"CB_AGENTS_DOCKER_PINS": str(path)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_PINS": str(path)}):
                 self.assertEqual(dd.load_docker_pins(), [])
                 self.assertTrue(dd.save_docker_pins({"mfd-core", "redis"}))
                 self.assertEqual(json.loads(path.read_text()), ["mfd-core", "redis"])

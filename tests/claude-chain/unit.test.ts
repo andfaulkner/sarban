@@ -38,7 +38,7 @@ async function dryRun(
   const { execa } = await import("execa");
   const { file } = tmpChain(content);
   return execa("bash", [CHAIN, file, "--dry-run", ...args], {
-    env: { ...process.env, CB_AGENTS_DEVIN_BIN: "devin-test-bin", ...env },
+    env: { ...process.env, SB_AGENTS_DEVIN_BIN: "devin-test-bin", ...env },
     reject: false,
   });
 }
@@ -72,8 +72,8 @@ describe("claude-chain devin backend (dry run)", () => {
     expect(r.stdout).not.toContain("backend: claude");
   });
 
-  it("empty CB_AGENTS_DEVIN_ARGS drops --permission-mode", async () => {
-    const r = await dryRun(TWO_STEPS, ["--devin"], { CB_AGENTS_DEVIN_ARGS: "" });
+  it("empty SB_AGENTS_DEVIN_ARGS drops --permission-mode", async () => {
+    const r = await dryRun(TWO_STEPS, ["--devin"], { SB_AGENTS_DEVIN_ARGS: "" });
     expect(r.stdout).toContain('command: devin-test-bin -p "## Task');
     expect(r.stdout).not.toContain("--permission-mode");
   });
@@ -212,12 +212,12 @@ ${STEP_TEXT}
         timeout: 60_000,
         env: {
           ...process.env,
-          CB_AGENTS_DEVIN_BIN: FAKE_DEVIN,
-          CB_AGENTS_DEVIN_DATA_DIR: join(dir, "devin"),
-          CB_AGENTS_SIDECAR: sidecar,
-          CB_AGENTS_JOBS_DIR: join(dir, "jobs"),
-          CB_AGENTS_ARCHIVE_DIR: join(dir, "archive"),
-          CB_AGENTS_ARCHIVE_LOG: join(dir, "archive.log"),
+          SB_AGENTS_DEVIN_BIN: FAKE_DEVIN,
+          SB_AGENTS_DEVIN_DATA_DIR: join(dir, "devin"),
+          SB_AGENTS_SIDECAR: sidecar,
+          SB_AGENTS_JOBS_DIR: join(dir, "jobs"),
+          SB_AGENTS_ARCHIVE_DIR: join(dir, "archive"),
+          SB_AGENTS_ARCHIVE_LOG: join(dir, "archive.log"),
           FAKE_DEVIN_OUT: out,
           ...env,
         },

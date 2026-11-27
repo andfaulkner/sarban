@@ -182,7 +182,7 @@ def render_line2(seg):
 
 
 def _data_dir():
-    return os.environ.get("CB_AGENTS_DEVIN_DATA_DIR") or os.path.expanduser(
+    return os.environ.get("SB_AGENTS_DEVIN_DATA_DIR") or os.path.expanduser(
         "~/.local/share/devin/cli"
     )
 
@@ -294,7 +294,7 @@ def compute_segments(session_id, now=None, tmux_session=None, socket=None):
         added += a
         removed += r
 
-    window = int(os.environ.get("CB_DEVIN_CONTEXT_WINDOW") or 1_000_000)
+    window = int(os.environ.get("SB_DEVIN_CONTEXT_WINDOW") or 1_000_000)
     pct = int(ctx_tokens / window * 100) if ctx_node >= 0 and window > 0 else 0
     ctx_source = "db"
     footer = None

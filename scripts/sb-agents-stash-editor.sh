@@ -4,7 +4,7 @@
 # draft; an empty file makes Devin keep the draft instead of submitting it.
 set -u
 
-stash_dir="${CB_AGENTS_STASH_DIR:-}"
+stash_dir="${SB_AGENTS_STASH_DIR:-}"
 if [ -n "$stash_dir" ] && [ -e "$stash_dir/request" ]; then
   rm -f "$stash_dir/request"
   cp "$1" "$stash_dir/stash.tmp"
@@ -15,4 +15,4 @@ fi
 
 # Unquoted: the user's editor may carry flags (e.g. `code --wait`).
 # shellcheck disable=SC2086
-exec ${CB_AGENTS_REAL_EDITOR:-vi} "$@"
+exec ${SB_AGENTS_REAL_EDITOR:-vi} "$@"

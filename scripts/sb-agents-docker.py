@@ -23,7 +23,7 @@ from typing import NamedTuple, Optional
 
 # ── Constants ───────────────────────────────────────────────────────────────
 
-DOCKER_BIN = os.environ.get("CB_AGENTS_DOCKER_BIN", "docker")
+DOCKER_BIN = os.environ.get("SB_AGENTS_DOCKER_BIN", "docker")
 DOCKER_REFRESH_SECS = 3
 DOCKER_SERVING_SECS = 10
 DOCKER_LOG_TAIL = 150
@@ -86,7 +86,7 @@ DOCKER_APP = "/Applications/Docker.app"
 
 def docker_refresh_secs():
     """Auto-refresh interval in seconds. 0 means auto refresh is off."""
-    raw = os.environ.get("CB_AGENTS_DOCKER_REFRESH_SECS", "").strip()
+    raw = os.environ.get("SB_AGENTS_DOCKER_REFRESH_SECS", "").strip()
     if not raw:
         return DOCKER_REFRESH_SECS
     try:
@@ -97,7 +97,7 @@ def docker_refresh_secs():
 
 
 def docker_pins_path():
-    override = os.environ.get("CB_AGENTS_DOCKER_PINS", "").strip()
+    override = os.environ.get("SB_AGENTS_DOCKER_PINS", "").strip()
     return Path(override) if override else DOCKER_PINS_FILE
 
 
@@ -711,7 +711,7 @@ def fetch_snapshot(dev_ports, prev_serving, probe_serving, run=subprocess.run):
         try:
             ps = ps_future.result()
         except FileNotFoundError:
-            return failed("docker not found (CB_AGENTS_DOCKER_BIN)")
+            return failed("docker not found (SB_AGENTS_DOCKER_BIN)")
         except (OSError, subprocess.SubprocessError):
             return failed(unreachable_message())
         stats_rows = stats_future.result()
@@ -769,7 +769,7 @@ def container_action(action, ids, run=subprocess.run):
     try:
         proc = _docker(run, [*args, *ids], timeout=timeout)
     except FileNotFoundError:
-        return False, "docker not found (CB_AGENTS_DOCKER_BIN)"
+        return False, "docker not found (SB_AGENTS_DOCKER_BIN)"
     except subprocess.TimeoutExpired:
         return False, f"docker {action} timed out"
     except (OSError, subprocess.SubprocessError) as exc:
@@ -809,7 +809,7 @@ def inspect_sections(cid, run=subprocess.run):
         proc = _docker(run, ["inspect", cid])
         info = json.loads(proc.stdout)[0] if proc.returncode == 0 else None
     except FileNotFoundError:
-        return [("Error", "docker not found (CB_AGENTS_DOCKER_BIN)")]
+        return [("Error", "docker not found (SB_AGENTS_DOCKER_BIN)")]
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         info = None
     if not isinstance(info, dict):

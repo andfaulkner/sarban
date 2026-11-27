@@ -189,7 +189,7 @@ class RamOnTabsRowTests(unittest.TestCase):
                 mock.patch.object(tj.dash, "_get_system_ram", return_value=self.RAM), \
                 mock.patch.object(tj.dash, "_get_effort", return_value=[]), \
                 mock.patch.object(tj.dash, "_get_rate_limits", return_value=[]), \
-                mock.patch.dict(os.environ, {"CB_AGENTS_REFRESH_SECS": "30"}):
+                mock.patch.dict(os.environ, {"SB_AGENTS_REFRESH_SECS": "30"}):
             d.draw()
         return [(c.args[0], c.args[1], c.args[2], c.args[-1])
                 for c in d.scr.addnstr.call_args_list]

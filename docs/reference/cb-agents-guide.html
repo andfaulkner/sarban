@@ -404,7 +404,7 @@
       <p>The name prefix becomes the category. Registered ones live in <code>.claude/agent-categories.txt</code>. Three get fixed colours on every surface: <span class="chip cat-aiw">AIW</span> workspace tooling, <span class="chip cat-pr">PR</span> pull request work, <span class="chip cat-c">C</span> Claude Code itself. Others take the colour you assign under <kbd>S</kbd>, and a Jira key such as <code>PAYM-17457</code> is accepted without registering it.</p>
 
       <h3>The title row</h3>
-      <p>The top line shows the sort and grouping in effect, system RAM in use, the effort level jobs will run at (read from your Claude settings files), and your 5-hour and 7-day rate limits. The table re-reads the jobs directory every 30 seconds on its own. Set <code>CB_AGENTS_REFRESH_SECS</code> to change that, or to <code>0</code> to turn it off.</p>
+      <p>The top line shows the sort and grouping in effect, system RAM in use, the effort level jobs will run at (read from your Claude settings files), and your 5-hour and 7-day rate limits. The table re-reads the jobs directory every 30 seconds on its own. Set <code>SB_AGENTS_REFRESH_SECS</code> to change that, or to <code>0</code> to turn it off.</p>
     </section>
 
     <section id="keys">
@@ -486,7 +486,7 @@
     <section id="prs">
       <h2>The PRs tab</h2>
       <p class="sub">Press <kbd>2</kbd>. Your GitHub pull requests, without opening a browser until you want one.</p>
-      <p>The tab shows four sections: my PRs, issues assigned to me, review requested, and a wider scope of anything that involves you, deduplicated. It opens instantly from the last fetched list in <code>~/.claude/aiw-agents-prs.json</code>, then a fresh fetch replaces it when it lands. It re-fetches every 2 minutes. <code>CB_AGENTS_PR_REFRESH_SECS</code> changes that, and <code>0</code> turns it off.</p>
+      <p>The tab shows four sections: my PRs, issues assigned to me, review requested, and a wider scope of anything that involves you, deduplicated. It opens instantly from the last fetched list in <code>~/.claude/aiw-agents-prs.json</code>, then a fresh fetch replaces it when it lands. It re-fetches every 2 minutes. <code>SB_AGENTS_PR_REFRESH_SECS</code> changes that, and <code>0</code> turns it off.</p>
       <table class="keys">
         <tr><td><kbd>Enter</kbd> / <kbd>o</kbd> / click</td><td>Open the PR in the browser.</td></tr>
         <tr><td><kbd>O</kbd></td><td>Open every PR awaiting your review. Confirms first.</td></tr>
@@ -531,7 +531,7 @@
       <p>The dashboard reads <code>devin list</code> and shows each session as a row. Its state comes from Devin's lock file and its local sessions database: no live process means <em>stopped</em>; a pending question means <em>blocked</em>; otherwise <em>open</em>. A session that answered the opening prompt with a greeting instead of starting work is also marked <em>blocked</em> with the detail "prompt not picked up". Resend the prompt in that case.</p>
       <p>Opening a Devin row runs <code>devin --resume</code> inside a dedicated tmux server, with no prefix key and no status line, so your keys go straight to Devin. <kbd>←</kbd> works the same way as for Claude: at an empty idle prompt it quits the session and returns to the table; mid-turn it detaches, Devin keeps running, and the row shows <em>open</em>.</p>
       <ul>
-        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> or <code>./sb bg --devin</code> starts a new session. It runs in bypass mode by default. Override with <code>CB_AGENTS_DEVIN_ARGS</code>.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> or <code>./sb bg --devin</code> starts a new session. It runs in bypass mode by default. Override with <code>SB_AGENTS_DEVIN_ARGS</code>.</li>
         <li>Launch logs go under <code>tmp/</code> in the workspace.</li>
         <li>Rename and archive state for Devin sessions lives only in the dashboard's sidecar, since Devin stores none of it.</li>
         <li><kbd>K</kbd> sends SIGTERM. Stop before archiving.</li>
@@ -585,7 +585,7 @@
         <tr><td><code>~/.claude/aiw-dash-prefs.json</code></td><td>Hidden columns, tag colours, tag icons, chain expansion.</td></tr>
       </table>
       </div>
-      <p>Each path has a <code>CB_AGENTS_*</code> environment variable override, read in <code>scripts/sb-agents-helper.py</code>.</p>
+      <p>Each path has a <code>SB_AGENTS_*</code> environment variable override, read in <code>scripts/sb-agents-helper.py</code>.</p>
     </section>
 
     <section id="trouble">

@@ -131,7 +131,7 @@ def run_screen(fn, *args):
 class Base(unittest.TestCase):
     def setUp(self):
         PREFS.write_text("{}")
-        Path(os.environ["CB_AGENTS_JIRA_COLUMNS"]).unlink(missing_ok=True)
+        Path(os.environ["SB_AGENTS_JIRA_COLUMNS"]).unlink(missing_ok=True)
 
     def prefs(self):
         return json.loads(PREFS.read_text())
@@ -585,7 +585,7 @@ class SettingsTests(Base):
         d = self.d = make_dash()
         d._input_prompt = mock.Mock(return_value=None)
         self.run_columns([ord("e"), ord("q")])
-        self.assertFalse(Path(os.environ["CB_AGENTS_JIRA_COLUMNS"]).exists())
+        self.assertFalse(Path(os.environ["SB_AGENTS_JIRA_COLUMNS"]).exists())
         self.assertEqual(d.jira.columns["columns"][0]["statuses"],
                          _jira.DEFAULT_COLUMNS[0]["statuses"])
 

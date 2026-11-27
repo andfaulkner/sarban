@@ -79,7 +79,7 @@ class TestCallers(unittest.TestCase):
         self.assertEqual(segs, [("user", "do x"), ("assistant", "on it")])
 
     def test_sb_bg_devin_dry_run_shows_task_block(self):
-        env = {**os.environ, "CB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin"}
+        env = {**os.environ, "SB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin"}
         out = subprocess.run(
             ["bash", str(SCRIPTS_DIR / "sb-bg"), "--devin", "--dry-run",
              "WCAG", "name", "do x"],

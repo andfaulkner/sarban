@@ -61,7 +61,7 @@ def read_env_file(path):
 
 
 def workspace_env_path():
-    raw = os.environ.get("CB_AGENTS_ENV_FILE", "").strip()
+    raw = os.environ.get("SB_AGENTS_ENV_FILE", "").strip()
     return Path(raw) if raw else WORKSPACE / ".env"
 
 
@@ -176,22 +176,22 @@ CATEGORY_RULES = [
 def resolve_paths(args):
     """Resolve jobs_dir, sidecar, archive_dir, archive_log from args/env."""
     jobs_dir = Path(
-        os.environ.get("CB_AGENTS_JOBS_DIR", "")
+        os.environ.get("SB_AGENTS_JOBS_DIR", "")
         or getattr(args, "jobs_dir", "")
         or str(DEFAULT_JOBS_DIR)
     )
     sidecar = Path(
-        os.environ.get("CB_AGENTS_SIDECAR", "")
+        os.environ.get("SB_AGENTS_SIDECAR", "")
         or getattr(args, "sidecar", "")
         or str(DEFAULT_SIDECAR)
     )
     archive_dir = Path(
-        os.environ.get("CB_AGENTS_ARCHIVE_DIR", "")
+        os.environ.get("SB_AGENTS_ARCHIVE_DIR", "")
         or getattr(args, "archive_dir", "")
         or str(DEFAULT_ARCHIVE_DIR)
     )
     archive_log = Path(
-        os.environ.get("CB_AGENTS_ARCHIVE_LOG", "")
+        os.environ.get("SB_AGENTS_ARCHIVE_LOG", "")
         or getattr(args, "archive_log", "")
         or str(DEFAULT_ARCHIVE_LOG)
     )
@@ -236,7 +236,7 @@ REPO_ABBREVS_FILE = Path.home() / ".claude" / "aiw-repo-abbrevs.json"
 
 
 def pr_links_cache_path():
-    raw = os.environ.get("CB_AGENTS_PR_LINKS_CACHE", "").strip()
+    raw = os.environ.get("SB_AGENTS_PR_LINKS_CACHE", "").strip()
     return Path(raw) if raw else PR_LINKS_CACHE_FILE
 
 
@@ -302,7 +302,7 @@ LIVE_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-live-cache.json"
 
 
 def live_cache_path():
-    raw = os.environ.get("CB_AGENTS_LIVE_CACHE", "").strip()
+    raw = os.environ.get("SB_AGENTS_LIVE_CACHE", "").strip()
     return Path(raw) if raw else LIVE_CACHE_FILE
 
 
@@ -464,7 +464,7 @@ def _make_jira_client(jira):
 
 
 def repo_abbrevs_path():
-    raw = os.environ.get("CB_AGENTS_REPO_ABBREVS", "").strip()
+    raw = os.environ.get("SB_AGENTS_REPO_ABBREVS", "").strip()
     return Path(raw) if raw else REPO_ABBREVS_FILE
 
 
@@ -543,10 +543,10 @@ def devin_archived_ids(sidecar):
 
 # ── Devin sessions ─────────────────────────────────────────────────────────
 
-DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
+DEVIN_BIN = os.environ.get("SB_AGENTS_DEVIN_BIN", "devin")
 DEVIN_DEFAULT_ARGS = "--permission-mode dangerous --respect-workspace-trust false"
 DEVIN_DATA_DIR = Path(
-    os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
+    os.environ.get("SB_AGENTS_DEVIN_DATA_DIR", "")
     or Path.home() / ".local/share/devin/cli"
 )
 DEVIN_LOCKS_DIR = DEVIN_DATA_DIR / "session_locks"
@@ -625,7 +625,7 @@ def _shell_quote(s):
 
 def devin_launch_argv(prompt, model=""):
     """Devin command line that starts a new interactive session."""
-    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
+    extra = shlex.split(os.environ.get("SB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
     model_args = ["--model", model] if model else []
     return [DEVIN_BIN, *extra, *model_args, "--", wrap_devin_prompt(prompt)]
 
@@ -3470,7 +3470,7 @@ def _launch_queued_devin(entry, cwd, env_override=None):
 
 
 CLAUDE_CONFIG_FILE = Path(
-    os.environ.get("CB_AGENTS_CLAUDE_CONFIG") or Path.home() / ".claude.json"
+    os.environ.get("SB_AGENTS_CLAUDE_CONFIG") or Path.home() / ".claude.json"
 )
 
 

@@ -38,13 +38,13 @@ def run(job="job1234", project="/tmp/proj", iterm_session=None,
     env.pop("ITERM_SESSION_ID", None)
     if iterm_session is not None:
         env["ITERM_SESSION_ID"] = iterm_session
-    env["CB_OSASCRIPT"] = wrapper
-    env["CB_FAKE_LOG"] = logf.name
-    env["CB_FAKE_OWN_WINDOW"] = own_window
-    env["CB_FAKE_TARGET"] = target
-    env["CB_FAKE_OPENTAB_RC"] = str(opentab_rc)
-    env["CB_FAKE_CREATE_RC"] = str(create_rc)
-    env.setdefault("CB_CLOSE_DELAY", "0")
+    env["SB_OSASCRIPT"] = wrapper
+    env["SB_FAKE_LOG"] = logf.name
+    env["SB_FAKE_OWN_WINDOW"] = own_window
+    env["SB_FAKE_TARGET"] = target
+    env["SB_FAKE_OPENTAB_RC"] = str(opentab_rc)
+    env["SB_FAKE_CREATE_RC"] = str(create_rc)
+    env.setdefault("SB_CLOSE_DELAY", "0")
     if extra_env:
         env.update(extra_env)
 
@@ -65,7 +65,7 @@ def run(job="job1234", project="/tmp/proj", iterm_session=None,
             return [ln.rstrip("\n").split("\t") for ln in f if ln.strip()]
 
     calls = read_calls()
-    # The close-window osascript runs detached after CB_CLOSE_DELAY; when we
+    # The close-window osascript runs detached after SB_CLOSE_DELAY; when we
     # expect it, poll briefly so the log settles before we assert.
     if own_window and target and iterm_session is not None and opentab_rc == 0:
         import time
@@ -108,7 +108,7 @@ check("A: opens tab in target window", opentab[1] == "200", opentab)
 check("A: opens the job through sb agents --open",
       "agents --open 'abc12345'" in opentab[2]
       and "cd '/tmp/proj'" in opentab[2]
-      and "/cb' agents" in opentab[2]
+      and "/sb' agents" in opentab[2]
       and "attach" not in opentab[2],
       opentab)
 # find-own-window is asked for OUR session uuid (after the "w..:" prefix)
@@ -156,24 +156,24 @@ rc, out, calls, err = run(
 )
 check("E: exit 1 on AppleScript failure", rc == 1, f"rc={rc}")
 
-# ── Scenario F: CB_OPEN_JOB_CMD override is used verbatim ───────────────────
+# ── Scenario F: SB_OPEN_JOB_CMD override is used verbatim ───────────────────
 rc, out, calls, err = run(
     iterm_session=None, target="400",
-    extra_env={"CB_OPEN_JOB_CMD": "echo custom-command-here"},
+    extra_env={"SB_OPEN_JOB_CMD": "echo custom-command-here"},
 )
 opentab = next(c for c in calls if c[0] == "open-tab")
 check("F: custom command passed through",
       opentab[1] == "400" and opentab[2] == "echo custom-command-here",
       opentab)
 
-# ── Scenario F2: CB_BIN override picks the cb executable ───────────────────
+# ── Scenario F2: SB_BIN override picks the cb executable ───────────────────
 rc, out, calls, err = run(
     iterm_session=None, target="400",
-    extra_env={"CB_BIN": "/opt/elsewhere/cb"},
+    extra_env={"SB_BIN": "/opt/elsewhere/sb"},
 )
 opentab = next(c for c in calls if c[0] == "open-tab")
-check("F2: CB_BIN used for the command",
-      "'/opt/elsewhere/cb' agents --open 'job1234'" in opentab[2], opentab)
+check("F2: SB_BIN used for the command",
+      "'/opt/elsewhere/sb' agents --open 'job1234'" in opentab[2], opentab)
 
 # ── Scenario G: missing job id is a usage error ────────────────────────────
 proc = subprocess.run(["bash", OPENER], capture_output=True, text=True)
@@ -223,7 +223,7 @@ def redirect_argv(links):
     env = dict(os.environ)
     env.update({
         "CLAUDE_JOB_DIR": job_dir, "CLAUDE_PROJECT_DIR": "/tmp/proj",
-        "CB_AGENTS_PR_LINKS_CACHE": cache, "CB_AGENTS_HELPER": HELPER,
+        "SB_AGENTS_PR_LINKS_CACHE": cache, "SB_AGENTS_HELPER": HELPER,
         "PATH": bin_dir + os.pathsep + env["PATH"],
     })
     subprocess.run(["bash", REDIRECT], input=json.dumps({"message": "hi"}),

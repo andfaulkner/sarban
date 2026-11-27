@@ -106,7 +106,7 @@ FAILURES = []
 # Startup captures from these runs go to a scratch dir, never the real
 # tmp/attach-debug/ (they would rotate out genuine evidence).
 CAPTURE_DIR = tempfile.mkdtemp(prefix="sb-attach-capture-")
-os.environ["CB_AGENTS_ATTACH_CAPTURE_DIR"] = CAPTURE_DIR
+os.environ["SB_AGENTS_ATTACH_CAPTURE_DIR"] = CAPTURE_DIR
 
 
 def check(label, cond, detail=""):
@@ -484,8 +484,8 @@ class TmuxEnv:
         self.cwd = tempfile.mkdtemp(prefix="sb-agents-cwd-")
         self.env = dict(os.environ)
         self.env.update({
-            "CB_AGENTS_TMUX_SOCKET": self.sock,
-            "CB_AGENTS_DEVIN_DATA_DIR": self.data_dir,
+            "SB_AGENTS_TMUX_SOCKET": self.sock,
+            "SB_AGENTS_DEVIN_DATA_DIR": self.data_dir,
             "TERM": "xterm-256color",
         })
         self.env.pop("TMUX", None)
@@ -716,7 +716,7 @@ def scenario_devin_tmux_stash():
     tenv.env["FAKE_DEVIN_PROMPT_LINE"] = "1"
     tenv.env["FAKE_DEVIN_PASTE_MIN_GAP_MS"] = "5"
     stash_root = tempfile.mkdtemp(prefix="sb-agents-stash-root-")
-    tenv.env["CB_AGENTS_STASH_ROOT"] = stash_root
+    tenv.env["SB_AGENTS_STASH_ROOT"] = stash_root
     sid = "fake-session"
     name = "devin-" + sid
     client = None
@@ -782,7 +782,7 @@ def scenario_devin_tmux_paste_expand():
         "FAKE_DEVIN_PROMPT_LINE": "1",
         "FAKE_DEVIN_PASTE_MIN_GAP_MS": "5",
         "FAKE_DEVIN_CLIPBOARD_FILE": clip,
-        "CB_AGENTS_CLIPBOARD_CMD": f"cat {clip}",
+        "SB_AGENTS_CLIPBOARD_CMD": f"cat {clip}",
     })
     sid = "fake-session"
     name = "devin-" + sid

@@ -16,7 +16,7 @@ Link sources, in display order (`job_pr_links` in `scripts/sb-agents-dash.py`):
    deliberately ignored so a job that lists 20 PRs doesn't link to all of them.
    Scanned incrementally by byte offset (Claude JSONL) or file size (Devin
    ATIF) in a background thread; cache `~/.claude/aiw-agents-pr-links.json`
-   (`CB_AGENTS_PR_LINKS_CACHE`). First full scan over ~280 jobs: ~1 s; rescans
+   (`SB_AGENTS_PR_LINKS_CACHE`). First full scan over ~280 jobs: ~1 s; rescans
    ~0.03 s.
 4. `prUnlinks` on the sidecar entry removes an auto-detected link; a manual
    link always wins.
@@ -63,7 +63,7 @@ Link model:
   transcript-confidence source, not a "Devin told us" one.
 - Cache is v2: `{scan, links (per job, with source), abbrevs, abbrevs_prev}`,
   migrated from the flat v1 on load. Repo-label overrides in
-  `~/.claude/aiw-repo-abbrevs.json` (`CB_AGENTS_REPO_ABBREVS`), edited from
+  `~/.claude/aiw-repo-abbrevs.json` (`SB_AGENTS_REPO_ABBREVS`), edited from
   `S` → "Repo abbreviations"; overridden labels are reserved so other repos
   grow past them.
 

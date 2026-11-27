@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stand-in for `devin -p` used by the claude-chain end-to-end tests.
 
-Env: FAKE_DEVIN_OUT (dir for prompt.txt/argv.txt/pids.txt), CB_AGENTS_DEVIN_DATA_DIR,
+Env: FAKE_DEVIN_OUT (dir for prompt.txt/argv.txt/pids.txt), SB_AGENTS_DEVIN_DATA_DIR,
 FAKE_DEVIN_SID, FAKE_DEVIN_GREET, FAKE_DEVIN_ASK, FAKE_DEVIN_SLEEP, FAKE_DEVIN_EXIT.
 
 FAKE_DEVIN_ASK=1 records an unanswered ask_user_question as the newest node
@@ -36,7 +36,7 @@ def main():
         f.write(f"{os.getpid()}\n")
 
     sid = os.environ.get("FAKE_DEVIN_SID", "fake-session")
-    data_dir = Path(os.environ["CB_AGENTS_DEVIN_DATA_DIR"])
+    data_dir = Path(os.environ["SB_AGENTS_DEVIN_DATA_DIR"])
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "session_locks").mkdir(exist_ok=True)
 

@@ -104,7 +104,7 @@ class _EnvCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.path = Path(self._tmp.name) / ".env"
-        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.path)})
+        patcher = mock.patch.dict(os.environ, {"SB_AGENTS_ENV_FILE": str(self.path)})
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop("username", None)

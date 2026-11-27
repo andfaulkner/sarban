@@ -28,9 +28,9 @@ _spec.loader.exec_module(dash)
 
 _tmp_dir = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
-    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
-    "CB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
-    "CB_AGENTS_REPO_ABBREVS": str(Path(_tmp_dir.name) / "abbrevs.json"),
+    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
+    "SB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
+    "SB_AGENTS_REPO_ABBREVS": str(Path(_tmp_dir.name) / "abbrevs.json"),
 })
 _prefs_patch = mock.patch.object(
     dash, "DASH_PREFS_FILE", Path(_tmp_dir.name) / "prefs.json"
@@ -218,7 +218,7 @@ class AttachPrStatesTests(unittest.TestCase):
             prs, gh_err, _ = dash.fetch_all_prs()
         self.assertEqual(gh_err, "")
         self.assertEqual(prs["mine"][0]["ci"], "FAILURE")
-        path = Path(os.environ["CB_AGENTS_PRS_CACHE"])
+        path = Path(os.environ["SB_AGENTS_PRS_CACHE"])
         dash.save_prs_cache(prs, path)
         self.assertEqual(dash.load_prs_cache(path)[0]["mine"][0]["ci"], "FAILURE")
 
@@ -979,11 +979,11 @@ class RenderCliTests(unittest.TestCase):
         }))
         self.env = dict(
             os.environ,
-            CB_AGENTS_JOBS_DIR=str(self.jobs),
-            CB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
-            CB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
-            CB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
-            CB_AGENTS_DEVIN_BIN="sb-agents-test-no-devin",
+            SB_AGENTS_JOBS_DIR=str(self.jobs),
+            SB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
+            SB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
+            SB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
+            SB_AGENTS_DEVIN_BIN="sb-agents-test-no-devin",
         )
         prs = prs_of(mine=[
             pr_item("my-frontend", 234, "frontend thing", ci="SUCCESS",
@@ -991,7 +991,7 @@ class RenderCliTests(unittest.TestCase):
                     unresolved_threads=2, head_ref="feat/F-1"),
             pr_item("my-frontend", 235, "old cache row"),
         ])
-        dash.save_prs_cache(prs, Path(self.env["CB_AGENTS_PRS_CACHE"]))
+        dash.save_prs_cache(prs, Path(self.env["SB_AGENTS_PRS_CACHE"]))
 
     def render(self, *args):
         out = subprocess.run(
