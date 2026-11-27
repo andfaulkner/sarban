@@ -278,7 +278,7 @@ class ModalTests(unittest.TestCase):
     def test_frame_text(self):
         self.run_modal([ord("q")])
         out = self.drawn()
-        for needle in ("💬 mod#5", "Reply", "Type a reply", "r=refresh", "u1 · ", "@u2"):
+        for needle in ("💬 my-backend#5", "Reply", "Type a reply", "r=refresh", "u1 · ", "@u2"):
             self.assertIn(needle, out)
 
     def test_reply_box_borders_line_up(self):

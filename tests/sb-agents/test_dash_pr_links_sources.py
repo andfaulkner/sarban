@@ -107,10 +107,10 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(e["prs"], [u1])
 
     def test_accordion_rows_carry_source(self):
-        u = url("mod", 1)
+        u = url("my-backend", 1)
         by_id = {"a": base.enriched("a", "alpha"), "b": base.enriched("b", "beta")}
         rows = dash.build_pr_rows(
-            prs_of(pr_item("mod", 1)), job_links={u: ["a", "b"]},
+            prs_of(pr_item("my-backend", 1)), job_links={u: ["a", "b"]},
             jobs_by_id=by_id, expanded_prs={u},
             job_sources={"a": {u: "jira"}, "b": {u: "transcript"}},
         )
@@ -162,48 +162,48 @@ class JiraBridgeTests(unittest.TestCase):
         return dash.pr_links_map(jobs, sidecar or {}, {}, known, prs)
 
     def test_name_key_matches_title(self):
-        prs = prs_of(jira_pr("mod", 1, "PROJ-77: fix thing"),
-                     jira_pr("mod", 2, "unrelated"))
+        prs = prs_of(jira_pr("my-backend", 1, "PROJ-77: fix thing"),
+                     jira_pr("my-backend", 2, "unrelated"))
         by_job, by_pr, sources = self.links(
             [job("a", name="[C] PROJ-77 work", cwd=str(self.dir))], prs
         )
-        self.assertEqual(by_job, {"a": [url("mod", 1)]})
-        self.assertEqual(sources["a"], {url("mod", 1): "jira"})
+        self.assertEqual(by_job, {"a": [url("my-backend", 1)]})
+        self.assertEqual(sources["a"], {url("my-backend", 1): "jira"})
 
     def test_branch_key_and_head_ref(self):
         d = self.repo_dir("w", "ref: refs/heads/feature/PROJ-123-x\n")
-        prs = prs_of(jira_pr("mod", 1, "no key", head_ref="feat/PROJ-123-z"),
-                     jira_pr("mod", 2, "other PROJ-124"))
+        prs = prs_of(jira_pr("my-backend", 1, "no key", head_ref="feat/PROJ-123-z"),
+                     jira_pr("my-backend", 2, "other PROJ-124"))
         by_job, _, _ = self.links([job("a", name="plain", cwd=str(d))], prs)
-        self.assertEqual(by_job, {"a": [url("mod", 1)]})
+        self.assertEqual(by_job, {"a": [url("my-backend", 1)]})
 
     def test_repo_restriction_by_cwd_basename(self):
         d = self.dir / "my-core"
         d.mkdir()
-        prs = prs_of(jira_pr("mod", 1, "PROJ-5 a"), jira_pr("my-core", 2, "PROJ-5 b"))
+        prs = prs_of(jira_pr("my-backend", 1, "PROJ-5 a"), jira_pr("my-core", 2, "PROJ-5 b"))
         by_job, _, _ = self.links([job("a", name="PROJ-5", cwd=str(d))], prs)
         self.assertEqual(by_job, {"a": [url("my-core", 2)]})
         other = self.dir / "elsewhere"
         other.mkdir()
         by_job, _, _ = self.links([job("a", name="PROJ-5", cwd=str(other))], prs)
-        self.assertEqual(set(by_job["a"]), {url("mod", 1), url("my-core", 2)})
+        self.assertEqual(set(by_job["a"]), {url("my-backend", 1), url("my-core", 2)})
 
     def test_no_keys_no_link_and_higher_source_wins(self):
-        prs = prs_of(jira_pr("mod", 1, "PROJ-5 a"))
+        prs = prs_of(jira_pr("my-backend", 1, "PROJ-5 a"))
         by_job, _, _ = self.links([job("a", name="nothing here")], prs)
         self.assertEqual(by_job, {})
         _, _, sources = self.links(
-            [job("a", name="PROJ-5")], prs, {"a": {"prLinks": [url("mod", 1)]}}
+            [job("a", name="PROJ-5")], prs, {"a": {"prLinks": [url("my-backend", 1)]}}
         )
-        self.assertEqual(sources["a"], {url("mod", 1): "manual"})
+        self.assertEqual(sources["a"], {url("my-backend", 1): "manual"})
 
     def test_issues_ignored(self):
-        prs = prs_of(jira_pr("mod", 1, "PROJ-5 a", is_issue=True))
+        prs = prs_of(jira_pr("my-backend", 1, "PROJ-5 a", is_issue=True))
         by_job, _, _ = self.links([job("a", name="PROJ-5")], prs)
         self.assertEqual(by_job, {})
 
     def test_confirm_lands_in_pr_links(self):
-        u = url("mod", 1)
+        u = url("my-backend", 1)
         self.assertEqual(
             dash.toggle_pr_link({}, u, True, suggested=True), {"prLinks": [u]}
         )
@@ -375,9 +375,9 @@ class AbbrevOverrideTests(unittest.TestCase):
     def test_override_for_unknown_repo_ignored_and_file_roundtrip(self):
         self.assertEqual(dash.repo_abbrevs({"a"}, {"zzz": "Q"}), {"a": "A"})
         path = Path(_tmp_dir.name) / "ov.json"
-        dash.save_repo_abbrev_overrides({"mod": "MOD", "e": ""}, path)
+        dash.save_repo_abbrev_overrides({"my-backend": "BE", "e": ""}, path)
         self.assertEqual(
-            dash.load_repo_abbrev_overrides(path), {"mod": "MOD"}
+            dash.load_repo_abbrev_overrides(path), {"my-backend": "BE"}
         )
         self.assertEqual(
             dash.load_repo_abbrev_overrides(Path(_tmp_dir.name) / "none"), {}
@@ -392,11 +392,11 @@ class AbbrevOverrideTests(unittest.TestCase):
 
 
 class DashboardConfirmTests(unittest.TestCase):
-    P1 = url("mod", 1)
+    P1 = url("my-backend", 1)
 
     def test_l_confirms_jira_suggestion_then_unlinks(self):
         d = base.make_dash(dash.TAB_JOBS)
-        d.prs = prs_of(jira_pr("mod", 1, "PROJ-9 thing"))
+        d.prs = prs_of(jira_pr("my-backend", 1, "PROJ-9 thing"))
         d.jobs = [job("jobaaaa1", "PROJ-9 work")]
         d._recompute_pr_links()
         d._rebuild_rows = lambda: None

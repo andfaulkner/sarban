@@ -22,7 +22,7 @@ import test_dash_prs as base  # noqa: E402
 dash = base.dash
 
 ENTER = 13
-URL = "https://github.com/my-org/mod/pull/5"
+URL = "https://github.com/my-org/my-backend/pull/5"
 NOW = 1_800_000_000.0
 
 SAMPLE_DIFF = """\
@@ -361,11 +361,11 @@ class GhFetchTests(unittest.TestCase):
         body = {"id": 77, "user": {"login": "me"}, "body": "hi",
                 "created_at": "2026-01-02T00:00:00Z", "html_url": "https://x/77"}
         run = self.runner(completed(stdout=json.dumps(body)))
-        c, err = dash.post_pr_review_reply("my-org", "mod", 5, 42, "hi", runner=run)
+        c, err = dash.post_pr_review_reply("my-org", "my-backend", 5, 42, "hi", runner=run)
         self.assertEqual(err, "")
         self.assertEqual(c, dash.ReviewComment(77, "me", "hi", "2026-01-02T00:00:00Z", "https://x/77"))
         self.assertEqual(run.calls[0][0], [
-            "gh", "api", "repos/my-org/mod/pulls/5/comments/42/replies", "-f", "body=hi",
+            "gh", "api", "repos/my-org/my-backend/pulls/5/comments/42/replies", "-f", "body=hi",
         ])
         for res, needle in (
             (completed(1, "", "Not Found"), "Not Found"),
@@ -572,7 +572,7 @@ class TabApproveTests(unittest.TestCase):
         review.assert_called_once_with(URL)
         approve.assert_called_once_with(URL, "ok")
         d._fetch_prs.assert_called_once_with()
-        self.assertEqual(d.flash_msg, "Approved mod#5 ✓")
+        self.assertEqual(d.flash_msg, "Approved my-backend#5 ✓")
         self.assertIsNone(d._editor_backdrop)
 
     def test_fetch_error_and_blocked(self):
@@ -780,7 +780,7 @@ class ModalTests(unittest.TestCase):
         first = self.draw.call_args_list[0].args[0]
         self.assertIsNotNone(first)
         out = self.drawn()
-        for needle in ("Loading PR diff…", "± mod#5 — Fix thing", "alice · feat/x → main",
+        for needle in ("Loading PR diff…", "± my-backend#5 — Fix thing", "alice · feat/x → main",
                        "+10 −2 · 3 files · 3 threads (2 open)", "── a.py", "n/p=thread",
                        "[+]"):
             self.assertIn(needle, out)
@@ -1061,7 +1061,7 @@ class ModalTests(unittest.TestCase):
         with mock.patch.object(dash, "approve_pr", approve):
             st = self.run_modal([ord("A"), ord("q")], review=review)
         approve.assert_called_once_with(URL, "ship it")
-        self.assertEqual(seen[0][0], "Approve mod#5 — optional comment")
+        self.assertEqual(seen[0][0], "Approve my-backend#5 — optional comment")
         self.assertTrue(seen[0][1]["allow_empty"])
         self.assertFalse(seen[0][1]["confirm_cancel"])
         self.assertIsNotNone(seen[0][2])
@@ -1175,9 +1175,9 @@ class ModalTests(unittest.TestCase):
         self.launch([ord("n"), ord("F"), ord("q")])
         self.d._edit_and_launch.assert_called_once()
         call = self.d._edit_and_launch.call_args
-        self.assertEqual(call.args[0], "Address mod#5 a.py:2 — job prompt")
+        self.assertEqual(call.args[0], "Address my-backend#5 a.py:2 — job prompt")
         self.assertEqual(call.kwargs["backend"], "claude")
-        self.assertEqual(call.kwargs["name"], "Fix mod#5 a.py:2 — bob: Looks off")
+        self.assertEqual(call.kwargs["name"], "Fix my-backend#5 a.py:2 — bob: Looks off")
         self.assertEqual(call.kwargs["link_pr_url"], URL)
         self.assertTrue(call.kwargs["initial"].startswith("[FIX] Address this review thread on"))
         self.assertIsNotNone(self.seen_backdrop[0])
@@ -1190,11 +1190,11 @@ class ModalTests(unittest.TestCase):
 
     def test_F_flash_rewritten_after_launch(self):
         def launched(*a, **k):
-            self.d.flash_msg = "Launched: [FIX] Fix mod#5 …"
+            self.d.flash_msg = "Launched: [FIX] Fix my-backend#5 …"
 
         for tab, expected in (
-            (dash.TAB_PRS, "Launched job for mod#5 a.py:2 — see Jobs tab (1)"),
-            (dash.TAB_JOBS, "Launched job for mod#5 a.py:2"),
+            (dash.TAB_PRS, "Launched job for my-backend#5 a.py:2 — see Jobs tab (1)"),
+            (dash.TAB_JOBS, "Launched job for my-backend#5 a.py:2"),
         ):
             self.d.tab = tab
             self.d._edit_and_launch = mock.Mock(side_effect=launched)
@@ -1211,7 +1211,7 @@ class ModalTests(unittest.TestCase):
             self.launch([ord("n"), ord("D"), ord("q")])
         call = self.d._edit_and_launch.call_args
         self.assertEqual(call.kwargs["backend"], "devin")
-        self.assertEqual(call.args[0], "Address mod#5 a.py:2 — Devin session prompt")
+        self.assertEqual(call.args[0], "Address my-backend#5 a.py:2 — Devin session prompt")
         with mock.patch.object(dash.shutil, "which", return_value=None):
             self.launch([ord("n"), ord("D"), ord("q")])
         self.d._edit_and_launch.assert_not_called()
@@ -1221,11 +1221,11 @@ class ModalTests(unittest.TestCase):
         self.d._skills = lambda: ["fix-pr-loop"]
         self.launch([ord("U"), ord("q")])
         call = self.d._edit_and_launch.call_args
-        self.assertEqual(call.args[0], "Fix mod#5 until clean — prompt")
+        self.assertEqual(call.args[0], "Fix my-backend#5 until clean — prompt")
         self.assertEqual(call.kwargs["backend"], "claude")
         self.assertTrue(call.kwargs["initial"].startswith("[FIX] /fix-pr-loop "))
         self.assertTrue(call.kwargs["initial"].endswith(URL))
-        self.assertTrue(call.kwargs["name"].startswith("Fix-loop mod#5"))
+        self.assertTrue(call.kwargs["name"].startswith("Fix-loop my-backend#5"))
         self.assertEqual(call.kwargs["link_pr_url"], URL)
         self.assertIsNotNone(self.seen_backdrop[0])
         self.assertIsNone(self.d._editor_backdrop)
@@ -1255,12 +1255,12 @@ class ModalTests(unittest.TestCase):
 class ThreadJobTests(unittest.TestCase):
     def test_name(self):
         t = thread("T1", "a.py", 2, comments=[comment(1, "bob", "Looks off\nmore")])
-        self.assertEqual(dash.thread_job_name("mod", 5, t), "Fix mod#5 a.py:2 — bob: Looks off")
+        self.assertEqual(dash.thread_job_name("my-backend", 5, t), "Fix my-backend#5 a.py:2 — bob: Looks off")
         t = thread("T1", "a.py", None, comments=[comment(1, "bob", "Looks off")])
-        self.assertEqual(dash.thread_job_name("mod", 5, t), "Fix mod#5 a.py — bob: Looks off")
+        self.assertEqual(dash.thread_job_name("my-backend", 5, t), "Fix my-backend#5 a.py — bob: Looks off")
         t = thread("T1", "a.py", 2, comments=[comment(1, "bob", "x" * 200)])
-        self.assertEqual(len(dash.thread_job_name("mod", 5, t)), 60)
-        self.assertEqual(dash.thread_job_name("mod", 5, thread(comments=[])), "Fix mod#5 a.py:2")
+        self.assertEqual(len(dash.thread_job_name("my-backend", 5, t)), 60)
+        self.assertEqual(dash.thread_job_name("my-backend", 5, thread(comments=[])), "Fix my-backend#5 a.py:2")
 
     def test_prompt(self):
         t = thread("T1", "a.py", 2, comments=[
@@ -1297,7 +1297,7 @@ class ReplyTests(unittest.TestCase):
         anchors, unplaced = dash.anchor_review_threads(lines, data.threads)
         rows = dash.pr_review_rows(lines, anchors, unplaced, set(), 100, NOW)
         self.st = dash.SimpleNamespace(
-            url=URL, owner="my-org", repo="mod", number=5, diff_lines=lines,
+            url=URL, owner="my-org", repo="my-backend", number=5, diff_lines=lines,
             data=data, anchors=anchors, unplaced=unplaced, expanded=set(), rows=rows,
             wrapped_w=100, scroll=0,
             cursor=next(i for i, r in enumerate(rows) if r.is_header), reseat=None,
@@ -1320,7 +1320,7 @@ class ReplyTests(unittest.TestCase):
         new = comment(9, "me", "LGTM")
         post = mock.Mock(return_value=(new, ""))
         seen = self.reply(iter(["LGTM"]), post)
-        post.assert_called_once_with("my-org", "mod", 5, 1, "LGTM")
+        post.assert_called_once_with("my-org", "my-backend", 5, 1, "LGTM")
         self.assertEqual(seen[0][0], "Reply to bob on a.py:2")
         self.assertFalse(seen[0][1]["allow_images"])
         self.assertTrue(seen[0][1]["multiline"])

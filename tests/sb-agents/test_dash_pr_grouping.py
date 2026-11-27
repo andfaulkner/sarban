@@ -46,8 +46,8 @@ def url(repo, n, owner="my-org"):
 
 MF234 = url("my-frontend", 234)
 MC12 = url("mf-core", 12)
-MOD7 = url("mod", 7)
-ABBREVS = {"my-frontend": "MF", "my-core": "MC", "mod": "M"}
+BACKEND7 = url("my-backend", 7)
+ABBREVS = {"my-frontend": "MF", "my-core": "MC", "my-backend": "MB"}
 PR_BY_URL = {
     MF234: {"url": MF234, "title": "Frontend totals"},
     MC12: {"url": MC12, "title": "Core cache fix"},
@@ -183,10 +183,10 @@ class PrGroupingTests(unittest.TestCase):
         self.assertIn("— 2 hidden", collapsed)
 
     def test_header_text_without_known_title(self):
-        rows = rows_for(jobs=[J1], links={"j1": [MOD7]})
+        rows = rows_for(jobs=[J1], links={"j1": [BACKEND7]})
         h = headers(rows)[0]
-        self.assertEqual(h["name"], "M#7")
-        self.assertEqual(dash._jobgroup_header_text(h), "✅ M#7  [1 job]")
+        self.assertEqual(h["name"], "MB#7")
+        self.assertEqual(dash._jobgroup_header_text(h), "✅ MB#7  [1 job]")
 
     def test_render_plain_shows_pr_header(self):
         line = dash.format_row_plain(headers(rows_for())[1])
@@ -197,8 +197,8 @@ class PrGroupingTests(unittest.TestCase):
         self.assertEqual(
             dash.pr_group_label(MF234, ABBREVS, PR_BY_URL), "MF#234  Frontend totals"
         )
-        self.assertEqual(dash.pr_group_label(MOD7, ABBREVS, PR_BY_URL), "M#7")
-        self.assertEqual(dash.pr_group_label(MOD7, ABBREVS), "M#7")
+        self.assertEqual(dash.pr_group_label(BACKEND7, ABBREVS, PR_BY_URL), "MB#7")
+        self.assertEqual(dash.pr_group_label(BACKEND7, ABBREVS), "MB#7")
 
     def test_pr_lookup_by_url(self):
         prs = {"mine": [{"url": MF234, "title": "a"}], "review": [{"url": MF234, "title": "b"}, {"url": MC12}]}
@@ -363,7 +363,7 @@ class DashboardPrGroupTests(unittest.TestCase):
         self.assertEqual(d.expanded_groups, {"g1"})
 
     def test_persist_prunes_urls_no_longer_linked(self):
-        dash._save_collapsed_pr_groups({MF234, MOD7})
+        dash._save_collapsed_pr_groups({MF234, BACKEND7})
         d = FakeDash()
         d.goto(dash.ROW_JOBGROUP_HEADER, pr_url=MC12)
         d._toggle_expand()
@@ -567,7 +567,7 @@ class PrsSortTests(unittest.TestCase):
         self.assertEqual(self.ids(), ["j2", "j1", "j3", "j4", "j5"])
 
     def test_number_numeric_not_lexical(self):
-        links = {"j1": [url("mod", 100)], "j2": [url("mod", 20)], "j3": [url("mod", 3)]}
+        links = {"j1": [url("my-backend", 100)], "j2": [url("my-backend", 20)], "j3": [url("my-backend", 3)]}
         self.assertEqual(self.ids(jobs=[J1, J2, J3], links=links), ["j3", "j2", "j1"])
 
     def test_ties_newest_first(self):

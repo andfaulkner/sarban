@@ -63,9 +63,9 @@ def pr_item(repo, n, title="t", created="2026-01-01T00:00:00Z", kind="mine", **k
 
 def issue_item(n, title="bug"):
     return {
-        **pr_item("mod", n, title, kind="assigned"),
-        "url": f"https://github.com/my-org/mod/issues/{n}",
-        "id": f"https://github.com/my-org/mod/issues/{n}",
+        **pr_item("my-backend", n, title, kind="assigned"),
+        "url": f"https://github.com/my-org/my-backend/issues/{n}",
+        "id": f"https://github.com/my-org/my-backend/issues/{n}",
         "is_issue": True,
     }
 
@@ -121,7 +121,7 @@ def gql_runner(nodes_by_url):
 
 class GraphqlQueryTests(unittest.TestCase):
     def test_query_requests_state_fields(self):
-        q = dash._graphql_query([url("mod", 1)])
+        q = dash._graphql_query([url("my-backend", 1)])
         for field in ("headRefName", "reviewDecision", "mergeable",
                       "reviewThreads(first:100)", "isResolved",
                       "statusCheckRollup", "isDraft", "author { login }"):
@@ -165,10 +165,10 @@ class PrStateFieldsTests(unittest.TestCase):
 
 class AttachPrStatesTests(unittest.TestCase):
     def test_stamps_every_kind_and_skips_issues(self):
-        u1, u2 = url("mod", 1), url("my-core", 2)
+        u1, u2 = url("my-backend", 1), url("my-core", 2)
         prs = prs_of(
-            mine=[pr_item("mod", 1)],
-            involves=[pr_item("mod", 1, kind="involves"),
+            mine=[pr_item("my-backend", 1)],
+            involves=[pr_item("my-backend", 1, kind="involves"),
                       pr_item("my-core", 2, kind="involves")],
             assigned=[issue_item(9)],
         )
@@ -189,7 +189,7 @@ class AttachPrStatesTests(unittest.TestCase):
         self.assertNotIn("ci", prs["assigned"][0])
 
     def test_gh_failure_leaves_dicts_untouched(self):
-        prs = prs_of(mine=[pr_item("mod", 1)])
+        prs = prs_of(mine=[pr_item("my-backend", 1)])
         before = json.dumps(prs)
         dash.attach_pr_states(prs, runner=lambda *a, **k: completed(1, "", "boom"))
         self.assertEqual(json.dumps(prs), before)
@@ -197,21 +197,21 @@ class AttachPrStatesTests(unittest.TestCase):
         self.assertEqual(json.dumps(prs), before)
 
     def test_missing_node_leaves_that_pr_untouched(self):
-        prs = prs_of(mine=[pr_item("mod", 1), pr_item("mod", 2)])
-        dash.attach_pr_states(prs, runner=gql_runner({url("mod", 2): gql_node()}))
+        prs = prs_of(mine=[pr_item("my-backend", 1), pr_item("my-backend", 2)])
+        dash.attach_pr_states(prs, runner=gql_runner({url("my-backend", 2): gql_node()}))
         self.assertNotIn("ci", prs["mine"][0])
         self.assertEqual(prs["mine"][1]["ci"], "SUCCESS")
 
     def test_batches_by_graphql_batch(self):
-        prs = prs_of(mine=[pr_item("mod", n) for n in range(dash.GRAPHQL_BATCH + 1)])
+        prs = prs_of(mine=[pr_item("my-backend", n) for n in range(dash.GRAPHQL_BATCH + 1)])
         runner = gql_runner({})
         dash.attach_pr_states(prs, runner=runner)
         self.assertEqual(len(runner.calls), 2)
 
     def test_fetch_all_prs_calls_attach_before_cache(self):
-        u = url("mod", 1)
+        u = url("my-backend", 1)
         with mock.patch.object(dash, "fetch_prs",
-                               side_effect=lambda k: ([pr_item("mod", 1)] if k == "mine" else [], "")), \
+                               side_effect=lambda k: ([pr_item("my-backend", 1)] if k == "mine" else [], "")), \
                 mock.patch.object(dash, "review_channel_config", return_value=([], "")), \
                 mock.patch.object(dash, "_graphql_pr_states",
                                   return_value={u: gql_node(ci="FAILURE")}):
@@ -255,19 +255,19 @@ class AttachPrStatesTests(unittest.TestCase):
 
     def test_pr_states_by_url(self):
         prs = prs_of(
-            mine=[pr_item("mod", 1, ci="SUCCESS")],
-            involves=[pr_item("mod", 1, kind="involves"), pr_item("mod", 2)],
+            mine=[pr_item("my-backend", 1, ci="SUCCESS")],
+            involves=[pr_item("my-backend", 1, kind="involves"), pr_item("my-backend", 2)],
         )
         by_url = dash.pr_states_by_url(prs)
-        self.assertEqual(set(by_url), {url("mod", 1), url("mod", 2)})
-        self.assertEqual(by_url[url("mod", 1)]["ci"], "SUCCESS")
+        self.assertEqual(set(by_url), {url("my-backend", 1), url("my-backend", 2)})
+        self.assertEqual(by_url[url("my-backend", 1)]["ci"], "SUCCESS")
         self.assertEqual(dash.pr_states_by_url({}), {})
         self.assertEqual(dash.pr_states_by_url(None), {})
 
 
 class ChecksTextTests(unittest.TestCase):
     def check(self, expected, **state):
-        text = dash.pr_checks_text(pr_item("mod", 1, **state))
+        text = dash.pr_checks_text(pr_item("my-backend", 1, **state))
         self.assertEqual(text, expected)
         self.assertEqual(dash.display_width(text), dash.PR_CHECKS_CELLS)
 
@@ -292,7 +292,7 @@ class ChecksTextTests(unittest.TestCase):
         self.assertEqual(text, " " * 7)
 
     def test_tone(self):
-        tone = lambda **s: dash.pr_checks_tone(pr_item("mod", 1, **s))  # noqa: E731
+        tone = lambda **s: dash.pr_checks_tone(pr_item("my-backend", 1, **s))  # noqa: E731
         self.assertEqual(tone(ci="SUCCESS", review_decision="APPROVED"), "ok")
         self.assertEqual(tone(ci="FAILURE", review_decision="APPROVED"), "bad")
         self.assertEqual(tone(ci="ERROR"), "bad")
@@ -308,20 +308,20 @@ class ChecksTextTests(unittest.TestCase):
 
 class PrRowPartsTests(unittest.TestCase):
     def test_checks_part_sits_between_state_and_repo(self):
-        row = {**pr_item("mod", 1, ci="SUCCESS", review_decision="APPROVED",
+        row = {**pr_item("my-backend", 1, ci="SUCCESS", review_decision="APPROVED",
                          unresolved_threads=2), "kind": dash.ROW_PR}
         parts = dash.pr_row_parts(row, 120)
         self.assertEqual(len(parts), 8)
         self.assertEqual(parts[1], "Ready ")
         self.assertEqual(parts[2], "✓ A  2⚑ ")
-        self.assertTrue(parts[3].startswith("mod "))
+        self.assertTrue(parts[3].startswith("my-backend "))
 
     def test_old_cache_dict_renders_unknown(self):
-        row = {**pr_item("mod", 1), "kind": dash.ROW_PR}
+        row = {**pr_item("my-backend", 1), "kind": dash.ROW_PR}
         parts = dash.pr_row_parts(row, 120)
         self.assertEqual(parts[2], "· ·     ")
         plain = dash.format_pr_row_plain(row)
-        self.assertIn("Ready · ·     mod", plain)
+        self.assertIn("Ready · ·     my-backend", plain)
         self.assertTrue(plain.rstrip().endswith("t"))
 
     def test_plain_includes_checks(self):
@@ -340,7 +340,7 @@ class PrRowPartsTests(unittest.TestCase):
         self.assertEqual(parts[2], " " * 8)
 
     def test_header_aligns_with_row_columns(self):
-        row = {**pr_item("mod", 1), "kind": dash.ROW_PR}
+        row = {**pr_item("my-backend", 1), "kind": dash.ROW_PR}
         parts = dash.pr_row_parts(row, 120)
         offsets, x = [], 0
         for p in parts:
@@ -355,7 +355,7 @@ class PrRowPartsTests(unittest.TestCase):
         self.assertEqual(h.index("Title"), offsets[7])
 
     def test_title_width_accounts_for_checks(self):
-        row = {**pr_item("mod", 1, title="x" * 200), "kind": dash.ROW_PR}
+        row = {**pr_item("my-backend", 1, title="x" * 200), "kind": dash.ROW_PR}
         parts = dash.pr_row_parts(row, 100)
         self.assertEqual(sum(dash.display_width(p) for p in parts), 100)
 
@@ -449,12 +449,12 @@ class FixHelperTests(unittest.TestCase):
         self.assertEqual(dash.fix_skill_name([]), "fix-pr-checks")
 
     def test_fix_job_name_and_prompt(self):
-        pr = pr_item("mod", 12079, title="x" * 100)
+        pr = pr_item("my-backend", 12079, title="x" * 100)
         name = dash.fix_job_name(pr)
         self.assertLessEqual(len(name), 60)
-        self.assertTrue(name.startswith("Fix mod#12079: "))
+        self.assertTrue(name.startswith("Fix my-backend#12079: "))
         self.assertEqual(dash.fix_job_prompt("fix-pr-checks", pr),
-                         f"/fix-pr-checks {url('mod', 12079)}")
+                         f"/fix-pr-checks {url('my-backend', 12079)}")
 
     def test_fix_job_category(self):
         self.assertEqual(dash.fix_job_category(["AIW", "FIX"]), "FIX")
@@ -470,11 +470,11 @@ class LoopFixHelperTests(unittest.TestCase):
         self.assertEqual(dash.loop_fix_backend(["fix-pr-loop"]), "claude")
 
     def test_name_and_prompt(self):
-        pr = pr_item("mod", 12079, title="x" * 100)
+        pr = pr_item("my-backend", 12079, title="x" * 100)
         name = dash.loop_fix_job_name(pr)
         self.assertLessEqual(len(name), 60)
-        self.assertTrue(name.startswith("Fix-loop mod#12079: "))
-        self.assertEqual(dash.loop_fix_job_prompt(pr), f"/fix-pr-loop {url('mod', 12079)}")
+        self.assertTrue(name.startswith("Fix-loop my-backend#12079: "))
+        self.assertEqual(dash.loop_fix_job_prompt(pr), f"/fix-pr-loop {url('my-backend', 12079)}")
 
 
 def job(jid, name="job", **kw):
@@ -497,7 +497,7 @@ def make_dash(tab=dash.TAB_PRS):
     d.search = ""
     d.searching = False
     d.rows = []
-    d.prs = prs_of(mine=[pr_item("mod", 1, "one"), pr_item("mod", 2, "two")],
+    d.prs = prs_of(mine=[pr_item("my-backend", 1, "one"), pr_item("my-backend", 2, "two")],
                    assigned=[issue_item(9)])
     d.pr_pinned = []
     d.pr_current = []
@@ -532,8 +532,8 @@ def row_index(d, kind, **match):
 
 
 class FixActionTests(unittest.TestCase):
-    P1 = url("mod", 1)
-    P2 = url("mod", 2)
+    P1 = url("my-backend", 1)
+    P2 = url("my-backend", 2)
 
     def setUp(self):
         self.d = make_dash()
@@ -560,9 +560,9 @@ class FixActionTests(unittest.TestCase):
         d._action_pr_fix()
         self.assertEqual(self.launched, [])
         (label,), kw = self.edited[0]
-        self.assertEqual(label, "Fix mod#1 — prompt")
+        self.assertEqual(label, "Fix my-backend#1 — prompt")
         self.assertEqual(kw["initial"], f"[FIX] /fix-pr-checks {self.P1}")
-        self.assertEqual(kw["name"], "Fix mod#1: one")
+        self.assertEqual(kw["name"], "Fix my-backend#1: one")
         self.assertEqual(kw["link_pr_url"], self.P1)
 
     def test_single_target_without_fix_category(self):
@@ -573,18 +573,18 @@ class FixActionTests(unittest.TestCase):
             d._action_pr_fix()
         _, kw = self.edited[0]
         self.assertEqual(kw["initial"], f"/fix-pr-checks {self.P2}")
-        self.assertEqual(kw["name"], "Fix mod#2: two")
+        self.assertEqual(kw["name"], "Fix my-backend#2: two")
 
     def test_single_target_flash_after_launch(self):
         d = self.d
 
         def fake_edit(*a, **k):
-            d.flash_msg = "Launched: [FIX] Fix mod#1: one"
+            d.flash_msg = "Launched: [FIX] Fix my-backend#1: one"
 
         d._edit_and_launch = fake_edit
         d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
         d._action_pr_fix()
-        self.assertEqual(d.flash_msg, "Launched fix job for mod#1")
+        self.assertEqual(d.flash_msg, "Launched fix job for my-backend#1")
         d._edit_and_launch = lambda *a, **k: None  # cancelled in the editor
         d.flash_msg = ""
         d._action_pr_fix()
@@ -599,7 +599,7 @@ class FixActionTests(unittest.TestCase):
         self.assertEqual(len(self.launched), 2)
         for (cat, name, prompt), kw in self.launched:
             self.assertEqual(cat, "FIX")
-            self.assertTrue(name.startswith("Fix mod#"))
+            self.assertTrue(name.startswith("Fix my-backend#"))
             self.assertTrue(prompt.startswith("/fix-pr-checks https://"))
             self.assertEqual(
                 kw, {"link_pr_url": prompt.split()[-1], "open_after": False}
@@ -659,8 +659,8 @@ class FixActionTests(unittest.TestCase):
 
 
 class LoopFixActionTests(unittest.TestCase):
-    P1 = url("mod", 1)
-    P2 = url("mod", 2)
+    P1 = url("my-backend", 1)
+    P2 = url("my-backend", 2)
 
     def setUp(self):
         self.d = make_dash()
@@ -690,10 +690,10 @@ class LoopFixActionTests(unittest.TestCase):
         d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
         d._action_pr_fix_loop()
         (label,), kw = self.edited[0]
-        self.assertEqual(label, "Fix mod#1 until clean — prompt")
+        self.assertEqual(label, "Fix my-backend#1 until clean — prompt")
         self.assertEqual(kw["backend"], "devin")
         self.assertEqual(kw["initial"], f"[FIX] /fix-pr-loop {self.P1}")
-        self.assertEqual(kw["name"], "Fix-loop mod#1: one")
+        self.assertEqual(kw["name"], "Fix-loop my-backend#1: one")
         self.assertEqual(kw["link_pr_url"], self.P1)
 
     def test_single_target_claude_when_skill_on_path(self):
@@ -712,7 +712,7 @@ class LoopFixActionTests(unittest.TestCase):
         d._edit_and_launch = fake_edit
         d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
         d._action_pr_fix_loop()
-        self.assertEqual(d.flash_msg, "Launched fix-loop job for mod#1")
+        self.assertEqual(d.flash_msg, "Launched fix-loop job for my-backend#1")
 
     def test_devin_cli_missing(self):
         d = self.d
@@ -747,7 +747,7 @@ class LoopFixActionTests(unittest.TestCase):
         self.assertEqual(len(self.launched), 2)
         for (cat, name, prompt), kw in self.launched:
             self.assertEqual(cat, "FIX")
-            self.assertTrue(name.startswith("Fix-loop mod#"))
+            self.assertTrue(name.startswith("Fix-loop my-backend#"))
             self.assertEqual(kw, {"link_pr_url": prompt.split()[-1], "open_after": False})
 
     def test_devin_variant_forces_devin_backend(self):
@@ -798,12 +798,12 @@ class LaunchLinkTests(unittest.TestCase):
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
                                   side_effect=lambda p: (p, [])):
-            d._launch_job("FIX", "Fix mod#1: one", "/fix-pr-checks x",
-                          link_pr_url=url("mod", 1))
+            d._launch_job("FIX", "Fix my-backend#1: one", "/fix-pr-checks x",
+                          link_pr_url=url("my-backend", 1))
         on_disk = json.loads(d.sidecar_path.read_text())
         self.assertEqual(on_disk["newjob01"],
-                         {"category": "FIX", "prLinks": [url("mod", 1)]})
-        self.assertEqual(d.sidecar["newjob01"]["prLinks"], [url("mod", 1)])
+                         {"category": "FIX", "prLinks": [url("my-backend", 1)]})
+        self.assertEqual(d.sidecar["newjob01"]["prLinks"], [url("my-backend", 1)])
         d.reload.assert_called_once()
 
     def test_link_without_category(self):
@@ -816,9 +816,9 @@ class LaunchLinkTests(unittest.TestCase):
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
                                   side_effect=lambda p: (p, [])):
-            d._launch_job("", "Fix mod#1: one", "/x", link_pr_url=url("mod", 1))
+            d._launch_job("", "Fix my-backend#1: one", "/x", link_pr_url=url("my-backend", 1))
         on_disk = json.loads(d.sidecar_path.read_text())
-        self.assertEqual(on_disk["newjob02"], {"prLinks": [url("mod", 1)]})
+        self.assertEqual(on_disk["newjob02"], {"prLinks": [url("my-backend", 1)]})
 
     def test_starting_frame_uses_editor_backdrop(self):
         d = make_dash()
@@ -852,10 +852,10 @@ class LaunchLinkTests(unittest.TestCase):
                                   return_value=(set(), set())), \
                 mock.patch.object(d, "_start_mem_map"), \
                 mock.patch.object(d, "_start_pr_link_scan"):
-            d._launch_job("FIX", "Fix", "/x", link_pr_url=url("mod", 1))
-        self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [url("mod", 1)]})
-        self.assertEqual(d.pr_link_sources["jobaaaa1"][url("mod", 1)], "manual")
-        self.assertEqual(d.pr_links_by_pr, {url("mod", 1): ["jobaaaa1"]})
+            d._launch_job("FIX", "Fix", "/x", link_pr_url=url("my-backend", 1))
+        self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [url("my-backend", 1)]})
+        self.assertEqual(d.pr_link_sources["jobaaaa1"][url("my-backend", 1)], "manual")
+        self.assertEqual(d.pr_links_by_pr, {url("my-backend", 1): ["jobaaaa1"]})
 
 
 class EditAndLaunchTests(unittest.TestCase):
@@ -865,10 +865,10 @@ class EditAndLaunchTests(unittest.TestCase):
         d._edit_text = lambda *a, **k: "[FIX] /fix-pr-checks u"
         d._launch_job = mock.Mock()
         d._edit_and_launch("L", initial="[FIX] /fix-pr-checks u",
-                           name="Fix mod#1: one", link_pr_url=url("mod", 1))
+                           name="Fix my-backend#1: one", link_pr_url=url("my-backend", 1))
         d._launch_job.assert_called_once_with(
-            "FIX", "Fix mod#1: one", "/fix-pr-checks u", group_id=None,
-            link_pr_url=url("mod", 1), link_jira_key=None, model="", effort="")
+            "FIX", "Fix my-backend#1: one", "/fix-pr-checks u", group_id=None,
+            link_pr_url=url("my-backend", 1), link_jira_key=None, model="", effort="")
 
     def test_name_defaults_to_prompt_without_override(self):
         d = make_dash()
@@ -886,8 +886,8 @@ class SlackFromAccordionTests(unittest.TestCase):
         d = make_dash()
         link = "https://example.slack.com/archives/G/p1"
         d.prs["mine"][1]["slack_permalink"] = link
-        d.sidecar["jobaaaa1"] = {"prLinks": [url("mod", 2)]}
-        d.expanded_prs = {url("mod", 2)}
+        d.sidecar["jobaaaa1"] = {"prLinks": [url("my-backend", 2)]}
+        d.expanded_prs = {url("my-backend", 2)}
         d._recompute_pr_links()
         d._rebuild_rows()
         d.cursor = row_index(d, dash.ROW_PR_JOB)
@@ -898,8 +898,8 @@ class SlackFromAccordionTests(unittest.TestCase):
 
     def test_s_on_job_row_without_thread(self):
         d = make_dash()
-        d.sidecar["jobaaaa1"] = {"prLinks": [url("mod", 2)]}
-        d.expanded_prs = {url("mod", 2)}
+        d.sidecar["jobaaaa1"] = {"prLinks": [url("my-backend", 2)]}
+        d.expanded_prs = {url("my-backend", 2)}
         d._recompute_pr_links()
         d._rebuild_rows()
         d.cursor = row_index(d, dash.ROW_PR_JOB)
@@ -912,23 +912,23 @@ class SlackFromAccordionTests(unittest.TestCase):
 class DashboardStateTests(unittest.TestCase):
     def test_pr_by_url_follows_prs(self):
         d = make_dash()
-        self.assertEqual(set(d.pr_by_url), {url("mod", 1), url("mod", 2),
+        self.assertEqual(set(d.pr_by_url), {url("my-backend", 1), url("my-backend", 2),
                                             issue_item(9)["url"]})
-        d.prs = prs_of(mine=[pr_item("mod", 5, ci="SUCCESS")])
+        d.prs = prs_of(mine=[pr_item("my-backend", 5, ci="SUCCESS")])
         d._recompute_pr_links()
-        self.assertEqual(list(d.pr_by_url), [url("mod", 5)])
+        self.assertEqual(list(d.pr_by_url), [url("my-backend", 5)])
 
     def test_poll_rebuilds_jobs_tab_when_only_state_changed(self):
         d = make_dash(dash.TAB_JOBS)
-        d._prs_result = (prs_of(mine=[pr_item("mod", 1, "one", ci="FAILURE"),
-                                      pr_item("mod", 2, "two")],
+        d._prs_result = (prs_of(mine=[pr_item("my-backend", 1, "one", ci="FAILURE"),
+                                      pr_item("my-backend", 2, "two")],
                                 assigned=[issue_item(9)]), "", "")
         d._prune_pr_pins = lambda: None
         d._prs_announce = False
         d._rebuild_keeping_cursor = mock.Mock()
         self.assertTrue(d._poll_prs_fetch())
         d._rebuild_keeping_cursor.assert_called_once()
-        self.assertEqual(d.pr_by_url[url("mod", 1)]["ci"], "FAILURE")
+        self.assertEqual(d.pr_by_url[url("my-backend", 1)]["ci"], "FAILURE")
 
     def test_draw_prs_tab_colours_checks(self):
         d = make_dash()
@@ -941,7 +941,7 @@ class DashboardStateTests(unittest.TestCase):
         d.prs["mine"][0].update(ci="FAILURE", review_decision="REVIEW_REQUIRED")
         d.prs["mine"][1].update(ci="SUCCESS", review_decision="APPROVED")
         d._rebuild_rows()
-        d.cursor = row_index(d, dash.ROW_PR, url=url("mod", 1))
+        d.cursor = row_index(d, dash.ROW_PR, url=url("my-backend", 1))
         with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n * 256), \
                 mock.patch.object(dash, "_get_system_ram", return_value=""), \
                 mock.patch.object(dash, "_get_effort", return_value=[]), \

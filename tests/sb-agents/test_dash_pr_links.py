@@ -47,7 +47,7 @@ def url(repo, n, owner="my-org"):
     return f"https://github.com/{owner}/{repo}/pull/{n}"
 
 
-KNOWN = {"my-core": "my-org/my-core", "mod": "my-org/mod"}
+KNOWN = {"my-core": "my-org/my-core", "my-backend": "my-org/my-backend"}
 
 
 def pr_item(repo, n, title="t", created="2026-01-01T00:00:00Z", **kw):
@@ -82,7 +82,7 @@ def assistant(blocks):
 class AbbrevTests(unittest.TestCase):
     def test_single_and_multi_segment(self):
         self.assertEqual(dash.repo_abbrevs({"my-frontend"}), {"my-frontend": "MF"})
-        self.assertEqual(dash.repo_abbrevs({"mod"}), {"mod": "M"})
+        self.assertEqual(dash.repo_abbrevs({"my-backend"}), {"my-backend": "MB"})
         self.assertEqual(dash.repo_abbrev("a_b-c"), "ABC")
 
     def test_collisions_extend_last_segment(self):
@@ -129,8 +129,8 @@ class UrlsInTextTests(unittest.TestCase):
         self.assertEqual(dash.pr_urls_in_text("C#5", {"C": "x/C"}), [url("C", 5, "x")])
 
     def test_dedupe_and_order(self):
-        u = url("mod", 7)
-        text = f"my-core#2 {u} mod#7 my-core#2"
+        u = url("my-backend", 7)
+        text = f"my-core#2 {u} my-backend#7 my-core#2"
         self.assertEqual(
             dash.pr_urls_in_text(text, KNOWN), [url("my-core", 2), u]
         )
@@ -236,7 +236,7 @@ class ScanTests(unittest.TestCase):
 
 class LinkMapTests(unittest.TestCase):
     def test_order_and_unlinks(self):
-        manual, named, scanned = url("mod", 1), url("my-core", 2), url("mod", 3)
+        manual, named, scanned = url("my-backend", 1), url("my-core", 2), url("my-backend", 3)
         j = job("j1", name="Review my-core#2: x", intent="")
         meta = {"prLinks": [manual]}
         got = dash.job_pr_links(j, meta, [scanned, named], KNOWN)
@@ -249,13 +249,13 @@ class LinkMapTests(unittest.TestCase):
         self.assertEqual(list(got), [manual, scanned])
 
     def test_intent_is_scanned(self):
-        j = job("j1", intent="please do mod#44")
+        j = job("j1", intent="please do my-backend#44")
         self.assertEqual(
-            list(dash.job_pr_links(j, {}, [], KNOWN)), [url("mod", 44)]
+            list(dash.job_pr_links(j, {}, [], KNOWN)), [url("my-backend", 44)]
         )
 
     def test_map(self):
-        u = url("mod", 1)
+        u = url("my-backend", 1)
         jobs = [job("a"), job("b"), job("c")]
         scan = {"a": {"urls": [u]}, "c": {"urls": [u]}}
         by_job, by_pr, sources = dash.pr_links_map(jobs, {}, scan, KNOWN)
@@ -265,7 +265,7 @@ class LinkMapTests(unittest.TestCase):
 
 
 class ToggleTests(unittest.TestCase):
-    U = url("mod", 1)
+    U = url("my-backend", 1)
 
     def test_link_and_unlink_manual(self):
         meta = dash.toggle_pr_link({"category": "X"}, self.U, False)
@@ -465,11 +465,11 @@ def enriched(jid, name="job", state="done"):
 
 
 class PrRowTests(unittest.TestCase):
-    P1 = url("mod", 1)
-    P2 = url("mod", 2)
+    P1 = url("my-backend", 1)
+    P2 = url("my-backend", 2)
 
     def prs(self):
-        return {"mine": [pr_item("mod", 1, "one"), pr_item("mod", 2, "two")],
+        return {"mine": [pr_item("my-backend", 1, "one"), pr_item("my-backend", 2, "two")],
                 "assigned": [], "review": [], "involves": []}
 
     def build(self, expanded=(), **kw):
@@ -522,7 +522,7 @@ class ChildOrderTests(unittest.TestCase):
             "new-run": e("new-run", "blocked", "2026-02-01"),
             "old-done": e("old-done", "failed", "2026-01-15"),
         }
-        u = url("mod", 1)
+        u = url("my-backend", 1)
         got = dash._pr_job_children(u, {u: list(jobs)}, jobs)
         self.assertEqual(
             [x["id"] for x in got],
@@ -596,7 +596,7 @@ def make_dash(tab=dash.TAB_PRS):
     d.search = ""
     d.searching = False
     d.rows = []
-    d.prs = {"mine": [pr_item("mod", 1, "one")], "assigned": [],
+    d.prs = {"mine": [pr_item("my-backend", 1, "one")], "assigned": [],
              "review": [], "involves": []}
     d.pr_pinned = []
     d.pr_current = []
@@ -632,7 +632,7 @@ def make_dash(tab=dash.TAB_PRS):
 
 
 class DashboardFlowTests(unittest.TestCase):
-    P1 = url("mod", 1)
+    P1 = url("my-backend", 1)
 
     def sidecar_on_disk(self, d):
         return json.loads(d.sidecar_path.read_text())
@@ -700,14 +700,14 @@ class DashboardFlowTests(unittest.TestCase):
                 self.sidecar_on_disk(d), {"jobaaaa1": {"prLinks": [self.P1]}}
             )
             self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [self.P1]})
-            self.assertIn("Linked 1 job(s) → mod#1", d.flash_msg)
-            self.assertEqual(d.rows[d.cursor]["prs_text"], "M#1")
+            self.assertIn("Linked 1 job(s) → my-backend#1", d.flash_msg)
+            self.assertEqual(d.rows[d.cursor]["prs_text"], "MB#1")
             self.assertEqual(d.rows[d.cursor]["prs"], [self.P1])
             d._action_link_pr()
         self.assertEqual(self.sidecar_on_disk(d), {})
         self.assertIn("Unlinked 1", d.flash_msg)
 
-    P2 = url("mod", 2)
+    P2 = url("my-backend", 2)
 
     def jobs_dash(self, expanded=False):
         d = make_dash(dash.TAB_JOBS)
@@ -798,7 +798,7 @@ class DashboardFlowTests(unittest.TestCase):
 
     def test_unlink_auto_link_from_jobs_tab(self):
         d = make_dash(dash.TAB_JOBS)
-        d.jobs = [job("jobaaaa1", "Review mod#1: one")]
+        d.jobs = [job("jobaaaa1", "Review my-backend#1: one")]
         d._recompute_pr_links()
         d._rebuild_rows()
         self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [self.P1]})
@@ -831,13 +831,13 @@ class DashboardFlowTests(unittest.TestCase):
 
     def test_open_job_prs(self):
         d = make_dash(dash.TAB_JOBS)
-        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1, url("mod", 2)]}
+        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1, url("my-backend", 2)]}
         d._recompute_pr_links()
         d._rebuild_rows()
         d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB)
         with mock.patch.object(dash, "open_urls", return_value=2) as op:
             d._action_open_job_prs()
-        op.assert_called_once_with([self.P1, url("mod", 2)])
+        op.assert_called_once_with([self.P1, url("my-backend", 2)])
         d.sidecar = {}
         d._recompute_pr_links()
         d._rebuild_rows()
@@ -862,14 +862,14 @@ class DashboardFlowTests(unittest.TestCase):
         d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB)
         d._action_jump_pr_tab()
         self.assert_on_pr(d, self.P1)
-        self.assertIn("mod#1", d.flash_msg)
+        self.assertIn("my-backend#1", d.flash_msg)
 
     def test_jump_to_pr_tab_from_child_row(self):
         d = self.linked_jobs_dash(self.P1, expanded=True)
         d.cursor = self.child_index(d)
         d._action_jump_pr_tab()
         self.assert_on_pr(d, self.P1)
-        self.assertIn("mod#1", d.flash_msg)
+        self.assertIn("my-backend#1", d.flash_msg)
 
     def test_jump_clears_hiding_filter(self):
         d = self.linked_jobs_dash(self.P1)
