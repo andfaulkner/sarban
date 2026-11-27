@@ -15,6 +15,8 @@ Prints SKIP and exits 0 when tmux (3.2+) is missing. Ends with ALL PASS.
 import importlib.util
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -105,7 +107,7 @@ class SizedPty(PtyClient):
     macOS drops unread output once the last slave fd closes, which would make
     a slow reader look like tmux never wrote the terminal-restore codes."""
 
-    def __init__(self, cmd, env, rows, cols):
+    def __init__(self, cmd, env, rows, cols, cwd=None):
         import fcntl
         import pty
         import struct
@@ -114,7 +116,7 @@ class SizedPty(PtyClient):
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, env=env,
-                                     start_new_session=True)
+                                     start_new_session=True, cwd=cwd)
         self.slave = slave
         os.set_blocking(self.master, False)
         self.out = b""
@@ -520,6 +522,360 @@ def scenario_wrapper_off():
               up and not running and "host=None tmux=False" in log and rc == 0, (up, running, log, rc))
 
 
+# ─── The real dashboard in the host ────────────────────────────────────────
+
+FAKE_CLAUDE = HERE / "fake-claude.py"
+JOBS = [("aaaa0000", "done", "alpha job"), ("aaaa0001", "idle", "beta job"),
+        ("aaaa0002", "failed", "gamma job")]
+
+
+def make_root():
+    """Fixture jobs, shims (claude = fake-claude.py, the rest refuse) and
+    temp paths for every piece of state the dashboard writes."""
+    root = Path(tempfile.mkdtemp(prefix="sb-panel-dash-"))
+    for d in ("home/.claude", "jobs", "state/archive", "shims"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    for i, (jid, st, name) in enumerate(JOBS):
+        jd = root / "jobs" / jid
+        jd.mkdir()
+        (jd / "state.json").write_text(json.dumps({
+            "state": st, "name": name, "nameSource": "auto", "template": "claude",
+            "createdAt": f"2026-11-2{i}T10:00:00.000Z", "updatedAt": f"2026-11-2{i}T10:05:00.000Z",
+            "sessionId": f"s{i}", "daemonShort": jid, "cwd": str(root), "tokens": 1}))
+    claude = root / "shims" / "claude"
+    claude.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(FAKE_CLAUDE))}\n")
+    claude.chmod(0o755)
+    for name in ("devin", "gh", "open", "osascript", "terminal-notifier", "pbcopy"):
+        p = root / "shims" / name
+        p.write_text("#!/bin/sh\nexit 1\n")
+        p.chmod(0o755)
+    return root
+
+
+class DashHost:
+    """`scripts/sb-agents dash` with SB_AGENTS_PANEL=1 on a private socket,
+    driven through a PTY client like a real terminal."""
+
+    def __init__(self, root, cols=COLS, rows=ROWS, args=()):
+        _n[0] += 1
+        self.root = root
+        self.cols = cols
+        self.sock = f"sb-panel-test-{os.getpid()}-{_n[0]}"
+        self.keylog = root / f"keys-{_n[0]}.log"
+        st = root / "state"
+        self.prefs = st / "prefs.json"
+        self.env = {
+            "HOME": str(root / "home"), "TERM": "xterm-256color", "LANG": "en_US.UTF-8",
+            "PATH": str(root / "shims") + ":" + os.environ.get("PATH", "/usr/bin:/bin"),
+            "SB_AGENTS_PANEL": "1", "SB_AGENTS_PANEL_SOCKET": self.sock,
+            "SB_AGENTS_TMUX_SOCKET": self.sock + "-devin",
+            "SB_AGENTS_KEYLOG": str(self.keylog), "SB_AGENTS_DASH_PREFS": str(self.prefs),
+            "SB_AGENTS_JOBS_DIR": str(root / "jobs"), "SB_AGENTS_SIDECAR": str(st / "sidecar.json"),
+            "SB_AGENTS_ARCHIVE_DIR": str(st / "archive"), "SB_AGENTS_ARCHIVE_LOG": str(st / "archive.log"),
+            "SB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin", "SB_AGENTS_DEVIN_DATA_DIR": str(st / "devin"),
+            "SB_AGENTS_PRS_CACHE": str(st / "prs.json"), "SB_AGENTS_PR_LINKS_CACHE": str(st / "links.json"),
+            "SB_AGENTS_LIVE_CACHE": str(st / "live.json"), "SB_AGENTS_JIRA_CACHE": str(st / "jira.json"),
+            "SB_AGENTS_JIRA_NOTIFY": "0", "SB_AGENTS_ENV_FILE": str(st / "env"),
+            "SB_AGENTS_SLACK_REVIEWS_CACHE": str(st / "slack.json"),
+            "SB_AGENTS_PROMPT_HISTORY": str(st / "history.json"),
+            "SB_AGENTS_AWAKE_STATE": str(st / "awake.json"), "SB_AGENTS_AWAKE_BIN": "/usr/bin/true",
+            "SB_AGENTS_USAGE_POLL_SECS": "0", "SB_AGENTS_DOCKER_REFRESH_SECS": "0",
+            "SB_AGENTS_ATTACH_CAPTURE_DIR": str(st / "captures"),
+        }
+        # Started in the fixture root: the default job scope lists only the
+        # jobs whose cwd is the dashboard's directory.
+        self.client = SizedPty([str(REPO / "scripts" / "sb-agents"), "dash", *args],
+                               self.env, rows, cols, cwd=str(root))
+        self.dash_pane = _wait(self._find_dash_pane, 10)
+        self.penv = dict(self.env, TMUX_PANE=self.dash_pane or "", SB_AGENTS_PANEL_HOST="1")
+        self.up = bool(self.dash_pane) and bool(_wait(lambda: "alpha" in self.screen(), 10))
+        time.sleep(0.5)
+
+    def _find_dash_pane(self):
+        out = self.tmux("list-panes", "-a", "-F", "#{pane_id}\t#{@sb_panel_job}").stdout
+        return next((ln.split("\t")[0] for ln in out.splitlines() if ln.endswith("\t")), None)
+
+    def tmux(self, *args):
+        return subprocess.run(["tmux", "-L", self.sock, *args], capture_output=True, text=True)
+
+    def state(self):
+        return panel.state(env=self.penv)
+
+    def screen(self, pane=None):
+        return self.tmux("capture-pane", "-p", "-t", pane or self.dash_pane or "").stdout
+
+    def type(self, data, pause=0.4):
+        self.client.send(data)
+        time.sleep(pause)
+        self.client._drain()
+
+    def opened(self):
+        """Job ids the dashboard opened, in order (from its key log)."""
+        try:
+            text = self.keylog.read_text()
+        except OSError:
+            return []
+        return re.findall(r"^open: id='([^']*)'", text, re.M)
+
+    def panel_opens(self):
+        """Job ids the dashboard actually put in the panel, in order."""
+        try:
+            text = self.keylog.read_text()
+        except OSError:
+            return []
+        return re.findall(r"^panel: open '([^']*)'.* -> '%", text, re.M)
+
+    def width_pref(self):
+        try:
+            return json.loads(self.prefs.read_text()).get("panel_width")
+        except (OSError, ValueError):
+            return None
+
+    def quit(self):
+        self.type(b"q", 0.8)
+        prompt = self.screen()
+        self.type(b"y", 0)
+        rc = self.client.wait_exit(10)
+        self.client.drain_all()
+        return prompt, rc
+
+    def close(self):
+        self.tmux("kill-server")
+        subprocess.run(["tmux", "-L", self.sock + "-devin", "kill-server"], capture_output=True)
+        self.client.cleanup()
+
+
+def _panel_open(h, job=None, timeout=5):
+    return _wait(lambda: (s := h.state()) and s.panel_pane and (job is None or s.panel_job == job)
+                 and s, timeout)
+
+
+def _panel_gone(h, timeout=5):
+    return _wait(lambda: (s := h.state()) and s.panel_pane is None and s, timeout)
+
+
+def scenario_dash_open_switch_resize_close():
+    root = make_root()
+    h = DashHost(root)
+    try:
+        check("dash: hosted dashboard is up", h.up and bool(h.dash_pane), h.screen()[-400:])
+        h.type(b"\r", 0.2)
+        st = _panel_open(h)
+        first = (h.panel_opens() or [None])[-1]
+        check("dash: Enter opens the job in the side panel", bool(st) and st.panel_job == first,
+              (st, h.panel_opens()))
+        check("dash: panel at the default width", st and st.panel_cols == panel.default_width(COLS), st)
+        check("dash: the panel is the active pane", st and not st.dash_active, st)
+        view = _wait(lambda: "THREAD VIEW" in h.screen(st.panel_pane) and True, 5) if st else None
+        check("dash: the job's view runs in the panel", bool(view),
+              h.screen(st.panel_pane) if st else "")
+        log = h.keylog.read_text() if h.keylog.exists() else ""
+        check("dash: focus reports reach the dashboard and are decoded", "focus:" in log,
+              log[-300:])
+        check("dash: the dashboard did not quit or prompt on a focus report",
+              "Quit the dashboard?" not in h.screen(), h.screen()[-300:])
+
+        h.type(KEYS["BTab"])
+        st2 = _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        check("dash: Shift-Tab moves to the dashboard", bool(st2), h.state())
+        h.type(b"\r", 0.6)
+        st3 = h.state()
+        check("dash: Enter on the open job's row only focuses the panel",
+              st3 and not st3.dash_active and h.panel_opens() == [first], (st3, h.panel_opens()))
+        h.type(KEYS["BTab"])
+        h.type(b"\x1b[B", 0.3)  # ↓ to another job
+        h.type(b"\r", 0.2)
+        second = _wait(lambda: len(h.panel_opens()) == 2 and h.panel_opens()[-1], 5)
+        st4 = _panel_open(h, job=second)
+        check("dash: opening another job swaps the panel in place",
+              bool(st4) and second != first and st4.panel_pane == st.panel_pane,
+              (st4, h.panel_opens()))
+
+        h.type(KEYS["M-S-Right"], 0.3)  # divider 4 columns right: panel narrower
+        want = panel.default_width(COLS) - 4
+        pref = _wait(lambda: (p := h.width_pref()) and p.get("cols") == want and p, 4)
+        check("dash: key resize is saved (debounced)", pref == {"cols": want, "of": COLS},
+              (h.width_pref(), h.state()))
+        st5 = h.state()
+        bx = st5.dash_cols + 1 if st5 else 0  # 1-based column of the divider
+        h.client.send(f"\x1b[<0;{bx};12M".encode())
+        time.sleep(0.05)
+        for dx in (2, 4, 6, 8):
+            h.client.send(f"\x1b[<32;{bx + dx};12M".encode())
+            time.sleep(0.04)
+        h.client.send(f"\x1b[<0;{bx + 8};12m".encode())
+        time.sleep(0.4)
+        st6 = h.state()
+        dragged = st6.panel_cols if st6 else 0
+        check("dash: dragging the divider resizes the panel", st6 and dragged == want - 8,
+              (st5, st6))
+        check("dash: grabbing the divider leaves the focus in the panel",
+              st6 and not st6.dash_active, st6)
+        pref = _wait(lambda: (p := h.width_pref()) and p.get("cols") == dragged and p, 4)
+        check("dash: dragged width is saved", pref == {"cols": dragged, "of": COLS}, h.width_pref())
+
+        # A click on the inactive dashboard pane only activates it: no row
+        # opens, and the release that follows is ignored.
+        time.sleep(0.5)
+        n = len(h.panel_opens())
+        h.client.send(b"\x1b[<0;5;12M")
+        time.sleep(0.03)
+        h.client.send(b"\x1b[<0;5;12m")
+        time.sleep(0.6)
+        st7 = h.state()
+        check("dash: click on the dashboard pane only focuses it",
+              st7 and st7.dash_active and len(h.panel_opens()) == n, (st7, h.panel_opens()))
+        # Move the cursor off the open job, so landing back on it is the
+        # dashboard's doing.
+        h.type(b"\x1b[A", 0.3)
+        h.type(KEYS["BTab"])
+
+        h.type(b"\x1b[D", 0.2)  # ← at the job's empty prompt
+        gone = _panel_gone(h, 6)
+        check("dash: ← in the job closes the panel", bool(gone) and gone.dash_cols == COLS, h.state())
+        time.sleep(0.6)
+        h.type(b"\r", 0.2)
+        reopened = _wait(lambda: len(h.panel_opens()) == n + 1 and h.panel_opens()[-1], 5)
+        st8 = _panel_open(h)
+        check("dash: closing lands on the job that was open", reopened == second,
+              (reopened, second, h.panel_opens()))
+        check("dash: reopens at the saved width", st8 and st8.panel_cols == dragged, (st8, dragged))
+
+        h.type(KEYS["BTab"])
+        h.type(b"\x1b[D", 0.4)  # ← on the open job's row, dashboard side
+        gone = _panel_gone(h, 4)
+        check("dash: ← on the open job's row closes the panel", bool(gone), h.state())
+
+        h.type(b"\r", 0.2)
+        _panel_open(h)
+        h.type(KEYS["BTab"])
+        prompt, rc = h.quit()
+        check("dash: quit prompt says the panel closes too", "side panel closes too" in prompt,
+              prompt[-400:])
+        check("dash: quitting exits cleanly", rc == 0, rc)
+        check("dash: no host server left", h.tmux("list-sessions").returncode != 0)
+        return root, dragged
+    finally:
+        h.close()
+
+
+def scenario_dash_restart(root, saved):
+    h = DashHost(root)
+    try:
+        check("restart: dashboard is up again", h.up)
+        h.type(b"\r", 0.2)
+        st = _panel_open(h)
+        check("restart: width survives a restart", st and st.panel_cols == saved, (st, saved))
+        h.type(KEYS["BTab"])
+        h.quit()
+    finally:
+        h.close()
+    wide = 200
+    h = DashHost(root, cols=wide)
+    try:
+        h.type(b"\r", 0.2)
+        st = _panel_open(h)
+        want = panel.restore_width({"cols": saved, "of": COLS}, wide)
+        check("restart: a wider window scales the saved width", st and st.panel_cols == want,
+              (st, want))
+        h.type(KEYS["BTab"])
+        h.quit()
+    finally:
+        h.close()
+
+
+def scenario_dash_open_flag(root):
+    h = DashHost(root, args=("--open", JOBS[1][0]))
+    try:
+        st = _panel_open(h, job=JOBS[1][0], timeout=8)
+        check("--open: opens the job in the side panel after the first draw", bool(st), h.state())
+        check("--open: the dashboard stays up beside it", "1:Jobs" in h.screen(), h.screen()[-300:])
+        h.type(KEYS["BTab"])
+        h.quit()
+    finally:
+        h.close()
+
+
+def scenario_dash_narrow(root):
+    h = DashHost(root, cols=100)
+    try:
+        h.type(b"\r", 0.2)
+        st = _wait(lambda: (s := h.state()) and s.panel_pane and s.zoomed and s, 5)
+        check("narrow: the job opens full screen (zoomed)", bool(st) and not st.dash_active, h.state())
+        h.type(KEYS["BTab"], 0.8)
+        st2 = _wait(lambda: (s := h.state()) and s.dash_active and s.zoomed and s, 4)
+        check("narrow: switching shows the dashboard alone", bool(st2), h.state())
+        check("narrow: the dashboard said why", "too narrow for the side panel" in h.screen(),
+              h.screen()[-400:])
+        prompt, rc = h.quit()
+        check("narrow: quit still works", rc == 0, rc)
+    finally:
+        h.close()
+
+
+def scenario_wheel_in_job_pane():
+    h = Host()
+    try:
+        _, log = h.open(width=70)  # the recorder asks for the mouse
+        st = h.state()
+        x = st.dash_cols + 2 + 10
+        h.type(f"\x1b[<64;{x};10M".encode(), 0.3)
+        check("wheel: reaches a job that asked for the mouse", "\x1b[<64;" in read_log(log),
+              repr(read_log(log)[-80:]))
+        # A program on the normal screen without the mouse: history scrolls.
+        h.tmux("respawn-pane", "-k", "-t", st.panel_pane, "sh", "-c", "seq 1 300; sleep 30")
+        time.sleep(0.5)
+        h.type(f"\x1b[<64;{x};10M".encode(), 0.3)
+        mode = h.tmux("display", "-p", "-t", st.panel_pane, "#{pane_in_mode} #{scroll_position}").stdout.split()
+        check("wheel: opens copy-mode and scrolls on the first notch",
+              mode[:1] == ["1"] and int(mode[1] or 0) > 0, mode)
+        h.type(b"\x1b[D", 0.3)
+        mode = h.tmux("display", "-p", "-t", st.panel_pane, "#{pane_in_mode}").stdout.strip()
+        check("wheel: ← returns to the live view", mode == "0", mode)
+    finally:
+        h.close()
+
+
+def scenario_devin_nested():
+    """A Devin session in the panel: the attach supervisor's own tmux client
+    (socket SB_AGENTS_TMUX_SOCKET) nested in the host's job pane."""
+    h = Host()
+    dsock = h.sock + "-devin"
+    data = h.dir / "devin-data"
+    data.mkdir()
+    cmd = ["/usr/bin/env", f"SB_AGENTS_TMUX_SOCKET={dsock}", f"SB_AGENTS_DEVIN_DATA_DIR={data}",
+           "FAKE_DEVIN_BUSY=1", sys.executable, str(REPO / "scripts" / "sb-agents-attach.py"),
+           "--devin-tmux", "--session-id", "fake-session", "--cwd", str(h.dir), "--",
+           sys.executable, str(HERE / "fake-devin.py"), "--resume", "fake-session"]
+
+    def dtmux(*a):
+        return subprocess.run(["tmux", "-L", dsock, *a], capture_output=True, text=True)
+    try:
+        pid = panel.open_panel(cmd, str(h.dir), "devin-fake", "devin", 80, env=h.penv)
+        up = _wait(lambda: "DEVIN banner" in h.tmux("capture-pane", "-p", "-t", pid or "").stdout, 8)
+        check("devin: a Devin session runs nested in the panel", bool(pid) and bool(up),
+              h.tmux("capture-pane", "-p", "-t", pid or "").stdout[-300:])
+        h.type(b"\x1b[D", 0.3)  # ← mid-turn: detach, Devin keeps running
+        gone = _wait(lambda: (s := h.state()) and s.panel_pane is None and s, 5)
+        check("devin: ← detaches and the panel closes", bool(gone), h.state())
+        check("devin: the Devin session keeps running",
+              dtmux("has-session", "-t", "=devin-fake-session").returncode == 0,
+              dtmux("list-sessions").stdout)
+    finally:
+        dtmux("kill-server")
+        h.close()
+
+
+def scenario_dash_suite():
+    root, saved = scenario_dash_open_switch_resize_close()
+    try:
+        scenario_dash_restart(root, saved)
+        scenario_dash_open_flag(root)
+        scenario_dash_narrow(root)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--recorder":
         return recorder(sys.argv[2])
@@ -532,7 +888,8 @@ def main():
     for sc in (scenario_host_starts, scenario_open_and_state, scenario_hop_keys,
                scenario_zoom_resize_keys, scenario_pass_through, scenario_click_focus,
                scenario_pane_closes, scenario_session_end, scenario_wrapper_hosted,
-               scenario_wrapper_off):
+               scenario_wrapper_off, scenario_wheel_in_job_pane, scenario_devin_nested,
+               scenario_dash_suite):
         try:
             sc()
         except Exception as e:  # report and keep going

@@ -400,6 +400,20 @@ class TestCalls(unittest.TestCase):
         self.assertEqual(len(fake.cmds()), 1)
         self.assertFalse(panel.zoom("on", runner=FakeTmux(), env=ENV), "no panel")
 
+    def test_zoom_off_leaves_the_focus(self):
+        fake = FakeTmux(two_panes(active_dash=True, zoomed=True))
+        self.assertTrue(panel.zoom("off", runner=fake, env=ENV))
+        self.assertEqual(fake.cmds(), [["resize-pane", "-Z", "-t", "%3"]])
+
+    def test_zoom_active(self):
+        for active_dash, target in ((True, "%0"), (False, "%3")):
+            fake = FakeTmux(two_panes(active_dash=active_dash))
+            self.assertTrue(panel.zoom_active(runner=fake, env=ENV))
+            self.assertEqual(fake.cmds(), [["resize-pane", "-Z", "-t", target]], active_dash)
+        self.assertFalse(panel.zoom_active(runner=FakeTmux(two_panes(zoomed=True)), env=ENV),
+                         "already zoomed")
+        self.assertFalse(panel.zoom_active(runner=FakeTmux(), env=ENV), "no panel")
+
     def test_resize_and_reset(self):
         fake = FakeTmux(two_panes(panel_cols=70))
         self.assertTrue(panel.resize(4, runner=fake, env=ENV))
