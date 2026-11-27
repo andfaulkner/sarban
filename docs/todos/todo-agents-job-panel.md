@@ -412,3 +412,66 @@ Checks (sandbox off for tmux):
 - `npx vitest run --project sb-agents`: 222 passed, 1 failed. The failure is the one step 1 recorded: `test_dash_nav.py` `test_left_right_are_not_decoded`, from commit 045d1a9. I checked again that it fails the same way on a `git archive HEAD` copy, without this step's changes. The first Vitest run also failed 4 more tests (`test_dash_pause.py` and 3 inline cases in `unit.test.ts`). Their fakes are plain classes or `SimpleNamespace`s that borrow single Dashboard methods, so they had no `panel_hosted`. Fixed: every panel touchpoint on a legacy path now reads the panel fields with `getattr` and calls helpers unbound. The rerun passed them.
 
 `PANEL_DEFAULT_ON` is still `False`. With `SB_AGENTS_PANEL` unset, nothing in this step runs: `panel_hosted` is False, `o` / `O` / ← fall through to today's handling, no focus reports are requested, the menus and Settings are unchanged, and `--open` still hands off before drawing.
+
+## Status — 2026-11-27 — step 3: Visual design
+
+Built (`scripts/sb-agents-dash.py` unless named; every change is inert outside the host, so `./sb agents` with `SB_AGENTS_PANEL` unset draws as before):
+
+- Which panel is active, three cues:
+  1. Title chips (`scripts/sb-agents-panel.conf`, `pane-border-format`): the active pane is `● <title>` in reverse bold, the other `○ <title>` dim. Only the job pane's chip has hints: `← close · ⇧Tab switch · ^⇧↑ full`, `· ^⇧↓ side panel` while zoomed, `^⇧→` instead of `⇧Tab` with the Shift-Tab setting off, and no zoom hint at all in a window too narrow to split.
+  2. Colour: accent border on the active pane, faded inactive pane (from step 1). Under `NO_COLOR` the backend (`no_color_styles()` in `host_argv`) sets the border to plain / bold and drops the fade, so the chips and the selector carry it.
+  3. Selector: `_cursor_attr` / `_hollow_cursor`. The cursor row is reversed only while the dashboard is the active pane. While the job pane is active it is drawn plain with a bold `▏` (`HOLLOW_CURSOR_GLYPH`) at `hollow_cursor_x(row, hidden)`, a cell that is blank on that row kind (the gap before Sel on job / chain / group rows, inside the blank run on queued and linked-PR rows, the selection cell on PRs, Jira and Docker rows). Applies on all four tabs.
+- The open job's row: underlined, with a cyan bold ` ▶` (`OPEN_ROW_GLYPH`) in the last 2 cells. `_row_width` gives that row 2 fewer cells, so the name, the `[+]` button and its click target move left and never collide. When the row is not on screen on the Jobs tab (scrolled away, folded, filtered, other project), the last table line is `▶ open: <state> <name>   o = go to it` (`sticky_open_text`, `_draw_sticky_open`). A click on it runs `o`. It is never drawn when the row is visible. `_clamp_scroll` keeps the cursor off that line. Not drawn off the Jobs tab, in zombie view, or for an unresolved `devin:latest…` token.
+- Narrow dashboard: `auto_hidden_columns(width, hidden, show_group)` drops `id, mem, datetime, run, group, category, prs, pin, age` in that order until Name has 24 cells (`NAME_MIN_CELLS`). `Dashboard._hidden_cols()` is the one helper for the effective set: the header, `job_row_parts` (through `_draw_row_body` and `_name_geometry`), `sort_key_at_x` for header clicks, `_x_in_prs_cell` and `_show_group_column` all read it. It returns the user's own `hidden_columns` outside the host, and never writes the pref.
+- Footer: while a panel is open, `panel_footer_hints` leads it: ` ⇧Tab=panel  o=open job  O=full  ⌥⇧←/→=size  │` on the Jobs tab, `^⇧↑=full` instead of `o` / `O` on the others. While zoomed (the dashboard only shows zoomed in a window too narrow to split) the full-screen and size hints are left out. Not shown while typing a filter.
+- Help: `HELP_PANEL_SECTION` ("Side panel": Enter / → / click, `O`, `o` and the sticky line, ← on the open row, Shift-Tab / Ctrl-Shift-← →, Ctrl-Shift-↑ ↓, Alt-Shift-← →, the divider, focus-only clicks, what each cue means, the narrow fallback, the column hiding, the ☰ menu) sits right after "Open a job" in `HELP_JOBS_SECTIONS`, and `_help_sections` appends it to the PRs, Jira and Docker help. "Open a job" now says Enter opens in the side panel inside the host, and has an `O / o` row.
+
+Found in the frames and fixed:
+
+1. At 80 and 120 columns, Ctrl-Shift-↓ un-zoomed a narrow window into a 60 | 19 split. The dashboard only re-zoomed on its 2 s safety poll, since the dashboard pane gets no resize or focus report then. The conf's `C-S-Down` now does nothing below `@sb_panel_split_cols` (121, set by `host_argv` from the backend's own minimums), and the chip and footer no longer offer it there.
+2. The chip's hint spacing left a double space when the zoom hint was empty.
+
+Frames: `tmp/agents-job-panel/render_frames.py` (not committed) runs `scripts/sb-agents dash` with `SB_AGENTS_PANEL=1` inside an outer tmux server, both on private `sb-panel-test-*` sockets, with a 45-job fixture, temp `HOME` and state, and `fake-claude.py` as `claude`, and saves `capture-pane -e` / `-p` of the whole window for: no panel, job active, dashboard active, dashboard active scrolled to the end (sticky), job active scrolled (sticky), full screen, back. Saved under `tmp/agents-job-panel/frames/`.
+
+- 200×50: dashboard pane 79, panel 120. ID and Mem auto-hidden. Chips read `○ Dashboard ─┬─ ● <job> · done  ← close · ⇧Tab switch · ^⇧↑ full`, flipping with Shift-Tab. Open row underlined with `▶` beside the divider; `▏` on the cursor row while the job is active, reverse when the dashboard is. Scrolled to the end, the sticky line sits above the footer and the row marker is gone. Ctrl-Shift-↑ zooms (`^⇧↓ side panel` in the chip); Ctrl-Shift-↓ restores the split.
+- 140×40: dashboard pane 60, panel 79. Columns down to ✓, I, Sel, State, Age, Pin, Name (Name 30 cells). `[+]` and `▶` sit side by side without overlap. The footer's panel hints show in full; the rest is clipped on the right, as any 60-column footer is today.
+- 120×40 and 80×24: too narrow, so Enter opens the job zoomed and flashes `Window too narrow for the side panel (needs 121 columns) — opened full screen`. Shift-Tab shows the dashboard alone (full width: at 120 nothing is hidden; at 80 ID, Date/Time, Run and Mem are) with its open-row `▶` and, when scrolled, the sticky line. Only the active pane's chip shows (tmux draws one pane), without a zoom hint. After fix 1, Ctrl-Shift-↓ leaves it zoomed.
+- `NO_COLOR` at 140×40: no colour codes on the borders or the panes. Active / inactive still differ by reverse `●` vs dim `○` and a bold vs plain border, the cursor by reverse vs `▏`, the open row by underline plus bold `▶`.
+- No wide-glyph drift: the 🎫 / 🔀 / 📊 / ✅ rows line up with the rest in every frame.
+- Not this step's, left alone: in a 60-column dashboard pane the clock covers the end of the RAM line and the ☕ Stay Awake button is hidden. The dashboard does the same in any 60-column terminal.
+
+Clutter audit (panel open, 200×50): no border added around either pane (one divider, one title row, which goes away with the panel). "Active pane" is said 3 times, once per channel (shape, colour, position), 2 times under `NO_COLOR`. "Open job" is said by one row marker (underline + `▶`) or the sticky line, never both, plus the job's own chip. Nothing is added to every row: `▏` and `▶` each mark one row. Added chrome: the title row (1 line) and about 45 footer cells. Floor: at 80×24 and in a 60-column split one pane shows at a time, columns drop before names truncate, and the dashboard's own "too small" line (below 40 columns) is unchanged.
+
+Assumptions:
+
+1. The dashboard's chip has no key hints, unlike the plan's "followed by dim key hints". The dashboard's footer already leads with them; repeating them on the border row would say it twice.
+2. The column hiding applies only inside the host, also with no panel open, so a plain `./sb agents` keeps today's columns at every width.
+3. The "Side panel" help section shows in every run, hosted or not, because the help tests count `HELP_SECTIONS` lines and the feature goes on by default in step 5. Its first line says it applies inside the host.
+4. On the PRs, Jira and Docker tabs the hollow marker uses the selection cell. A selected cursor row there keeps its `●` and shows no `▏` while the job pane is active.
+5. The open row's underline covers the whole row, including the blank done / icon cells.
+6. `▶`, `▏`, `●` and `○` are one-cell, text-presentation characters (east-asian width A, like `●` and `─` already in the dashboard).
+
+Tests:
+
+- `tests/sb-agents/test_dash_panel.py`: +30 (109 total). Pure: `auto_hidden_columns` (order, group before category, done / icon / state kept, the user's set untouched), `sticky_open_needed`, `sticky_open_text`, `panel_footer_hints`, `hollow_cursor_x` lands on a blank cell (with done, Devin, indent and hidden columns). Drawing, through `Dashboard.__new__` with a mocked screen whose `addnstr` fills a cell grid: header / rows / header-click / PRs-cell hit-test share the effective set and only in the host; reverse cursor vs `▏` (exactly one) vs no panel; open-row underline and `▶`, `[+]` beside it and clickable where drawn, combined with the cursor, none outside the host; sticky line when scrolled away and when filtered out, none off the Jobs tab or for a `devin:latest` token, the cursor scrolled clear of it, a click on it runs `o`; footer lead on and off; help section position, keys and the other tabs.
+- `tests/sb-agents/test_panel.py`: +1 (58): `NO_COLOR` styles in `host_argv`.
+- `tests/sb-agents/integration_panel.py`: +2 checks in the narrow scenario (Ctrl-Shift-↓ keeps one pane; the chip has no "side panel" hint).
+
+- `tests/sb-agents/fixtures/jira-frames/board__80x24__cl2__07-help-p1.txt`: regenerated with `UPDATE_GOLDEN=1`. Its only change is the help line count (`1-20/183` → `1-20/218`), from the Side panel section on the Jira help.
+
+Checks (sandbox off for tmux and `ht`):
+
+- `python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py`: ok.
+- `bash -n scripts/sb-agents`: ok.
+- `python3 tests/sb-agents/test_panel.py`: 58 tests, OK.
+- `python3 tests/sb-agents/integration_panel.py`: ALL PASS (117 checks). The first run failed `narrow: quit still works` and then hung: my new checks left the job pane active, so `q` went to the job. The test now switches back first; I stopped the hung run and the tmux servers on its own `sb-panel-test-<pid>` sockets.
+- `python3 tests/sb-agents/test_dash_panel.py`: 109 tests, OK.
+- `npx vitest run --project sb-agents`: 222 passed, 1 failed: `test_dash_nav.py` `test_left_right_are_not_decoded`, the failure from commit 045d1a9 that steps 1 and 2 recorded. The first Vitest run also failed 4 tests whose fakes borrow single `Dashboard` methods (`test_dash_devin.py`, `test_dash_group_picker.py`, an inline `_on_mouse` case in `unit.test.ts`) and the Jira help golden. Fixed by calling the new helpers unbound (`Dashboard._hidden_cols(self)` and the like) and regenerating the golden. `test_dash_sgr_mouse.py` `test_sgr_click_switches_tabs` failed once on an `ht send` timeout; it fails the same way on a `git archive HEAD` copy and passed in the working tree and in the final full run, so it is the load-related flake step 1 noted.
+
+`PANEL_DEFAULT_ON` is still `False`. Outside the host `_hidden_cols()` returns the user's own set, `_cursor_attr` always reverses, no marker, sticky line or footer lead is drawn, and the tmux conf is not used.
+
+For step 4:
+
+- The chip format, `no_color_styles()` and `@sb_panel_split_cols` are the places to change the tmux-side look.
+- The dashboard's chip hints were left out on purpose (assumption 1); the review may want to revisit that.
+- O on the open row toggles zoom even in a narrow window, where the dashboard's auto-zoom puts it straight back. Harmless, but the review could make it a no-op there.
