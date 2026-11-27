@@ -13,6 +13,7 @@ Tracking remaining work and polish for the `./sb agents` interactive TUI dashboa
 - [x] Solid line separators between current/pinned/regular tiers
 - [x] Category, date and state grouping headers fold like the date ones did (click or `E`); folded sections remembered in the `collapsed_sections` pref (legacy `collapsed_date_groups` migrates)
 - [x] `H` hotkey: pick a `docs/prompts/*-prompt.md` chain file and launch it via `scripts/claude-chain --stop-on-fail`, detached, so its steps fold into one chain accordion in the Jobs tab
+- [ ] Side panel: a job opened from the dashboard shows in a resizable pane on the right (tmux host `scripts/sb-agents-panel.py` / `.conf`), with full screen, keyboard and mouse resize, ← to close and a marker on the open row. Built by a 5-step chain; off unless `SB_AGENTS_PANEL=1` until the last step turns it on. Plan and status: `docs/todos/todo-agents-job-panel.md`
 - [x] Keep-awake button left of the top-right clock: click it, or press → from the last tab then Enter, to keep the computer awake for 1/2/4/8/12/24/48 hours or a custom time (`caffeinate` on macOS, `systemd-inhibit` on Linux, offered once to install); backend `scripts/sb-agents-awake.py`, tests `test_awake.py` and `test_dash_awake.py`, plan `docs/todos/todo-agents-awake.md`
 
 ## TODO

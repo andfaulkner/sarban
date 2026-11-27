@@ -301,6 +301,18 @@ Commits: the default flip (when earned), this doc.
 - **Another job is editing the same file.** Do not commit a file that holds someone else's uncommitted changes; say so in the status.
 - **A check cannot pass as written.** Do the nearest check that can, record exactly what ran, and do not claim the original passed.
 
+## Ideas not built
+
+Found in the step 4 review, left out because each is outside this plan's scope, rare, or not small:
+
+- End the host session when the bash wrapper itself is killed (not the dashboard): the job pane stays up alone until ← closes it. Needs a `pane-exited` hook whose semantics were not checked; rare (`kill -9` of the wrapper).
+- A key for "Reset panel width". Double-click on the divider and the ☰ menu already do it; no free key that reads well.
+- `?=help` is the last hint in every footer, so any pane under about 200 columns clips it. True of every narrow terminal today, not only the panel; fixing it means reordering every tab's footer.
+- Each backend call re-reads `state()` (two tmux calls per action). About 5 ms each and only on an action, so not worth a new API.
+- The dashboard's own chip has no key hints (step 3, assumption 1). The footer carries them; adding them would say the same thing twice.
+- Shift-Tab no longer reaches Claude Code in the panel (permission-mode cycling). The Settings toggle covers it; a different default key would break the user's ask.
+- Update the published `./sb agents` field guide (`docs/reference/sb-agents-guide.html`) for the panel. Republishing is outward-facing; better done once step 5 has turned the feature on.
+
 ## Status
 
 ## Status — 2026-11-27 — step 1: Panel host and backend
@@ -475,3 +487,45 @@ For step 4:
 - The chip format, `no_color_styles()` and `@sb_panel_split_cols` are the places to change the tmux-side look.
 - The dashboard's chip hints were left out on purpose (assumption 1); the review may want to revisit that.
 - O on the open row toggles zoom even in a narrow window, where the dashboard's auto-zoom puts it straight back. Harmless, but the review could make it a no-op there.
+
+## Status — 2026-11-27 — step 4: Design review, extras and docs
+
+Review (tui-design order), run on the hosted dashboard (`SB_AGENTS_PANEL=1`, private `sb-panel-test-*` sockets, 45-job fixture, temp `HOME` and prefs, `fake-claude.py`) with `tmp/agents-job-panel/render_frames.py` at 140×40, 120×30, 100×24, 80×24, 70×24, 62×24 and 60×24. Frames are in `tmp/agents-job-panel/frames4` … `frames6` (not committed).
+
+1. Exit paths. Quit, Ctrl-C and a legacy hand-off turn focus reports, paste and the mouse off (`run`'s `finally`, `_terminal_released`), and the wrapper ends the session (step 1's checks). **Found:** a crash inside the host printed its traceback into a pane that closed 0.2 s later, so the user got their shell back with no error at all. **Fixed:** the outer `scripts/sb-agents` passes a temp file as `SB_AGENTS_PANEL_NOTE`; `main()` writes the traceback there (`write_panel_note`) when hosted, the inner wrapper writes `exited with code N` for other failures, and the outer wrapper prints it after tmux restores the terminal and exits 1. A clean quit prints nothing and leaves no file. Not fixed (listed above): killing the bash wrapper itself leaves the job pane up alone.
+2. Blocking calls. Every tmux call in the dashboard comes from a key, a menu entry, a focus report or resize (`_panel_dirty`, read on the next idle tick), or the 2 s safety net while a panel is open. Each has the backend's 2 s timeout. None runs on a quiet tick or in `draw`.
+3. **Found:** at 60 columns, after a job opened full screen, the dashboard showed stray `─` cells on the sort-box rule and in the header's first cell (`─  I` instead of `✓  I`). The dashboard pane is 58 columns while split and 60 once zoomed, and ncurses' model of the new cells was stale. Only widths under 62 showed it. **Fixed:** inside the host a `KEY_RESIZE` calls `clearok(True)`, so the next refresh repaints the pane. tmux only sends the real terminal the cells that changed, so this does not flicker. The 60×24 frames are clean after it.
+4. Clutter audit (140×40, panel open). Borders between the edge and content: 0 added (one divider, one title row that goes with the panel). Active-pane signals: 5 (chip `●`/`○`, chip reverse, accent border, faded text, reverse vs `▏` selector) over 3 channels; under `NO_COLOR` 4. None removed: the two chip signals are one element, and each channel alone tells it. Markers on every row: 0. Chrome: 1 title line of 40. **Found:** the footer's panel lead took 45 of the dashboard pane's 60 cells, leaving `1/2=tabs  .=a`. **Fixed:** the resize hint left the footer (it is in help, the ☰ menu and on the divider), so the lead is 37 cells: ` ⇧Tab=panel  o=find open job  O=full  │`. `o=open job` was renamed `o=find open job`: next to `O=full` it read as "o opens a job".
+5. Floor. 80×24 and 60×24: one pane at a time, the job opens zoomed, Shift-Tab shows the dashboard alone with its `▶` and sticky line, columns drop before names truncate. **Found:** the narrow message was cut at 60 columns before its point (`… (needs 121 columns)  —`). **Fixed:** it now leads with the outcome: `Opened full screen: the side panel needs 121 columns` (52 cells). **Found (step 3's note):** `O` on the open row in a narrow window toggled the zoom, split the window into a 58 | 1 sliver, and the auto-zoom put it back. **Fixed:** there `O` just moves to the job.
+6. Keyboard reachability of mouse actions: click to focus → Shift-Tab / Ctrl-Shift-← →; drag the divider → Alt-Shift-← →, ☰ Panel wider / narrower; double-click the divider → ☰ Reset panel width; click the sticky line → `o`; click a row → Enter. All reachable.
+7. Footer and help against the real keys: the help's "Side panel" section, the `.` and ☰ menu entries and the footer lead name the keys the conf and `_handle_key` bind. The help no longer disagrees with the footer after the rename (the help already said "Go to the open job's row").
+
+Extras: all 12 exist and work (checked against code, tests and the frames): 1 narrow fallback and auto-zoom; 2 full screen toggle; 3 keyboard resize and double-click reset; 4 swap in place and Enter focuses; 5 `o` and the sticky line; 6 ← on the open row; 7 live title; 8 the two Settings rows; 9 `--open` and "open new jobs" (Claude through `_open_in_claude`, Devin through `_handoff_or_run`); 10 drag-select copy; 11 footer, help section and quit prompt; 12 column hiding. None was missing. No further improvement was added beyond the fixes above; the rest is under "Ideas not built".
+
+Docs: `docs/reference/sb-agents-code-map.md` (rows for `sb-agents-panel.py` / `.conf`, the panel tests, and a "Side panel" paragraph: socket `sb-agents-ui` and why it is not `sb-agents`, `SB_AGENTS_PANEL`, `SB_AGENTS_PANEL_SOCKET`, `_HOST`, `_SESSION`, `_TMUX`, `_NOTE`, `SB_AGENTS_DASH_PREFS`, the prefs `open_mode`, `panel_width`, `panel_shift_tab`, the `tmux -V` cache); `README.md` (Agent Dashboard: how opening works, and the panel behind `SB_AGENTS_PANEL=1`); `CHANGELOG.md` (new `Unreleased` › Features entry); `docs/todos/todo-agents-dashboard.md` (an open item pointing here); the module docstring of `scripts/sb-agents-dash.py`. Each says the panel is off unless `SB_AGENTS_PANEL=1` until the last step turns it on.
+
+Tests added:
+
+- `tests/sb-agents/test_dash_panel.py` (114, +5): `clearok` on resize in the host only; `O` on the open row in a narrow window focuses the job; the footer lead fits in 40 cells; `write_panel_note` writes the traceback, does nothing without a path, and `main()` calls it only when hosted.
+- `tests/sb-agents/integration_panel.py` (122 checks, +5): `scenario_wrapper_crash` runs the real wrapper with a stand-in dashboard that writes a traceback and exits 1 (traceback printed after the terminal is restored, wrapper exits 1, session gone), one that exits 5 with no note (`exited with code 5`), and a clean quit (nothing printed, no note file left). The narrow scenario checks the new message text.
+
+Checks (sandbox off for tmux):
+
+- `python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py`: ok.
+- `bash -n scripts/sb-agents`: ok.
+- `python3 tests/sb-agents/test_panel.py`: 58 tests, OK.
+- `python3 tests/sb-agents/integration_panel.py`: ALL PASS (122 checks). No test tmux server left running.
+- `python3 tests/sb-agents/test_dash_panel.py`: 114 tests, OK.
+- `npx vitest run --project sb-agents`: 222 passed, 1 failed: `test_dash_nav.py` `test_left_right_are_not_decoded`, the failure from commit 045d1a9 that steps 1–3 recorded. Not this feature's code; left alone.
+
+Assumptions:
+
+1. The CHANGELOG had no `Unreleased` section; I added one above `v0.1.0`, using the file's `### Features` / `- **scope**: …` format.
+2. In the todo-agents-dashboard list the panel is an open `[ ]` item until step 5 turns it on.
+3. The field guide artifact is not updated (see "Ideas not built").
+
+For step 5:
+
+- `PANEL_DEFAULT_ON` is still `False`. If you flip it, fix the "off unless `SB_AGENTS_PANEL=1`" wording in `README.md`, `CHANGELOG.md`, `docs/reference/sb-agents-code-map.md`, `docs/todos/todo-agents-dashboard.md`, the module docstring of `scripts/sb-agents-dash.py`, and the first line of the help's "Side panel" section (`HELP_PANEL_SECTION`).
+- The integration suite takes about 90 s; the crash scenario adds about 10 s.
+- `.claude/statusline.sh` still has someone else's uncommitted change; it was not touched.

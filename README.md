@@ -199,6 +199,8 @@ Select only what you work with. Setup handles the rest. For per-repo commands an
 
 Press `?` inside the dashboard for the key list that matches the code you are running.
 
+Opening a job (Enter, →, a click) shows its Claude thread view or Devin session full screen; ← at an empty prompt brings you back with that job selected. A side panel is on the way: with `SB_AGENTS_PANEL=1` (and tmux 3.2 or newer) the dashboard runs inside its own tmux host, and a job opens in a pane on the right while the job list stays live on the left. Shift-Tab or Ctrl-Shift-← / → switch panes, Ctrl-Shift-↑ / ↓ go full screen and back, Alt-Shift-← / → or dragging the divider resize it (the width is remembered), and ← in the job closes the panel. Below 121 columns jobs open full screen. It is off unless `SB_AGENTS_PANEL=1` until the plan's last step turns it on; `SB_AGENTS_PANEL=0` always turns it off. Plan: `docs/todos/todo-agents-job-panel.md`.
+
 Jobs commit their own work. A job started with `./sb bg`, `./sb chain` or the dashboard commits the files it changed without being asked, naming them on the commit (`git commit -m "…" -- <files>`, never `git add -A` or a bare `git commit`, because jobs share one working tree and index). It does not push. The rules are in `CLAUDE.md` under "Background Jobs Commit Their Own Work"; `scripts/hooks/auto-commit-check.sh` sends a Claude job back once if it stops with its own edits uncommitted, and Devin sessions get the same instruction in their prompt. Export `SB_AUTO_COMMIT=0` before launching to turn it off.
 
 The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
