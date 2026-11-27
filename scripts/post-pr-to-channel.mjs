@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * Post a PR review request to a Slack channel — mirrors the
- * "PAYM - PR review request" Slack workflow.
+ * Post a PR review request to a Slack channel in a fixed, easy-to-scan format.
  *
  * Interactive TUI for multi-selecting reviewers from coworkers-common.md.
  * Supports search, favourites (starred reviewers float to top), and
- * multi-toggle selection. Formats message identically to the workflow bot,
- * copies to clipboard, and opens the channel.
+ * multi-toggle selection. Formats the message, copies it
+ * to clipboard, and opens the channel.
  *
  * Usage:
  *   ./sb post-pr <PR_URL>
  *   ./sb post-pr                     (prompts for URL)
+ *
+ * Channel config comes from .env:
+ *   SLACK_WORKSPACE_URL=https://my-workspace.slack.com
+ *   SLACK_PR_CHANNELS=my_team|C0123456789,other_team|C0987654321   (first is the default)
  */
 
 import { parseArgs } from "node:util";
@@ -28,15 +31,15 @@ const SETUP_SCRIPT = join(WORKSPACE, "scripts", "setup", "setup-coworkers.sh");
 const FAVOURITES_FILE = join(WORKSPACE, "tmp", ".favourite-reviewers");
 const ENV_FILE = join(WORKSPACE, ".env");
 
-const CHANNEL_IDS = {
-  payments_devs: "G01ED169CQY",
-  squad_payment_processing: "C010V8G4XQT",
-};
-
-const CHANNEL_URLS = {
-  payments_devs: "https://cloudbeds.slack.com/archives/G01ED169CQY",
-  squad_payment_processing: "https://cloudbeds.slack.com/archives/C010V8G4XQT",
-};
+// name -> Slack channel ID, parsed from SLACK_PR_CHANNELS in .env ("name|ID,name|ID")
+function parseChannels(raw) {
+  const out = [];
+  for (const part of (raw || "").split(",")) {
+    const [name, id] = part.trim().split("|");
+    if (name) out.push({ name: name.trim(), id: (id || "").trim() });
+  }
+  return out;
+}
 
 const isTTY = process.stderr.isTTY;
 const B = isTTY ? "\x1b[1m" : "";
@@ -49,7 +52,7 @@ const X = isTTY ? "\x1b[0m" : "";
 
 const { values: args, positionals } = parseArgs({
   options: {
-    channel: { type: "string", default: "payments_devs" },
+    channel: { type: "string", default: "" },
     all: { type: "boolean", default: false },
     reviewers: { type: "string", default: "" },
     "no-open": { type: "boolean", default: false },
@@ -63,13 +66,13 @@ const { values: args, positionals } = parseArgs({
 
 if (args.help) {
   process.stderr.write(`
-${B}post-pr${X} — Post a PAYM PR review request (mirrors the Slack workflow)
+${B}post-pr${X} — Post a PR review request to a Slack channel
 
 ${B}Usage:${X}
   ./sb post-pr <PR_URL> [options]
 
 ${B}Options:${X}
-  --channel NAME        Slack channel (default: payments_devs)
+  --channel NAME        Slack channel (default: first entry of SLACK_PR_CHANNELS in .env)
   --all                 Tag everyone (skip reviewer selection)
   --reviewers "A,B"     Comma-separated reviewer names (skip TUI)
   --info "text"         Additional info (skip prompt)
@@ -300,7 +303,7 @@ function interactiveReviewerSelector(allPeople, ownName) {
   });
 }
 
-// ── Format the Slack message (matches "PAYM - PR review request" workflow) ──
+// ── Format the Slack message ────────────────────────────────────────────────
 
 function formatWorkflowMessage(prUrl, reviewers, requestedBy, additionalInfo, earlyFeedback) {
   const reviewerMentions = reviewers
@@ -348,8 +351,16 @@ async function main() {
 
   const env = readEnv();
   const ownName = env.full_name || "";
-  const channelName = args.channel;
-  const channelUrl = CHANNEL_URLS[channelName] || `https://cloudbeds.slack.com/archives/${channelName}`;
+  const channels = parseChannels(env.SLACK_PR_CHANNELS?.replace(/^['"]|['"]$/g, ""));
+  const channelName = args.channel || channels[0]?.name || "";
+  if (!channelName) {
+    process.stderr.write(`${R}✗  No Slack channel configured. Pass --channel NAME or set SLACK_PR_CHANNELS in .env${X}\n`);
+    process.exit(1);
+  }
+  const workspaceUrl = (env.SLACK_WORKSPACE_URL || "").replace(/^['"]|['"]$/g, "").replace(/\/$/, "");
+  if (!workspaceUrl) process.stderr.write(`${Y}⚠${X} SLACK_WORKSPACE_URL is not set in .env — the channel link may not open\n`);
+  const channelId = channels.find(c => c.name === channelName)?.id || channelName;
+  const channelUrl = `${workspaceUrl || "https://app.slack.com"}/archives/${channelId}`;
 
   const people = parseCoworkers();
   if (people.length === 0) { process.stderr.write(`${R}✗  No people found in coworkers-common.md${X}\n`); process.exit(1); }
@@ -427,7 +438,7 @@ async function main() {
   if (!args["no-open"]) {
     process.stderr.write(`${C}ℹ${X} Opening #${channelName}...\n`);
     try { execSync(`open "${channelUrl}" 2>/dev/null`); } catch {}
-    process.stderr.write(`\n  ${D}Click the${X} ${G}▶ PAYM - PR review request${X} ${D}button and fill the form,${X}\n`);
+    process.stderr.write(`\n  ${D}Paste the message into the channel,${X}\n`);
     process.stderr.write(`  ${D}or invoke${X} /post-pr-to-channel ${D}in Claude Code to automate it.${X}\n`);
   }
 
