@@ -10662,10 +10662,9 @@ class Dashboard:
             self._jira_remember_preset()
 
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Filter presets", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Filter presets", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
             active = {t.lower() for t in _jira._raw_tokens(_jira.preset_tokens(self.search))}
             lines, idx = [], 0
             for title, rows in sections:
@@ -10681,18 +10680,18 @@ class Dashboard:
             y = 3
             for kind, value in lines[top:top + room]:
                 if kind == "hdr":
-                    self._safe_addstr(y, 2, f"── {value} ──", dim)
+                    put(y, 2, f"── {value} ──", dim)
                 else:
                     token, label, count = flat[value]
                     row_of[y] = value
-                    self._safe_addstr(
+                    put(
                         y, 2, f" {label:<18}  {count:>4} ",
                         curses.A_REVERSE if value == sel else 0,
                     )
                     if token.lower() in active:
-                        self._safe_addstr(y, 2 + 26, " ◂ current", dim)
+                        put(y, 2 + 26, " ◂ current", dim)
                 y += 1
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=move  Enter=apply  click=apply  c=clear presets  Esc/q=cancel", dim,
             )
@@ -10709,7 +10708,7 @@ class Dashboard:
                     ch = decoded
             if ch == curses.KEY_MOUSE:
                 try:
-                    _id, _mx, my, _z, bstate = curses.getmouse()
+                    _id, _mx, my, _z, bstate = self._menu_mouse()
                 except curses.error:
                     continue
                 if bstate & click_mask and my in row_of:
@@ -11214,22 +11213,21 @@ class Dashboard:
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         sel = 0
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, title, curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, title, curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
             row_of = {}
             for i, dest in enumerate(dests):
                 y = 3 + i
                 row_of[y] = i
                 text = f" {i + 1 if i < 9 else ' '}  → {dest}"
-                self._safe_addstr(y, 2, text, curses.A_REVERSE if i == sel else 0)
+                put(y, 2, text, curses.A_REVERSE if i == sel else 0)
                 via = first[dest]["via"]
                 if via:
-                    self._safe_addstr(
+                    put(
                         y, 2 + display_width(text), f' (via "{via}")', dim
                     )
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=move  Enter=apply  1-9=pick  click=apply  Esc=cancel", dim,
             )
@@ -11247,7 +11245,7 @@ class Dashboard:
                 ch = decoded
             if ch == curses.KEY_MOUSE:
                 try:
-                    _id, _mx, my, _z, bstate = curses.getmouse()
+                    _id, _mx, my, _z, bstate = self._menu_mouse()
                 except curses.error:
                     continue
                 if bstate & click_mask and my in row_of:
@@ -15393,6 +15391,69 @@ class Dashboard:
         except curses.error:
             pass
 
+    # ── Modal frame for submenus ───────────────────────────────────────
+
+    # Submenus (pickers, settings, confirms) open as a box over the live
+    # dashboard. SB_AGENTS_MODAL_MENUS=0 brings back the old full-screen look.
+    MODAL_MENUS = os.environ.get("SB_AGENTS_MODAL_MENUS", "1") != "0"
+
+    def _paint_backdrop(self):
+        """Paint the live dashboard under a modal box. A dashboard that
+        cannot draw (half-built state) falls back to a blank screen
+        rather than taking the menu down with it."""
+        if not self.MODAL_MENUS:
+            self.scr.erase()
+            return
+        try:
+            self.draw(flush=False)
+        except Exception:
+            self.scr.erase()
+
+    MENU_MAX_COLS = 78
+    MENU_MAX_ROWS = 26
+
+    def _menu_frame(self, rows=None, cols=None):
+        """Paint the live dashboard, then a blank framed box centred over
+        it. Returns (h, w, put): the box's inner size and a `put(y, x,
+        text, attr)` that draws in box coordinates, clipped to the box.
+        Submenus call this where they used to erase the whole screen."""
+        if not self.MODAL_MENUS:
+            self.scr.erase()
+            self._modal_box = None
+            h, w = self.scr.getmaxyx()
+            return h, w, self._safe_addstr
+        self._paint_backdrop()
+        sh, sw = self.scr.getmaxyx()
+        bw = max(24, min(sw - 4, cols or self.MENU_MAX_COLS))
+        bh = max(7, min(sh - 2, rows or self.MENU_MAX_ROWS))
+        oy, ox = max(0, (sh - bh) // 2), max(0, (sw - bw) // 2)
+        blank = " " * bw
+        for yy in range(bh):
+            self._safe_addstr(oy + yy, ox, blank)
+        edge = curses.A_DIM
+        self._safe_addstr(oy, ox, "┌" + "─" * (bw - 2) + "┐", edge)
+        self._safe_addstr(oy + bh - 1, ox, "└" + "─" * (bw - 2) + "┘", edge)
+        for yy in range(1, bh - 1):
+            self._safe_addstr(oy + yy, ox, "│", edge)
+            self._safe_addstr(oy + yy, ox + bw - 1, "│", edge)
+        self._modal_box = (oy, ox, bh, bw)
+        iy, ix, ih, iw = oy + 1, ox + 1, bh - 2, bw - 2
+
+        def put(y, x, text, attr=0):
+            if 0 <= y < ih and x < iw:
+                self._safe_addstr(iy + y, ix + max(0, x), fit_cells(text, iw - max(0, x)), attr)
+
+        return ih, iw, put
+
+    def _menu_mouse(self):
+        """curses.getmouse(), with the position made relative to the box
+        drawn by the last _menu_frame. Same tuple shape as getmouse."""
+        mid, mx, my, mz, bst = curses.getmouse()
+        box = getattr(self, "_modal_box", None)
+        if box:
+            mx, my = mx - box[1] - 1, my - box[0] - 1
+        return mid, mx, my, mz, bst
+
     # ── Confirm dialog ─────────────────────────────────────────────────
 
     def _confirm(self, title, items, max_show=10):
@@ -15406,7 +15467,7 @@ class Dashboard:
         start_x = max(0, (w - box_w) // 2)
 
         while True:
-            self.scr.erase()
+            self._paint_backdrop()
             border = "─" * (box_w - 2)
             self._safe_addstr(
                 start_y, start_x,
@@ -16324,7 +16385,7 @@ class Dashboard:
         "Esc=cancel"
     )
 
-    def _action_menu(self, modal=False):
+    def _action_menu(self, modal=None):
         """
         .: command palette listing every action that applies to the row
         under the cursor (or the selection); Enter runs the chosen one.
@@ -17339,24 +17400,23 @@ class Dashboard:
                 % len(GROUP_PICKER_SORTS)
             ]
 
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
+            h, w, put = self._menu_frame()
+            put(0, 0, f" {title}", curses.A_BOLD)
             name_lines = self._picker_name_block(names, w) if names else []
             k = len(name_lines)
             for i, line in enumerate(name_lines):
-                self._safe_addstr(
+                put(
                     1 + i, 0, line, curses.color_pair(C_DIM) | curses.A_DIM
                 )
-            self._safe_addstr(1 + k, 0, "─" * min(w, 60), curses.A_DIM)
+            put(1 + k, 0, "─" * min(w, 60), curses.A_DIM)
             bar = f" > {query}"
-            self._safe_addstr(2 + k, 0, bar, curses.color_pair(C_GREEN))
-            self._safe_addstr(
+            put(2 + k, 0, bar, curses.color_pair(C_GREEN))
+            put(
                 2 + k, display_width(bar),
                 f"  {len(matches)} match(es)",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
-            self._safe_addstr(
+            put(
                 3 + k, 0, f" sort: {sort_mode}  (Tab switches to {other})",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
@@ -17381,8 +17441,8 @@ class Dashboard:
                         f"{_helper.format_date(entry.get('created', ''))}"
                     )
                 attr = curses.A_REVERSE if scroll + row_i == cursor else 0
-                self._safe_addstr(5 + k + row_i, 0, label, attr)
-            self._safe_addstr(
+                put(5 + k + row_i, 0, label, attr)
+            put(
                 h - 1, 0,
                 " Type to filter  ↑/↓=move  Tab=sort  Enter=pick  Esc=cancel",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -17447,15 +17507,17 @@ class Dashboard:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None, modal=False):
-        """Full-screen fuzzy picker (a centred box over the live dashboard
-        when `modal`). `synthetic(query)` may return an extra
+                    on_sort=None, modal=None):
+        """Fuzzy picker: a centred box over the live dashboard (full
+        screen when `modal` is False). `synthetic(query)` may return an extra
         entry shown first. `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
         returns text or a list of (text, attr) segments. With `sort_modes`,
         Tab cycles them: `sorter(items, mode)` sets the base order and
         `on_sort(mode)` is told the new mode. Returns the chosen entry, or
         None on Esc."""
+        if modal is None:
+            modal = self.MODAL_MENUS
         query = ""
         cursor = 0
         relocate = None
@@ -17509,7 +17571,7 @@ class Dashboard:
                 ]
 
             if modal:
-                self.draw(flush=False)
+                self._paint_backdrop()
                 h, w = self.scr.getmaxyx()
                 cw = max(20, min(w - 4, 76))
                 ch_rows = min(h - 2, len(entries) + 6 + (1 if sort_modes else 0))
@@ -19270,7 +19332,7 @@ class Dashboard:
         self._disable_mouse()
         try:
             while True:
-                h, w = self.scr.getmaxyx()
+                h, w, put = self._menu_frame()
                 content_w = max(10, w - 6)
                 avail = max(1, h - HEADER_H - FOOTER_H)
 
@@ -19314,24 +19376,23 @@ class Dashboard:
                 scroll = max(0, min(scroll, max(0, total_h - avail)))
 
                 # ── Draw ─────────────────────────────────────────────
-                self.scr.erase()
-                self._safe_addstr(0, 0, " Prompt History", curses.A_BOLD)
+                put(0, 0, " Prompt History", curses.A_BOLD)
                 count_s = f"{len(entries)} prompt(s)"
                 cx = max(0, w - len(count_s) - 1)
                 if cx > 16:
-                    self._safe_addstr(0, cx, count_s, curses.A_DIM)
-                self._safe_addstr(1, 0, "─" * max(0, w - 1), curses.A_DIM)
+                    put(0, cx, count_s, curses.A_DIM)
+                put(1, 0, "─" * max(0, w - 1), curses.A_DIM)
 
                 if typing:
                     bar = f" > {query}"
-                    self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+                    put(2, 0, bar, curses.color_pair(C_GREEN))
                 elif query:
-                    self._safe_addstr(
+                    put(
                         2, 0, f" filter: {query}",
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
                 else:
-                    self._safe_addstr(
+                    put(
                         2, 0, " / to filter",
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
@@ -19348,7 +19409,7 @@ class Dashboard:
                         pad = "  "
                         if is_sel:
                             # Fill the row for the reverse highlight.
-                            self._safe_addstr(
+                            put(
                                 sy, 0, " " * max(0, w - 1), curses.A_REVERSE,
                             )
                             if li == 0:
@@ -19356,19 +19417,19 @@ class Dashboard:
                                 main = pad + fit_cells(
                                     text, max(10, content_w - len(btn)),
                                 )
-                                self._safe_addstr(sy, 0, main, curses.A_REVERSE)
+                                put(sy, 0, main, curses.A_REVERSE)
                                 bx = max(0, w - len(btn))
-                                self._safe_addstr(
+                                put(
                                     sy, bx, btn,
                                     curses.color_pair(C_DIM) | curses.A_REVERSE,
                                 )
                             else:
-                                self._safe_addstr(
+                                put(
                                     sy, 0, pad + text, curses.A_REVERSE,
                                 )
                         else:
                             if text:
-                                self._safe_addstr(sy, 0, pad + text)
+                                put(sy, 0, pad + text)
 
                     # Separator (between entries, not after the last).
                     if idx < len(entries) - 1:
@@ -19376,13 +19437,13 @@ class Dashboard:
                         sep_sy = HEADER_H + sep_cy
                         if HEADER_H <= sep_sy < h - FOOTER_H:
                             dots = pad + "· " * min(30, content_w // 2)
-                            self._safe_addstr(
+                            put(
                                 sep_sy, 0, dots,
                                 curses.color_pair(C_DIM) | curses.A_DIM,
                             )
 
                 if not entries:
-                    self._safe_addstr(
+                    put(
                         HEADER_H, 0, "  No prompts match",
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
@@ -19397,7 +19458,7 @@ class Dashboard:
                         " ↑/↓=move  Enter/→=open job  v=view prompt"
                         "  /=filter  Esc=cancel"
                     )
-                self._safe_addstr(
+                put(
                     h - 1, 0, footer,
                     curses.color_pair(C_DIM) | curses.A_DIM,
                 )
@@ -20168,16 +20229,15 @@ class Dashboard:
         query = ""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
+            h, w, put = self._menu_frame()
             entries = filter_settings_items(SECTIONS, query)
             sel = max(0, min(sel, len(entries) - 1))
-            self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
+            put(0, 0, " Settings", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 40), curses.A_DIM)
             bar = f" > {query}"
-            self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+            put(2, 0, bar, curses.color_pair(C_GREEN))
             if query:
-                self._safe_addstr(
+                put(
                     2, display_width(bar), f"  {len(entries)} match(es)", dim
                 )
             # Lay the menu out as (rel_y, x, text, attr) lines first, then
@@ -20234,13 +20294,13 @@ class Dashboard:
                 top = sel_y - visible + 1
             for rel_y, x, text, attr in lines:
                 if top <= rel_y < top + visible:
-                    self._safe_addstr(3 + rel_y - top, x, text, attr)
+                    put(3 + rel_y - top, x, text, attr)
             footer = (
                 " ↑/↓=navigate  Enter=select  Backspace=edit  Ctrl-U=clear  Esc=clear filter"
                 if query else
                 " Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back"
             )
-            self._safe_addstr(h - 1, 0, footer, dim)
+            put(h - 1, 0, footer, dim)
             self.scr.refresh()
             ch = self._getch()
             if ch == -1:
@@ -20320,32 +20380,31 @@ class Dashboard:
         )
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, title, curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, title, curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
             y = 3
             row_of = {}
             n_pinned = len([1 for _, p in entries if p])
             for i, (mode, is_pinned) in enumerate(entries):
                 if n_pinned and i == 0:
-                    self._safe_addstr(y, 2, "── Pinned ──", dim)
+                    put(y, 2, "── Pinned ──", dim)
                     y += 1
                 elif n_pinned and i == n_pinned:
-                    self._safe_addstr(y, 2, "── All ──", dim)
+                    put(y, 2, "── All ──", dim)
                     y += 1
                 row_of[y] = i
                 hotkey = str(i + 1) if i < 9 else "0"
                 label = f" {hotkey}:{'★' if is_pinned else ' '} {mode:<9} "
-                self._safe_addstr(y, 2, label, curses.A_REVERSE if i == sel else 0)
+                put(y, 2, label, curses.A_REVERSE if i == sel else 0)
                 x = 2 + len(label) + 1
                 desc = descriptions[mode]
-                self._safe_addstr(y, x, desc, dim)
+                put(y, x, desc, dim)
                 if mode == current:
-                    self._safe_addstr(y, x + len(desc), " ◂ current", dim)
+                    put(y, x + len(desc), " ◂ current", dim)
                 y += 1
-            self._safe_addstr(h - 2, 0, pin_hint, dim)
-            self._safe_addstr(
+            put(h - 2, 0, pin_hint, dim)
+            put(
                 h - 1, 0,
                 " ↑/↓=move  Enter=select  1-9/0=pick  p=pin/unpin  Esc/q=cancel",
                 dim,
@@ -20363,7 +20422,7 @@ class Dashboard:
                     ch = decoded
             if ch == curses.KEY_MOUSE:
                 try:
-                    _id, mx, my, _z, bstate = curses.getmouse()
+                    _id, mx, my, _z, bstate = self._menu_mouse()
                 except curses.error:
                     continue
                 if bstate & click_mask and my in row_of:
@@ -20596,10 +20655,9 @@ class Dashboard:
                 sel = i
                 break
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Effort level", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Effort level", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 40), curses.A_DIM)
             for i, lvl in enumerate(entries):
                 attr = curses.A_REVERSE if i == sel else 0
                 marker = " ◂" if lvl == current else ""
@@ -20607,10 +20665,10 @@ class Dashboard:
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
-                self._safe_addstr(3 + i, 2, f" {lvl:<8}", attr | label_attr)
+                put(3 + i, 2, f" {lvl:<8}", attr | label_attr)
                 if marker:
-                    self._safe_addstr(3 + i, 12, marker, dim)
-            self._safe_addstr(
+                    put(3 + i, 12, marker, dim)
+            put(
                 h - 1, 0, " ↑/↓=move  Enter=select  Esc/q=cancel", dim
             )
             self.scr.refresh()
@@ -20655,14 +20713,13 @@ class Dashboard:
         chosen_model = cur_model
         chosen_effort = cur_effort
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Job model & effort (one-time override)", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Job model & effort (one-time override)", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 50), curses.A_DIM)
 
             # Model section
             section_attr = curses.A_BOLD if field == 0 else dim
-            self._safe_addstr(3, 2, "Model:", section_attr)
+            put(3, 2, "Model:", section_attr)
             for i, (mid, alias) in enumerate(CLAUDE_MODELS):
                 y = 4 + i
                 is_sel = (field == 0 and i == model_sel)
@@ -20672,14 +20729,14 @@ class Dashboard:
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
-                self._safe_addstr(y, 4, f" {alias:<16}", attr | label_attr)
+                put(y, 4, f" {alias:<16}", attr | label_attr)
                 if marker:
-                    self._safe_addstr(y, 22, marker, dim)
+                    put(y, 22, marker, dim)
 
             # Effort section
             effort_y = 4 + len(CLAUDE_MODELS) + 1
             section_attr = curses.A_BOLD if field == 1 else dim
-            self._safe_addstr(effort_y, 2, "Effort:", section_attr)
+            put(effort_y, 2, "Effort:", section_attr)
             for i, lvl in enumerate(EFFORT_LEVELS):
                 y = effort_y + 1 + i
                 is_sel = (field == 1 and i == effort_sel)
@@ -20689,11 +20746,11 @@ class Dashboard:
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
-                self._safe_addstr(y, 4, f" {lvl:<8}", attr | label_attr)
+                put(y, 4, f" {lvl:<8}", attr | label_attr)
                 if marker:
-                    self._safe_addstr(y, 14, marker, dim)
+                    put(y, 14, marker, dim)
 
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=move  Tab=switch section  Enter=confirm  Esc/q=cancel",
                 dim,
@@ -20795,10 +20852,9 @@ class Dashboard:
         selectable = [i for i, (kind, _) in enumerate(items) if kind == "tag"]
         sel = 0
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Tag colours", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Tag colours", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 50), curses.A_DIM)
             avail = h - 5
             scroll = max(0, selectable[sel] - avail + 1)
             for vi in range(min(avail, len(items) - scroll)):
@@ -20807,7 +20863,7 @@ class Dashboard:
                     break
                 kind, val = items[i]
                 if kind == "sep":
-                    self._safe_addstr(
+                    put(
                         3 + vi, 2, f"── {val} ──",
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
@@ -20819,19 +20875,19 @@ class Dashboard:
                 marker = " *" if is_customised and cp is not None else ""
                 row_attr = curses.A_REVERSE if i == selectable[sel] else 0
                 tag_display = f" [{tag}]"
-                self._safe_addstr(3 + vi, 2, tag_display, row_attr)
+                put(3 + vi, 2, tag_display, row_attr)
                 swatch_x = 2 + len(tag_display) + 2
                 if cp is not None:
                     swatch_attr = curses.color_pair(cp)
                     if cp not in BACKGROUND_PAIRS:
                         swatch_attr |= curses.A_BOLD
-                    self._safe_addstr(3 + vi, swatch_x, f"■ {color_name}{marker}", swatch_attr)
+                    put(3 + vi, swatch_x, f"■ {color_name}{marker}", swatch_attr)
                 else:
-                    self._safe_addstr(
+                    put(
                         3 + vi, swatch_x, f"  default",
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Enter=change colour  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -20865,10 +20921,9 @@ class Dashboard:
                 sel = i
                 break
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, f" Colour for [{tag}]", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, f" Colour for [{tag}]", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 50), curses.A_DIM)
             x = 3
             for i, (name, cp) in enumerate(zip(names, pairs)):
                 label = f" {i + 1}:{name} "
@@ -20880,7 +20935,7 @@ class Dashboard:
                         attr |= curses.A_BOLD
                 else:
                     attr = curses.color_pair(C_DIM) | curses.A_DIM
-                self._safe_addstr(3, x, label, attr)
+                put(3, x, label, attr)
                 x += len(label) + 1
             preview_cp = pairs[sel]
             preview_attr = 0
@@ -20888,9 +20943,9 @@ class Dashboard:
                 preview_attr = curses.color_pair(preview_cp)
                 if preview_cp not in BACKGROUND_PAIRS:
                     preview_attr |= curses.A_BOLD
-            self._safe_addstr(5, 3, f"[{tag}]", preview_attr)
-            self._safe_addstr(5, 3 + len(tag) + 3, f" preview", curses.color_pair(C_DIM) | curses.A_DIM)
-            self._safe_addstr(
+            put(5, 3, f"[{tag}]", preview_attr)
+            put(5, 3 + len(tag) + 3, f" preview", curses.color_pair(C_DIM) | curses.A_DIM)
+            put(
                 h - 1, 0,
                 " ←/→=navigate  1-9=pick  Enter=confirm  Esc=cancel",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -20951,17 +21006,16 @@ class Dashboard:
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         sel = 0
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Tag icons", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Tag icons", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 50), curses.A_DIM)
             avail = h - 5
             scroll = max(0, selectable[sel] - avail + 1)
             for vi in range(min(avail, len(items) - scroll)):
                 i = scroll + vi
                 kind, val = items[i]
                 if kind == "sep":
-                    self._safe_addstr(3 + vi, 2, f"── {val} ──", dim)
+                    put(3 + vi, 2, f"── {val} ──", dim)
                     continue
                 tag = val
                 icon = TAG_ICONS.get(tag, "")
@@ -20969,17 +21023,17 @@ class Dashboard:
                 marker = " *" if is_customised else ""
                 row_attr = curses.A_REVERSE if i == selectable[sel] else 0
                 tag_display = f" [{tag}]"
-                self._safe_addstr(3 + vi, 2, tag_display, row_attr)
+                put(3 + vi, 2, tag_display, row_attr)
                 icon_x = 2 + len(tag_display) + 2
                 if icon:
-                    self._safe_addstr(3 + vi, icon_x, icon_cell(icon), 0)
-                    self._safe_addstr(
+                    put(3 + vi, icon_x, icon_cell(icon), 0)
+                    put(
                         3 + vi, icon_x + 3,
                         f"{EMOJI_NAMES.get(icon_cell(icon), '')}{marker}", 0,
                     )
                 else:
-                    self._safe_addstr(3 + vi, icon_x, f"  (none){marker}", dim)
-            self._safe_addstr(
+                    put(3 + vi, icon_x, f"  (none){marker}", dim)
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Enter=change icon  Esc/q=back",
                 dim,
@@ -21031,15 +21085,14 @@ class Dashboard:
 
         sections, flat, cursor = rebuild(True)
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
+            h, w, put = self._menu_frame()
             cols = max(1, (w - 4) // 4)
-            self._safe_addstr(0, 0, f" Icon for [{tag}]", curses.A_BOLD)
+            put(0, 0, f" Icon for [{tag}]", curses.A_BOLD)
             if filter_text:
-                self._safe_addstr(1, 0, f" filter: {filter_text}")
+                put(1, 0, f" filter: {filter_text}")
             else:
-                self._safe_addstr(1, 0, " filter: (type to filter)", dim)
-            self._safe_addstr(2, 0, "─" * min(w, 50), curses.A_DIM)
+                put(1, 0, " filter: (type to filter)", dim)
+            put(2, 0, "─" * min(w, 50), curses.A_DIM)
 
             lines = []
             cursor_line = 0
@@ -21061,16 +21114,16 @@ class Dashboard:
             for vi, (kind, val) in enumerate(lines[scroll:scroll + avail]):
                 y = top + vi
                 if kind == "hdr":
-                    self._safe_addstr(y, 1, f" {val} ", header_attr)
+                    put(y, 1, f" {val} ", header_attr)
                     continue
                 for col, fi in enumerate(val):
                     emoji = flat[fi][1][0]
                     cell = icon_cell(emoji) if emoji else "--"
                     attr = curses.A_REVERSE if fi == cursor else 0
-                    self._safe_addstr(y, 2 + col * 4, cell, attr)
+                    put(y, 2 + col * 4, cell, attr)
 
-            self._safe_addstr(h - 2, 1, f" {flat[cursor][1][1]}", curses.A_BOLD)
-            self._safe_addstr(
+            put(h - 2, 1, f" {flat[cursor][1][1]}", curses.A_BOLD)
+            put(
                 h - 1, 0,
                 " ←/→/↑/↓=navigate  type=filter  Enter=confirm  Esc=back",
                 dim,
@@ -21206,9 +21259,9 @@ class Dashboard:
 
         while True:
             if getattr(self, "_slack_channel_dir", None) is None:
-                self.scr.erase()
-                self._safe_addstr(0, 0, " Slack review channels", curses.A_BOLD)
-                self._safe_addstr(2, 1, "Loading Slack channels…", dim)
+                _h, _w, put = self._menu_frame(rows=7)
+                put(0, 0, " Slack review channels", curses.A_BOLD)
+                put(2, 1, "Loading Slack channels…", dim)
                 self.scr.refresh()
                 fetched, fetch_err = self._fetch_slack_channel_dir()
                 self._slack_channel_dir = (fetched, fetch_err)
@@ -21275,19 +21328,18 @@ class Dashboard:
                         break
                 relocate = None
 
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Slack review channels", curses.A_BOLD)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Slack review channels", curses.A_BOLD)
             filter_line = f" filter: {filter_text}" if filter_text else " filter: (type to filter)"
-            self._safe_addstr(1, 0, filter_line, 0 if filter_text else dim)
-            self._safe_addstr(1, len(filter_line) + 2, f"sort: {sort_mode} (Tab)", dim)
-            self._safe_addstr(2, 0, "─" * min(w, 50), curses.A_DIM)
+            put(1, 0, filter_line, 0 if filter_text else dim)
+            put(1, len(filter_line) + 2, f"sort: {sort_mode} (Tab)", dim)
+            put(2, 0, "─" * min(w, 50), curses.A_DIM)
             avail = max(1, h - 5)
             scroll = max(0, cursor - avail + 1)
             for vi, (name, checked, info) in enumerate(rows[scroll:scroll + avail]):
                 i = scroll + vi
                 label = f" [{'✓' if checked else ' '}] {name} "
-                self._safe_addstr(
+                put(
                     3 + vi, 0, label, curses.A_REVERSE if i == cursor else 0,
                 )
                 if info:
@@ -21300,7 +21352,7 @@ class Dashboard:
                 else:
                     note = ""
                 if note:
-                    self._safe_addstr(3 + vi, len(label) + 1, note, dim)
+                    put(3 + vi, len(label) + 1, note, dim)
             if dir_err:
                 status = f" slack: {dir_err}"
             else:
@@ -21313,10 +21365,10 @@ class Dashboard:
                     labels = [SLACK_ACTIVITY_SOURCE_LABELS.get(s, s)
                               for s in cache["activity_sources"]]
                     status += f" · activity from: {', '.join(labels) or 'updated/created only'}"
-            self._safe_addstr(h - 2, 0, status, dim)
+            put(h - 2, 0, status, dim)
             needs_signin = dir_err in (SLACK_NO_TOKEN, SLACK_TOKEN_EXPIRED)
             enter_hint = "Enter=sign in" if needs_signin and not rows else "Space/Enter=toggle"
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 f" ↑/↓=navigate  {enter_hint}  type=filter (fuzzy)  Tab=sort"
                 "  +=add by name/ID  Ctrl-R=refetch  Esc=back"
@@ -21480,13 +21532,12 @@ class Dashboard:
     def _settings_pr_confidence(self):
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
-            self.scr.erase()
-            h, _w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Min PR link confidence", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * 50, curses.A_DIM)
-            self._safe_addstr(3, 2, f" ◂ {self.pr_link_min} ▸ ", curses.A_REVERSE)
-            self._safe_addstr(5, 2, self.PR_CONFIDENCE_HELP[self.pr_link_min], dim)
-            self._safe_addstr(
+            h, _w, put = self._menu_frame()
+            put(0, 0, " Min PR link confidence", curses.A_BOLD)
+            put(1, 0, "─" * 50, curses.A_DIM)
+            put(3, 2, f" ◂ {self.pr_link_min} ▸ ", curses.A_REVERSE)
+            put(5, 2, self.PR_CONFIDENCE_HELP[self.pr_link_min], dim)
+            put(
                 h - 1, 0, " ←/→/Enter=change  Esc/q=back", dim,
             )
             self.scr.refresh()
@@ -21523,19 +21574,18 @@ class Dashboard:
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         sel = 0
         while True:
-            self.scr.erase()
-            h, _w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Repo abbreviations", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * 50, curses.A_DIM)
+            h, _w, put = self._menu_frame()
+            put(0, 0, " Repo abbreviations", curses.A_BOLD)
+            put(1, 0, "─" * 50, curses.A_DIM)
             avail = max(1, h - 5)
             scroll = max(0, sel - avail + 1)
             for vi, repo in enumerate(repos[scroll:scroll + avail]):
                 mark = " *" if repo in self.abbrev_overrides else ""
                 attr = curses.A_REVERSE if scroll + vi == sel else 0
-                self._safe_addstr(
+                put(
                     3 + vi, 2, f" {self.pr_abbrevs[repo]:<8} {repo}{mark} ", attr
                 )
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Enter=edit (empty clears)  Esc/q=back", dim,
             )
@@ -21581,16 +21631,15 @@ class Dashboard:
     def _settings_columns(self):
         sel = 0
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Hide/show columns", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Hide/show columns", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 50), curses.A_DIM)
             for i, (col_id, col_label) in enumerate(HIDEABLE_COLUMNS):
                 visible = col_id not in self.hidden_columns
                 mark = "✓" if visible else " "
                 attr = curses.A_REVERSE if i == sel else 0
-                self._safe_addstr(3 + i, 2, f" [{mark}] {col_label} ", attr)
-            self._safe_addstr(
+                put(3 + i, 2, f" [{mark}] {col_label} ", attr)
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -21652,23 +21701,22 @@ class Dashboard:
         pinned = list(pinned)
         sel = 0
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, title, curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, title, curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
             for i, mode in enumerate(modes):
                 mark = "✓" if mode in pinned else " "
                 attr = curses.A_REVERSE if i == sel else 0
                 label = f" [{mark}] {mode:<9} "
-                self._safe_addstr(3 + i, 2, label, attr)
-                self._safe_addstr(3 + i, 2 + len(label), descriptions[mode], curses.A_DIM)
-            self._safe_addstr(
+                put(3 + i, 2, label, attr)
+                put(3 + i, 2 + len(label), descriptions[mode], curses.A_DIM)
+            put(
                 h - 2, 0,
                 f" Nothing checked = {keys} cycles through every mode. "
                 f"Same as ★ pins in the {picker}.",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -21702,27 +21750,26 @@ class Dashboard:
     def _settings_group_cycle(self):
         sel = 0
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Grouping modes in g cycle", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Grouping modes in g cycle", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
             for i, mode in enumerate(GROUP_MODES):
                 checked = mode == "none" or mode in self.pinned_group_modes
                 mark = "✓" if checked else " "
                 attr = curses.A_REVERSE if i == sel else 0
                 label = f" [{mark}] {mode:<9} "
-                self._safe_addstr(3 + i, 2, label, attr)
+                put(3 + i, 2, label, attr)
                 desc = GROUP_MODE_DESCRIPTIONS[mode]
                 if mode == "none":
                     desc += "  (always in cycle)"
-                self._safe_addstr(3 + i, 2 + len(label), desc, curses.A_DIM)
-            self._safe_addstr(
+                put(3 + i, 2 + len(label), desc, curses.A_DIM)
+            put(
                 h - 2, 0,
                 " Nothing checked = g cycles through every mode. "
                 "Same as ★ pins in the Group-by picker (b).",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
-            self._safe_addstr(
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -22087,10 +22134,9 @@ class Dashboard:
         sel = 0
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Jira columns", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            h, w, put = self._menu_frame()
+            put(0, 0, " Jira columns", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 50), curses.A_DIM)
             for i, col in enumerate(columns):
                 if col["id"] in self.jira.hidden:
                     mark = " "
@@ -22100,11 +22146,11 @@ class Dashboard:
                     mark = "✓"
                 attr = curses.A_REVERSE if i == sel else 0
                 label = f" [{mark}] {col['title']} "
-                self._safe_addstr(3 + i, 2, label, attr)
+                put(3 + i, 2, label, attr)
                 x = 2 + len(label) + 1
                 preview = _jira.fit(", ".join(col.get("statuses") or []), max(0, w - x - 1))
-                self._safe_addstr(3 + i, x, preview.rstrip(), dim)
-            self._safe_addstr(
+                put(3 + i, x, preview.rstrip(), dim)
+            put(
                 h - 1, 0,
                 " ↑/↓=navigate  Space=cycle ✓/-/hidden  e=edit statuses  Esc/q=back",
                 dim,

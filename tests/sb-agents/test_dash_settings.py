@@ -8,6 +8,10 @@ Esc or q must land back on the Settings menu, not the dashboard.
 Run directly:  python3 tests/sb-agents/test_dash_settings.py
 """
 
+import os
+
+# These suites assert full-screen menu layouts; test_dash_modal_menus.py covers the modal box.
+os.environ.setdefault("SB_AGENTS_MODAL_MENUS", "0")
 import contextlib
 import curses
 import importlib.util
