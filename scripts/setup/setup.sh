@@ -994,7 +994,7 @@ generate_repo_list() {
   echo "$new_list" > "$list_file"
   ok "Generated repo list: selected-repos.txt"
 
-  # Companion file: basename<TAB>absolute_path so cb-git, generators, and
+  # Companion file: basename<TAB>absolute_path so sb-git, generators, and
   # external tooling can resolve repos that live outside repos/.
   : > "$paths_file"
   while IFS= read -r repo; do
