@@ -461,11 +461,36 @@ class RightClickTests(unittest.TestCase):
         self.assertEqual(d.cursor, 1)
         d._action_menu.assert_called_once_with(modal=True)
 
-    def test_ignores_click_above_rows_and_below_last_row(self):
+    def test_ignores_click_above_rows(self):
         d = self.make()
+        d._global_menu = mock.Mock()
         d._right_click(5, 3)
+        d._action_menu.assert_not_called()
+        d._global_menu.assert_not_called()
+
+    def test_empty_space_below_rows_opens_global_menu(self):
+        d = self.make()
+        d._global_menu = mock.Mock()
         d._right_click(5, 30)
         d._action_menu.assert_not_called()
+        d._global_menu.assert_called_once_with()
+
+    def test_global_entries_have_no_row_actions(self):
+        names = [e[0] for e in dash.global_action_entries(dash.TAB_JOBS, False)]
+        self.assertIn("New Claude job…", names)
+        self.assertIn("Settings", names)
+        self.assertNotIn("Delete", names)
+        self.assertNotIn("Stop", names)
+
+    def test_global_menu_runs_choice(self):
+        d = self.make()
+        d._all_projects = lambda: False
+        d._action_settings = mock.Mock()
+        d._fuzzy_pick = mock.Mock(
+            return_value=("Settings", "S", "_action_settings", ()))
+        d._global_menu()
+        self.assertTrue(d._fuzzy_pick.call_args.kwargs["modal"])
+        d._action_settings.assert_called_once_with()
 
     def test_button3_routes_from_on_mouse(self):
         d = self.make()

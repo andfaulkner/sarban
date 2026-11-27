@@ -786,7 +786,7 @@ class QueueAfterActionTests(DashBase):
         rows = {r["id"]: r for r in d.rows}
         self.assertEqual(
             rows[f"queued:{second['id']}"]["indent"],
-            rows[f"queued:{first['id']}"]["indent"] + 1,
+            rows[f"queued:{first['id']}"]["indent"],
         )
         self.assertEqual(d.ids()[d.cursor - 1], f"queued:{first['id']}")
 
@@ -871,7 +871,7 @@ class QueuedRowTests(unittest.TestCase):
         ids = [r["id"] for r in rows]
         at = ids.index("j1")
         self.assertEqual(ids[at + 1:at + 4], ["queued:q1", "queued:q2", "queued:q3"])
-        self.assertEqual([r["indent"] for r in rows[at + 1:at + 4]], [1, 2, 3])
+        self.assertEqual([r["indent"] for r in rows[at + 1:at + 4]], [1, 1, 1])
 
     def test_cycles_do_not_hang(self):
         rows = self.rows([entry("a", after="queued:b"), entry("b", after="queued:a")])
@@ -1106,9 +1106,6 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                  "_action_queued_backend", ()),
                 ("Move up among siblings", "<", "_action_move", (-1,)),
                 ("Move down among siblings", ">", "_action_move", (1,)),
-                ("Nest under the sibling above", "}", "_action_queued_nest", ()),
-                ("Un-nest to the parent's level", "{",
-                 "_action_queued_unnest", ()),
                 ("Queue a Claude job after this one…", "A",
                  "_action_queue_after", ()),
                 ("Queue a Devin session after this one…", "Ctrl-Alt-A",
@@ -1302,8 +1299,8 @@ class ChainTreeTests(unittest.TestCase):
         nodes = dash.chain_tree_nodes("root", "Root job", "done", queue)
         self.assertEqual(
             [(n["id"], n["depth"]) for n in nodes],
-            [("root", 0), ("queued:s1", 1), ("queued:sub", 2),
-             ("queued:s2", 1), ("queued:multi", 2)],
+            [("root", 0), ("queued:s1", 1), ("queued:s2", 1),
+             ("queued:sub", 1), ("queued:multi", 1)],
         )
         self.assertEqual(nodes[0]["kind"], "root")
         self.assertIn("also after 1 more", dash.chain_node_line(nodes[-1]))
@@ -1390,19 +1387,6 @@ class QueuedKeyTests(DashBase):
         d._handle_key(ord("<"))
         self.assertEqual(self.order(), ["q1", "q2"])
 
-    def test_nest_and_unnest_keys(self):
-        d = self.d
-        d._handle_key(ord("}"))
-        self.assertIn("Nothing above", d.flash_msg)
-        d.goto(dash.ROW_QUEUED, qid="q2")
-        d._handle_key(ord("}"))
-        self.assertEqual(self.queue()[1]["after"], ["queued:q1"])
-        rows = {r["id"]: r for r in d.rows}
-        self.assertEqual(rows["queued:q2"]["indent"], rows["queued:q1"]["indent"] + 1)
-        self.assertEqual(d.rows[d.cursor]["qid"], "q2")
-        d._handle_key(ord("{"))
-        self.assertEqual(self.queue()[1]["after"], ["j2"])
-
     def test_rename_splits_category(self):
         d = self.d
         d._input_prompt = lambda *a, **k: "[FOO] shiny"
@@ -1477,19 +1461,6 @@ class ChainEditorTests(DashBase):
         self.d._getch = lambda: next(it)
         self.d._action_queue_editor()
 
-    def test_tab_nests_and_cursor_row_reselected_on_close(self):
-        d = self.d
-        self.drive([9, 27])
-        self.assertEqual(self.queue()[1]["after"], ["queued:q1"])
-        self.assertEqual(d.rows[d.cursor]["id"], "queued:q2")
-
-    def test_shift_tab_unnests(self):
-        helper.update_queue_entry(self.jobs_dir, "q2", after="queued:q1")
-        self.d.reload()
-        self.d.goto(dash.ROW_QUEUED, qid="q2")
-        self.drive([dash.curses.KEY_BTAB, ord("q")])
-        self.assertEqual(self.queue()[1]["after"], ["j2"])
-
     def test_reorder_pause_and_remove_in_modal(self):
         self.drive([ord("<"), ord("p"), ord("x"), 27])
         self.assertEqual([e["id"] for e in self.queue()], ["q1"])
@@ -1534,7 +1505,7 @@ class HelpAndMenuTests(unittest.TestCase):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queued row")
         keys = [ln[1] for ln in lines if ln[0] == "key"]
         for k in ("p (on a queued row)", "< / > (on a queued row)",
-                  "} / { (on a queued row)", "Ctrl-R (on a queued row)",
+                  "Ctrl-R (on a queued row)",
                   "i (on a queued row)", "B (on a queued row)"):
             self.assertIn(k, keys)
         c = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queue editor")
@@ -1640,7 +1611,7 @@ class QueueGroupSyncTests(DashBase):
         self.assertEqual(d.rows[at + 1]["id"], "queued:q1")
         self.assertEqual(d.rows[at + 2]["id"], "queued:q2")
         self.assertEqual(
-            [d.rows[at + 1].get("indent"), d.rows[at + 2].get("indent")], [2, 3],
+            [d.rows[at + 1].get("indent"), d.rows[at + 2].get("indent")], [2, 2],
             kinds,
         )
 
