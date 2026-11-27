@@ -4,7 +4,7 @@ sb-agents-docker — curses-free Docker data layer for the sb agents dashboard.
 
 Container snapshots via the docker CLI (subprocess only), lifecycle-phase
 detection for dev-server containers whose names start with a prefix in
-SB_AGENTS_DOCKER_DEV_PREFIXES (a port of scripts/docker-monitor's
+SB_DOCKER_DEV_PREFIXES (a port of scripts/docker-monitor's
 status.js), parsing, sorting, filtering, fixed-column row formatting and the
 shared pin file. The dashboard (scripts/sb-agents-dash.py) imports this file
 via importlib, the same way it imports sb-agents-helper.py and
@@ -138,14 +138,17 @@ def is_running(c):
 
 def dev_prefixes():
     """Container-name prefixes of dev-server containers (comma-separated
-    SB_AGENTS_DOCKER_DEV_PREFIXES, e.g. "web-,ui-"). Empty: no phase detection."""
-    raw = os.environ.get("SB_AGENTS_DOCKER_DEV_PREFIXES", "")
+    SB_DOCKER_DEV_PREFIXES, e.g. "web-,ui-"; SB_AGENTS_DOCKER_DEV_PREFIXES is
+    still read as a fallback). Empty: no phase detection."""
+    raw = os.environ.get("SB_DOCKER_DEV_PREFIXES") or os.environ.get(
+        "SB_AGENTS_DOCKER_DEV_PREFIXES", ""
+    )
     return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
 def is_dev_container(name):
     prefixes = dev_prefixes()
-    return bool(prefixes) and name.startswith(prefixes) and not name.endswith("-1")
+    return bool(prefixes) and name.startswith(prefixes)
 
 
 def _clean_lines(logs):
@@ -685,7 +688,7 @@ def _probe_serving(run, cid, port):
     return proc.returncode == 0
 
 
-def _mfe_signals(run, cid, dev_ports, prev_serving, probe_serving):
+def _dev_signals(run, cid, dev_ports, prev_serving, probe_serving):
     logs = ""
     try:
         proc = _docker(run, ["logs", "--tail", str(DOCKER_LOG_TAIL), cid])
@@ -729,15 +732,15 @@ def fetch_snapshot(dev_ports, prev_serving, probe_serving, run=subprocess.run):
 
     rows = parse_ps_json(ps.stdout)
     by_key = _stats_by_container(stats_rows)
-    mfe_ids = [r["id"] for r in rows if r["state"] == "running" and is_dev_container(r["name"])]
+    dev_ids = [r["id"] for r in rows if r["state"] == "running" and is_dev_container(r["name"])]
     signals = {}
-    if mfe_ids:
+    if dev_ids:
         with ThreadPoolExecutor(max_workers=DOCKER_WORKERS) as pool:
             futures = {
                 cid: pool.submit(
-                    _mfe_signals, run, cid, dev_ports, prev_serving, probe_serving
+                    _dev_signals, run, cid, dev_ports, prev_serving, probe_serving
                 )
-                for cid in mfe_ids
+                for cid in dev_ids
             }
             signals = {cid: f.result() for cid, f in futures.items()}
 

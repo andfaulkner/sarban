@@ -1,6 +1,6 @@
 # Docker Monitor TUI
 
-Real-time Docker container monitor with keyboard navigation, live stats streaming, and MFE build status detection.
+Real-time Docker container monitor with keyboard navigation, live stats streaming, and dev-server build status detection.
 
 ## Usage
 
@@ -16,7 +16,7 @@ node bin/docker-monitor.js --snapshot
 
 - **Real-time stats** — CPU, memory, and network I/O stream continuously via Docker's streaming API (~1/sec)
 - **Instant lifecycle events** — container start/stop/restart appear immediately via Docker event stream
-- **MFE build status** — detects `ready`, `building`, `installing`, `error` from container logs for dev-server containers (names starting with a prefix in `SB_DOCKER_DEV_PREFIXES`, comma-separated; optional dependency graph in `SB_DOCKER_DEP_GRAPH` as JSON)
+- **Dev-server build status** — detects `ready`, `building`, `installing`, `error` from container logs for dev-server containers (names starting with a prefix in `SB_DOCKER_DEV_PREFIXES`, comma-separated; optional dependency graph in `SB_DOCKER_DEP_GRAPH` as JSON)
 - **Sorted display** — running containers cluster at top, stopped at bottom. Click column headers or press number keys to sort.
 - **Pinning** — pin important containers to the top; persisted to `~/.config/sb-docker-monitor/pins.json`
 - **Log viewer** — split-pane streaming log viewer with follow mode and search
@@ -54,7 +54,7 @@ node bin/docker-monitor.js --snapshot
 src/
 ├── index.js      # Main entry — wires Docker events + stats streams to UI
 ├── docker.js     # Dockerode client with streaming stats and event watching
-├── status.js     # MFE log-based build status detection
+├── status.js     # Dev-server log-based build status detection
 ├── ui.js         # Blessed TUI — rendering, keyboard handling, overlays
 ├── pins.js       # Pin persistence
 └── snapshot.js   # Non-TTY snapshot mode
@@ -64,7 +64,7 @@ src/
 
 1. **Docker events stream** → instant container lifecycle changes (start/stop/die/create)
 2. **Docker stats stream** → continuous CPU/mem/net per running container (~1 update/sec)
-3. **Log polling** → MFE build status detection every 5 seconds (80-line tail)
+3. **Log polling** → dev-server build status detection every 5 seconds (80-line tail)
 4. **Safety net refresh** → full container list re-sync every 15 seconds
 
 ## Requirements
@@ -88,7 +88,7 @@ src/
 
 ### v2.0
 - Rename columns: STATUS → BUILD, BUILT → SERVING
-- Fix dev servers showing perpetual "no" — health check now probes `/` instead of `/remoteEntry.js`
+- Fix dev servers showing perpetual "no" — health check now probes `/` instead of a bundle file
 - Confirm prompt (y/n) no longer dismisses on random keypresses — only y/Y, n/N, or Esc
 - SERVING column widened to fit header + sort arrow
 
@@ -97,10 +97,10 @@ src/
 - Exit errors suppressed more aggressively — mute both stderr and stdout during screen.destroy()
 - Fix `?` not opening help when info overlay is open — separate `_isHelpOpen` flag so help/info state tracked independently
 - New **BUILT** column — answers "can the browser fetch this container's built bundle?"
-  - Uses `docker exec node` to HTTP probe `remoteEntry.js` on each MFE container's dev server port
+  - Uses `docker exec node` to HTTP probe the dev server's bundle on each dev-server container's port
   - Auto-discovers `DEV_SERVER_PORT` env var from container config, caches per container
   - Polled every 10 seconds; shows `yes` (green) / `no` (red) / `···` (pending)
-  - Non-MFE and stopped containers show `-`
+  - Non-dev-server and stopped containers show `-`
   - Sortable (key 4, or click header)
 
 ### v1.8
@@ -158,7 +158,7 @@ src/
 - Keys 1-6 sort by column, repeat toggles ascending/descending
 - Pin immediately updates row position and follows cursor
 - Uptime column added (extracted from Docker status string)
-- MFE status detection uses 80-line log tail (handles noisy containers like chatty dev servers)
+- Dev-server status detection uses 80-line log tail (handles noisy containers like chatty dev servers)
 - ANSI escape stripping in log parser for accurate status detection
 - Vite dev server patterns recognized ("built in", "Listening at")
 

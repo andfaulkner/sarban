@@ -1,5 +1,5 @@
 import { DockerClient } from './docker.js';
-import { detectStatus, isMFE } from './status.js';
+import { detectStatus, isDevContainer } from './status.js';
 
 export async function snapshot() {
   const docker = new DockerClient();
@@ -22,9 +22,9 @@ export async function snapshot() {
     } catch {}
   }));
 
-  // Detect internal status for MFE containers
+  // Detect internal status for dev-server containers
   const statusMap = new Map();
-  await Promise.all(containers.filter(c => c.state === 'running' && isMFE(c.name)).map(async c => {
+  await Promise.all(containers.filter(c => c.state === 'running' && isDevContainer(c.name)).map(async c => {
     try {
       const logs = await docker.getLogs(c.fullId, 150);
       const stats = statsMap.get(c.id);
