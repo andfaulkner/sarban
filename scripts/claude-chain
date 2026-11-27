@@ -102,7 +102,7 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 PROMPTS_DIR="$REPO_ROOT/docs/prompts"
-HELPER="$SELF_DIR/cb-agents-helper.py"
+HELPER="$SELF_DIR/sb-agents-helper.py"
 
 DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"
 DEVIN_DEFAULT_ARGS="--permission-mode dangerous"

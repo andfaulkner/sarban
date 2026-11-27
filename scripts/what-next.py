@@ -235,7 +235,7 @@ def gather_git(root, selected, paths, bases):
 def refresh_prs(cache_path):
     """Reuses the dashboard's fetch + cache writer so no new gh call shapes exist."""
     try:
-        module = os.environ.get("CB_WHATNEXT_DASH_MODULE") or SCRIPTS_DIR / "cb-agents-dash.py"
+        module = os.environ.get("CB_WHATNEXT_DASH_MODULE") or SCRIPTS_DIR / "sb-agents-dash.py"
         spec = importlib.util.spec_from_file_location("cb_agents_dash", module)
         dash = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(dash)
