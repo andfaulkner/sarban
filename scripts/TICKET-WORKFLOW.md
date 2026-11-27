@@ -12,11 +12,12 @@ You work on tickets that span 3-4 repos. Switching between tickets means manuall
 
 No `--repos` needed. The script figures out which repos on its own:
 
-1. Scans all selected repos for existing branches containing the ticket ID
-2. Hits the Jira API, gets the summary, and keyword-matches against repo descriptions
-3. Shows what it found and asks you to confirm
+1. Checks if the work-tracker already knows (from prior branch scanning; see `scripts/work-tracker/`)
+2. Scans all selected repos for existing branches containing the ticket ID
+3. Hits the Jira API, gets the summary, and keyword-matches against repo descriptions
+4. Shows what it found and asks you to confirm
 
-It also reads the Jira issue type — Bug becomes `fix/`, Story/Task becomes `feat/`.
+It also reads the Jira issue type — Bug (or Defect) becomes `fix/`, Story/Task becomes `feat/`.
 
 After confirmation it creates branches and remembers the mapping.
 
