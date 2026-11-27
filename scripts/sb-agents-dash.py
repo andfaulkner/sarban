@@ -447,8 +447,8 @@ EMOJI_PALETTE = _build_palette([
 _DEFAULT_TAG_ICONS = {
     tag: icon_cell(emoji) for tag, emoji in {
         "AIW": "🧰", "PR": "🔀", "REVIEW": "🔍", "C": "🔗", "JIRA": "🎫",
-        "SLACK": "💬", "PAYM": "💳", "PSW": "🔐", "WCAG": "♿", "INSIGHTS": "📊",
-        "CLAUDE": "🤖", "BENG": "🏨",
+        "SLACK": "💬", "WCAG": "♿", "INSIGHTS": "📊",
+        "CLAUDE": "🤖",
     }.items()
 }
 TAG_ICONS_FILE = Path.home() / ".claude" / "aiw-tag-icons.json"
