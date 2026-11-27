@@ -323,7 +323,7 @@
 
   <main>
     <header class="masthead">
-      <h1><code>./cb agents</code> field guide</h1>
+      <h1><code>./sb agents</code> field guide</h1>
       <p class="lede">The terminal dashboard for Claude Code background jobs and Devin sessions in the Cloudbeds ai-workspace. What each key does, what the table means, and how to get out when something sticks.</p>
       <div class="stamp" role="note">
         <span class="dot" aria-hidden="true"></span>
@@ -335,18 +335,18 @@
       <h2>What it is</h2>
       <p class="sub">One table for every agent you have running, finished, or waiting on you.</p>
       <p>Claude Code can run a prompt as a detached background job. Those jobs pile up fast, and Claude's own <code>claude agents</code> view does not know about categories, chains, pins, groups, or Devin. The dashboard reads every job from disk, lays them out in a sortable table, and lets you open, rename, stop, archive, group, and relaunch them without leaving the terminal.</p>
-      <p>It is workspace code, not part of Claude Code itself. The source is under <code>scripts/cb-agents*</code> in the ai-workspace repo. Three entry points share it:</p>
+      <p>It is workspace code, not part of Claude Code itself. The source is under <code>scripts/sb-agents*</code> in the ai-workspace repo. Three entry points share it:</p>
       <ul>
-        <li><code>./cb agents</code> opens the interactive dashboard.</li>
-        <li><code>./cb agents-cli</code> runs the same operations non-interactively.</li>
-        <li><code>./cb bg</code> launches a new categorised job from the shell.</li>
+        <li><code>./sb agents</code> opens the interactive dashboard.</li>
+        <li><code>./sb agents-cli</code> runs the same operations non-interactively.</li>
+        <li><code>./sb bg</code> launches a new categorised job from the shell.</li>
       </ul>
     </section>
 
     <section id="start">
       <h2>Start here</h2>
       <p class="sub">The three things you do most: open the dashboard, open a job, come back.</p>
-      <pre>./cb agents</pre>
+      <pre>./sb agents</pre>
       <p>Move with <kbd>↑</kbd> <kbd>↓</kbd>. Press <kbd>Enter</kbd> on a job to attach to it. You land in the real Claude thread view, so you can read the transcript, reply, or steer it.</p>
       <p>Press <kbd>←</kbd> at an empty prompt to come back to the dashboard. This is the part that trips people up. Claude's own <kbd>←</kbd> goes to its built-in agents list, which is a different, less useful view. The dashboard runs a small supervisor around <code>claude attach</code> that catches that transition and brings you back to this table instead, with the same job still selected.</p>
       <p>Press <kbd>?</kbd> at any time for the full key list. Press <kbd>q</kbd> or <kbd>Esc</kbd> to quit.</p>
@@ -363,7 +363,7 @@
 📌       6c0e9b11 <span class="y">blocked </span> 26-10-07 08:40  36m  388M  📌  <span class="m">PR</span>           Review PR #4821 (mfd-payments)
 ⛅       dv-19f3   <span class="cy">open    </span> 26-10-06 17:02  16h    -      WCAG         Audit BENG checkout
 ▸        chain    <span class="g">done    </span> 26-10-06 14:30   3h    -      PAYM-17457   PSW mapping service (3 steps)
-         33b7d0a2 <span class="r">failed  </span> 26-10-05 11:12   1d    -      <span class="dim">C</span>            Flaky vitest on cb-agents
+         33b7d0a2 <span class="r">failed  </span> 26-10-05 11:12   1d    -      <span class="dim">C</span>            Flaky vitest on sb-agents
          e5a2c7f0 <span class="dim">stopped </span> 26-10-03 16:48   3d    -                   Scratch: compare lint configs</div>
 
       <h3>Columns</h3>
@@ -450,7 +450,7 @@
       </table>
 
       <h3>Chains</h3>
-      <p>Steps launched by <code>./cb chain</code> share a name pattern, so the dashboard folds them into one accordion row.</p>
+      <p>Steps launched by <code>./sb chain</code> share a name pattern, so the dashboard folds them into one accordion row.</p>
       <table class="keys">
         <tr><td><kbd>Enter</kbd> / <kbd>→</kbd> / <kbd>e</kbd></td><td>Expand or collapse the chain under the cursor.</td></tr>
         <tr><td><kbd>E</kbd></td><td>Expand or collapse every chain.</td></tr>
@@ -507,18 +507,18 @@
       <p>Press <kbd>Ctrl</kbd>+<kbd>N</kbd>. Pick a category, give it a short name, write the prompt. <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes an image from the clipboard into the prompt. Press <kbd>d</kbd> on an existing job to start from its prompt instead of a blank one.</p>
 
       <h3>From the shell</h3>
-      <pre>./cb bg &lt;CATEGORY&gt; "&lt;name&gt;" "&lt;prompt&gt;"
-./cb bg &lt;CATEGORY&gt; "&lt;name&gt;" --file docs/prompts/my-prompt.md
+      <pre>./sb bg &lt;CATEGORY&gt; "&lt;name&gt;" "&lt;prompt&gt;"
+./sb bg &lt;CATEGORY&gt; "&lt;name&gt;" --file docs/prompts/my-prompt.md
 
 <span class="c"># examples</span>
-./cb bg WCAG "Fix release on BENG" "Review the booking engine for WCAG issues"
-./cb bg PAYM-17457 "Prod test plan" --file docs/prompts/paym-17457-prompt.md
-./cb bg --devin WCAG "Audit BENG" "Review the booking engine for WCAG issues"</pre>
+./sb bg WCAG "Fix release on BENG" "Review the booking engine for WCAG issues"
+./sb bg PAYM-17457 "Prod test plan" --file docs/prompts/paym-17457-prompt.md
+./sb bg --devin WCAG "Audit BENG" "Review the booking engine for WCAG issues"</pre>
       <p>The category must be registered in <code>.claude/agent-categories.txt</code> or be a Jira key. The command names the job <code>[CAT] name</code>, launches it, and tags it in the sidecar straight away so the category column is right from the first refresh. Add <code>--dry-run</code> to see what would launch.</p>
 
       <h3>As a chain</h3>
-      <pre>./cb chain                              <span class="c"># interactive picker over docs/prompts/</span>
-./cb chain docs/prompts/paym-17457-2026-10-01-prompt.md</pre>
+      <pre>./sb chain                              <span class="c"># interactive picker over docs/prompts/</span>
+./sb chain docs/prompts/paym-17457-2026-10-01-prompt.md</pre>
       <p>A chain is a markdown file of steps. Each step runs as its own background job, and the next one starts when the previous finishes. The dashboard groups the steps under one header. Use the <code>/create-chain</code> skill to write the file; it carries the format and the required step preamble.</p>
 
       <h3>From the PRs tab</h3>
@@ -531,7 +531,7 @@
       <p>The dashboard reads <code>devin list</code> and shows each session as a row. Its state comes from Devin's lock file and its local sessions database: no live process means <em>stopped</em>; a pending question means <em>blocked</em>; otherwise <em>open</em>. A session that answered the opening prompt with a greeting instead of starting work is also marked <em>blocked</em> with the detail "prompt not picked up". Resend the prompt in that case.</p>
       <p>Opening a Devin row runs <code>devin --resume</code> inside a dedicated tmux server, with no prefix key and no status line, so your keys go straight to Devin. <kbd>←</kbd> works the same way as for Claude: at an empty idle prompt it quits the session and returns to the table; mid-turn it detaches, Devin keeps running, and the row shows <em>open</em>.</p>
       <ul>
-        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> or <code>./cb bg --devin</code> starts a new session. It runs in bypass mode by default. Override with <code>CB_AGENTS_DEVIN_ARGS</code>.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> or <code>./sb bg --devin</code> starts a new session. It runs in bypass mode by default. Override with <code>CB_AGENTS_DEVIN_ARGS</code>.</li>
         <li>Launch logs go under <code>tmp/</code> in the workspace.</li>
         <li>Rename and archive state for Devin sessions lives only in the dashboard's sidecar, since Devin stores none of it.</li>
         <li><kbd>K</kbd> sends SIGTERM. Stop before archiving.</li>
@@ -540,31 +540,31 @@
 
     <section id="cli">
       <h2>The command line</h2>
-      <p class="sub"><code>./cb agents-cli</code> does the same operations without the TUI. Good for scripts and for bulk cleanup.</p>
-      <pre>./cb agents-cli list                            <span class="c"># live jobs</span>
-./cb agents-cli list --state done,failed        <span class="c"># filter by state</span>
-./cb agents-cli list --tag keep --sort name     <span class="c"># sidecar tag, sort</span>
-./cb agents-cli list --chain                    <span class="c"># cluster chain steps</span>
-./cb agents-cli list --backend devin            <span class="c"># claude | devin | all</span>
-./cb agents-cli list --archived --json          <span class="c"># archived jobs as JSON</span>
-./cb agents-cli list --since 2026-10-01         <span class="c"># --before works too</span>
+      <p class="sub"><code>./sb agents-cli</code> does the same operations without the TUI. Good for scripts and for bulk cleanup.</p>
+      <pre>./sb agents-cli list                            <span class="c"># live jobs</span>
+./sb agents-cli list --state done,failed        <span class="c"># filter by state</span>
+./sb agents-cli list --tag keep --sort name     <span class="c"># sidecar tag, sort</span>
+./sb agents-cli list --chain                    <span class="c"># cluster chain steps</span>
+./sb agents-cli list --backend devin            <span class="c"># claude | devin | all</span>
+./sb agents-cli list --archived --json          <span class="c"># archived jobs as JSON</span>
+./sb agents-cli list --since 2026-10-01         <span class="c"># --before works too</span>
 
-./cb agents-cli tag &lt;id&gt; keep urgent            <span class="c"># add sidecar tags</span>
-./cb agents-cli tag --auto                      <span class="c"># categorise untagged jobs by regex</span>
-./cb agents-cli tag &lt;id&gt; --category PAYM       <span class="c"># set the category</span>
+./sb agents-cli tag &lt;id&gt; keep urgent            <span class="c"># add sidecar tags</span>
+./sb agents-cli tag --auto                      <span class="c"># categorise untagged jobs by regex</span>
+./sb agents-cli tag &lt;id&gt; --category PAYM       <span class="c"># set the category</span>
 
-./cb agents-cli archive &lt;id&gt;                    <span class="c"># one terminal job</span>
-./cb agents-cli archive --older-than 30d        <span class="c"># dry run</span>
-./cb agents-cli archive --older-than 30d --yes  <span class="c"># actually archive</span>
-./cb agents-cli restore &lt;id&gt;
+./sb agents-cli archive &lt;id&gt;                    <span class="c"># one terminal job</span>
+./sb agents-cli archive --older-than 30d        <span class="c"># dry run</span>
+./sb agents-cli archive --older-than 30d --yes  <span class="c"># actually archive</span>
+./sb agents-cli restore &lt;id&gt;
 
-./cb agents-cli prompts &lt;id&gt;                    <span class="c"># user prompts from the session</span>
-./cb agents-cli prompts &lt;id&gt; --max-chars 0      <span class="c"># untruncated</span>
-./cb agents-cli rename &lt;id&gt; "New name"          <span class="c"># --force for a live Claude job</span>
+./sb agents-cli prompts &lt;id&gt;                    <span class="c"># user prompts from the session</span>
+./sb agents-cli prompts &lt;id&gt; --max-chars 0      <span class="c"># untruncated</span>
+./sb agents-cli rename &lt;id&gt; "New name"          <span class="c"># --force for a live Claude job</span>
 
-./cb agents-cli zombies                         <span class="c"># stuck jobs and open Devin sessions</span>
-./cb agents-cli pins                            <span class="c"># pins, including orphans</span>
-./cb agents-cli doctor                          <span class="c"># validate state.json, pins, sidecar</span></pre>
+./sb agents-cli zombies                         <span class="c"># stuck jobs and open Devin sessions</span>
+./sb agents-cli pins                            <span class="c"># pins, including orphans</span>
+./sb agents-cli doctor                          <span class="c"># validate state.json, pins, sidecar</span></pre>
       <p>Every command accepts <code>--jobs-dir</code>, <code>--sidecar</code>, and <code>--archive-dir</code> to point at a different set of files. The test suite uses these; you rarely will.</p>
     </section>
 
@@ -585,7 +585,7 @@
         <tr><td><code>~/.claude/aiw-dash-prefs.json</code></td><td>Hidden columns, tag colours, tag icons, chain expansion.</td></tr>
       </table>
       </div>
-      <p>Each path has a <code>CB_AGENTS_*</code> environment variable override, read in <code>scripts/cb-agents-helper.py</code>.</p>
+      <p>Each path has a <code>CB_AGENTS_*</code> environment variable override, read in <code>scripts/sb-agents-helper.py</code>.</p>
     </section>
 
     <section id="trouble">
@@ -593,10 +593,10 @@
       <p class="sub">The usual causes, cheapest first.</p>
       <ul>
         <li><strong>A job says working but it finished.</strong> States are inferred from the last message. Press <kbd>r</kbd>, then open it. If the final line starts with <code>result:</code> it is done.</li>
-        <li><strong>Rows stuck in blocked or working for hours.</strong> Press <kbd>z</kbd> or run <code>./cb agents-cli zombies</code>. Open each one and either answer it or <kbd>K</kbd> it.</li>
+        <li><strong>Rows stuck in blocked or working for hours.</strong> Press <kbd>z</kbd> or run <code>./sb agents-cli zombies</code>. Open each one and either answer it or <kbd>K</kbd> it.</li>
         <li><strong><kbd>←</kbd> took you to Claude's own agents list.</strong> You opened the job with <code>claude attach</code> directly, not through the dashboard. Quit and open it from the table.</li>
         <li><strong>A Devin session does nothing after launch.</strong> Look for "prompt not picked up" in the row detail. Resume it and send the prompt again.</li>
-        <li><strong>Pins or groups point at jobs that no longer exist.</strong> Run <code>./cb agents-cli pins</code> and <code>./cb agents-cli doctor</code>. Doctor reports schema and integrity problems in the state files.</li>
+        <li><strong>Pins or groups point at jobs that no longer exist.</strong> Run <code>./sb agents-cli pins</code> and <code>./sb agents-cli doctor</code>. Doctor reports schema and integrity problems in the state files.</li>
         <li><strong>The table is slow or memory is high.</strong> Press <kbd>m</kbd> to see which processes hold the memory. Archive finished jobs with <code>archive --older-than 30d --yes</code>.</li>
         <li><strong>Category colour is missing.</strong> Only <span class="chip cat-aiw">AIW</span>, <span class="chip cat-pr">PR</span>, and <span class="chip cat-c">C</span> have defaults. Set the rest under <kbd>S</kbd>.</li>
         <li><strong>The dashboard paints blank at first.</strong> A known terminal-repaint issue with full-screen TUIs. Press <kbd>r</kbd> or resize the window once.</li>
@@ -604,7 +604,7 @@
     </section>
 
     <footer>
-      Source: <code>scripts/cb-agents</code>, <code>scripts/cb-agents-helper.py</code>, <code>scripts/cb-agents-dash.py</code>, <code>scripts/cb-agents-attach.py</code>, <code>scripts/cb-bg</code> in the ai-workspace repo. Work history in <code>docs/todos/todo-agents-dashboard.md</code> (Devin integration has its own section there). Tests: <code>npx vitest run --project cb-agents</code>.
+      Source: <code>scripts/sb-agents</code>, <code>scripts/sb-agents-helper.py</code>, <code>scripts/sb-agents-dash.py</code>, <code>scripts/sb-agents-attach.py</code>, <code>scripts/sb-bg</code> in the ai-workspace repo. Work history in <code>docs/todos/todo-agents-dashboard.md</code> (Devin integration has its own section there). Tests: <code>npx vitest run --project sb-agents</code>.
     </footer>
   </main>
 </div>

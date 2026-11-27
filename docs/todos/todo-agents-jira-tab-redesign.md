@@ -1,7 +1,7 @@
 # cb agents: Jira tab redesign
 
-Plan for reworking the contents of the Jira tab in `./cb agents`
-(`scripts/cb-agents-dash.py`, `scripts/cb-agents-jira.py`). Written
+Plan for reworking the contents of the Jira tab in `./sb agents`
+(`scripts/sb-agents-dash.py`, `scripts/sb-agents-jira.py`). Written
 2026-10-14 against the tab as built by `docs/todos/todo-agents-jira-tab.md`
 (phases 1-7, 105 commits, 518 Python test cases). Nothing below is built.
 
@@ -20,7 +20,7 @@ seed for the golden-frame tests in §6.
 
 | # | Observation | Evidence | User harm |
 |---|---|---|---|
-| A | ~~Five blank rows between the tab strip and the board~~ **Corrected** (see `docs/investigations/cb-agents-jira-tab-ui-review.md` §3.1/§5.1): the real dash uses `PLAIN_LAYOUT (5, 6, 7)` via `_layout()`; the mocked-screen capture drew at `ROWS_Y=10`. Two rows sit between the tab strip and the header: y=3 (never written on this tab) and y=4 (message/flash row) | At 80×24: 16 card rows → 5⅓ cards per column at 2 lines; 8 of 24 rows are chrome |
+| A | ~~Five blank rows between the tab strip and the board~~ **Corrected** (see `docs/investigations/sb-agents-jira-tab-ui-review.md` §3.1/§5.1): the real dash uses `PLAIN_LAYOUT (5, 6, 7)` via `_layout()`; the mocked-screen capture drew at `ROWS_Y=10`. Two rows sit between the tab strip and the header: y=3 (never written on this tab) and y=4 (message/flash row) | At 80×24: 16 card rows → 5⅓ cards per column at 2 lines; 8 of 24 rows are chrome |
 | B | Seven equal columns at a 24-cell minimum | `JIRA_COL_MIN = 24`; the board scrolls horizontally with `‹ ›` markers | At 120 cols only Ready / In Progress / In Review / Stage are visible; Deployed, Done, Other are off-screen with a single `›` as the cue, while the title row still lists all seven counts. Which column is on screen depends on where the cursor is, so spatial memory breaks |
 | C | Summaries get ~21 cells × 2 rows | `card_segments` line 2 is `width - 3`; `JIRA_SUMMARY_LINES = 2` | Nearly every summary truncates (`[PSDK] Mobile payment UX: card icon overla…`). Prefixes the team writes (`[FE]`, `[SDK]`, `[PSW]`) and the `[Product Definition]` status badge consume the first row of the summary in Other |
 | D | Column height is independent per column | Expanding a card (`e`) pushes only its own column | After one `e` the rows of neighbouring columns no longer line up; the 20-cell wrapped description is unreadable (`Two mobile UX issues / observed while paying / on a property's / booking engine`) |
@@ -275,7 +275,7 @@ plus the two groups where a number is actionable; the per-group counts live
 on the group headers. `sort:rank  synced 3m ago  auto:120s` stays on the
 right as today. Selection suffix `[N selected]` unchanged.
 
-### 3.9 `./cb jira` (plain render)
+### 3.9 `./sb jira` (plain render)
 
 `format_board_plain` already prints a grouped list; align it with the TUI:
 same group order and headers (folded groups still print in full - plain
@@ -301,7 +301,7 @@ in the 2026-10-08 verification), `--render-json` unchanged.
 ## 5. Architecture of the change
 
 All new drawing logic that does not need curses goes in
-`scripts/cb-agents-jira.py` as pure functions, mirroring how `build_board`
+`scripts/sb-agents-jira.py` as pure functions, mirroring how `build_board`
 and `card_segments` are placed today:
 
 - `build_groups(board, folded, now, identity, links) -> [Group]` where
@@ -318,7 +318,7 @@ and `card_segments` are placed today:
 - `pane_lines(card, width, height, comments) -> [[(text, tone)]]`.
 - `title_summary(board) -> str`.
 
-`cb-agents-dash.py`: `_draw_jira` becomes list drawing + pane drawing +
+`sb-agents-dash.py`: `_draw_jira` becomes list drawing + pane drawing +
 hits (`header`, `ticket`, `pr`, `jobs`, `pane`, `fold`); `_handle_jira_key`
 loses the column keys and gains fold / pane / `g`; `_jira_cursor_card`
 reads the flat row list; `_jira_select_key` searches it;
@@ -353,14 +353,14 @@ Existing: `test_jira_board.py` (155), `test_dash_jira.py` (76),
   fold / pane / `g` / cursor-on-header cases. `test_dash_jira.py` draw
   assertions that look for column headers → list headers.
 - New: **golden frames**. Promote `tmp/jira-frame-dump.py`'s `Screen` buffer
-  into `tests/cb-agents/screen.py` and pin text frames of the fake-Jira
+  into `tests/sb-agents/screen.py` and pin text frames of the fake-Jira
   fixture at 200×50, 160×40, 120×40, 80×24, 60×24 and 40×12 under
-  `tests/cb-agents/fixtures/frames/jira-*.txt`; one test per frame, diff on
+  `tests/sb-agents/fixtures/frames/jira-*.txt`; one test per frame, diff on
   failure. The same harness is worth adding to the PRs tab later.
-- Verification per phase: `python3 -m py_compile scripts/cb-agents-*.py`,
-  `python3 tests/cb-agents/test_jira_board.py`,
-  `python3 tests/cb-agents/test_dash_jira_board.py`, and the full
-  `npx vitest run --project cb-agents` once at the end of each phase.
+- Verification per phase: `python3 -m py_compile scripts/sb-agents-*.py`,
+  `python3 tests/sb-agents/test_jira_board.py`,
+  `python3 tests/sb-agents/test_dash_jira_board.py`, and the full
+  `npx vitest run --project sb-agents` once at the end of each phase.
 
 ## 7. Phases
 
@@ -383,7 +383,7 @@ every one.
 ### Phase 1 - grouped list replaces the board
 
 - `build_groups`, `flatten_rows`, `row_layout`, `row_segments`,
-  `header_segments`, `title_summary` in `cb-agents-jira.py`.
+  `header_segments`, `title_summary` in `sb-agents-jira.py`.
 - `_draw_jira` draws the list; fold state, `←/→/x/X`, whole-list `↑ ↓ Home
   End PgUp PgDn`, `g` + digit, `Space` on headers, `O` per group; mouse hits
   for headers / rows / PR / jobs; `_tab_state` slot; prefs migration.

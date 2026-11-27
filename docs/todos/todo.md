@@ -6,7 +6,7 @@
 - [ ] PAYM-16402: Implement the ticket (pending go-ahead)
 - [x] 2026-09-22: graft trial kill criterion fired — removed graft entirely from ai-workspace (patch, guardrails, hooks, MCP entry, settings, dependency); superseded the trial/watch items below — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md
 - [x] agents dashboard: Fix pasting multi-line text into "new job" prompt submitting the job instead of inserting the text
-- [x] agents dashboard: Strip `[TAG]` prefixes from the prompt sent to Claude when launching a new job via `n` hotkey, but keep the tag in the job name (e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`) — done in `Dashboard._edit_and_launch` (scripts/cb-agents-dash.py), covered by `test_edit_and_launch_forwards_key_and_strips_prefix`
+- [x] agents dashboard: Strip `[TAG]` prefixes from the prompt sent to Claude when launching a new job via `n` hotkey, but keep the tag in the job name (e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`) — done in `Dashboard._edit_and_launch` (scripts/sb-agents-dash.py), covered by `test_edit_and_launch_forwards_key_and_strips_prefix`
 - [x] slack-catchup: Convert markdown links to clickable terminal hyperlinks (OSC 8)
 - [x] slack-catchup: Store raw NDJSON data and add --prev flag for replay
 - [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
@@ -24,7 +24,7 @@ Inspired by https://herdr.dev/ comparison (2026-10-22).
 - [ ] Blocked-job surfacing - when a job is waiting for user input (permission prompt, clarifying question), bubble it to the top with distinct visual treatment
 - [ ] Mouse support - clickable rows, tabs, and scroll in the TUI. Not pane splitting, just basic navigation.
 - [ ] Token burn rate - show tokens/min per job in the Jobs tab to spot runaway agents before they eat the quota
-- [ ] Generic agent launch - `./cb bg --cmd "aider ..."` to track any agent CLI in the dashboard, not just Claude and Devin
+- [ ] Generic agent launch - `./sb bg --cmd "aider ..."` to track any agent CLI in the dashboard, not just Claude and Devin
 
 ### Medium value, more work
 - [ ] Multi-machine visibility - SSH into a remote machine's jobs dir to show remote agents alongside local ones (`ssh host 'cb agents-cli list --render-json'` on a timer)

@@ -1,19 +1,19 @@
 # Chain Step Preamble
 
-Standard constraints for every `./cb chain` step. Anything that generates a
+Standard constraints for every `./sb chain` step. Anything that generates a
 chain plan file (a skill template, or Claude writing one ad hoc) must copy the
 block between the BEGIN/END markers **verbatim** as the first thing in each
 step's prompt body — after the step's `## heading` and any metadata lines
 (`model:`, `effort:`, `permissions:`, `preflight:`), before the step's task
 text.
 
-Constraint 5 (the closing `result:` line) is what lets `./cb chain` detect that
+Constraint 5 (the closing `result:` line) is what lets `./sb chain` detect that
 a step finished. A background agent's state is inferred from the wording of its
 last message; a bare `result:` line on the last line is the one shape that
 resolves deterministically to "done".
 
 This file is deliberately named without the `-prompt.md` suffix so the
-`./cb chain` picker does not list it as a runnable chain.
+`./sb chain` picker does not list it as a runnable chain.
 
 <!-- BEGIN CHAIN-STEP-PREAMBLE -->
 **Standard chain-step constraints — follow these before and during the task below:**
