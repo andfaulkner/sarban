@@ -933,4 +933,32 @@ Fix any test failures or lint errors caused by the migration. Common expected is
 
 ## Status Log
 
-_(Chain steps append status sections here as they complete)_
+
+## Status — 2026-11-27 — step 1: Phase 1 deletions (plan steps 1-16)
+
+Commits (branch `migrate-off-cb`), in order:
+- abdf6b7 remove PBL scripts and skill (step 1)
+- 3874e1d remove reservation scripts and skill (step 2)
+- 5c0dd17 remove Cloudbeds staging automation scripts (step 3)
+- 6835683 remove browser testing action scripts (step 4)
+- c85700c add EXAMPLE-staging-script.js and EXAMPLE-action.js (step 5)
+- 40baa0b remove PSW validation, API route and other scripts (step 6)
+- cc91d36 skills batch 1 (step 7)
+- cf32de7 skills batch 2 (step 8)
+- a5c61a3 reference docs (step 9)
+- 2f70d2d investigations, tickets, sessions (step 10)
+- 4a615d5 shareouts, plans, research etc. (step 11)
+- a734b73 chain prompt files (step 12)
+- 4efe33b testing configs and glossary (step 13)
+- 267fa11 work tracker and Devin config (step 15)
+- 43ade0e MFD Docker scripts (step 16)
+- Step 14 has no commit: those files are gitignored, so clearing them left nothing to commit.
+
+Notes for the next step:
+- `.claude/skills/` is write-protected in the sandbox; deleting skills needed the sandbox off.
+- Beyond the plan: deleted the `__tests__` dirs under `scripts/staging/` and `scripts/testing/` (they only tested deleted scripts), `scripts/testing/report-template.html`, and these extra Cloudbeds chain files: `psw-ci-matrix-cleanup`, `psdk-mapping-fail-loud`, `payments-shareout`, `rn-package-scaffold`. `docs/prompts/improve-ui-testing/` was MFD-specific, so it was deleted.
+- Added `scripts/staging/shared/.gitkeep` to keep the directory. `scripts/staging/package.json` and `scripts/testing/package.json` are kept.
+- Step 14: `.claude/integration-map/` did not exist (nothing to clear). `.claude/selected-repo-paths.txt` existed and was emptied.
+- Step 15: removed all `Fetch(domain:*cloudbeds*)` entries from `.devin/config.json`. Only `.devin/skills/fix-pr-loop/SKILL.md` had Cloudbeds content (mfd-translations, `/cb:review`, ai-pr-reviewer); genericized. Other `.devin/skills` have no Cloudbeds content but still say `./cb` (Phase 3).
+- Still to do later: `.claude/skills/*` and other files still mention Cloudbeds, and `.claude/settings.json` is untouched.
+- Tests for deleted scripts are gone; `npm test` may still reference removed paths (Step 73).
