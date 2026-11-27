@@ -1,7 +1,7 @@
 [
   {
     "number": 500,
-    "title": "PROJ-12345 add authorization drawer",
+    "title": "PROJ-12345 add settings panel",
     "createdAt": "2026-09-16T10:00:00Z",
     "updatedAt": "2026-09-16T12:00:00Z",
     "state": "OPEN",
@@ -10,6 +10,6 @@
     "mergedAt": null,
     "reviewDecision": "CHANGES_REQUESTED",
     "isDraft": false,
-    "reviewRequests": [{"login": "leandro-gh"}]
+    "reviewRequests": [{"login": "jane-gh"}]
   }
 ]

@@ -677,7 +677,7 @@ describe("slack draft", () => {
 
   it("leads a Bucket A PR bullet with a squad reviewer's first name", () => {
     const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
-    expect(block).toContain("Leandro: Changes requested for PROJ-12345");
+    expect(block).toContain("Jane: Changes requested for PROJ-12345");
   });
 
   it("adds a Reviews bullet listing Bucket B PRs by repo and number", () => {
