@@ -2308,6 +2308,25 @@ def discover_skill_hints(project_dir=None, home_dir=None):
     return result
 
 
+# Claude Code built-in slash commands offered next to skills in the new-job
+# editor. name -> (argument_hint, description). Skills with the same name win.
+BUILTIN_COMMANDS = {
+    "usage": ("", "Show plan usage and rate-limit status"),
+    "insights": ("", "Generate a report analysing your Claude Code sessions"),
+    "plugins": ("", "Manage Claude Code plugins and marketplaces"),
+    "cost": ("", "Show token usage and cost for the session"),
+    "context": ("", "Show how much of the context window is used"),
+    "mcp": ("", "Manage MCP server connections"),
+    "doctor": ("", "Check the health of the Claude Code install"),
+    "status": ("", "Show version, model, account and connectivity"),
+    "model": ("[model]", "Set the AI model for the session"),
+    "memory": ("", "Edit Claude memory files"),
+    "compact": ("[instructions]", "Summarise the conversation to free context"),
+    "review": ("[PR]", "Review a pull request"),
+    "init": ("", "Create a CLAUDE.md for the project"),
+}
+
+
 def slash_token(buf, cur):
     """
     The slash-command being typed, or None. The buffer must start with
@@ -8259,7 +8278,7 @@ def job_action_entries(row, n_selected):
              "_action_queue_after", ()),
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",
              "_action_queue_after_devin", ()),
-            ("Chain editor…", "C", "_action_chain_editor", ()),
+            ("Queue editor…", "C", "_action_queue_editor", ()),
             ("Remove from queue", "x", "_action_kill", ()),
         ]
     flags = [
@@ -8354,7 +8373,7 @@ def job_action_entries(row, n_selected):
             "Run a Devin session after this one…", "Ctrl-Alt-A",
             "_action_queue_after_devin", (),
         ))
-        entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
+        entries.append(("Queue editor…", "C", "_action_queue_editor", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
     entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
@@ -13492,7 +13511,7 @@ class Dashboard:
         elif ch == KEY_QUEUE_DEVIN:
             self._action_queue_after_devin()
         elif ch == ord("C"):
-            self._action_chain_editor()
+            self._action_queue_editor()
         elif ch == ord("H"):
             self._action_run_chain()
         elif ch == ord("B"):
@@ -14366,12 +14385,12 @@ class Dashboard:
         """The real job a queued row ultimately waits behind."""
         return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
-    CHAIN_EDITOR_FOOTER = (
+    QUEUE_EDITOR_FOOTER = (
         " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Claude  c=+Devin  "
         "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch  Esc=close"
     )
 
-    def _action_chain_editor(self):
+    def _action_queue_editor(self):
         """C: full-screen tree of the job under the cursor and everything
         queued behind it, with every queue edit available in place."""
         row = self.rows[self.cursor] if self.rows else None
@@ -14400,7 +14419,7 @@ class Dashboard:
                 node = nodes[idx]
                 h, w = self.scr.getmaxyx()
                 self.scr.erase()
-                self._safe_addstr(0, 0, f" Chain — {fit_cells(label, 60)}", curses.A_BOLD)
+                self._safe_addstr(0, 0, f" Queue — {fit_cells(label, 60)}", curses.A_BOLD)
                 self._safe_addstr(1, 0, "─" * max(0, w - 1), curses.A_DIM)
                 for i, n in enumerate(nodes[:max(0, h - 4)]):
                     text = chain_node_line(n)
@@ -14408,7 +14427,7 @@ class Dashboard:
                     self._safe_addstr(2 + i, 0, fit_cells(text, w - 1), attr)
                 if self.flash_msg:
                     self._safe_addstr(h - 2, 0, fit_cells(self.flash_msg, w - 1), dim)
-                self._safe_addstr(h - 1, 0, fit_cells(self.CHAIN_EDITOR_FOOTER, w - 1), dim)
+                self._safe_addstr(h - 1, 0, fit_cells(self.QUEUE_EDITOR_FOOTER, w - 1), dim)
                 self.scr.refresh()
                 ch = self._getch()
                 if ch == -1:
@@ -14425,18 +14444,18 @@ class Dashboard:
                 elif ch == ord("q"):
                     return
                 elif ch in (ord("a"), ord("c")):
-                    sel_id = self._chain_editor_add(node, ch == ord("c")) or sel_id
+                    sel_id = self._queue_editor_add(node, ch == ord("c")) or sel_id
                 elif node["kind"] == "root":
                     self.flash_msg = "Select a queued step first"
                 else:
-                    sel_id = self._chain_editor_key(ch, node, sel_id)
+                    sel_id = self._queue_editor_key(ch, node, sel_id)
         finally:
             self._enable_mouse()
             self.reload()
             exists = any(r["id"] == origin for r in self.rows)
             self._select_by_id(origin if exists else root)
 
-    def _chain_editor_add(self, node, devin):
+    def _queue_editor_add(self, node, devin):
         """Queue a new step after `node`; returns its node id (or None)."""
         if devin and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
@@ -14451,8 +14470,8 @@ class Dashboard:
         ]
         return f"queued:{added[-1]['id']}" if added else None
 
-    def _chain_editor_key(self, ch, node, sel_id):
-        """One key on a queued node of the chain editor; returns the node id
+    def _queue_editor_key(self, ch, node, sel_id):
+        """One key on a queued node of the queue editor; returns the node id
         the cursor should stay on."""
         qid = node["qid"]
         entry = self._queued_entry(qid)
@@ -15474,13 +15493,17 @@ class Dashboard:
     def _skills(self):
         """Lazily discovered slash-command names for autocompletion."""
         if getattr(self, "_skills_cache", None) is None:
-            self._skills_cache = discover_skills()
+            self._skills_cache = sorted(
+                set(discover_skills()) | set(BUILTIN_COMMANDS)
+            )
         return self._skills_cache
 
     def _skill_hints(self):
         """Lazily discovered {name: argument_hint} map for the popup."""
         if getattr(self, "_skill_hints_cache", None) is None:
-            self._skill_hints_cache = discover_skill_hints()
+            self._skill_hints_cache = {
+                **BUILTIN_COMMANDS, **discover_skill_hints(),
+            }
         return self._skill_hints_cache
 
     def _arg_hint_ghost(self, buf):
@@ -18963,7 +18986,7 @@ class Dashboard:
             ("d", "Duplicate: relaunch with the same prompt"),
             ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
-            ("C", "Chain editor: tree of a job and everything queued behind it, with every queue edit in place"),
+            ("C", "Queue editor: tree of a job and everything queued behind it, with every queue edit in place"),
             ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./sb chain "
                   "--stop-on-fail on it, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
