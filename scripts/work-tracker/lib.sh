@@ -56,6 +56,7 @@ wt_email=""
 wt_github_username=""
 wt_jira_email=""
 wt_jira_api_token=""
+wt_jira_domain=""
 wt_slack_bot_token=""
 
 load_env() {
@@ -73,6 +74,7 @@ load_env() {
       github_username)  wt_github_username="$val" ;;
       JIRA_EMAIL)       wt_jira_email="$val" ;;
       JIRA_API_TOKEN)   wt_jira_api_token="$val" ;;
+      JIRA_DOMAIN)      wt_jira_domain="$val" ;;
       SLACK_BOT_TOKEN)  wt_slack_bot_token="$val" ;;
     esac
   done < "$WT_ENV_FILE"
@@ -163,7 +165,7 @@ release_lock() {
 trap 'release_lock' EXIT
 
 # Convenience: read state, apply a jq transformation, write it back
-# Usage: mutate_state '.tickets["PAYM-123"].notes = "hello"'
+# Usage: mutate_state '.tickets["PROJ-123"].notes = "hello"'
 mutate_state() {
   local jq_expr="$1"
   acquire_lock
@@ -178,7 +180,7 @@ mutate_state() {
 # ─── Ticket ID Extraction ────────────────────────────────────────────────────
 
 # Extract a Jira ticket ID from a branch name
-# e.g. "feat/PAYM-16545-vcc-import-ux" → "PAYM-16545"
+# e.g. "feat/PROJ-1234-example-change" → "PROJ-16545"
 extract_ticket_id() {
   local branch="$1"
   echo "$branch" | grep -oE "$WT_TICKET_REGEX" | head -1 || true

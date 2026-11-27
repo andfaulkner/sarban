@@ -228,7 +228,6 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 - Use `preflight:` when a step needs external services:
   - `gh` - GitHub CLI authenticated
   - `vpn` or `vpn=host:port` - VPN connected
-  - `staging=PROPERTY_ID` - staging session alive
 
 ## 7. Working directory
 

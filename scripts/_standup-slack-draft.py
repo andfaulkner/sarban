@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
 TICKET_RE = re.compile(r"[A-Z][A-Z0-9]+-[0-9]+")
-JIRA_BASE = "https://cloudbeds.atlassian.net/browse/"
+JIRA_BASE = "https://your-org.atlassian.net/browse/"  # overridden by --jira-domain
 
 # Same state ladder as scripts/_standup-prs.py's cmd_detail, in plain English.
 STATE_PHRASES = {
@@ -380,7 +380,12 @@ def main():
     ap.add_argument("--github-username", required=True)
     ap.add_argument("--header-hint", required=True, help="e.g. 'yesterday' or 'since Friday'")
     ap.add_argument("--coworkers", default=None, help="Path to coworkers-common.md")
+    ap.add_argument("--jira-domain", default="", help="Jira site host, e.g. your-org.atlassian.net")
     args = ap.parse_args()
+
+    global JIRA_BASE
+    if args.jira_domain:
+        JIRA_BASE = f"https://{args.jira_domain}/browse/"
 
     tmp = args.tmpdir
     me = args.github_username

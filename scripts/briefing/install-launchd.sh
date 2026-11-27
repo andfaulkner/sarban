@@ -6,7 +6,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(cd "$SCRIPT_DIR/../.." && pwd)"
-PLIST_NAME="com.cloudbeds.morning-briefing"
+PLIST_NAME="com.sarban.morning-briefing"
 PLIST_PATH="$HOME/Library/LaunchAgents/${PLIST_NAME}.plist"
 GENERATOR="$SCRIPT_DIR/generate-briefing.sh"
 BRIEFING_DIR="$HOME/briefings"

@@ -1,4 +1,4 @@
-# cb agents: PR ↔ job links
+# sb agents: PR ↔ job links
 
 How the `./sb agents` dashboard ties PRs on the PRs tab to the Claude jobs and
 Devin sessions that touched them, and what could be built on top of it next.
@@ -10,7 +10,7 @@ Link sources, in display order (`job_pr_links` in `scripts/sb-agents-dash.py`):
 1. Manual: `prLinks` on the job's sidecar entry (`~/.claude/aiw-agents-meta.json`).
 2. The job's name or initial prompt (`intent` / Devin title) mentions a PR URL
    or `repo#N` / `owner/repo#N` for a repo present in the PR cache (so the
-   `R`-dispatched "Review mfd-core#2674" jobs link themselves).
+   `R`-dispatched "Review my-core#2674" jobs link themselves).
 3. The job's transcript: PR URLs the job itself typed (user prompts, assistant
    text) or ran (tool-call inputs such as `gh pr view <url>`). Tool *output* is
    deliberately ignored so a job that lists 20 PRs doesn't link to all of them.
@@ -23,8 +23,8 @@ Link sources, in display order (`job_pr_links` in `scripts/sb-agents-dash.py`):
 
 Jobs tab:
 - `PRs` column (hideable in `S`): first two linked PRs, comma-separated, as
-  `<repo initials>#<n>` - `MF#234` = mfd-folio #234. Colliding initials grow the
-  last segment until unique (`MCor#2674` mfd-core vs `MCom#…` mfd-common).
+  `<repo initials>#<n>` - `MF#234` = my-frontend #234. Colliding initials grow the
+  last segment until unique (`MCor#2674` my-core vs `MCom#…` my-common).
 - `L` links/unlinks a PR on the selected job(s) via a fuzzy picker over the PR
   cache (✓ = already linked, Enter toggles); paste a PR URL to link a PR that
   isn't in the list. `P` opens every linked PR in the browser. `J` jumps to the linked PR in the PRs tab.
@@ -72,7 +72,7 @@ PRs tab:
   when conflicting, `N⚑` unresolved review threads. One batched GraphQL call
   per 50 PRs on each fetch (`attach_pr_states`), persisted in the PRs cache
   as `ci`, `review_decision`, `mergeable`, `unresolved_threads`, `head_ref`.
-- `n` launches a fix job: `/fix-pr-checks <url>` (or `/cb:address-review` when
+- `n` launches a fix job: `/fix-pr-checks <url>` (or `/fix-pr-checks` when
   that skill isn't installed), opened in the prompt editor for one PR,
   confirmed in bulk for a selection, manually linked to the PR on launch.
 - `s` on an accordion job row opens the parent PR's Slack review thread.
@@ -81,11 +81,11 @@ Jobs tab:
 - `g` → "pr" grouping: one collapsible header per PR (`MF#234✓  <title>
   [N jobs]`), running/blocked first, jobs without a PR under "No PR" last.
   Collapsed state in pref `collapsed_pr_groups`.
-- Filter token `pr:` (`pr:none`, `pr:any`, `pr:mfd-folio#234`, `pr:#234`,
+- Filter token `pr:` (`pr:none`, `pr:any`, `pr:my-frontend#234`, `pr:#234`,
   `pr:MF`, free text falls back to url/label/title substring); tokens AND the
   usual fuzzy text. Sort mode `prs` (PRs header click sorts by it).
 - Per-job PR rows (`▸ 2 PRs` badge, expand with `e`) carry the CI + source
-  glyph (`PSW#547✓~`) and the checks cell; clicking one opens the PR.
+  glyph (`MF#547✓~`) and the checks cell; clicking one opens the PR.
   (The badge replaced the inline "first two labels" column in a concurrent
   change to the dashboard; the labels moved onto these rows.)
 
@@ -99,7 +99,7 @@ Hygiene:
 - Archive and delete prune the job's cache entries. `./sb prs` prints the PRs
   accordion from cache (`./sb prs --filter foo`). `agents-cli pr-for <job>`
   prints the job's first linked PR.
-- Notifications: subtitle `mfd-core#2674 · <job name>`; clicking opens the PR
+- Notifications: subtitle `my-core#2674 · <job name>`; clicking opens the PR
   in the browser as well as the job.
 - CI: `.github/workflows/sb-agents-tests.yml` runs `vitest --project
   sb-agents` on PRs and pushes to `main` touching the agents code; the
@@ -115,7 +115,7 @@ Ordered roughly by value / effort. None started.
 
 ### Make links reliable at the source
 - [ ] `./sb agents-cli link <job> <pr-url>` / `unlink` subcommands so skills can
-      register the PR they just opened. `/create-pr` and `/cb:ship` would call
+      register the PR they just opened. `/create-pr` and `/ship` would call
       it with `$CLAUDE_JOB_ID` (or the Devin session id), making the transcript
       scan a fallback rather than the primary signal.
 - [ ] Branch matching: `branch_of_cwd(job["cwd"])` vs the PR's `head_ref` (now

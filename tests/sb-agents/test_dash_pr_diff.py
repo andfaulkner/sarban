@@ -478,7 +478,7 @@ class ButtonSpanTests(unittest.TestCase):
 
     def test_coexists_with_thread_span(self):
         row = pr_row()
-        row["slack_permalink"] = "https://cloudbeds.slack.com/archives/C1/p1712345678123456"
+        row["slack_permalink"] = "https://example.slack.com/archives/C1/p1712345678123456"
         thread_span = dash.pr_thread_button_span(row, 120)
         diff_span = dash.pr_diff_button_span(row, 120)
         self.assertIsNotNone(thread_span)
@@ -499,7 +499,7 @@ class ButtonSpanTests(unittest.TestCase):
         self.assertNotIn(dash.PR_DIFF_GLYPH, plain)
         self.assertIn(" Fix thing", plain)
         self.assertTrue(dash.pr_row_parts(row, 120)[-1].startswith("± "))
-        row["slack_permalink"] = "https://cloudbeds.slack.com/archives/C1/p1712345678123456"
+        row["slack_permalink"] = "https://example.slack.com/archives/C1/p1712345678123456"
         plain = dash.format_pr_row_plain(row)
         self.assertIn("💬 Fix thing", plain)
         self.assertNotIn(dash.PR_DIFF_GLYPH, plain)

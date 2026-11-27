@@ -12,6 +12,11 @@ BASE_BRANCHES="$PROJECT_DIR/.claude/base-branches.txt"
 
 source "$SCRIPT_DIR/../_load-repo-paths.sh" "$PROJECT_DIR"
 
+# Jira site host from .env (JIRA_DOMAIN), used for the PR body link
+JIRA_DOMAIN="${JIRA_DOMAIN:-$(grep -E '^JIRA_DOMAIN=' "$PROJECT_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"'" || true)}"
+JIRA_DOMAIN="${JIRA_DOMAIN#https://}"; JIRA_DOMAIN="${JIRA_DOMAIN%/}"
+JIRA_DOMAIN="${JIRA_DOMAIN:-your-org.atlassian.net}"
+
 if [[ $# -lt 3 ]]; then
     echo "Usage: open-prs.sh <jira-key> <title> <repo1> [repo2] ..." >&2
     exit 1
@@ -67,7 +72,7 @@ Implements $JIRA_KEY across $repo.
 
 ## Links
 
-- Jira: https://cloudbeds.atlassian.net/browse/$JIRA_KEY"
+- Jira: https://$JIRA_DOMAIN/browse/$JIRA_KEY"
 
     # Add cross-repo PR references
     for prev in "${pr_urls[@]}"; do

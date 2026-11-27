@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const SB_PATH = join(__dirname, '..', '..', 'cb');
+const SB_PATH = join(__dirname, '..', '..', 'sb');
 const cbScript = readFileSync(SB_PATH, 'utf8');
 
 // ─── Syntax ─────────────────────────────────────────────────────────────────
@@ -78,9 +78,8 @@ describe('menu item definitions', () => {
       'Git',
       'Tickets',
       'Worktrees',
-      'Frontend',
+      'Docker',
       'Productivity',
-      'Staging',
       'Docs',
       'Testing',
     ];
@@ -119,20 +118,16 @@ describe('category assignments', () => {
     expect(byCategory.get('Git')).toContain('git status');
   });
 
-  it('Frontend category includes launch-frontend', () => {
-    expect(byCategory.get('Frontend')).toContain('launch-frontend');
+  it('Docker category includes docker-monitor', () => {
+    expect(byCategory.get('Docker')).toContain('docker-monitor');
   });
 
   it('Productivity category includes jira-tickets', () => {
     expect(byCategory.get('Productivity')).toContain('jira-tickets');
   });
 
-  it('Staging category includes create-reservation', () => {
-    expect(byCategory.get('Staging')).toContain('create-reservation');
-  });
-
-  it('Docs category includes regenerate-api-routes', () => {
-    expect(byCategory.get('Docs')).toContain('regenerate-api-routes');
+  it('Docs category includes regenerate-context', () => {
+    expect(byCategory.get('Docs')).toContain('regenerate-context');
   });
 
   it('Testing category includes test', () => {
@@ -175,9 +170,8 @@ describe('category display order', () => {
       'Git',
       'Tickets',
       'Worktrees',
-      'Frontend',
+      'Docker',
       'Productivity',
-      'Staging',
       'Docs',
       'Testing',
     ]);
@@ -203,8 +197,8 @@ describe('command handler completeness', () => {
 // ─── Help text coverage ────────────────────────────────────────────────────
 
 describe('help text', () => {
-  it('mentions regenerate-api-routes', () => {
-    expect(cbScript).toContain('regenerate-api-routes');
+  it('mentions regenerate-context', () => {
+    expect(cbScript).toContain('regenerate-context');
   });
 
   it('mentions Tab key for sort mode in the menu footer', () => {

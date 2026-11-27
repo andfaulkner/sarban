@@ -130,7 +130,7 @@ for (( i=0; i<pr_count; i++ )); do
   pr="$(echo "$enriched_prs" | jq ".[$i]")"
   branch="$(echo "$pr" | jq -r '.headRefName')"
   repo_full="$(echo "$pr" | jq -r '.repository.nameWithOwner')"
-  repo_name="$(echo "$repo_full" | sed 's|.*/||')"  # cloudbeds/mfd-payments -> mfd-payments
+  repo_name="$(echo "$repo_full" | sed 's|.*/||')"  # my-org/my-backend -> my-backend
 
   ticket_id="$(extract_ticket_id "$branch")"
   if [[ -z "$ticket_id" ]]; then

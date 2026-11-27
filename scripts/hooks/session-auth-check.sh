@@ -25,15 +25,17 @@ gh_check() {
 }
 
 jira_check() {
-    local email token
+    local email token domain
     email="$(grep -E '^JIRA_EMAIL=' "$ROOT/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
     token="$(grep -E '^JIRA_API_TOKEN=' "$ROOT/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
     if [[ -z "$email" || -z "$token" ]]; then
         echo "Jira REST (.env): no credentials configured"
         return
     fi
+    domain="${JIRA_DOMAIN:-$(grep -E '^JIRA_DOMAIN=' "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"'")}"
+    domain="${domain#https://}"; domain="${domain%/}"; domain="${domain:-your-org.atlassian.net}"
     if curl -sf --max-time 3 -o /dev/null -u "$email:$token" \
-        "https://cloudbeds.atlassian.net/rest/api/3/myself"; then
+        "https://$domain/rest/api/3/myself"; then
         echo "Jira REST (.env token): ok"
     else
         echo "Jira REST (.env token): INVALID/EXPIRED — regenerate at id.atlassian.com > API tokens"

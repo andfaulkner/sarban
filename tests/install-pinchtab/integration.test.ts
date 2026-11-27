@@ -16,7 +16,7 @@ const SETUP_SH_SRC = join(
   "setup.sh",
 );
 const SETUP_SH_STAGED = join(DOCKER_DIR, "setup.sh");
-const IMAGE_NAME = "cb-install-pinchtab-test";
+const IMAGE_NAME = "sb-install-pinchtab-test";
 
 // Corporate VPN proxy endpoints — deliberately unreachable inside the container
 // so we can verify `install_pinchtab` strips them before running `npm install`.

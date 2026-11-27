@@ -23,8 +23,8 @@
 #     "channel_type": "channel|dm|group_dm",
 #     "sender_id": "U456DEF",
 #     "sender_name": "Jane Doe",
-#     "text": "Hey Andrew can you look at this?",
-#     "permalink": "https://cloudbeds.slack.com/archives/...",
+#     "text": "Hey Sam can you look at this?",
+#     "permalink": "https://your-workspace.slack.com/archives/...",
 #     "has_my_reply": false,
 #     "reply_count": 5,
 #     "source": "search_mention|search_dm|thread_read"
@@ -42,8 +42,27 @@ if ! command -v jq &>/dev/null; then
   exit 1
 fi
 
-MY_USER_ID="U073M8K9A73"
-SLACK_WORKSPACE="cloudbeds"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+
+# .env value lookup (process env wins); never sources the file.
+env_value() {
+  local key="$1" val="${!1:-}"
+  if [[ -z "$val" && -f "$ROOT_DIR/.env" ]]; then
+    val="$(grep -E "^${key}=" "$ROOT_DIR/.env" | tail -1 | cut -d= -f2- | tr -d "\"'" || true)"
+  fi
+  printf '%s' "$val"
+}
+
+# Your Slack user ID: MY_USER_ID in the environment, else slack_user_id in .env
+MY_USER_ID="${MY_USER_ID:-$(env_value slack_user_id)}"
+if [[ -z "$MY_USER_ID" ]]; then
+  echo "ERROR: set slack_user_id in $ROOT_DIR/.env (or export MY_USER_ID)" >&2
+  exit 1
+fi
+# Workspace base URL for building deep links (SLACK_WORKSPACE_URL in .env)
+SLACK_BASE="$(env_value SLACK_WORKSPACE_URL)"
+SLACK_BASE="${SLACK_BASE%/}"
+SLACK_BASE="${SLACK_BASE:-https://app.slack.com}"
 REPORT="$TMP_DIR/report.md"
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
@@ -72,17 +91,18 @@ safe_read() {
 }
 
 # Build a Slack deep link from channel_id + ts when permalink is missing
-# Format: https://cloudbeds.slack.com/archives/{channel_id}/p{ts_no_dot}
+# Format: {SLACK_WORKSPACE_URL}/archives/{channel_id}/p{ts_no_dot}
 slack_msg_url_jq() {
   # Returns a jq expression that produces a clickable URL for any message
   # Prefers .permalink, falls back to constructing from channel_id + ts
+  printf 'def slack_base: "%s";\n' "$SLACK_BASE"
   cat << 'JQFUNC'
 def slack_url:
   if .permalink and .permalink != "" and .permalink != "null" then .permalink
-  else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.ts | gsub("\\."; ""))
+  else slack_base + "/archives/" + .channel_id + "/p" + (.ts | gsub("\\."; ""))
   end;
 def channel_url:
-  "https://cloudbeds.slack.com/archives/" + .channel_id;
+  slack_base + "/archives/" + .channel_id;
 def channel_link:
   "[#" + .channel_name + "](" + channel_url + ")";
 def msg_date:
@@ -363,12 +383,12 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "$waiting_threads" | jq -r "$JQ_FUNCS"'
       def thread_url:
         if .permalink and .permalink != "" and .permalink != "null" then .permalink
-        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.thread_ts | gsub("\\."; ""))
+        else slack_base + "/archives/" + .channel_id + "/p" + (.thread_ts | gsub("\\."; ""))
         end;
       def last_msg_url:
         if .last_message.permalink and .last_message.permalink != "" and .last_message.permalink != "null"
         then .last_message.permalink
-        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.last_message.ts | gsub("\\."; ""))
+        else slack_base + "/archives/" + .channel_id + "/p" + (.last_message.ts | gsub("\\."; ""))
         end;
       "- \(channel_link): \(.parent_text | gsub("\n"; " ") | truncate(80)) (\(.total_replies) replies)\n  Last from **\(.last_message.sender_name)**: \(.last_message.text | gsub("\n"; " ") | truncate(80))\n  [Open thread →](\(thread_url)) · [Jump to latest →](\(last_msg_url))"
     ' 2>/dev/null || true
@@ -386,7 +406,7 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "$other_threads" | jq -r "$JQ_FUNCS"'
       def thread_url:
         if .permalink and .permalink != "" and .permalink != "null" then .permalink
-        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.thread_ts | gsub("\\."; ""))
+        else slack_base + "/archives/" + .channel_id + "/p" + (.thread_ts | gsub("\\."; ""))
         end;
       "- \(channel_link): \(.parent_text | gsub("\n"; " ") | truncate(80)) (\(.total_replies) replies)\n  [Open thread →](\(thread_url))"
     ' 2>/dev/null || true
@@ -401,7 +421,7 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     jq -r "$JQ_FUNCS"'
       def dm_url:
         if .permalink and .permalink != "" and .permalink != "null" then .permalink
-        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.ts | gsub("\\."; ""))
+        else slack_base + "/archives/" + .channel_id + "/p" + (.ts | gsub("\\."; ""))
         end;
       "- **\(.sender_name)** (\(msg_date))\n  \(.text | clean_text)\n  [Open DM →](\(dm_url))"
     ' "$dm_attention_file" 2>/dev/null || true

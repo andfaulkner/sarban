@@ -1,4 +1,4 @@
-# cb agents: Jira tab redesign
+# sb agents: Jira tab redesign
 
 Plan for reworking the contents of the Jira tab in `./sb agents`
 (`scripts/sb-agents-dash.py`, `scripts/sb-agents-jira.py`). Written
@@ -11,7 +11,7 @@ stays as it is. This plan is about what is on screen and how it is reached.
 
 ## 1. What is wrong today
 
-Frames were captured from the real on-disk cache (73 tickets, PAYM / BENG /
+Frames were captured from the real on-disk cache (73 tickets, PROJ / ACME /
 SEC / CAB) with the test harness' mocked screen, at 200×50, 120×40 and 80×24.
 The capture script is `tmp/jira-frame-dump.py` (local, gitignored); it is the
 seed for the golden-frame tests in §6.
@@ -22,11 +22,11 @@ seed for the golden-frame tests in §6.
 |---|---|---|---|
 | A | ~~Five blank rows between the tab strip and the board~~ **Corrected** (see `docs/investigations/sb-agents-jira-tab-ui-review.md` §3.1/§5.1): the real dash uses `PLAIN_LAYOUT (5, 6, 7)` via `_layout()`; the mocked-screen capture drew at `ROWS_Y=10`. Two rows sit between the tab strip and the header: y=3 (never written on this tab) and y=4 (message/flash row) | At 80×24: 16 card rows → 5⅓ cards per column at 2 lines; 8 of 24 rows are chrome |
 | B | Seven equal columns at a 24-cell minimum | `JIRA_COL_MIN = 24`; the board scrolls horizontally with `‹ ›` markers | At 120 cols only Ready / In Progress / In Review / Stage are visible; Deployed, Done, Other are off-screen with a single `›` as the cue, while the title row still lists all seven counts. Which column is on screen depends on where the cursor is, so spatial memory breaks |
-| C | Summaries get ~21 cells × 2 rows | `card_segments` line 2 is `width - 3`; `JIRA_SUMMARY_LINES = 2` | Nearly every summary truncates (`[PSDK] Mobile payment UX: card icon overla…`). Prefixes the team writes (`[FE]`, `[SDK]`, `[PSW]`) and the `[Product Definition]` status badge consume the first row of the summary in Other |
+| C | Summaries get ~21 cells × 2 rows | `card_segments` line 2 is `width - 3`; `JIRA_SUMMARY_LINES = 2` | Nearly every summary truncates (`[SDK] Mobile UX: icon overla…`). Prefixes the team writes (`[FE]`, `[SDK]`, `[API]`) and the `[Product Definition]` status badge consume the first row of the summary in Other |
 | D | Column height is independent per column | Expanding a card (`e`) pushes only its own column | After one `e` the rows of neighbouring columns no longer line up; the 20-cell wrapped description is unreadable (`Two mobile UX issues / observed while paying / on a property's / booking engine`) |
 | E | Equal weight for unequal columns | Done (7 resolved tickets) and Other (18 backlog tickets) get the same width and position as In Progress | The question the tab exists to answer ("what am I on, what do I need to move") competes for space with history and backlog |
 | F | Orphan `(no PRs or jobs)` line after the last card of every fully visible column | `_jira_card_base_lines` returns `JIRA_CARD_LINES` (= 3) in 2-line mode; `card_segments(..., lines=3)` treats `lines >= 3` as "add the links line". Every card therefore renders four lines into a three-line slot; the next card overdraws the fourth except at the end of a column | Visible garbage under In Progress, In Review, Deployed and Done in the 200×50 frame; wasted render work on every card |
-| G | 1-line mode is unusable | `PAYM-12883 PSW: Cr… 138d` - key (10) + age (4) + spacing leave 7 cells of summary at 24 wide | The "dense board" option is denser but conveys nothing |
+| G | 1-line mode is unusable | `PROJ-12883 API: Cr… 138d` - key (10) + age (4) + spacing leave 7 cells of summary at 24 wide | The "dense board" option is denser but conveys nothing |
 
 ### 1.2 The signals
 
@@ -99,22 +99,22 @@ group.
  ╭────────╮ ╭───────╮ ╭────────╮
  │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  73 tickets  sort:rank  synced 3m ago  auto:120s
 ─┴────────┴─┴───────┴─╯        ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── RAM 12G/32G ─
- filter: proj:PAYM                                                                                  ← row 3: filter / flash (MSG row), else blank
-    KEY          SUMMARY                                                                     P  AGE  LINKS            │ PAYM-17979  Task · Standard
- ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────  │ In Progress · PAYM 2026-20 · mine
+ filter: proj:PROJ                                                                                  ← row 3: filter / flash (MSG row), else blank
+    KEY          SUMMARY                                                                     P  AGE  LINKS            │ PROJ-17979  Task · Standard
+ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────  │ In Progress · PROJ 2026-20 · mine
  ▾ In Progress (8)                                                                                                    │ updated 1h ago · created 1d ago
- 🔥 PAYM-17979   [Payment SDK] Publish @cloudbeds/payment-sdk-react-native to GitHub Packages (…    1h             │ parent PAYM-17456 [Groundwork] React Nat…
-    PAYM-17456   [Groundwork] React Native Payments SDK Port                                 ◆      26d            │ ─────────────────────────────────────────
-    PAYM-16402   [PSDK] Mobile payment UX: card icon overlap + numeric keyboard on digit fiel…   120d            │ Links
-    PAYM-16732   [PSDK] Add numeric keyboard on mobile for card number, expiry, and CVV fields ↳     120d            │   PSW#547  ✓ CI · approved          (P)
-    PAYM-16624   CardReader does not intercept pasted ISO 7813 card data after paste fix      ✹     110d            │   ⚙ 1 job · working                  (J)
+ 🔥 PROJ-17979   [Shared SDK] Publish @my-org/sdk-react-native to GitHub Packages (…    1h             │ parent PROJ-17456 [Groundwork] React Nat…
+    PROJ-17456   [Groundwork] React Native Payments SDK Port                                 ◆      26d            │ ─────────────────────────────────────────
+    PROJ-16402   [SDK] Mobile UX: card icon overlap + numeric keyboard on digit fiel…   120d            │ Links
+    PROJ-16732   [SDK] Add numeric keyboard on mobile for card number, expiry, and CVV fields ↳     120d            │   MF#547  ✓ CI · approved          (P)
+    PROJ-16624   Input field does not intercept pasted data after paste fix                   ✹     110d            │   ⚙ 1 job · working                  (J)
  ▾ In Review (6)  · 1 no PR                                                                                           │ ─────────────────────────────────────────
-    PAYM-17463   Payment SDK should fail loudly when mapping service is unavailable           ✹      39d  PSW#547 ✓  │ Description                   (D=edit)
-    PAYM-16808   Add PBL rollback workflow to payment-sdk-workspaces                                116d  no PR      │  Publish the RN package so consumers…
+    PROJ-17463   Shared SDK should fail loudly when mapping service is unavailable           ✹      39d  MF#547 ✓  │ Description                   (D=edit)
+    PROJ-16808   Add rollback workflow to the build tooling                                         116d  no PR      │  Publish the RN package so consumers…
  ▸ Blocked (0)                                                                                                        │
- ▾ Ready (18)                                                                                                         │  * Package: @cloudbeds/payment-sdk-…
-    PAYM-17931   [RN SDK] Terminal and Pay by Link availability from the v2 settings capabil…       23h            │  * Registry: GitHub Packages
-    PAYM-17473   PaymentElement loops /v2/settings forever when the call fails, rate limiting … ✹ !   49d            │
+ ▾ Ready (18)                                                                                                         │  * Package: @my-org/sdk-…
+    PROJ-17931   [RN SDK] Terminal availability from the v2 settings capabil…                       23h            │  * Registry: GitHub Packages
+    PROJ-17473   Widget loops /v2/settings forever when the call fails, rate limiting …         ✹ !   49d            │
     …                                                                                                                 │ ─────────────────────────────────────────
  ▸ Stage (14)  · oldest 260d                                                                                          │ Comments (2)                  (v=all)
  ▸ Deployed (2)                                                                                                       │  Jane Doe · 2d: looks good, merging…
@@ -136,18 +136,18 @@ stops using `HEADER_Y / SEP_Y / ROWS_Y`. Gain over today: 4 rows.
 
 ```
  MK KEY          SUMMARY (flex) ………………………………………………………………………………  T P   AGE  LINKS
- 🔥 PAYM-17463   Payment SDK should fail loudly when mapping service is unav…  ✹ !    39d  PSW#547 ✓ ⚙1
+ 🔥 PROJ-17463   Shared SDK should fail loudly when mapping service is unav…  ✹ !    39d  MF#547 ✓ ⚙1
 ```
 
 | Cell | Width | Content | Rule |
 |---|---|---|---|
 | MK | 2 + 1 | `🔥` current, `📌` pinned, `●` selected (selected + tier → `●` wins, tier colour on the key) | blank on plain rows |
-| KEY | 12 + 2 | `PAYM-17463`, bold; colour by priority (Blocker / Critical red, Major yellow, else default) as today; ghosts dim | never truncated |
+| KEY | 12 + 2 | `PROJ-17463`, bold; colour by priority (Blocker / Critical red, Major yellow, else default) as today; ghosts dim | never truncated |
 | SUMMARY | flex | `summary` through `fit()`; ghost → dim; a ghost appends ` ↷ Jane`; watched-not-mine appends ` 👁 Jane` | the only cell that shrinks |
 | T | 1 + 1 | `✹` Bug, `◆` Epic, `↳` Sub-task; **blank** for Task / Story / Improvement / everything else | marks only what changes handling |
 | P | 1 + 2 | `!` Major, `!!` Critical, `!!!` Blocker (red bold); `⚑` flagged takes the cell when set (flag outranks priority: a flagged ticket is blocked regardless) ; blank for Standard / Minor / Trivial | no case-only pairs |
 | AGE | 4 + 2 | `1h`, `23h`, `39d`, right-aligned, since `updated` | dim < 2 d; default 2-7 d; yellow > 7 d; **red bold when stale** (`is_stale`, In Progress / In Review only). `◷` is dropped - the red age is the signal |
-| LINKS | 14 | first PR label with its CI glyph (`PSW#547 ✓`), then `⚙N` / `⚙N!`; `no PR` dim in In Review when there is none | fixed width, never dropped before the summary |
+| LINKS | 14 | first PR label with its CI glyph (`MF#547 ✓`), then `⚙N` / `⚙N!`; `no PR` dim in In Review when there is none | fixed width, never dropped before the summary |
 
 Second row (pref `jira_card_lines = 2`, default **1**): a dim line under
 the summary with `sprint · labels · parent key · remaining PR labels`.

@@ -27,7 +27,7 @@ from pathlib import Path
 
 # ── Constants ───────────────────────────────────────────────────────────────
 
-JIRA_BASE_URL_DEFAULT = "https://cloudbeds.atlassian.net"
+JIRA_BASE_URL_DEFAULT = "https://your-org.atlassian.net"
 JIRA_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-jira.json"
 JIRA_COLUMNS_FILE = Path.home() / ".claude" / "aiw-jira-columns.json"
 JIRA_REFRESH_SECS = 120
@@ -64,7 +64,7 @@ JIRA_MODAL_SKIP = frozenset(
     {"issuetype", "comment", "attachment", "issuelinks", "timetracking", "worklog"}
 )
 
-# Cloudbeds site custom fields: Flagged = multicheckboxes ("Impediment"),
+# Default custom field ids for the Jira site: Flagged = multicheckboxes ("Impediment"),
 # Sprint = gh-sprint, Feature Flag = text. Overridable in the columns file.
 FIELD_IDS_DEFAULT = {
     "flagged": "customfield_10100",
@@ -163,8 +163,15 @@ def jira_columns_path():
     return _env_path("SB_AGENTS_JIRA_COLUMNS", JIRA_COLUMNS_FILE)
 
 
-def jira_base_url():
+def jira_base_url(env_value=None):
+    """SB_AGENTS_JIRA_BASE_URL, else JIRA_DOMAIN (host or URL), else the placeholder.
+    env_value(key) reads process env then .env; without it only the process env is read."""
     raw = os.environ.get("SB_AGENTS_JIRA_BASE_URL", "").strip()
+    if not raw:
+        lookup = env_value or os.environ.get
+        domain = (lookup("JIRA_DOMAIN") or "").strip()
+        if domain:
+            raw = domain if "://" in domain else "https://" + domain
     return raw.rstrip("/") if raw else JIRA_BASE_URL_DEFAULT
 
 

@@ -227,7 +227,7 @@ class AttachPrStatesTests(unittest.TestCase):
         store = dash.fresh_review_store()
         store["requests"][u] = {
             "channel": "team_devs", "ts": "1700000000.000000",
-            "permalink": "https://cloudbeds.slack.com/archives/G/p1",
+            "permalink": "https://example.slack.com/archives/G/p1",
             "requested_by": "UREQ"}
         store["prs"][u] = {
             "title": "Slack PR", "author": "bob", "is_draft": False,
@@ -445,8 +445,8 @@ class JobLabelTests(unittest.TestCase):
 class FixHelperTests(unittest.TestCase):
     def test_fix_skill_name(self):
         self.assertEqual(dash.fix_skill_name(["foo", "fix-pr-checks"]), "fix-pr-checks")
-        self.assertEqual(dash.fix_skill_name(["cb:address-review"]), "cb:address-review")
-        self.assertEqual(dash.fix_skill_name([]), "cb:address-review")
+        self.assertEqual(dash.fix_skill_name(["acme:address-review"]), "fix-pr-checks")
+        self.assertEqual(dash.fix_skill_name([]), "fix-pr-checks")
 
     def test_fix_job_name_and_prompt(self):
         pr = pr_item("mod", 12079, title="x" * 100)
@@ -572,7 +572,7 @@ class FixActionTests(unittest.TestCase):
             d.cursor = row_index(d, dash.ROW_PR, url=self.P2)
             d._action_pr_fix()
         _, kw = self.edited[0]
-        self.assertEqual(kw["initial"], f"/cb:address-review {self.P2}")
+        self.assertEqual(kw["initial"], f"/fix-pr-checks {self.P2}")
         self.assertEqual(kw["name"], "Fix mod#2: two")
 
     def test_single_target_flash_after_launch(self):
@@ -884,7 +884,7 @@ class EditAndLaunchTests(unittest.TestCase):
 class SlackFromAccordionTests(unittest.TestCase):
     def test_s_on_job_row_opens_parent_thread(self):
         d = make_dash()
-        link = "https://cloudbeds.slack.com/archives/G/p1"
+        link = "https://example.slack.com/archives/G/p1"
         d.prs["mine"][1]["slack_permalink"] = link
         d.sidecar["jobaaaa1"] = {"prLinks": [url("mod", 2)]}
         d.expanded_prs = {url("mod", 2)}

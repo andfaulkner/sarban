@@ -3,7 +3,8 @@
 sb-agents-docker — curses-free Docker data layer for the sb agents dashboard.
 
 Container snapshots via the docker CLI (subprocess only), lifecycle-phase
-detection for the mfd-* dev containers (a port of scripts/docker-monitor's
+detection for dev-server containers whose names start with a prefix in
+SB_AGENTS_DOCKER_DEV_PREFIXES (a port of scripts/docker-monitor's
 status.js), parsing, sorting, filtering, fixed-column row formatting and the
 shared pin file. The dashboard (scripts/sb-agents-dash.py) imports this file
 via importlib, the same way it imports sb-agents-helper.py and
@@ -32,7 +33,7 @@ DOCKER_TIMEOUT = 8
 DOCKER_PROBE_TIMEOUT = 4
 DOCKER_WORKERS = 8
 DOCKER_STOP_TIMEOUT = 10
-DOCKER_PINS_FILE = Path.home() / ".config" / "cb-docker-monitor" / "pins.json"
+DOCKER_PINS_FILE = Path.home() / ".config" / "sb-docker-monitor" / "pins.json"
 DOCKER_SORT_KEYS = ("name", "state", "phase", "uptime", "cpu", "mem", "net")
 DOCKER_PHASES = (
     "stopped", "running", "starting", "installing", "compiling", "ready", "error",
@@ -135,8 +136,16 @@ def is_running(c):
 
 # ── Phase detection (port of docker-monitor/src/status.js) ──────────────────
 
-def is_mfe(name):
-    return name.startswith("mfd-") and not name.endswith("-1")
+def dev_prefixes():
+    """Container-name prefixes of dev-server containers (comma-separated
+    SB_AGENTS_DOCKER_DEV_PREFIXES, e.g. "web-,ui-"). Empty: no phase detection."""
+    raw = os.environ.get("SB_AGENTS_DOCKER_DEV_PREFIXES", "")
+    return tuple(p.strip() for p in raw.split(",") if p.strip())
+
+
+def is_dev_container(name):
+    prefixes = dev_prefixes()
+    return bool(prefixes) and name.startswith(prefixes) and not name.endswith("-1")
 
 
 def _clean_lines(logs):
@@ -193,12 +202,12 @@ def _phase_from_logs(logs):
 
 
 def detect_phase(state, name, logs, uptime_secs, serving):
-    """Lifecycle phase of a container. For mfd-* dev containers the logs are
+    """Lifecycle phase of a container. For dev containers (see dev_prefixes) the logs are
     the primary signal and a successful HTTP probe is ground truth for
     "ready": a compiled bundle that is not serving yet is still "starting"."""
     if state != "running":
         return "stopped"
-    if not is_mfe(name):
+    if not is_dev_container(name):
         return "running"
     if serving is True:
         return "ready"
@@ -720,7 +729,7 @@ def fetch_snapshot(dev_ports, prev_serving, probe_serving, run=subprocess.run):
 
     rows = parse_ps_json(ps.stdout)
     by_key = _stats_by_container(stats_rows)
-    mfe_ids = [r["id"] for r in rows if r["state"] == "running" and is_mfe(r["name"])]
+    mfe_ids = [r["id"] for r in rows if r["state"] == "running" and is_dev_container(r["name"])]
     signals = {}
     if mfe_ids:
         with ThreadPoolExecutor(max_workers=DOCKER_WORKERS) as pool:

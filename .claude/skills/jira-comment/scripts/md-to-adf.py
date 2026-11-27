@@ -13,7 +13,7 @@ jira-attach.sh resolved for that filename.
 
 Usage:
     md-to-adf.py [--issue KEY | --map attachments.json] [--wrap] [--compact] INPUT.md
-    md-to-adf.py --issue PAYM-16447 comment.md > comment.adf.json
+    md-to-adf.py --issue PROJ-1234 comment.md > comment.adf.json
 
     --issue KEY   read tmp/jira-comment/KEY-attachments.json (written by jira-attach.sh)
     --map FILE    read an explicit attachments JSON list instead
@@ -31,7 +31,7 @@ Supported markdown:
     ```lang ... ```        code blocks
     ---                    divider
     **bold**, `code`, [text](url), bare https:// URLs
-    PAYM-1234              bare Jira keys become links to the issue
+    PROJ-1234              bare Jira keys become links to the issue
     @[Name](accountId)     user mention; get the accountId with the MCP
                            lookupJiraAccountId tool (looks like 712020:uuid)
     ![alt](file.png)       inline image; file.png must be in the attachments map,
@@ -45,7 +45,23 @@ import os
 import re
 import sys
 
-JIRA_BROWSE = "https://cloudbeds.atlassian.net/browse/"
+def _jira_domain():
+    """JIRA_DOMAIN from the environment, else the workspace .env, else a placeholder."""
+    domain = os.environ.get("JIRA_DOMAIN", "").strip()
+    if not domain:
+        env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), *[".."] * 4, ".env")
+        try:
+            with open(env_path) as fh:
+                for line in fh:
+                    if line.startswith("JIRA_DOMAIN="):
+                        domain = line.split("=", 1)[1].strip().strip("\"'")
+        except OSError:
+            pass
+    domain = domain.removeprefix("https://").rstrip("/")
+    return domain or "your-org.atlassian.net"
+
+
+JIRA_BROWSE = f"https://{_jira_domain()}/browse/"
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 IMAGE_RE = re.compile(r"^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*(?:\{\s*width\s*=\s*(\d+)\s*\})?\s*$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")

@@ -863,6 +863,12 @@ class ReviewStoreTests(unittest.TestCase):
 
 
 class SlackSyncTests(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.dict(
+            os.environ, {"SLACK_WORKSPACE_URL": "https://example.slack.com"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def _sync(self, api, store=None, channels=("team_devs",), user_id="", now=NOW):
         store = store if store is not None else dash.fresh_review_store()
         err = dash.sync_slack_requests(
@@ -883,7 +889,7 @@ class SlackSyncTests(unittest.TestCase):
         ts = req["ts"]
         self.assertEqual(
             req["permalink"],
-            f"https://cloudbeds.slack.com/archives/{CHAN_ID}/p{ts.replace('.', '')}")
+            f"https://example.slack.com/archives/{CHAN_ID}/p{ts.replace('.', '')}")
 
     def _plain(self, text, age_days):
         return {"ts": f"{NOW_TS - age_days * 86400:.6f}", "text": text}
@@ -902,7 +908,7 @@ class SlackSyncTests(unittest.TestCase):
             self.assertEqual(thread["channel"], "team_devs")
             self.assertEqual(
                 thread["permalink"],
-                f"https://cloudbeds.slack.com/archives/{CHAN_ID}"
+                f"https://example.slack.com/archives/{CHAN_ID}"
                 f"/p{msg['ts'].replace('.', '')}")
 
     def test_thread_request_beats_plain_mention(self):
@@ -1057,7 +1063,7 @@ def tracked_store(*urls):
     for url in urls:
         store["requests"][url] = {
             "channel": "team_devs", "ts": f"{NOW_TS - 86400:.6f}",
-            "permalink": "https://cloudbeds.slack.com/archives/G/p1",
+            "permalink": "https://example.slack.com/archives/G/p1",
             "requested_by": "UREQ"}
     return store
 
@@ -1237,7 +1243,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
     def _fetch_with_old_thread(self, fetch_prs):
         url1 = make_pr(1)["url"]
         thread = {"channel": "team_devs", "ts": f"{time_now() - 11 * 86400:.6f}",
-                  "permalink": "https://cloudbeds.slack.com/archives/G/p2",
+                  "permalink": "https://example.slack.com/archives/G/p2",
                   "is_request": True}
 
         def sync(store, *a, **k):
@@ -1255,7 +1261,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
     def test_fetch_all_attaches_threads_and_keeps_live_old_threads(self):
         url1, (prs, _, _) = self._fetch_with_old_thread(
             lambda kind: ([make_pr(1)] if kind == "mine" else [], ""))
-        link = "https://cloudbeds.slack.com/archives/G/p2"
+        link = "https://example.slack.com/archives/G/p2"
         self.assertEqual(prs["mine"][0]["slack_permalink"], link)
         self.assertIn(url1, dash.load_review_store()["threads"])
         dash.save_prs_cache(prs)
@@ -1496,16 +1502,16 @@ class AttachThreadsTests(unittest.TestCase):
         store = tracked_store(url2)
         store["threads"][url1] = {
             "channel": "team_devs", "ts": "111.000000",
-            "permalink": "https://cloudbeds.slack.com/archives/G/p111000000",
+            "permalink": "https://example.slack.com/archives/G/p111000000",
             "is_request": False}
         dash.attach_slack_threads(prs, store)
         self.assertEqual(
             (prs["mine"][0]["slack_permalink"], prs["mine"][0]["slack_channel"],
              prs["mine"][0]["slack_ts"]),
-            ("https://cloudbeds.slack.com/archives/G/p111000000",
+            ("https://example.slack.com/archives/G/p111000000",
              "team_devs", "111.000000"))
         self.assertEqual(prs["review"][0]["slack_permalink"],
-                         "https://cloudbeds.slack.com/archives/G/p1")
+                         "https://example.slack.com/archives/G/p1")
         self.assertNotIn("slack_permalink", prs["involves"][0])
 
 
@@ -1516,8 +1522,8 @@ def time_now():
 class HelperTests(unittest.TestCase):
     def test_review_skill_name(self):
         self.assertEqual(dash.review_skill_name(["foo", "review-pr"]), "review-pr")
-        self.assertEqual(dash.review_skill_name(["cb:review"]), "cb:review")
-        self.assertEqual(dash.review_skill_name([]), "cb:review")
+        self.assertEqual(dash.review_skill_name(["code-review"]), "code-review")
+        self.assertEqual(dash.review_skill_name([]), "code-review")
 
     def test_review_job_name_and_prompt(self):
         pr = make_pr(12079, title="x" * 100)
@@ -1747,13 +1753,13 @@ class PrActionTests(unittest.TestCase):
         self.assertEqual(len(self.launch_kwargs), 2)
         self.assertTrue(all(k.get("open_after") is False for k in self.launch_kwargs))
 
-    def test_review_dispatch_falls_back_to_cb_review(self):
+    def test_review_dispatch_falls_back_to_code_review(self):
         d = self.d
         d._confirm = lambda *a, **k: True
         d._skills = lambda: []
         d.cursor = 1
         d._action_pr_review()
-        self.assertEqual(self.launched[0][2], f"/cb:review {self.mine[0]['url']}")
+        self.assertEqual(self.launched[0][2], f"/code-review {self.mine[0]['url']}")
 
     def test_review_skips_issue_rows(self):
         d = self.d
@@ -1770,7 +1776,7 @@ class PrActionTests(unittest.TestCase):
         d.selected = {issue["id"], self.mine[0]["id"]}
         d._action_pr_review()
         self.assertEqual(len(self.launched), 1)
-        self.assertEqual(self.launched[0][2], f"/cb:review {self.mine[0]['url']}")
+        self.assertEqual(self.launched[0][2], f"/code-review {self.mine[0]['url']}")
         self.assertEqual(len(d._confirm.call_args.args[1]), 1)
 
     def test_review_declined(self):
@@ -1831,7 +1837,7 @@ class PrActionTests(unittest.TestCase):
 
     def _with_thread(self, *indexes):
         for i in indexes:
-            self.mine[i]["slack_permalink"] = f"https://cloudbeds.slack.com/archives/G/p{i}"
+            self.mine[i]["slack_permalink"] = f"https://example.slack.com/archives/G/p{i}"
         self.d.rows = dash.build_pr_rows(self.d.prs)
 
     def test_s_opens_slack_thread_for_cursor_pr(self):

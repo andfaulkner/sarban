@@ -14,7 +14,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Navigate from .claude/skills/my-jira-tickets/ up to the workspace root
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
-JIRA_DOMAIN="cloudbeds.atlassian.net"
+# Jira site host: JIRA_DOMAIN from the environment or .env (e.g. your-org.atlassian.net)
+if [[ -z "${JIRA_DOMAIN:-}" && -f "$ROOT_DIR/.env" ]]; then
+  JIRA_DOMAIN="$(grep -E '^JIRA_DOMAIN=' "$ROOT_DIR/.env" | tail -1 | cut -d= -f2- | tr -d "\"'" || true)"
+fi
+JIRA_DOMAIN="${JIRA_DOMAIN:-}"; JIRA_DOMAIN="${JIRA_DOMAIN#https://}"; JIRA_DOMAIN="${JIRA_DOMAIN%/}"
+JIRA_DOMAIN="${JIRA_DOMAIN:-your-org.atlassian.net}"
 
 # Terminal hyperlink support (OSC 8)
 if [[ -t 1 ]]; then
@@ -47,7 +52,7 @@ if [[ -z "$JIRA_EMAIL" || -z "$JIRA_API_TOKEN" ]]; then
   echo "" >&2
   echo "To create an API token: https://id.atlassian.com/manage-profile/security/api-tokens" >&2
   echo "Then add to your .env:" >&2
-  echo "  JIRA_EMAIL=your.email@cloudbeds.com" >&2
+  echo "  JIRA_EMAIL=your.email@example.com" >&2
   echo "  JIRA_API_TOKEN=your-token-here" >&2
   exit 1
 fi

@@ -53,7 +53,7 @@ log_entry() {
 }
 
 notify() {
-  osascript -e "display notification \"$1\" with title \"Cloudbeds Standup\" sound name \"Glass\"" 2>/dev/null || true
+  osascript -e "display notification \"$1\" with title \"Standup\" sound name \"Glass\"" 2>/dev/null || true
 }
 
 # ─── Handle flags ──────────────────────────────────────────────────────────────
@@ -77,7 +77,7 @@ case "${1:-}" in
     ;;
 
   --status)
-    if launchctl list 2>/dev/null | grep -q com.cloudbeds.morning-briefing; then
+    if launchctl list 2>/dev/null | grep -q com.sarban.morning-briefing; then
       echo "Daemon: ${GREEN}loaded${RESET}"
     else
       echo "Daemon: ${RED}not loaded${RESET}"

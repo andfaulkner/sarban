@@ -62,7 +62,6 @@
 #   gh                    gh CLI is authenticated (gh auth status)
 #   vpn                   VPN tunnel interface is up (utun*)
 #   vpn=host:port         VPN up AND host:port reachable over it
-#   staging=PROPERTY_ID   Chrome has a live staging session (check-session.js)
 #
 # Per-step state is saved to tmp/chain-runs/ after every step, so a failed
 # or interrupted chain can be resumed with --resume (completed steps are
@@ -779,20 +778,8 @@ run_one_check() {
         fi
       fi
       return 0 ;;
-    staging|staging=*)
-      local spec dom="hotels.cloudbeds-stage.com" pid=""
-      spec="${token#staging}"; spec="${spec#=}"
-      if [[ "$spec" == */* ]]; then dom="${spec%%/*}"; pid="${spec##*/}"; else pid="$spec"; fi
-      local -a check_args=(--domain "$dom")
-      [[ -n "$pid" ]] && check_args+=(--property "$pid")
-      local out
-      if out=$(node "$SELF_DIR/staging/check-session.js" "${check_args[@]}" </dev/null 2>&1); then
-        return 0
-      fi
-      echo "staging session check failed: $out"
-      return 1 ;;
     *)
-      echo "unknown preflight token: $token (expected gh, vpn[=host:port], staging=<property>)"
+      echo "unknown preflight token: $token (expected gh, vpn[=host:port])"
       return 1 ;;
   esac
 }

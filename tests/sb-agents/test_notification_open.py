@@ -166,7 +166,7 @@ check("F: custom command passed through",
       opentab[1] == "400" and opentab[2] == "echo custom-command-here",
       opentab)
 
-# ── Scenario F2: SB_BIN override picks the cb executable ───────────────────
+# ── Scenario F2: SB_BIN override picks the sb executable ───────────────────
 rc, out, calls, err = run(
     iterm_session=None, target="400",
     extra_env={"SB_BIN": "/opt/elsewhere/sb"},

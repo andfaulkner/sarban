@@ -2,11 +2,11 @@
 name: curses-tui
 description: >
   Implementation rules for Python stdlib curses TUIs, distilled from
-  scripts/cb-agents-dash.py and its tests. Covers what curses itself gets
+  scripts/sb-agents-dash.py and its tests. Covers what curses itself gets
   wrong: terminal lifecycle and handoff, byte-at-a-time UTF-8 and escape
   input, bracketed paste, mouse on macOS, flicker-free refresh, cell-width
   clipping, colour pairs, and testing without a TTY. TRIGGER when: editing
-  cb-agents-dash.py or cb-agents-attach.py, writing or reviewing any
+  sb-agents-dash.py or sb-agents-attach.py, writing or reviewing any
   `import curses` code, or debugging a curses bug (garbled emoji, dead Esc
   key, flicker, cursor drift, broken terminal after exit, paste handled as
   keystrokes). For layout and UX design use the tui-design skill; this one
@@ -19,7 +19,7 @@ Layout, hierarchy and interaction design belong to the `tui-design` skill
 (clutter audit, 80x24 floor, `NO_COLOR`). This skill is the layer under it:
 the ncurses behaviours that are not in the Python docs and that the agents
 dashboard learned by breaking. Reference implementation:
-`scripts/cb-agents-dash.py` (`Dashboard` class) and `tests/cb-agents/test_dash_*.py`.
+`scripts/sb-agents-dash.py` (`Dashboard` class) and `tests/sb-agents/test_dash_*.py`.
 
 ## Lifecycle
 
@@ -119,7 +119,7 @@ dashboard learned by breaking. Reference implementation:
   counts for flicker; test pure functions (`fit_cells`, `format_row_plain`)
   directly.
 - For a rendered frame use `ht` (headless terminal, installed via
-  `brew install montanaflynn/tap/ht`): `ht run --name d -- python3 scripts/cb-agents-dash.py`,
+  `brew install montanaflynn/tap/ht`): `ht run --name d -- python3 scripts/sb-agents-dash.py`,
   `ht send d --wait-idle 300ms --view "j"`, `ht view d --format png --output /tmp/d.png`,
   then `ht stop d && ht remove d`. Redirecting stdout does not work: curses
   needs a real PTY.

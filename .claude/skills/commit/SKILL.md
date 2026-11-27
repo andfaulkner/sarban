@@ -18,7 +18,7 @@ User's note: $ARGUMENTS
 
 Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf | revert
 
-Copy the style of the recent commits above. They are the convention for whichever repo this is: some use `type: description`, others `type(scope): ABC-123 description`. If the branch name carries a ticket ID (`feature/PAYM-123-foo`), include it the way those commits do. Never invent one.
+Copy the style of the recent commits above. They are the convention for whichever repo this is: some use `type: description`, others `type(scope): ABC-123 description`. If the branch name carries a ticket ID (`feature/PROJ-123-foo`), include it the way those commits do. Never invent one.
 
 Say what the change does, not which files. Give a why only if the note, conversation or diff states one. Lines under 100 chars. Add a body only if needed.
 

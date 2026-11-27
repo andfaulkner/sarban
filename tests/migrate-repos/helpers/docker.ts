@@ -4,7 +4,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 
 const DOCKER_DIR = join(__dirname, '..', 'docker');
-const IMAGE_NAME = 'cb-migrate-test';
+const IMAGE_NAME = 'sb-migrate-test';
 
 /** Build the Docker test image (cached) */
 export function buildImage(): void {

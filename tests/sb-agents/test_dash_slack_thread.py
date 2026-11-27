@@ -18,7 +18,7 @@ import test_dash_prs as base  # noqa: E402
 
 dash = base.dash
 
-PERMALINK = "https://cloudbeds.slack.com/archives/C0123ABCD/p1712345678123456"
+PERMALINK = "https://example.slack.com/archives/C0123ABCD/p1712345678123456"
 THREAD_TS = "1712345678.123456"
 ENTER = 13
 

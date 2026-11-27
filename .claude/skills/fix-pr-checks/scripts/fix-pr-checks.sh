@@ -375,7 +375,7 @@ detect_translations() {
     local missing_keys
     missing_keys=$(grep -oE '(key|translation)[: ]+["'"'"']?[a-zA-Z0-9_./-]+["'"'"']?' "$log_file" 2>/dev/null | head -10 || echo "")
     jq -n --arg missing_keys "$missing_keys" \
-      '{missing_keys: ($missing_keys | split("\n") | map(select(. != ""))), auto_fixable_via_skill: "cb-mfe:add-mfe-translations"}'
+      '{missing_keys: ($missing_keys | split("\n") | map(select(. != ""))), auto_fixable_via_skill: "repo translation workflow (see the repo CLAUDE.md)"}'
   fi
 }
 
@@ -846,7 +846,7 @@ analyze_and_fix_check() {
     if [[ "$category" == "infrastructure" ]]; then
       attention_msg="$check_name: infrastructure failure — consider re-running with gh run rerun ${run_id:-} --failed"
     elif [[ "$category" == "translations" ]]; then
-      attention_msg="$check_name: missing translations — use /cb-mfe:add-mfe-translations"
+      attention_msg="$check_name: missing translations — use the repo's translation workflow (see its CLAUDE.md)"
     fi
     NEEDS_ATTENTION+=("$attention_msg")
   fi

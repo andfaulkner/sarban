@@ -18,7 +18,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-JIRA_DOMAIN="cloudbeds.atlassian.net"
+# Jira site host: JIRA_DOMAIN from the environment or .env (e.g. your-org.atlassian.net)
+if [[ -z "${JIRA_DOMAIN:-}" && -f "$ROOT_DIR/.env" ]]; then
+  JIRA_DOMAIN="$(grep -E '^JIRA_DOMAIN=' "$ROOT_DIR/.env" | tail -1 | cut -d= -f2- | tr -d "\"'" || true)"
+fi
+JIRA_DOMAIN="${JIRA_DOMAIN:-}"; JIRA_DOMAIN="${JIRA_DOMAIN#https://}"; JIRA_DOMAIN="${JIRA_DOMAIN%/}"
+JIRA_DOMAIN="${JIRA_DOMAIN:-your-org.atlassian.net}"
 BASE="https://$JIRA_DOMAIN"
 
 die() { echo "jira-post-comment: $*" >&2; exit 1; }
@@ -42,7 +47,7 @@ printf 'machine %s login %s password %s\n' "$JIRA_DOMAIN" "$JIRA_EMAIL" "$JIRA_A
 jcurl() { curl -s --max-time 60 --netrc-file "$NETRC" -H "Content-Type: application/json" "$@"; }
 
 ISSUE="${1:-}"; shift || true
-[[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || die "first argument must be an issue key like PAYM-12345"
+[[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || die "first argument must be an issue key like PROJ-12345"
 
 MODE="add"; ADF=""; CID=""
 while [[ $# -gt 0 ]]; do

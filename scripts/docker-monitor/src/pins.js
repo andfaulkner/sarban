@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { join, dirname } from 'path';
 
-const PINS_PATH = join(homedir(), '.config', 'cb-docker-monitor', 'pins.json');
+const PINS_PATH = join(homedir(), '.config', 'sb-docker-monitor', 'pins.json');
 
 export function loadPins() {
   try {
