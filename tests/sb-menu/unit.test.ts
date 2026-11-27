@@ -7,7 +7,7 @@ const cbScript = readFileSync(CB_PATH, 'utf8');
 
 // ─── Syntax ─────────────────────────────────────────────────────────────────
 
-describe('cb script syntax', () => {
+describe('sb script syntax', () => {
   it('passes bash -n', async () => {
     const { execaSync } = await import('execa');
     execaSync('bash', ['-n', CB_PATH]);
