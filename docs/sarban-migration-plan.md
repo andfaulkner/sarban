@@ -992,3 +992,15 @@ Done: `./cb` → `./sb`, `cb-agents|git|ticket|worktree|bg|menu` → `sb-*`, `cb
 - Left alone on purpose: this plan, the migration chain prompt, and `docs/claude-sessions/*` (historical logs).
 - Verified: the grep from the chain prompt returns nothing; no leftover `cb-<name>` or `scripts/cb-` paths; `bash -n`, `py_compile` and `node --check` pass on changed scripts.
 - Next step needs: `docs/reference/cb-agents-guide.html` is still not renamed (its contents were updated). `CB_*` env vars, `cb:review` skill names and the `cb` symlink at the repo root remain for later steps.
+
+## Status — 2026-11-27 — step 5: README genericization (Steps 34–38)
+
+Done: `README.md` is now a generic polyrepo workspace doc titled "Sarban — AI-Powered Polyrepo Development Workspace", with the name explanation under the description. One commit per step.
+
+- 34: header, overview, Quick Start (`./sb`, generic `your-org/your-repo` URLs, no `@cloudbeds` packages). Dropped the `./cb setup-mcp` line because `sb` has no `setup-mcp` command; it now says to copy `.mcp.json.example`.
+- 35: directory layout uses `sarban/`, `my-backend/`, `my-frontend/`; setup description is org/user neutral.
+- 36: external repos section uses `andfaulkner`, `~/projects/my-org/...`, and `REPO_EXTERNAL_INCLUDE='/projects/my-org(/|$)'`.
+- 37: Cloudbeds repo table and the "Common Development Commands" section removed; replaced by text saying repos appear after setup. Dashboard links say `sb agents`.
+- 38: git utility, skills and troubleshooting use `./sb`; Module Federation troubleshooting replaced with generic items.
+- Verified: grep for `cloudbeds|mfd|myfrontdesk|\bcb\b|stevenp|module federation` (case-insensitive) finds only the path `docs/reference/cb-agents-guide.html`, which is the real filename (not renamed yet).
+- Next step needs: CLAUDE.md genericization starts at Step 39. `./sb help` text still says "Cloudbeds workspace CLI" and lists Cloudbeds-specific commands (`launch-frontend`, `fix-environment`, `rebuild-frontend`, staging helpers); not README scope. The skills table in the README still lists `/write-standup-info`, `/create-pr` etc. as they exist today.
