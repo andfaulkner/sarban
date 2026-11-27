@@ -220,7 +220,7 @@ Rules for the Priority Summary:
 
 ## Step 3b: Persist Raw Data
 
-Copy the raw NDJSON files to a known location so `./cb slack-catchup --prev`
+Copy the raw NDJSON files to a known location so `./sb slack-catchup --prev`
 can re-process them without re-fetching from Slack:
 
 ```bash

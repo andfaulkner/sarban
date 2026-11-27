@@ -1,20 +1,20 @@
 ---
 name: create-chain
 description: >
-  Create a ./cb chain prompt file - a multi-step sequential pipeline of
+  Create a ./sb chain prompt file - a multi-step sequential pipeline of
   background agents. Produces a properly formatted markdown file under
-  docs/prompts/ that ./cb chain can parse and execute.
+  docs/prompts/ that ./sb chain can parse and execute.
   TRIGGER when: user wants to create a chain, build a prompt chain, write a
   multi-step agent pipeline, or plan sequential background work.
 when_to_use: >
   create a chain, new chain, write a chain, prompt chain, chain file,
-  cb chain, multi-step pipeline, sequential agents, background agent chain
+  sb chain, multi-step pipeline, sequential agents, background agent chain
 argument-hint: "[ticket-id] [short description]"
 ---
 
 # Create Chain Prompt File
 
-Generate a `./cb chain` prompt file: a markdown document that defines a
+Generate a `./sb chain` prompt file: a markdown document that defines a
 sequential pipeline of background agents, each running as its own Claude (or Devin)
 session.
 
@@ -23,7 +23,7 @@ session.
 `docs/prompts/` contains two kinds of files:
 
 - **Chain files** - multi-step pipelines with `-----[NEXT_PROMPT]-----`
-  delimiters, run via `./cb chain <file>`.
+  delimiters, run via `./sb chain <file>`.
 - **Standalone prompts** - single-prompt files for `claude --bg`, no
   delimiters.
 
@@ -61,7 +61,7 @@ permissions: auto
 effort: medium
 
 Ticket: PAYM-12345. Plan doc: `docs/tickets/paym/paym-12345-description.md`.
-Run with `./cb chain docs/prompts/paym-12345-2026-09-08-prompt.md --stop-on-fail`.
+Run with `./sb chain docs/prompts/paym-12345-2026-09-08-prompt.md --stop-on-fail`.
 
 Rules that apply to every step:
 - ...
@@ -116,7 +116,7 @@ Any non-metadata text between the H1 metadata block and the first H2 is
 human-readable context only:
 
 - Ticket reference and plan doc path
-- Recommended invocation (e.g. `./cb chain <file> --stop-on-fail`)
+- Recommended invocation (e.g. `./sb chain <file> --stop-on-fail`)
 - A "Rules that apply to every step" summary for human readers
 
 Anything an agent needs to follow must go in each step's prompt body or in a
@@ -239,12 +239,12 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 
 ## Devin backend
 
-- `backend: devin` (chain level or per step) or `./cb chain <file> --devin`
+- `backend: devin` (chain level or per step) or `./sb chain <file> --devin`
   runs steps as detached `devin -p` sessions in bypass mode.
 - `model`, `effort` and `permissions` are ignored for Devin steps. Use
   `devin_model:` with an id from `devin models list`.
 - `cwd` is passed to the agent as a "Working directory for this task" line.
-- Devin steps appear in `./cb agents` under the same chain name.
+- Devin steps appear in `./sb agents` under the same chain name.
 - `devin -p` cannot answer questions: prompts must be self-contained and must
   not ask the user anything.
 
@@ -262,4 +262,4 @@ After writing the file, validate it:
 - Run `scripts/claude-chain <file> --dry-run` to verify parsing
 
 Report the file path and step count. The user launches the chain themselves
-with `./cb chain <file>` - do not run it.
+with `./sb chain <file>` - do not run it.

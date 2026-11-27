@@ -15,7 +15,7 @@ when_to_use: >
   what's on my plate, what do I have to do
 argument-hint: "[quick|full|git|github|jira|agents]"
 allowed-tools:
-  - Bash(./cb what-next *)
+  - Bash(./sb what-next *)
   - Bash(date *)
   - Bash(mkdir *)
   - Read
@@ -30,7 +30,7 @@ allowed-tools:
 
 # What Should I Do Next?
 
-`./cb what-next` (`scripts/what-next.py`) does every deterministic step: git
+`./sb what-next` (`scripts/what-next.py`) does every deterministic step: git
 across all selected repos and worktrees, the PR cache, the Jira cache,
 `cb agents` jobs, the per-ticket cross-reference, and the delta against the
 previous snapshot. It prints `=== Section ===` blocks that this skill reads
@@ -44,10 +44,10 @@ Turn 2 prints the status table, composes, saves.
 
 | Argument | Script flags | MCP calls |
 |---|---|---|
-| absent | `./cb what-next` | Slack + Calendar |
-| `quick` | `./cb what-next` | Calendar only |
-| `full` | `./cb what-next --cache-max-age 30` | Slack + Calendar + Confluence; reuse `slack-catchup` raw data when fresh |
-| `git` / `github` / `jira` / `agents` | `./cb what-next --sources <arg>` | none |
+| absent | `./sb what-next` | Slack + Calendar |
+| `quick` | `./sb what-next` | Calendar only |
+| `full` | `./sb what-next --cache-max-age 30` | Slack + Calendar + Confluence; reuse `slack-catchup` raw data when fresh |
+| `git` / `github` / `jira` / `agents` | `./sb what-next --sources <arg>` | none |
 
 Several focus args may be combined with commas (`github,jira`).
 
@@ -70,7 +70,7 @@ Several focus args may be combined with commas (`github,jira`).
 ### 1. Run the script
 
 ```bash
-./cb what-next [flags from the table]
+./sb what-next [flags from the table]
 ```
 
 Exit 1 means `.env` is missing or lacks `full_name` / `email` /
@@ -107,7 +107,7 @@ permalink; if the result lacks one, build
 `https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}`.
 
 In `full` mode, if the `slack-catchup raw:` status row shows data younger than
-24h, run `./cb slack-catchup --prev` instead of queries 1–3 and fold its
+24h, run `./sb slack-catchup --prev` instead of queries 1–3 and fold its
 unanswered / promises / DM sections in — it already did the thread analysis.
 
 ### 3. Google Calendar (every mode except focus args)
@@ -128,7 +128,7 @@ Otherwise the row reads "Nothing actionable in Confluence". Do not pad.
 
 ### 5. Jira refresh (only when the script says so)
 
-The script never calls Jira; it reads the cb-agents Jira cache. If the
+The script never calls Jira; it reads the sb-agents Jira cache. If the
 `jira:` status row says `missing` or `stale` **and** the run is default or
 `full`, run one JQL through the Atlassian MCP and treat the result as the Jira
 section, bucketing each issue with the `=== Jira Bucket Map ===` block the

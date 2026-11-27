@@ -5,9 +5,9 @@ Naming format, tagging, and lookup rules are the same as SKILL.md:
 the subject actually is. The date is each job's **own** `createdAt` (present
 in the `list --json` output), formatted `yy-mm-dd` — never today's date for
 old jobs. `[AIW]` renders blue in the dash/CLI (`CATEGORY_COLORS` in
-`scripts/cb-agents-helper.py` and `scripts/cb-agents-dash.py`).
+`scripts/sb-agents-helper.py` and `scripts/sb-agents-dash.py`).
 
-1. `python3 scripts/cb-agents-helper.py list --json` **once**; candidates =
+1. `python3 scripts/sb-agents-helper.py list --json` **once**; candidates =
    `nameSource` ≠ `"user"` or uninformative names, unless the user scopes
    differently. Take each job's date from its `createdAt`. `--archived` only
    when asked. Never re-list between renames.
