@@ -1,5 +1,0 @@
-# generated catalog data (published to automation-hub-data, not committed here)
-out/
-# fetched Confluence page cache
-confluence_cache/
-confluence/
