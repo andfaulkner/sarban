@@ -126,7 +126,7 @@ class PhaseTests(unittest.TestCase):
     def test_stopped(self):
         self.assertEqual(self.phase("", state="exited"), "stopped")
 
-    def test_non_mfe_running(self):
+    def test_non_dev_container_running(self):
         self.assertEqual(self.phase("compiled successfully", name="redis"), "running")
 
     def test_serving_wins(self):

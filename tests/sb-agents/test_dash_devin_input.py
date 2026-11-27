@@ -312,7 +312,7 @@ class TestPendingQuestionIds(unittest.TestCase):
 
 
 GREETING = (
-    "Hi — I'm set up in the `my-org` ai-workspace. "
+    "Hi — I'm set up in the `my-org` Sarban workspace. "
     "What would you like to work on?"
 )
 
