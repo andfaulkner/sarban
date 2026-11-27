@@ -4,10 +4,10 @@
   "mergedAt": null,
   "mergedBy": null,
   "reviews": [],
-  "reviewRequests": [{"login": "leandro-gh"}],
+  "reviewRequests": [{"login": "jane-gh"}],
   "statusCheckRollup": [],
   "url": "https://github.com/my-org/repo1/pull/500",
-  "title": "PROJ-12345 add authorization drawer",
+  "title": "PROJ-12345 add settings panel",
   "state": "OPEN",
   "isDraft": false,
   "reviewDecision": "CHANGES_REQUESTED"

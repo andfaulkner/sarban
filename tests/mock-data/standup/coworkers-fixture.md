@@ -1,12 +1,12 @@
 # Fixture roster for the slack-draft unit tests — mirrors the shape of
 # .claude/coworkers-common.md, not its content.
 
-- Leandro Gomes:
-  - Slack: leandro.gomes
+- Jane Doe:
+  - Slack: jane.doe
   - Slack ID: U000000
-  - GitHub: leandro-gh
-  - Email: leandro.gomes@example.com
-  - Jira public name: Leandro Gomes
+  - GitHub: jane-gh
+  - Email: jane.doe@example.com
+  - Jira public name: Jane Doe
   - Same squad: true
 
 - Not Squad:
