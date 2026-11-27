@@ -10,16 +10,16 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 1. **maybe_migrate_repos** — Offer to migrate repos into `repos/` or symlink to an external folder
 2. **setup_env** — Configure `.env` (developer name, email, GitHub username)
 3. **check_dependencies** — Verify git, gh CLI availability
-4. **install_pinchtab** — Install PinchTab CLI for browser automation
-5. **setup_plugins** — Install Claude Code plugins
-6. **clone_default_repos** — Clone the default repos if missing
+4. **resolve_github_org** — Read `GITHUB_ORG` from `.env` (or prompt and save it); the org/user used for repo listing and cloning
+5. **install_pinchtab** — Install PinchTab CLI for browser automation
+6. **setup_plugins** — Install Claude Code plugins
 7. **discover_repos** — Scan `repos/` for all git repositories
-8. **verify_github_repos** — Cross-reference against the Cloudbeds GitHub org (cached for 10 min)
+8. **verify_github_repos** — Cross-reference against the configured `GITHUB_ORG` repo list (cached for 10 min)
 9. **detect_backups** — Identify duplicate/backup repo directories
 10. **load_previous_selections** — Restore selections from last run
 11. **interactive_select** — Let user choose which repos to include
 12. **prompt_custom_repos** — Allow adding repos by directory name
-13. **clone_additional_repos** — Browse and clone more repos from the org
+13. **clone_additional_repos** — Browse and clone more repos from the configured org/user
 14. **integrate_cloned_repos** — Add newly cloned repos to selections
 15. **setup_git_credentials** — Configure git credential helper for GitHub token caching
 16. **generate_missing_claude_md** — Use Claude to generate CLAUDE.md for repos that lack one

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup.sh — Configure the Cloudbeds workspace for this developer
+# setup.sh — Configure the Sarban workspace for this developer
 #
-# Scans the workspace for git repos, cross-references against the Cloudbeds
-# GitHub org, and lets you pick which repos Claude should know about.
-# Also handles .env setup and statusline configuration.
+# Scans the workspace for git repos, cross-references against your configured
+# GitHub org or user (GITHUB_ORG in .env), and lets you pick which repos
+# Claude should know about. Also handles .env setup and statusline config.
 #
 # Usage:
 #   ./sb setup              # Interactive mode
-#   ./sb setup --defaults   # Accept defaults (all mfd-*)
-#   ./sb setup --all        # Include all Cloudbeds repos
+#   ./sb setup --defaults   # Accept defaults (previous selections, else all found repos)
+#   ./sb setup --all        # Include all discovered repos
 # =============================================================================
 
 set -euo pipefail
@@ -28,7 +28,7 @@ SCRIPTS_DIR="$(dirname "$SCRIPT_DIR")"
 WORKSPACE="$(dirname "$SCRIPTS_DIR")"
 CLAUDE_DIR="$WORKSPACE/.claude"
 OUTPUT_FILE="$CLAUDE_DIR/local-repos.md"
-ORG_NAME="cloudbeds"
+ORG_NAME=""  # GitHub org or username; resolved from GITHUB_ORG (.env) by resolve_github_org
 GITHUB_HOST="github.com"
 
 # Repos excluded from all lists (discovery, selection, cloning)
@@ -137,11 +137,11 @@ check_dependencies() {
     error "git is required but not found"; exit 1
   fi
   if ! command -v gh &>/dev/null; then
-    warn "gh CLI not found — skipping GitHub org verification"
+    warn "gh CLI not found — skipping GitHub repo verification"
     warn "Install: https://cli.github.com"
     GH_AVAILABLE=false
   elif ! gh auth status &>/dev/null 2>&1; then
-    warn "gh CLI not authenticated — skipping GitHub org verification"
+    warn "gh CLI not authenticated — skipping GitHub repo verification"
     warn "Run: gh auth login"
     GH_AVAILABLE=false
   else
@@ -152,8 +152,8 @@ check_dependencies() {
 # Ensure `pinchtab` CLI is installed globally. Claude Code's project-local
 # `.mcp.json` entries invoke `pinchtab mcp` as a stdio subprocess, so the
 # binary must be on PATH for browser automation MCP tools to work.
-# Strips proxy env vars during npm install because Cloudbeds VPN proxy ports
-# (localhost:60753 / :60759) are frequently unreachable and cause ECONNREFUSED.
+# Strips proxy env vars during npm install because local VPN/corporate proxy
+# ports are frequently unreachable and cause ECONNREFUSED.
 install_pinchtab() {
   if command -v pinchtab &>/dev/null; then
     local version
@@ -192,61 +192,17 @@ parse_remote() {
   echo "$url" | sed -E 's|.*github\.com[:/]||; s|\.git$||'
 }
 
-# ─── Shared: GitHub org repo list cache ─────────────────────────────────────
+# ─── Shared: GitHub org/user resolution and repo list cache ─────────────────
 
-REPO_CACHE_DIR="$WORKSPACE/tmp"
-REPO_CACHE_FILE="$REPO_CACHE_DIR/all-cloudbeds-repos.txt"
-REPO_CACHE_MAX_AGE=600  # 10 minutes in seconds
-REPO_CACHE_LOADED=false
-declare -A ORG_REPO_SET=()  # repo_name → true (populated from cache)
-
-# Fetch the org repo list from GitHub (or cache). Populates ORG_REPO_SET.
-load_org_repo_list() {
-  [[ "$REPO_CACHE_LOADED" == true ]] && return
-  [[ "$GH_AVAILABLE" != true ]] && return
-
-  mkdir -p "$REPO_CACHE_DIR"
-
-  local use_cache=false
-  local cache_age=0
-  if [[ -f "$REPO_CACHE_FILE" ]]; then
-    cache_age=$(( $(date +%s) - $(stat -f %m "$REPO_CACHE_FILE" 2>/dev/null || echo 0) ))
-    [[ $cache_age -lt $REPO_CACHE_MAX_AGE ]] && use_cache=true
-  fi
-
-  local repo_data
-  if [[ "$use_cache" == true ]]; then
-    info "Using cached org repo list ($(( cache_age / 60 ))m old)"
-    repo_data=$(<"$REPO_CACHE_FILE")
-  else
-    info "Fetching org repo list from GitHub..."
-    repo_data=$(gh api --paginate "orgs/${ORG_NAME}/repos?sort=pushed&direction=desc&per_page=100" \
-      --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>&1) || {
-      warn "Failed to fetch repo list from GitHub"
-      if [[ -f "$REPO_CACHE_FILE" ]]; then
-        warn "Falling back to stale cache"
-        repo_data=$(<"$REPO_CACHE_FILE")
-      else
-        return
-      fi
-    }
-    echo "$repo_data" > "$REPO_CACHE_FILE"
-  fi
-
-  # Populate lookup set
-  while IFS=$'\t' read -r name _; do
-    [[ -n "$name" ]] && ORG_REPO_SET["$name"]=true
-  done <<< "$repo_data"
-
-  REPO_CACHE_LOADED=true
-}
+# shellcheck source=_env-utils.sh
+source "$SCRIPT_DIR/_env-utils.sh"
+# shellcheck source=_github-utils.sh
+source "$SCRIPT_DIR/_github-utils.sh"
 
 # ─── Phase 1: Discovery ──────────────────────────────────────────────────────
 
 # shellcheck source=_repo-utils.sh
 source "$SCRIPT_DIR/_repo-utils.sh"
-# shellcheck source=_env-utils.sh
-source "$SCRIPT_DIR/_env-utils.sh"
 
 # Initialized empty (`=()`) so that `${#NAME[@]}` is safely 0 under
 # `set -u` even before any writes — bash treats an unassigned associative
@@ -316,7 +272,7 @@ _record_repo() {
     DIR_REPO_NAME["$dirname"]="$repo_name"
     DIR_IS_GITHUB["$dirname"]=true
 
-    if [[ "$owner" == "$ORG_NAME" ]]; then
+    if [[ -n "$ORG_NAME" && "${owner,,}" == "${ORG_NAME,,}" ]]; then
       DIR_IS_ORG["$dirname"]=true
     else
       DIR_IS_ORG["$dirname"]=false
@@ -368,7 +324,7 @@ discover_from_repos_dir() {
 #     like "1041 repos · 27 worktrees") are silently skipped.
 #
 # Worktree (`wt`) rows get parent-prefixed identifiers
-# (mfd-common.worktrees/feat-x → mfd-common-wt-feat-x) so branch-name
+# (my-repo.worktrees/feat-x → my-repo-wt-feat-x) so branch-name
 # collisions across repos can't clobber each other.
 #
 # Compatible producers: anything that writes the format above. The
@@ -511,12 +467,13 @@ discover_repos() {
 
 verify_github_repos() {
   [[ "$GH_AVAILABLE" != true ]] && return
+  [[ -z "$ORG_NAME" ]] && return
 
   # Load the org repo list (uses cache if fresh)
   load_org_repo_list
   [[ "$REPO_CACHE_LOADED" != true ]] && return
 
-  info "Verifying repositories against ${ORG_NAME} GitHub org..."
+  info "Verifying repositories against GitHub account ${ORG_NAME}..."
   local verified=0 total=0
 
   for dirname in "${!DIR_IS_GITHUB[@]}"; do
@@ -533,7 +490,7 @@ verify_github_repos() {
     fi
   done
 
-  ok "Verified ${verified}/${total} repos exist in ${ORG_NAME} org"
+  ok "Verified ${verified}/${total} repos exist under ${ORG_NAME}"
 }
 
 # ─── Phase 3: Detect backups/duplicates ───────────────────────────────────────
@@ -664,7 +621,8 @@ interactive_select() {
     candidates+=("$dirname")
   done
 
-  # Determine defaults: use previous selections if available, otherwise all mfd-*
+  # Determine defaults: use previous selections if available, otherwise
+  # pre-select every discovered repo (the user chose what to put in the workspace)
   declare -A default_selected
   if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
     for c in "${candidates[@]}"; do
@@ -672,9 +630,7 @@ interactive_select() {
     done
   else
     for c in "${candidates[@]}"; do
-      if [[ "$c" == mfd || "$c" == mfd-* ]]; then
-        default_selected["$c"]=true
-      fi
+      default_selected["$c"]=true
     done
   fi
 
@@ -714,7 +670,7 @@ select_with_gum() {
   if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
     echo -e "${DIM}(restored from previous run — space to toggle, enter to confirm)${RESET}"
   else
-    echo -e "${DIM}(mfd-* repos pre-selected — space to toggle, enter to confirm)${RESET}"
+    echo -e "${DIM}(all discovered repos pre-selected — space to toggle, enter to confirm)${RESET}"
   fi
   echo ""
 
@@ -790,7 +746,7 @@ select_with_bash() {
     if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
       printf '\033[K\033[2m%s\033[0m\n' "(restored from previous run)"
     else
-      printf '\033[K\033[2m%s\033[0m\n' "(mfd-* repos pre-selected)"
+      printf '\033[K\033[2m%s\033[0m\n' "(all discovered repos pre-selected)"
     fi
     printf '\033[K\n'
 
@@ -814,7 +770,7 @@ select_with_bash() {
     # Footer
     printf '\033[K\n'
     printf '\033[K  \033[2m%d/%d selected\033[0m\n' "$selected_count" "$num_items"
-    printf '\033[K  \033[2m↑↓ navigate · Space toggle · a all · n none · m mfd-* · Enter confirm\033[0m\n'
+    printf '\033[K  \033[2m↑↓ navigate · Space toggle · a all · n none · Enter confirm\033[0m\n'
 
     rendered=true
   }
@@ -845,12 +801,6 @@ select_with_bash() {
         ;;
       a)  for c in "${_candidates[@]}"; do toggled["$c"]=true; done ;;
       n)  toggled=() ;;
-      m)
-        toggled=()
-        for c in "${_candidates[@]}"; do
-          [[ "$c" == mfd || "$c" == mfd-* ]] && toggled["$c"]=true
-        done
-        ;;
       '')  # Enter — confirm
         break
         ;;
@@ -914,7 +864,7 @@ generate_context_file() {
 ## Active Repositories
 
 These are the repositories this developer works with locally. For detailed guidance
-on any repo, read its individual CLAUDE.md file (e.g., \`mfd-common/CLAUDE.md\`).
+on any repo, read its individual CLAUDE.md file (e.g., \`my-repo/CLAUDE.md\`).
 
 | Directory | Org Repo | Description | CLAUDE.md |
 |-----------|----------|-------------|-----------|
@@ -934,7 +884,7 @@ EOF
       # Format org repo column
       local org_col
       if [[ "${DIR_IS_ORG[$dirname]:-}" == true ]]; then
-        org_col="${ORG_NAME}/${DIR_REPO_NAME[$dirname]}"
+        org_col="${DIR_REMOTE[$dirname]}"
       elif [[ "${DIR_IS_GITHUB[$dirname]:-}" == true ]]; then
         org_col="${DIR_REMOTE[$dirname]}"
       else
@@ -1359,7 +1309,7 @@ integrate_cloned_repos() {
       DIR_REMOTE["$repo"]="$full_path"
       DIR_REPO_NAME["$repo"]="${full_path##*/}"
       DIR_IS_GITHUB["$repo"]=true
-      DIR_IS_ORG["$repo"]=$([[ "$owner" == "$ORG_NAME" ]] && echo true || echo false)
+      DIR_IS_ORG["$repo"]=$([[ -n "$ORG_NAME" && "${owner,,}" == "${ORG_NAME,,}" ]] && echo true || echo false)
     else
       DIR_REMOTE["$repo"]="${remote_url:-local only}"
       DIR_REPO_NAME["$repo"]="$repo"
@@ -1387,7 +1337,7 @@ maybe_migrate_repos() {
 
 main() {
   echo ""
-  echo -e "${BOLD}═══ Cloudbeds Workspace Setup ═══${RESET}"
+  echo -e "${BOLD}═══ Sarban Workspace Setup ═══${RESET}"
   echo ""
 
   local mode="interactive"
@@ -1399,8 +1349,8 @@ main() {
       --help|-h)
         echo "Usage: $0 [--defaults|--all]"
         echo "  (no args)   Interactive selection"
-        echo "  --defaults  Auto-select all mfd-* repos"
-        echo "  --all       Include all detected Cloudbeds repos"
+        echo "  --defaults  Auto-select previous selections (or all found repos on first run)"
+        echo "  --all       Include all discovered repos"
         exit 0
         ;;
     esac
@@ -1410,9 +1360,9 @@ main() {
   setup_env
   setup_squad
   check_dependencies
+  resolve_github_org "$mode"
   install_pinchtab
   setup_plugins
-  clone_default_repos
   discover_repos
   verify_github_repos
   detect_backups
