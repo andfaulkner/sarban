@@ -70,7 +70,7 @@ for repo in "$@"; do
         results+=("PASS $repo")
     else
         results+=("FAIL $repo")
-        ((failures++))
+        failures=$((failures + 1))
     fi
     echo ""
 done

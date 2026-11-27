@@ -58,7 +58,7 @@ failures=0
 for pr_ref in "$@"; do
     status="${pr_status[$pr_ref]}"
     echo "  $status  $pr_ref"
-    [[ "$status" != "pass" ]] && ((failures++))
+    [[ "$status" != "pass" ]] && failures=$((failures + 1))
 done
 
 if [[ $failures -gt 0 ]]; then

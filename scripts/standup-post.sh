@@ -14,8 +14,7 @@
 #
 # The webhook always posts as the app bound to it, in the one channel it was
 # created for — it cannot post as you or choose a channel. Pasting into
-# Slack yourself is the primary path; this is the convenience fallback. See
-# docs/investigations/standup-async-improvements-2026-09-17.md, decision D6.
+# Slack yourself is the primary path; this is the convenience fallback.
 #
 # --dry-run prints the exact JSON payload and posts nothing.
 # =============================================================================

@@ -156,8 +156,13 @@ cmd_branches() {
       dirty=" ${YELLOW}*${RESET}"
     fi
 
+    # Base branch (from base-branches.txt) shows green; other feature branches blue.
+    local base_branch=""
+    if [[ -f "$WORKSPACE/.claude/base-branches.txt" ]]; then
+      base_branch=$(awk -F'\t' -v r="$repo" '$1 == r {print $2; exit}' "$WORKSPACE/.claude/base-branches.txt")
+    fi
     local color="$DIM"
-    if [[ "$branch" == "dev" ]]; then
+    if [[ -n "$base_branch" && "$branch" == "$base_branch" && "$branch" != "main" && "$branch" != "master" ]]; then
       color="$GREEN"
     elif [[ "$branch" != "main" && "$branch" != "master" ]]; then
       color="$BLUE"
