@@ -1,11 +1,11 @@
 # cb agents: PR ↔ job links
 
-How the `./cb agents` dashboard ties PRs on the PRs tab to the Claude jobs and
+How the `./sb agents` dashboard ties PRs on the PRs tab to the Claude jobs and
 Devin sessions that touched them, and what could be built on top of it next.
 
 ## Shipped - 2026-10-08
 
-Link sources, in display order (`job_pr_links` in `scripts/cb-agents-dash.py`):
+Link sources, in display order (`job_pr_links` in `scripts/sb-agents-dash.py`):
 
 1. Manual: `prLinks` on the job's sidecar entry (`~/.claude/aiw-agents-meta.json`).
 2. The job's name or initial prompt (`intent` / Devin title) mentions a PR URL
@@ -40,7 +40,7 @@ PRs tab:
 - `--render --tab prs --prs-from-cache --expand-prs` prints the accordion
   without calling `gh`.
 
-Tests: `tests/cb-agents/test_dash_pr_links.py` (38), wired into `unit.test.ts`.
+Tests: `tests/sb-agents/test_dash_pr_links.py` (38), wired into `unit.test.ts`.
 
 ## Shipped - 2026-10-08 (round 2)
 
@@ -96,13 +96,13 @@ Hygiene:
   digits toggle, `a` selects all, `n` clears, Enter applies, `q` quits;
   `--fix` applies all, `--no-fix` / non-TTY just prints. Exit 1 while issues
   remain.
-- Archive and delete prune the job's cache entries. `./cb prs` prints the PRs
-  accordion from cache (`./cb prs --filter foo`). `agents-cli pr-for <job>`
+- Archive and delete prune the job's cache entries. `./sb prs` prints the PRs
+  accordion from cache (`./sb prs --filter foo`). `agents-cli pr-for <job>`
   prints the job's first linked PR.
 - Notifications: subtitle `mfd-core#2674 · <job name>`; clicking opens the PR
   in the browser as well as the job.
-- CI: `.github/workflows/cb-agents-tests.yml` runs `vitest --project
-  cb-agents` on PRs and pushes to `main` touching the agents code; the
+- CI: `.github/workflows/sb-agents-tests.yml` runs `vitest --project
+  sb-agents` on PRs and pushes to `main` touching the agents code; the
   long-standing env-dependent local failures were made hermetic (TMUX
   stripped, temp HOME, `login_tty` fallback) rather than skipped.
 
@@ -114,14 +114,14 @@ Tests: `test_dash_pr_links_sources.py` (25), `test_dash_pr_state.py` (54),
 Ordered roughly by value / effort. None started.
 
 ### Make links reliable at the source
-- [ ] `./cb agents-cli link <job> <pr-url>` / `unlink` subcommands so skills can
+- [ ] `./sb agents-cli link <job> <pr-url>` / `unlink` subcommands so skills can
       register the PR they just opened. `/create-pr` and `/cb:ship` would call
       it with `$CLAUDE_JOB_ID` (or the Devin session id), making the transcript
       scan a fallback rather than the primary signal.
 - [ ] Branch matching: `branch_of_cwd(job["cwd"])` vs the PR's `head_ref` (now
       in the cache) - a `branch` source between `name` and `transcript`.
       Catches jobs that opened the PR from a subagent.
-- [ ] Scan subagent / sidechain transcripts and `./cb chain` step siblings,
+- [ ] Scan subagent / sidechain transcripts and `./sb chain` step siblings,
       attributing the PR to the parent job. Today only a job's main transcript
       is read: a PR opened by a Task-tool subagent lives in a sidechain JSONL
       the scan never sees, and in a chain the PR links to the step that opened
@@ -145,7 +145,7 @@ Ordered roughly by value / effort. None started.
 ### Hygiene and data
 - [ ] Doctor: offer to confirm Jira-suggested links that have survived N days
       (promote to `prLinks`) or drop them.
-- [ ] A Linux pass over the cb-agents suite (CI runs on ubuntu-latest; the
+- [ ] A Linux pass over the sb-agents suite (CI runs on ubuntu-latest; the
       attach PTY scenarios were only verified on macOS).
 
 ### Interpretation note
@@ -153,4 +153,4 @@ The brief said "associate a specific ticket with a specific PR". In this
 dashboard the entities are jobs and PRs, so `L` links a job ↔ PR. If "ticket"
 meant a Jira issue, the Jira-key bridge above is the hook: PR titles already
 carry the key, so a `ticket` column / filter on the PRs tab would be a small
-follow-up (`JIRA_KEY_RE` already exists in `cb-agents-helper.py`).
+follow-up (`JIRA_KEY_RE` already exists in `sb-agents-helper.py`).

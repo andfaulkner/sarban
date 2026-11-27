@@ -3,10 +3,10 @@
 ## v0.1.0 — 2026-06-16
 
 ### Features
-- **cb-ticket**: smart repo discovery — Jira lookup, branch scan, keyword matching
-- add /slack-catchup skill and ./cb slack-catchup command
-- add cb-worktree for coordinated multi-repo worktree management
-- add cb-ticket command for ticket-aware branch management
+- **sb-ticket**: smart repo discovery — Jira lookup, branch scan, keyword matching
+- add /slack-catchup skill and ./sb slack-catchup command
+- add sb-worktree for coordinated multi-repo worktree management
+- add sb-ticket command for ticket-aware branch management
 - **skills**: add PR review skill and clarify SDK package routing
 - **post-pr**: automate Slack workflow form submission via Chrome
 - **post-pr**: interactive Slack PR review workflow with reviewer selection
@@ -19,8 +19,8 @@
 - **testing**: add UI testing foundation — page detection, extension checks, selector registry, action scripts
 
 ### Fixes
-- **cb-worktree**: clarify help — worktrees are in repos/, not the meta-repo
-- **cb-git**: report failed repos during pull for better error visibility
+- **sb-worktree**: clarify help — worktrees are in repos/, not the meta-repo
+- **sb-git**: report failed repos during pull for better error visibility
 - support flexible coworker name formats and route diagnostics to stderr
 - **testing**: recognize property selector page as successful login
 - **testing**: wrap login JS calls for fire-and-poll protocol
@@ -58,6 +58,6 @@
 
 ## Pre-release
 
-Initial development of ai-workspace — dynamic repo selection, `./cb` CLI,
+Initial development of ai-workspace — dynamic repo selection, `./sb` CLI,
 setup automation, cross-repo integration mapping, and Claude Code skills/agents
 for the Cloudbeds MFD ecosystem.
