@@ -134,11 +134,24 @@ if [[ "$1" == "dash" ]]; then
       "") grep -q '^PANEL_DEFAULT_ON = True' "$PANEL" && panel_on=1 ;;
     esac
     if (( panel_on )); then
+      # A crash inside the host would print its traceback into a pane that
+      # closes at once, so the inner run writes it to this note instead and
+      # we print it once tmux has given the terminal back.
+      PANEL_NOTE="$(mktemp "${TMPDIR:-/tmp}/sb-agents-panel-note.XXXXXX")"
       host_rc=0
-      python3 "$PANEL" host -- "$SCRIPT_DIR/sb-agents" dash "$@" || host_rc=$?
+      SB_AGENTS_PANEL_NOTE="$PANEL_NOTE" \
+        python3 "$PANEL" host -- "$SCRIPT_DIR/sb-agents" dash "$@" || host_rc=$?
       if [[ $host_rc -eq 0 ]]; then
+        if [[ -s "$PANEL_NOTE" ]]; then
+          cat "$PANEL_NOTE" >&2
+          rm -f "$PANEL_NOTE"
+          exit 1
+        fi
+        rm -f "$PANEL_NOTE"
         exit 0
-      elif [[ $host_rc -ne 3 ]]; then
+      fi
+      rm -f "$PANEL_NOTE"
+      if [[ $host_rc -ne 3 ]]; then
         echo "sb agents: side panel host failed (exit $host_rc); running without it" >&2
       fi
     fi
@@ -186,6 +199,13 @@ if [[ "$1" == "dash" ]]; then
   # that restore the terminal (alternate screen, mouse, focus reports, paste).
   if [[ -n "${SB_AGENTS_PANEL_HOST:-}" && -n "${SB_AGENTS_PANEL_SESSION:-}" ]]; then
     rm -f "$RESUME_FILE"
+    # The dashboard failed (not quit, not Ctrl-C): say so in the note the
+    # outer run prints, unless the dashboard already wrote its traceback.
+    note="${SB_AGENTS_PANEL_NOTE:-}"
+    if [[ -n "$note" && -f "$note" && ! -s "$note" ]] \
+        && [[ ${rc:-0} -ne 0 && ${rc:-0} -ne 130 && ${rc:-0} -ne 42 ]]; then
+      echo "sb agents: the dashboard exited with code $rc" >"$note"
+    fi
     sleep 0.2
     tmux -L "${SB_AGENTS_PANEL_SOCKET:-sb-agents-ui}" \
       kill-session -t "=$SB_AGENTS_PANEL_SESSION" 2>/dev/null || true

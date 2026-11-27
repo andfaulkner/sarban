@@ -32,6 +32,16 @@ Non-interactive modes (for testing):
 `--open <job-id>` skips the table and attaches to that job straight away
 (the notification-click path); leaving the job with ← lands on the table
 with that job selected, the same as opening it from the table.
+
+Side panel (docs/todos/todo-agents-job-panel.md): when `scripts/sb-agents`
+starts the dashboard inside its tmux host (scripts/sb-agents-panel.py, off
+unless SB_AGENTS_PANEL=1 until the plan's last step turns it on), a job opens
+in a pane to the right instead and the table stays live. Shift-Tab /
+Ctrl-Shift-← → switch panes, Ctrl-Shift-↑ ↓ go full screen and back, O opens
+full screen, o finds the open job, ← on its row or in the job closes the
+panel. The dashboard asks tmux for the panel's state only after a focus
+report, a resize or a panel action (plus every 2 s while a panel is open),
+never on a quiet tick. Every panel code path is skipped outside the host.
 """
 
 import argparse
@@ -8507,9 +8517,9 @@ OPEN_MODE_PANEL = "panel"
 OPEN_MODE_FULL = "full"
 OPEN_MODES = (OPEN_MODE_PANEL, OPEN_MODE_FULL)
 PANEL_SPLIT_COLS = _panel.MIN_DASH_COLS + 1 + _panel.MIN_PANEL_COLS
+# Outcome first: a 60-column window cuts the rest.
 PANEL_NARROW_MSG = (
-    f"Window too narrow for the side panel (needs {PANEL_SPLIT_COLS} columns)"
-    " — opened full screen"
+    f"Opened full screen: the side panel needs {PANEL_SPLIT_COLS} columns"
 )
 _FOCUS_REPORTS = ((27, 91, 73), (27, 91, 79))  # ESC[I gained, ESC[O lost
 _PASTE_START = (27, 91, 50, 48, 48, 126)       # ESC[200~
@@ -8605,17 +8615,17 @@ def sticky_open_text(state, name, width):
 
 def panel_footer_hints(tab_jobs, shift_tab=True, zoomed=False):
     """Footer lead while a panel is open: the panel keys, before the tab's own
-    hints, since a narrow pane clips the footer from the right."""
+    hints, since a narrow pane clips the footer from the right. Kept short:
+    a 60-column dashboard pane has room for little else. The resize keys
+    are left to the help, the ☰ menu and the divider itself."""
     switch = "⇧Tab" if shift_tab else "^⇧→"
     parts = [f"{switch}=panel"]
     if tab_jobs:
-        parts += ["o=open job", "O=full"]
+        parts += ["o=find open job", "O=full"]
     elif not zoomed:
-        parts.append("^⇧↑=full")
-    if not zoomed:
         # The dashboard only shows zoomed in a window too narrow to split,
-        # where full screen / back and resizing do nothing.
-        parts.append("⌥⇧←/→=size")
+        # where full screen / back does nothing.
+        parts.append("^⇧↑=full")
     return " " + "  ".join(parts) + "  │"
 
 
@@ -13358,6 +13368,15 @@ class Dashboard:
             raise KeyboardInterrupt
         if ch == curses.KEY_RESIZE:
             self._panel_dirty = True  # the divider may have moved
+            if getattr(self, "panel_hosted", False):
+                # tmux keeps old cells when a pane grows (zoom, split in a
+                # narrow window), and ncurses' idea of them goes stale:
+                # repaint the whole pane once. tmux only sends the real
+                # terminal what changed, so this does not flicker.
+                try:
+                    self.scr.clearok(True)
+                except curses.error:
+                    pass
         if ch == 27:
             # macOS ncurses doesn't decode SGR-1006 mouse reports; 1006 is
             # requested so clicks past column 223 work, so decode it here.
@@ -15741,7 +15760,13 @@ class Dashboard:
             self.flash_msg = "Move to a job row first"
             return
         if self._panel_row_is_open(row):
-            _panel.zoom("toggle")
+            if getattr(self, "_panel_auto_zoomed", False):
+                # Too narrow to split: one pane shows at a time, so "full
+                # screen" is just showing the job. Toggling the zoom here
+                # would split into a sliver until the auto-zoom undid it.
+                _panel.focus("panel")
+            else:
+                _panel.zoom("toggle")
             self._panel_dirty = True
             return
         self._open_in_claude(row, full=True)
@@ -25300,6 +25325,22 @@ def _resolve_dash_paths(args):
     return jobs_dir, sidecar, archive_dir, archive_log
 
 
+def write_panel_note(path):
+    """Inside the panel host: save the current exception's traceback to
+    `path` (SB_AGENTS_PANEL_NOTE). The pane closes as soon as the dashboard
+    exits, so `scripts/sb-agents` prints the note once the terminal is back."""
+    if not path:
+        return
+    import traceback
+
+    try:
+        with open(path, "w") as f:
+            f.write("sb agents: the dashboard crashed\n")
+            f.write(traceback.format_exc())
+    except OSError:
+        pass
+
+
 def main():
     parser = _build_args()
     args = parser.parse_args()
@@ -25579,6 +25620,10 @@ def main():
         # Ctrl-C: curses.wrapper has already restored the terminal. Exit
         # with the conventional SIGINT status so the bash wrapper stops.
         sys.exit(130)
+    except Exception:
+        if hosted:
+            write_panel_note(os.environ.get("SB_AGENTS_PANEL_NOTE", ""))
+        raise
     if handoff[0]:
         sys.exit(Dashboard.EXIT_HANDOFF)
 
