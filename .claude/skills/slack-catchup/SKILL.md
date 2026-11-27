@@ -47,8 +47,8 @@ and presenter — the bash scripts are the analysts.
 - **Lookback**: 14 days
 - **Skill scripts dir**: `$SKILL_DIR/scripts/` (where `$SKILL_DIR` is the
   directory containing this SKILL.md)
-- **Workspace**: `<workspace>.slack.com` (the user's Slack workspace
-  subdomain; ask if unknown)
+- **Workspace**: the host in `SLACK_WORKSPACE_URL` from the workspace `.env`
+  (`https://<workspace>.slack.com`). Only ask the user if it is unset
 
 ## Step 0: Setup
 
@@ -274,9 +274,9 @@ URL. Missing permalinks degrade the report severely.
    ```
    https://<workspace>.slack.com/archives/{channel_id}/p{ts_without_dot}
    ```
-   For example, channel `C04N8BXHZ` and ts `1749900000.123456` becomes:
+   For example, channel `C0123ABCD` and ts `1749900000.123456` becomes:
    ```
-   https://<workspace>.slack.com/archives/C04N8BXHZ/p1749900000123456
+   https://<workspace>.slack.com/archives/C0123ABCD/p1749900000123456
    ```
    Strip the dot from the timestamp and prepend `p`.
 

@@ -21,7 +21,7 @@ Use `@param` and `@returns` when the name and TypeScript type alone don't convey
 ```ts
 /**
  * Formats a cent amount as a localized currency string (e.g., "$12.50"). Uses
- * the property's configured locale for grouping separators and decimal marks.
+ * the user's configured locale for grouping separators and decimal marks.
  *
  * @param amount - Value in minor units (cents). Negative values produce a leading
  *   minus sign, not parentheses.
@@ -30,18 +30,18 @@ Use `@param` and `@returns` when the name and TypeScript type alone don't convey
  */
 export function formatCurrency(amount: number, currency: string): string
 
-/** Result of attempting to capture a previously authorized payment. */
-export interface CaptureResult {
-  /** Server-assigned capture identifier. Absent until the gateway responds. */
-  captureId?: string;
+/** Result of attempting to upload a file to remote storage. */
+export interface UploadResult {
+  /** Server-assigned object identifier. Absent until the server responds. */
+  objectId?: string;
   /**
-   * Minor-unit amount actually captured by the gateway, which may differ from
-   * the requested amount:
-   * - partial-capture limits on the card;
-   * - currency rounding applied by the gateway.
+   * Number of bytes the server actually stored, which may differ from the
+   * size of the local file:
+   * - the server may truncate files over its size limit;
+   * - the server may re-encode text to UTF-8.
    */
-  capturedAmount: number;
-  /** ISO 4217 currency code inherited from the original authorization record. */
-  currency: string;
+  storedBytes: number;
+  /** MIME type detected by the server, which can differ from the one sent. */
+  contentType: string;
 }
 ```
