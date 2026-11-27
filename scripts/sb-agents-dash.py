@@ -16941,8 +16941,16 @@ class Dashboard:
         n / Ctrl-N: launch a new background Claude job without leaving the
         dashboard.
         One step: the prompt (required, multiline) - see _edit_and_launch.
+        On a queued row the new job is queued after it instead.
         """
+        if self._cursor_on_queued():
+            self._action_queue_after()
+            return
         self._edit_and_launch("New job — prompt")
+
+    def _cursor_on_queued(self):
+        row = self.rows[self.cursor] if self.rows else None
+        return bool(row) and row.get("kind") == ROW_QUEUED
 
     def _action_run_chain(self):
         """H: pick a docs/prompts/*-prompt.md chain and run it via
@@ -17000,6 +17008,9 @@ class Dashboard:
         """N / Ctrl-Alt-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
         if shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
+            return
+        if self._cursor_on_queued():
+            self._action_queue_after("devin")
             return
         self._edit_and_launch("New Devin session — prompt", backend="devin")
 
