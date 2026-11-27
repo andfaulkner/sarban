@@ -4,11 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Repository Is
 
-This is **ai-workspace** — a meta-repository for the Cloudbeds MyFrontDesk (MFD) ecosystem that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up MFD and lets it work across them effectively.
+This is **Sarban** (the `ai-workspace` repo) — a meta-repository that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up a software ecosystem and lets it work across them effectively.
 
-The MFD ecosystem is a PHP backend monolith plus a React micro-frontend architecture using Webpack Module Federation. The core repos (always included by default) are: `mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, `mfd-root`, and `mfd-nextgen-components`. Additional Cloudbeds repos can be added based on what the developer works with.
-
-This repo does NOT contain application code. It wraps a dynamic set of child repositories (cloned into `repos/`) and provides:
+This repo does NOT contain application code. It wraps a dynamic set of child repositories (cloned into `repos/`, or discovered elsewhere on disk) and provides:
 
 - **Dynamic repo selection** — choose which codebases Claude examines, change selections on the fly
 - **Integrated cross-repo context** — auto-generated docs on how repos interact, what each does, and their conventions
@@ -18,39 +16,35 @@ This repo does NOT contain application code. It wraps a dynamic set of child rep
 
 ## Key Entry Points
 
-### `./cb` — Workspace CLI
+### `./sb` — Workspace CLI
 
 The primary entry point. Run without arguments for an interactive menu, or pass a subcommand. Key commands:
 
 | Command | Description |
 |---------|-------------|
-| `./cb setup` | Configure workspace — migrate/symlink repos, select repos, generate all context |
-| `./cb status` | Git status across all selected repos |
-| `./cb branches` | Current branch in each selected repo |
-| `./cb changes` | Compact view of repos with uncommitted changes |
-| `./cb diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
-| `./cb checkout <branch>` | Checkout a branch in every repo that has it |
-| `./cb git <cmd>` | Any multi-repo git subcommand — use this instead of looping `git -C` over repos |
-| `./cb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
-| `./cb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
-| `./cb launch-frontend` | Start the MFE Docker development environment |
-| `./cb fix-environment` | Diagnose and fix local dev environment issues |
-| `./cb rebuild-frontend` | Rebuild frontend Docker containers (stale-cache hypothesis) |
-| `./cb bg` | Launch a categorized background agent (`./cb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `CB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
-| `./cb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
-| `./cb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
-| `./cb jira` | Print your Jira board by column from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
-| `./cb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `cb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
-| `./cb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
-| `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
-| `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
-| `./cb test` | Run workspace tests |
+| `./sb setup` | Configure workspace — migrate/symlink repos, select repos, generate all context |
+| `./sb status` | Git status across all selected repos |
+| `./sb branches` | Current branch in each selected repo |
+| `./sb changes` | Compact view of repos with uncommitted changes |
+| `./sb diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
+| `./sb checkout <branch>` | Checkout a branch in every repo that has it |
+| `./sb git <cmd>` | Any multi-repo git subcommand — use this instead of looping `git -C` over repos |
+| `./sb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
+| `./sb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
+| `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `CB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
+| `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
+| `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
+| `./sb jira` | Print your Jira board by column from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
+| `./sb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `sb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
+| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
+| `./sb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
+| `./sb test` | Run workspace tests |
 
-Run `./cb help` for the full command list (Jira/GitHub views, Slack tools, standup, staging helpers, and more).
+Run `./sb help` for the full command list.
 
-### Where the `./cb agents` code lives
+### Where the `./sb agents` code lives
 
-The agent dashboard (`./cb agents`, `./cb agents-cli`, `./cb bg`) is workspace code under `scripts/` (`cb-agents`, `cb-agents-*.py`, `cb-bg`), not in any repo under `repos/`; its tests are the `cb-agents` Vitest project in `tests/cb-agents/`. Before touching any of it, read `docs/reference/cb-agents-code-map.md` — the per-file role table plus every runtime-state location (`~/.claude/jobs`, caches, dash prefs, `CB_AGENTS_*` env overrides, Devin working/idle detection). Do not search for these files or guess the paths.
+The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace code under `scripts/` (`sb-agents`, `sb-agents-*.py`, `sb-bg`), not in any repo under `repos/`; its tests are the `sb-agents` Vitest project in `tests/sb-agents/`. Before touching any of it, read `docs/reference/sb-agents-code-map.md` — the per-file role table plus every runtime-state location (`~/.claude/jobs`, caches, dash prefs, `CB_AGENTS_*` env overrides, Devin working/idle detection). Do not search for these files or guess the paths.
 
 ## Dynamic Repository Context
 
