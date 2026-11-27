@@ -14,11 +14,11 @@
 #
 # Data JSON format:
 #   {
-#     "Andrew Faulkner": {
-#       "slack": "andrew.faulkner",
-#       "github": "andrew-s-faulkner",
-#       "email": "andrew.faulkner@cloudbeds.com",
-#       "jira_name": "Andrew Faulkner",
+#     "Jane Doe": {
+#       "slack": "jane.doe",
+#       "github": "janedoe",
+#       "email": "jane.doe@example.com",
+#       "jira_name": "Jane Doe",
 #       "same_squad": "true"
 #     }
 #   }
@@ -175,8 +175,15 @@ lookup_github() {
     local encoded
     encoded=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$name")
 
+    # Narrow the search to GITHUB_ORG's members when it is configured in .env
+    local org_filter="" org=""
+    if [[ -f "$ENV_FILE" ]]; then
+        org=$(grep '^GITHUB_ORG=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true)
+    fi
+    [[ -n "$org" ]] && org_filter="+org:${org}"
+
     local login
-    login=$(gh api "/search/users?q=${encoded}+org:cloudbeds&per_page=3" \
+    login=$(gh api "/search/users?q=${encoded}${org_filter}&per_page=3" \
         --jq '.items[0].login // empty' 2>/dev/null) || true
 
     echo "${login:-}"

@@ -94,7 +94,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ## Project Overview
 
-<2-4 sentences: what this repo does, its role in the Cloudbeds ecosystem, key technologies>
+<2-4 sentences: what this repo does, its role among the other repos in this workspace, key technologies>
 
 ## Development Commands
 
