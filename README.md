@@ -30,8 +30,8 @@ cd ..
 # Run setup — detects your repos, lets you select, generates everything
 ./sb setup
 
-# Fill in your environment config
-cp .env.example .env   # then edit with your name, email, GitHub username
+# Setup also creates .env from .env.example. Edit it any time to set your name,
+# email, GitHub org and the Jira / Slack values you use.
 
 # Optional: MCP server config
 cp .mcp.json.example .mcp.json
@@ -53,32 +53,41 @@ sarban/
     my-frontend/           ...
     ...                    ...
 
-  docs/                  Documentation, investigations, reference materials
+  docs/                  Documentation: reference/, todos/, tools/, prompts/
   scratch/               Developer workspace for experiments (direct use)
   tmp/                   Programmatic temp files (automated use)
 
   sb                     CLI entry point — run ./sb for interactive menu
-  scripts/               Workspace scripts (setup, migrate, git, statusline)
-  .claude/               Claude Code configuration (settings, skills, generated context)
+  scripts/               Workspace scripts (setup, git, tickets, worktrees, agents)
+  plugins/aiw/           Workspace plugin (glossary skills)
+  tests/                 Workspace tests (Vitest)
+  .claude/               Claude Code configuration (settings, rules, agents, skills)
     selected-repos.txt     Generated: your current repo selection
     local-repos.md         Generated: repo availability summary
     repo-details.md        Generated: per-repo architecture reference
-    skills/                Claude Code skills (generated repo-experts + shared)
+    skills/                Claude Code skills
+  .devin/                Devin configuration and skills
 ```
 
-**Key distinction:** `repos/`, `scratch/`, `tmp/`, `.env`, `.mcp.json` are all gitignored and developer-specific. Everything in `docs/`, `.claude/`, and the root config files is committed and shared.
+**Key distinction:** `repos/`, `scratch/`, `tmp/`, `.env`, `.mcp.json` and the generated files in `.claude/` are gitignored and developer-specific. The scripts, tests, docs, skills, rules and root config files are committed and shared.
 
 ## What the Setup Script Does
 
 `./sb setup` (or `scripts/setup/setup.sh`) is the single entry point for configuring your workspace. It:
 
-1. **Scans `repos/`** for the git repositories you've cloned there
-2. **Cross-references with GitHub** to identify which belong to your GitHub org or user
-3. **Presents an interactive selection** — choose which of your cloned repos you actively work with
-4. **Generates `.claude/selected-repos.txt`** — your active repo list
-5. **Generates `.claude/local-repos.md`** — summary of what's available
-6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README, and a quick scan of the codebase)
-7. **Generates `/repo-expert-<name>` skills** — one Claude Code skill per selected repo, so you can invoke `/repo-expert-my-backend` for repo-specific expertise
+1. **Creates `.env`** from `.env.example` if you don't have one, and asks for your name, email and GitHub org
+2. **Scans `repos/`** (and any other sources you set in `REPO_SOURCES`) for git repositories
+3. **Cross-references with GitHub** to identify which belong to your GitHub org or user
+4. **Presents an interactive selection** — choose which repos you actively work with; it can also clone more
+5. **Sets up git credentials** so git works inside the Claude Code sandbox
+6. **Generates `.claude/selected-repos.txt`** — your active repo list
+7. **Generates `.claude/local-repos.md`** — summary of what's available
+8. **Generates `.claude/base-branches.txt`** — the base branch per repo (`dev` if `origin/dev` exists, else `main`, else `master`)
+9. **Generates `.claude/repo-details.md` and `.claude/repo-oneliners.txt`** — architecture, commands, conventions and a one-line summary for each selected repo (from their CLAUDE.md, package.json, README, and a quick scan of the codebase)
+10. **Generates `.claude/integration-map/`** — how your repos depend on each other
+11. **Keeps one `/repo-expert <name>` skill** — it loads repo-specific context on demand, for example `/repo-expert my-backend`
+
+Setup also offers to set up your coworkers file, install PinchTab (browser automation) and the Claude Code plugins, and add the status line.
 
 Everything downstream (sb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
 
@@ -95,12 +104,12 @@ By default, `discover_repos` only sees repos that are immediate children of `./r
 
 ```
 # Bare absolute paths (treated as a `repo`):
-/home/andfaulkner/projects/my-org/my-backend
+/home/me/projects/my-org/my-backend
 ~/projects/my-org/frontends/my-frontend
 
 # Typed rows (TAB-separated). Type is `repo` or `wt`:
-repo	/home/andfaulkner/projects/my-org/my-backend
-wt	/home/andfaulkner/projects/my-org/frontends/my-frontend.worktrees/feat-x
+repo	/home/me/projects/my-org/my-backend
+wt	/home/me/projects/my-org/frontends/my-frontend.worktrees/feat-x
 
 # Comments, blank lines, and unparseable rows (e.g. stats headers from
 # tool-generated files) are silently skipped.
@@ -126,15 +135,15 @@ Worktrees (`<repo>.worktrees/<branch>` siblings) are imported alongside repos by
 
 ### Compatible producers
 
-Any tool that emits one absolute path per line, or `<type><TAB><path>` rows where type is `repo` or `wt`, can feed this source. One example: the [`goto-repo`](https://github.com/) shell helper (used via `g()`) writes `~/.cache/goto-repo/repos.tsv` in this exact format, so:
+Any tool that emits one absolute path per line, or `<type><TAB><path>` rows where type is `repo` or `wt`, can feed this source. If a shell helper or script already writes your repo list in that format, point `REPO_EXTERNAL_FILE` at it:
 
 ```env
 REPO_SOURCES=external
-REPO_EXTERNAL_FILE=~/.cache/goto-repo/repos.tsv
+REPO_EXTERNAL_FILE=~/my-repos.txt
 REPO_EXTERNAL_INCLUDE='/projects/my-org(/|$)'
 ```
 
-works directly — no conversion or symlink needed.
+No conversion or symlink is needed.
 
 When discovered repos live outside `./repos/`, setup also writes their absolute paths into `.claude/settings.local.json` under `permissions.additionalDirectories` so Claude Code's permission system grants reads/writes to them.
 
@@ -143,31 +152,40 @@ When discovered repos live outside `./repos/`, setup also writes their absolute 
 Operates across all your selected repos:
 
 ```bash
-./sb status          # Git status across all selected repos
-./sb branches        # Current branch in each repo
-./sb changes         # Compact view — which repos have uncommitted changes
-./sb diff [repo]     # Diff for one repo or all dirty repos
-./sb pull            # Pull latest in all repos (ff-only)
-./sb checkout <br>   # Checkout a branch in all repos that have it
-./sb log [repo]      # Recent commits
-./sb pr [repo]       # Your open PRs (requires gh CLI)
+./sb status              # Git status across all selected repos
+./sb branches            # Current branch in each repo
+./sb changes             # Compact view — which repos have uncommitted changes
+./sb pull                # Pull latest in all repos (fast-forward only)
+./sb git diff [repo]     # Diff for one repo or all dirty repos
+./sb git checkout <br>   # Checkout a branch in all repos that have it
+./sb git log [repo]      # Recent commits
+./sb git pr [repo]       # Your open PRs (requires gh CLI)
 ```
+
+For branches that span repos, see `./sb ticket` (ticket-aware branches) and `./sb worktree` (one worktree per repo). Run `./sb help` for every command.
 
 ## Claude Code Skills
 
+These are the main ones. Every skill lives in `.claude/skills/` (or `plugins/aiw/skills/`).
+
 | Skill | Purpose |
 |-------|---------|
-| `/commit` | Stage and commit with auto-generated message |
+| `/commit` | Commit staged changes with an auto-generated message |
 | `/create-pr` | Create a PR with auto-generated description |
-| `/repo-expert-<name>` | Repo-specific expertise (generated per your selection) |
+| `/repo-expert <name>` | Load a repo's CLAUDE.md and key details on demand |
+| `/implement-ticket` | Take a Jira ticket to open PRs across the repos it touches |
+| `/fix-pr-checks`, `/fix-pr-loop` | Fix failing checks and review comments on a PR |
+| `/review-pr` | Review a PR and post the findings |
 | `/write-standup-info` | Generate daily standup from recent commits and PRs |
+| `/what-next` | Gather your in-flight work and suggest what to do next |
+| `/glossary-search`, `/glossary-add` | Look up or add your own domain terms (`/aiw:` plugin) |
 | `/claude-expertise` | Claude Code configuration and usage reference |
 
 ## Available Repositories
 
 There is no fixed list. After you run `./sb setup`, the repos you cloned (or pointed Sarban at) appear in `.claude/selected-repos.txt`, with one-line descriptions in `.claude/repo-oneliners.txt` and details in `.claude/repo-details.md`. Run `./sb list-repos` to see them.
 
-Select only what you work with. Setup handles the rest. For per-repo commands and conventions, use the `/repo-expert-<name>` skills.
+Select only what you work with. Setup handles the rest. For per-repo commands and conventions, use `/repo-expert <name>`.
 
 ## Agent Dashboard
 
@@ -179,12 +197,34 @@ Press `?` inside the dashboard for the key list that matches the code you are ru
 
 The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
 
+## Configuration
+
+`.env` holds your settings. `.env.example` lists every key with a comment. The ones most people set:
+
+| Key | What it does |
+|-----|--------------|
+| `GITHUB_ORG` | GitHub org or user whose repos setup lists and offers to clone |
+| `JIRA_DOMAIN`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | Your Jira Cloud site and login, for Jira links and API calls |
+| `SLACK_WORKSPACE_URL` | Your Slack workspace URL (used by `/slack-catchup` and PR posts) |
+| `SLACK_PR_CHANNELS` | Channels that `./sb post-pr` posts review requests to (`name\|ID` pairs) |
+| `SB_AGENTS_REVIEW_CHANNELS` | Channels the `./sb agents` PRs tab reads review requests from |
+| `REPO_SOURCES`, `REPO_EXTERNAL_FILE` | Where repos are found (see above) |
+
+Docker support is opt-in. Export these in your shell profile (not `.env`):
+
+- `SB_DOCKER_DEV_PREFIXES` — name prefixes of dev-server containers, so the Docker views show a build phase (`SB_AGENTS_DOCKER_DEV_PREFIXES` still works as a fallback)
+- `SB_DOCKER_DEP_GRAPH` — which containers depend on which (`./sb docker-monitor` only)
+- `SB_WORKTREE_DOCKER_REPO`, `SB_WORKTREE_DOCKER_SERVICES`, `SB_WORKTREE_DOCKER_MOUNT` — let `./sb worktree` write a `docker-compose.override.yml` for a ticket's worktrees
+
+To block edits to generated or managed files, list them in `.claude/protected-paths.txt` (local to you, gitignored). The format is in `scripts/hooks/file-guardrails.sh`.
+
 ## Documentation
 
 - **[CLAUDE.md](./CLAUDE.md)** — Instructions and conventions for Claude Code in this workspace
 - **[sb agents field guide](https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG)** — How to use the `./sb agents` dashboard (dated 2026-11-27)
 - **`.claude/repo-details.md`** — Generated per-repo reference for your selected repos
-- **`docs/investigations/`** — Research documents and architectural decisions
+- **`docs/reference/`** — Reference docs for this workspace's own tooling
+- **`docs/investigations/`** — Research documents and architectural decisions (created when needed)
 - **Individual repo CLAUDE.md files** — Detailed repo-specific guidance (in `repos/<name>/CLAUDE.md`)
 
 ## Troubleshooting
