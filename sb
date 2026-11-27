@@ -86,36 +86,6 @@ check_staleness() {
 
 # ─── Commands ────────────────────────────────────────────────────────────────
 
-COMMANDS=(
-  "setup:Configure workspace — select repos, generate context and skills:setup/setup.sh"
-  "migrate:Migrate or symlink repos from another location:migrate-repos.sh"
-  "list-repos:List selected repos with descriptions:list-repos"
-  "git:Multi-repo git operations (status, branches, pull, etc.):sb-git"
-  "status:Git status across all selected repos:sb-git status"
-  "branches:Current branch in each selected repo:sb-git branches"
-  "changes:Compact view of repos with uncommitted changes:sb-git changes"
-  "pull:Pull latest in all selected repos:sb-git pull"
-  "ticket:Ticket-aware branch management (create, switch, status, list, archive):sb-ticket"
-  "worktree:Multi-repo worktree orchestration (create, enter, list, remove):sb-worktree"
-  "jira-tickets:Display your assigned Jira tickets sorted by status:skills/my-jira-tickets/my-jira-tickets.sh"
-  "github-prs:List your open GitHub pull requests with links:skills/my-github-prs/my-github-prs.sh"
-  "fix-git:Configure repos for HTTPS auth (fixes git in Claude Code sandbox):setup/setup-git-credentials.sh"
-  "post-pr:Post a PR to Slack with tagged reviewers:post-pr-to-channel.mjs"
-  "slack-catchup:Catch up on Slack — missed messages, unanswered threads, promises:slack-catchup.sh"
-  "standup:Generate daily standup write-up via Claude Code:standup"
-  "briefing:View or generate morning standup briefing (auto-runs at 8\:15 AM):briefing"
-  "test:Run workspace tests:test"
-  "regenerate-context:Regenerate stale repo-details.md and integration-map/ (--all, --repo-details, --integration-map):regenerate-context.sh"
-  "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
-  "chain:Run a sequence of prompts as chained background agents (Claude, or Devin with --devin):claude-chain"
-  "agents:Interactive agent dashboard TUI (Claude jobs and Devin sessions):sb-agents"
-  "agents-cli:Manage Claude jobs and Devin sessions (list, tag, archive, restore, zombies):sb-agents"
-  "prs:Print the PRs tab with linked jobs (from cache; --filter Q to narrow):sb-agents-dash.py"
-  "jira:Print your Jira board as grouped rows (from cache; --filter Q, --width N, --hyperlinks always|never):sb-agents-dash.py"
-  "bg:Launch a categorized background agent ([--devin] CAT name prompt):bg"
-  "help:Show this help message:"
-)
-
 run_command() {
   local cmd="$1"
   shift
