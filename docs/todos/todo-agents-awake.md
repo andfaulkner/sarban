@@ -206,3 +206,21 @@ For step 3:
 - Run the tests with `SB_AGENTS_AWAKE_STATE` pointing at a temp file: `Dashboard.__init__` starts the first-run thread, which can write `install_checked` to the real state file. Add that env line to `unit.test.ts` (it already sets other `SB_AGENTS_*` paths).
 - Menu hooks to mock: `_awake.start`, `_awake.status`, `_awake.find_tool`, `d._menu_frame`, `d._getch`, `d._edit_text`. The frame is `rows=17, cols=58`.
 - Not yet covered: `Turn off` entry, the first-run modal path (`_poll_awake` with `_awake_first` set), the help overlay and README key lists.
+
+## Status — 2026-11-27 — step 3: UI tests, docs and frame check
+
+Done:
+
+- Added `tests/sb-agents/test_dash_awake.py` (32 tests) and registered it in `unit.test.ts`, which also sets `SB_AGENTS_AWAKE_STATE` to a temp file. The tests cover the button position, gap, label, hiding when narrow, click and arrow-key open, the menu entries and seconds, custom input, Esc, and the first-run prompt. The backend `start` / `stop` are mocked.
+- `ht_frames.py` `normalize_frame` now strips `[awake…]` from row 0 next to the clock, so the Jira frame goldens stay unchanged.
+- Docs: `docs/reference/sb-agents-code-map.md` (file row, state file, `SB_AGENTS_AWAKE_STATE` / `SB_AGENTS_AWAKE_BIN`) and a `docs/todos/todo-agents-dashboard.md` entry. README and CHANGELOG have no place for this (no feature list, no unreleased section).
+
+Verified:
+
+- Real dash under `ht` (outside the Bash sandbox, temp HOME, fake tool): row 0 reads `… 4:Docker │   [awake] 10:11:25` at 120 and 80 columns; ↑ ↑ ↑ → → → → then Enter opens the menu (1–48 hours, Custom…); Enter on 1 hour shows `[awake 1h00m]` at both widths.
+- `npx vitest run --project sb-agents`: 219 passed (outside the sandbox).
+
+For step 4:
+
+- Not covered yet: the `Turn off` path in a real terminal, and the `?` help overlay and footer key lists do not mention the awake button.
+- A fake tool that `exec`s `sleep` hides its own name, so `status()` drops it; use a plain `sleep` in fakes.

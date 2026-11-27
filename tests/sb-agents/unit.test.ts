@@ -43,6 +43,7 @@ const DASH_DOCKER_TESTS = join(__dirname, "test_dash_docker.py");
 const DOCKER_DATA_TESTS = join(__dirname, "test_docker_data.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
 const AWAKE_TESTS = join(__dirname, "test_awake.py");
+const DASH_AWAKE_TESTS = join(__dirname, "test_dash_awake.py");
 const DASH_SLACK_THREAD_TESTS = join(__dirname, "test_dash_slack_thread.py");
 const DASH_PR_DIFF_TESTS = join(__dirname, "test_dash_pr_diff.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
@@ -85,6 +86,8 @@ process.env.SB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "sb-agents-test-prompt-his
 process.env.SB_AGENTS_REPO_ABBREVS = join(tmpdir(), "sb-agents-test-repo-abbrevs.json");
 process.env.SB_AGENTS_DOCKER_BIN = "sb-agents-test-no-docker";
 process.env.SB_AGENTS_DOCKER_PINS = join(tmpdir(), "sb-agents-test-docker-pins.json");
+// Keep-awake state never touches the real ~/.claude file.
+process.env.SB_AGENTS_AWAKE_STATE = join(tmpdir(), "sb-agents-test-awake.json");
 // Same for the Anthropic usage endpoint behind the Jobs-tab rate limits.
 process.env.SB_AGENTS_USAGE_POLL_SECS = "0";
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
@@ -1200,6 +1203,12 @@ describe("dash", () => {
   it("keep-awake backend (awake button) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [AWAKE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("keep-awake button and menu unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_AWAKE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
