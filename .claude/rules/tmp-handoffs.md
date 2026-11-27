@@ -2,7 +2,7 @@ Use `tmp/handoffs/` for ephemeral agent-to-agent handoff documents - research su
 
 Convention:
 - Path: `tmp/handoffs/<descriptive-name>.md` (or `.json`)
-- Include a ticket ID prefix when applicable: `tmp/handoffs/paym-16506-research.md`
+- Include a ticket ID prefix when applicable: `tmp/handoffs/proj-1234-research.md`
 - The producing agent writes the file; the consuming agent reads it; neither commits it
 - Handoffs are local-only and disposable - they survive the session but not a `tmp/` cleanup
 
