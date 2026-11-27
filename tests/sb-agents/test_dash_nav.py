@@ -357,12 +357,12 @@ class RowNeverCrossesTheMarginTest(unittest.TestCase):
         return {
             "kind": dash.ROW_JOB, "id": "job-aaaa1111", "state": "done",
             "date_display": "26-10-07 10:00", "age": "<1d", "mem": "-",
-            "category": "PSW", "pinned": True, "name": name, "indent": 0,
+            "category": "API", "pinned": True, "name": name, "indent": 0,
         }
 
     def test_name_with_emoji_fits_the_width(self):
         width = 100
-        name = "🧠🧠🧠 INTEGRATION/E2E TEST PSW 🧠🧠🧠 long tail here"
+        name = "🧠🧠🧠 INTEGRATION/E2E TEST API 🧠🧠🧠 long tail here"
         parts = dash.job_row_parts(self.row(name), width)
         self.assertLessEqual(dash.display_width("".join(parts)), width)
 

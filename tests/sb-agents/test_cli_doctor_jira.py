@@ -107,32 +107,32 @@ def issue_gets(fake):
 
 class DoctorJiraTests(JiraCliCase):
     def test_dead_links_reported_and_fixed(self):
-        self.write_cache([fake_jira.raw_issue("PAYM-1")])
+        self.write_cache([fake_jira.raw_issue("PROJ-1")])
         self.write_sidecar({"live1111": {
-            "jiraLinks": ["PAYM-1", "PAYM-404"], "jiraUnlinks": ["PAYM-405"], "category": "X"}})
-        fake = fake_jira.FakeJira([fake_jira.raw_issue("PAYM-1")])
+            "jiraLinks": ["PROJ-1", "PROJ-404"], "jiraUnlinks": ["PROJ-405"], "category": "X"}})
+        fake = fake_jira.FakeJira([fake_jira.raw_issue("PROJ-1")])
         out, _, code = self.doctor("--no-fix", fake=fake)
         self.assertEqual(
             issue_gets(fake),
-            ["/rest/api/2/issue/PAYM-404", "/rest/api/2/issue/PAYM-405"])
+            ["/rest/api/2/issue/PROJ-404", "/rest/api/2/issue/PROJ-405"])
         self.assertIn("2 Jira link(s)", out)
         self.assertIn("[ ] 1. Remove 2 dead Jira link(s)", out)
         self.assertEqual(code, 1)
-        self.assertEqual(self.read_sidecar()["live1111"]["jiraLinks"], ["PAYM-1", "PAYM-404"])
+        self.assertEqual(self.read_sidecar()["live1111"]["jiraLinks"], ["PROJ-1", "PROJ-404"])
         out, _, _ = self.doctor("--fix", fake=fake)
         self.assertIn("applied Remove 2 dead Jira link(s)", out)
         self.assertEqual(
-            self.read_sidecar()["live1111"], {"jiraLinks": ["PAYM-1"], "category": "X"})
+            self.read_sidecar()["live1111"], {"jiraLinks": ["PROJ-1"], "category": "X"})
 
     def test_emptied_meta_is_dropped(self):
         self.write_cache()
-        self.write_sidecar({"live1111": {"jiraUnlinks": ["PAYM-405"]}})
+        self.write_sidecar({"live1111": {"jiraUnlinks": ["PROJ-405"]}})
         self.doctor("--fix", fake=fake_jira.FakeJira([]))
         self.assertNotIn("live1111", self.read_sidecar())
 
     def test_no_credentials_skips(self):
         self.write_cache()
-        self.write_sidecar({"live1111": {"jiraLinks": ["PAYM-404"]}})
+        self.write_sidecar({"live1111": {"jiraLinks": ["PROJ-404"]}})
         fake = fake_jira.FakeJira([])
         with mock.patch.object(helper, "_make_jira_client", return_value=None):
             out, _, _ = self.run_cmd("doctor", "--no-fix")
@@ -147,15 +147,15 @@ class DoctorJiraTests(JiraCliCase):
         self.assertEqual(client.email, "a@b.c")
 
     def test_stale_ghosts_and_hidden_pruned(self):
-        stale = fake_jira.raw_issue("PAYM-9", assignee=OTHER)
-        fresh = fake_jira.raw_issue("PAYM-2", assignee=OTHER)
+        stale = fake_jira.raw_issue("PROJ-9", assignee=OTHER)
+        fresh = fake_jira.raw_issue("PROJ-2", assignee=OTHER)
         self.write_cache(
             [stale, fresh],
             ghosts={
-                "PAYM-9": {"reason": "reassigned", "to": "Jane", "at": stamp(-3600)},
-                "PAYM-2": {"reason": "reassigned", "to": "Jane", "at": stamp(-60)},
+                "PROJ-9": {"reason": "reassigned", "to": "Jane", "at": stamp(-3600)},
+                "PROJ-2": {"reason": "reassigned", "to": "Jane", "at": stamp(-60)},
             },
-            hidden={"PAYM-3": OLD, "PAYM-4": stamp()},
+            hidden={"PROJ-3": OLD, "PROJ-4": stamp()},
         )
         fake = fake_jira.FakeJira([])
         out, _, code = self.doctor("--no-fix", fake=fake)
@@ -163,31 +163,31 @@ class DoctorJiraTests(JiraCliCase):
         self.assertIn("Jira cache has 1 hidden entry older than 30 days", out)
         self.assertIn("[ ] 1. Prune 1 stale Jira ghost(s) / 1 hidden entry", out)
         self.assertEqual(code, 1)
-        self.assertIn("PAYM-9", jira().load_jira_cache()["ghosts"])
+        self.assertIn("PROJ-9", jira().load_jira_cache()["ghosts"])
         self.doctor("--fix", fake=fake)
         cache = jira().load_jira_cache()
-        self.assertEqual(set(cache["ghosts"]), {"PAYM-2"})
-        self.assertNotIn("PAYM-9", cache["issues"])
-        self.assertIn("PAYM-2", cache["issues"])
-        self.assertEqual(set(cache["hidden"]), {"PAYM-4"})
+        self.assertEqual(set(cache["ghosts"]), {"PROJ-2"})
+        self.assertNotIn("PROJ-9", cache["issues"])
+        self.assertIn("PROJ-2", cache["issues"])
+        self.assertEqual(set(cache["hidden"]), {"PROJ-4"})
         self.assertEqual(fake.calls, [])
 
     def test_watched_missing_ticket_unwatched(self):
-        self.write_cache([fake_jira.raw_issue("PAYM-1")])
-        self.write_pins(watched=["PAYM-1", "PAYM-777"])
-        fake = fake_jira.FakeJira([fake_jira.raw_issue("PAYM-1")])
+        self.write_cache([fake_jira.raw_issue("PROJ-1")])
+        self.write_pins(watched=["PROJ-1", "PROJ-777"])
+        fake = fake_jira.FakeJira([fake_jira.raw_issue("PROJ-1")])
         out, _, code = self.doctor("--no-fix", fake=fake)
         self.assertIn("jira-pins.json watches 1 missing ticket(s)", out)
         self.assertIn("[ ] 1. Unwatch 1 missing ticket(s)", out)
         self.assertEqual(code, 1)
-        self.assertEqual(issue_gets(fake), ["/rest/api/2/issue/PAYM-777"])
+        self.assertEqual(issue_gets(fake), ["/rest/api/2/issue/PROJ-777"])
         self.doctor("--fix", fake=fake)
-        self.assertEqual(jira().load_jira_pins(self.jobs_dir)["watched"], ["PAYM-1"])
+        self.assertEqual(jira().load_jira_pins(self.jobs_dir)["watched"], ["PROJ-1"])
 
     def test_clean_cache_has_no_jira_lines_or_requests(self):
-        self.write_cache([fake_jira.raw_issue("PAYM-1")])
-        self.write_pins(watched=["PAYM-1"])
-        self.write_sidecar({"live1111": {"jiraLinks": ["PAYM-1"]}})
+        self.write_cache([fake_jira.raw_issue("PROJ-1")])
+        self.write_pins(watched=["PROJ-1"])
+        self.write_sidecar({"live1111": {"jiraLinks": ["PROJ-1"]}})
         fake = fake_jira.FakeJira([])
         out, _, _ = self.doctor("--no-fix", fake=fake)
         self.assertNotIn("Jira", out)
@@ -195,7 +195,7 @@ class DoctorJiraTests(JiraCliCase):
 
     def test_rate_error_skips(self):
         self.write_cache()
-        self.write_sidecar({"live1111": {"jiraLinks": ["PAYM-404"]}})
+        self.write_sidecar({"live1111": {"jiraLinks": ["PROJ-404"]}})
         fake = fake_jira.FakeJira([])
         fake.rate_limit()
         out, _, _ = self.doctor("--no-fix", fake=fake)
@@ -205,58 +205,58 @@ class DoctorJiraTests(JiraCliCase):
 
 class LinkCommandTests(JiraCliCase):
     def test_link_is_idempotent_and_clears_unlink(self):
-        out, _, code = self.run_cmd("link", "live1111", "paym-7")
-        self.assertEqual((out.strip(), code), ("Linked live1111 → PAYM-7", 0))
-        self.run_cmd("link", "live1111", "PAYM-7")
-        self.assertEqual(self.read_sidecar()["live1111"]["jiraLinks"], ["PAYM-7"])
-        self.write_sidecar({"live1111": {"jiraLinks": [], "jiraUnlinks": ["PAYM-7", "PAYM-8"]}})
-        self.run_cmd("link", "live1111", "PAYM-7")
+        out, _, code = self.run_cmd("link", "live1111", "proj-7")
+        self.assertEqual((out.strip(), code), ("Linked live1111 → PROJ-7", 0))
+        self.run_cmd("link", "live1111", "PROJ-7")
+        self.assertEqual(self.read_sidecar()["live1111"]["jiraLinks"], ["PROJ-7"])
+        self.write_sidecar({"live1111": {"jiraLinks": [], "jiraUnlinks": ["PROJ-7", "PROJ-8"]}})
+        self.run_cmd("link", "live1111", "PROJ-7")
         meta = self.read_sidecar()["live1111"]
-        self.assertEqual(meta["jiraLinks"], ["PAYM-7"])
-        self.assertEqual(meta["jiraUnlinks"], ["PAYM-8"])
-        self.run_cmd("link", "live1111", "PAYM-8")
+        self.assertEqual(meta["jiraLinks"], ["PROJ-7"])
+        self.assertEqual(meta["jiraUnlinks"], ["PROJ-8"])
+        self.run_cmd("link", "live1111", "PROJ-8")
         self.assertNotIn("jiraUnlinks", self.read_sidecar()["live1111"])
 
     def test_unlink_suppresses_auto_link(self):
-        self.run_cmd("link", "live1111", "PAYM-7")
-        out, _, _ = self.run_cmd("unlink", "live1111", "PAYM-7")
-        self.assertEqual(out.strip(), "Unlinked live1111 ✗ PAYM-7")
+        self.run_cmd("link", "live1111", "PROJ-7")
+        out, _, _ = self.run_cmd("unlink", "live1111", "PROJ-7")
+        self.assertEqual(out.strip(), "Unlinked live1111 ✗ PROJ-7")
         meta = self.read_sidecar()["live1111"]
         self.assertNotIn("jiraLinks", meta)
-        self.assertEqual(meta["jiraUnlinks"], ["PAYM-7"])
-        self.run_cmd("unlink", "live1111", "PAYM-7")
-        self.assertEqual(self.read_sidecar()["live1111"]["jiraUnlinks"], ["PAYM-7"])
+        self.assertEqual(meta["jiraUnlinks"], ["PROJ-7"])
+        self.run_cmd("unlink", "live1111", "PROJ-7")
+        self.assertEqual(self.read_sidecar()["live1111"]["jiraUnlinks"], ["PROJ-7"])
 
     def test_bad_key_and_unknown_job_exit_1(self):
         _, err, code = self.run_cmd("link", "live1111", "nope")
         self.assertEqual(code, 1)
         self.assertIn("Not a Jira key: NOPE", err)
-        _, err, code = self.run_cmd("unlink", "live1111", "PAYM-7x")
+        _, err, code = self.run_cmd("unlink", "live1111", "PROJ-7x")
         self.assertEqual(code, 1)
-        _, err, code = self.run_cmd("link", "zzzz9999", "PAYM-7")
+        _, err, code = self.run_cmd("link", "zzzz9999", "PROJ-7")
         self.assertEqual(code, 1)
         self.assertIn("Unknown job: zzzz9999", err)
         self.assertFalse(self.sidecar.exists() and self.read_sidecar())
 
     def test_jira_for(self):
-        self.run_cmd("link", "live1111", "PAYM-7")
+        self.run_cmd("link", "live1111", "PROJ-7")
         out, _, code = self.run_cmd("jira-for", "live1111")
-        self.assertEqual((out.strip(), code), ("PAYM-7", 0))
-        self.make_claude_job("named222", name="[PAYM-8] fix")
+        self.assertEqual((out.strip(), code), ("PROJ-7", 0))
+        self.make_claude_job("named222", name="[PROJ-8] fix")
         out, _, _ = self.run_cmd("jira-for", "named222")
-        self.assertEqual(out.strip(), "PAYM-8")
-        self.run_cmd("unlink", "named222", "PAYM-8")
+        self.assertEqual(out.strip(), "PROJ-8")
+        self.run_cmd("unlink", "named222", "PROJ-8")
         out, _, code = self.run_cmd("jira-for", "named222")
         self.assertEqual((out, code), ("", 0))
-        self.write_sidecar({"sess-only": {"backend": "devin", "jiraLinks": ["PAYM-9", "PAYM-10"]}})
+        self.write_sidecar({"sess-only": {"backend": "devin", "jiraLinks": ["PROJ-9", "PROJ-10"]}})
         out, _, _ = self.run_cmd("jira-for", "sess-only")
-        self.assertEqual(out.strip(), "PAYM-9")
+        self.assertEqual(out.strip(), "PROJ-9")
 
     def test_jira_for_prefers_manual_over_name(self):
-        self.make_claude_job("named222", name="[PAYM-8] fix")
-        self.run_cmd("link", "named222", "PAYM-30")
+        self.make_claude_job("named222", name="[PROJ-8] fix")
+        self.run_cmd("link", "named222", "PROJ-30")
         out, _, _ = self.run_cmd("jira-for", "named222")
-        self.assertEqual(out.strip(), "PAYM-30")
+        self.assertEqual(out.strip(), "PROJ-30")
 
 
 class PureHelperTests(unittest.TestCase):
@@ -268,10 +268,10 @@ class PureHelperTests(unittest.TestCase):
             fake_jira.raw_issue(key, status=status, assignee=assignee), None, "https://jira.test")
 
     def test_extract_jira_key(self):
-        for text in ("PAYM-17456", "paym-17456", "  paym-17456 ",
-                     "https://cloudbeds.atlassian.net/browse/PAYM-17456",
-                     "PAYM-17456?focused=x"):
-            self.assertEqual(self.j.extract_jira_key(text), "PAYM-17456", text)
+        for text in ("PROJ-17456", "proj-17456", "  proj-17456 ",
+                     "https://cloudbeds.atlassian.net/browse/PROJ-17456",
+                     "PROJ-17456?focused=x"):
+            self.assertEqual(self.j.extract_jira_key(text), "PROJ-17456", text)
         for text in ("", "garbage", "12-34", None):
             self.assertIsNone(self.j.extract_jira_key(text))
 
@@ -294,13 +294,13 @@ class PureHelperTests(unittest.TestCase):
 
     def test_notification_title(self):
         self.assertEqual(
-            self.j.notification_title("PAYM-1", "In Progress → Staged"), "PAYM-1 → Staged")
+            self.j.notification_title("PROJ-1", "In Progress → Staged"), "PROJ-1 → Staged")
         self.assertEqual(
-            self.j.notification_title("PAYM-1", "In Progress → Done · unassigned"),
-            "PAYM-1 → Done")
+            self.j.notification_title("PROJ-1", "In Progress → Done · unassigned"),
+            "PROJ-1 → Done")
         self.assertEqual(
-            self.j.notification_title("PAYM-1", "assigned to Jane Doe"),
-            "PAYM-1 assigned to Jane Doe")
+            self.j.notification_title("PROJ-1", "assigned to Jane Doe"),
+            "PROJ-1 assigned to Jane Doe")
 
     def test_throttle(self):
         sent = {"A-1": 1000}
@@ -334,10 +334,10 @@ class PureHelperTests(unittest.TestCase):
     def test_sprint_helpers(self):
         now = time.time()
         cache = self.j.fresh_cache("https://jira.test")
-        self.assertEqual(self.j.cached_sprint(cache, "PAYM", now), (False, None))
-        self.j.remember_sprint(cache, "PAYM", {"id": 5, "name": "S"}, now)
-        self.assertEqual(self.j.cached_sprint(cache, "PAYM", now), (True, {"id": 5, "name": "S"}))
-        self.assertEqual(self.j.cached_sprint(cache, "PAYM", now + 3601), (False, None))
+        self.assertEqual(self.j.cached_sprint(cache, "PROJ", now), (False, None))
+        self.j.remember_sprint(cache, "PROJ", {"id": 5, "name": "S"}, now)
+        self.assertEqual(self.j.cached_sprint(cache, "PROJ", now), (True, {"id": 5, "name": "S"}))
+        self.assertEqual(self.j.cached_sprint(cache, "PROJ", now + 3601), (False, None))
         self.j.remember_sprint(cache, "RG", None, now)
         self.assertEqual(self.j.cached_sprint(cache, "RG", now), (True, None))
         self.assertEqual(self.j.column_id_for_status("in review", self.j.default_columns_config()),

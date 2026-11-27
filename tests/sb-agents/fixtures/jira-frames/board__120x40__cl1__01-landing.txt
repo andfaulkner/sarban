@@ -6,35 +6,35 @@
     KEY        SUMMARY                                                                    T P     UPD  LINKS
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/58
 ▾ In Progress (34)  · 1 stale
-🔥  PAYM-207   Checkout widget retries the charge with a stale idempotency token after    ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               the gate… · Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, widget, regression · ↑ PAYM-90
-📌  PAYM-208   Pinned item: audit the ledger export                                         !     12h
+🔥  PROJ-207   Checkout widget retries the charge with a stale idempotency token after    ✹ !!!  ◷12d  MPW#547✓A ⚙2
+               the gate… · Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, widget, regression · ↑ PROJ-90
+📌  PROJ-208   Pinned item: audit the ledger export                                         !     12h
                Major · Jane Doe · filed 13d ago
-    PAYM-201   In-progress item 1: webhook retry handling                                   !!!    7h
+    PROJ-201   In-progress item 1: webhook retry handling                                   !!!    7h
                Blocker · Jane Doe · filed 13d ago
-    PAYM-202   In-progress item 2: webhook retry handling                                 ✹ !!    12h
+    PROJ-202   In-progress item 2: webhook retry handling                                 ✹ !!    12h
                Critical · Jane Doe · filed 13d ago
-    PAYM-203   In-progress item 3: webhook retry handling                                   !!    16h
-               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-204   In-progress item 4: webhook retry handling                                 ↳ !     21h
+    PROJ-203   In-progress item 3: webhook retry handling                                   !!    16h
+               Critical · Jane Doe · filed 13d ago · PROJ 2026-20
+    PROJ-204   In-progress item 4: webhook retry handling                                 ↳ !     21h
                Major · Jane Doe · filed 13d ago · payments
-    PAYM-205   In-progress item 5: webhook retry handling                                 ◆ !      2h
+    PROJ-205   In-progress item 5: webhook retry handling                                 ◆ !      2h
                Major · Jane Doe · filed 13d ago
-    PAYM-206   In-progress item 6: webhook retry handling                                          7h
-               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-209   日本語のサマリー テスト 決済ウィジェット                                     !     12h
+    PROJ-206   In-progress item 6: webhook retry handling                                          7h
+               Standard · Jane Doe · filed 13d ago · PROJ 2026-20
+    PROJ-209   日本語のサマリー テスト 決済ウィジェット                                     !     12h
                Major · Jane Doe · filed 13d ago
-    PAYM-210   Fix 🔥 hot path ✅ done                                                    ✹ !!    12h  ⚙1
+    PROJ-210   Fix 🔥 hot path ✅ done                                                    ✹ !!    12h  ⚙1
                Critical · Jane Doe · filed 13d ago
-    PAYM-211   No description on this one                                                         12h
+    PROJ-211   No description on this one                                                         12h
                Standard · Jane Doe · filed 13d ago
-    PAYM-212   Sub-task of the retry epic                                                 ↳       12h
-               Minor · Jane Doe · filed 13d ago · ↑ PAYM-90
-    PAYM-213   In-progress item 13: webhook retry handling                                  !!!   16h
+    PROJ-212   Sub-task of the retry epic                                                 ↳       12h
+               Minor · Jane Doe · filed 13d ago · ↑ PROJ-90
+    PROJ-213   In-progress item 13: webhook retry handling                                  !!!   16h
                Blocker · Jane Doe · filed 13d ago
-    PAYM-214   In-progress item 14: webhook retry handling                                ✹ !!    21h
+    PROJ-214   In-progress item 14: webhook retry handling                                ✹ !!    21h
                Critical · Jane Doe · filed 13d ago
-    PAYM-215   In-progress item 15: webhook retry handling                                  !!     2h
-               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-216   In-progress item 16: webhook retry handling                                ↳ !      7h
+    PROJ-215   In-progress item 15: webhook retry handling                                  !!     2h
+               Critical · Jane Doe · filed 13d ago · PROJ 2026-20
+    PROJ-216   In-progress item 16: webhook retry handling                                ↳ !      7h
  Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  c=current  ?=help

@@ -1,4 +1,4 @@
- PAYM-207  Bug · Blocker · In Progress · PAYM 2026-20 · updated 12d ago · filed
+ PROJ-207  Bug · Blocker · In Progress · PROJ 2026-20 · updated 12d ago · filed
 ───────────────────────────────────────────────────────────────────────────────
  Summary      Checkout widget retries the charge with a stale idempotency toke…
  Status       In Progress
@@ -6,7 +6,7 @@
  Priority     (•) Blocker  ( ) Critical  ( ) Major  ( ) Standard  ( ) Minor
               ( ) Trivial
  Labels       payments, widget, regression
- Parent       PAYM-90  Payments reliability epic  (read-only)
+ Parent       PROJ-90  Payments reliability epic  (read-only)
  Links        MPW#547✓A  jobs: 2 · 2 working  ▸ Enter/P=open PRs · L=link job ·
 ───────────────────────────────────────────────────────────────────────────────
 Description  (D=edit · e=expand/collapse)

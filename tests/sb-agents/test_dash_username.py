@@ -73,24 +73,24 @@ class SaveUsernameTests(unittest.TestCase):
         return helper.read_env_file(self.path)
 
     def test_fills_github_username_when_missing(self):
-        written = helper.save_username("andrew", self.path)
+        written = helper.save_username("sam", self.path)
         self.assertEqual(written, ["github_username", "username"])
-        self.assertEqual(self._read()["github_username"], "andrew")
+        self.assertEqual(self._read()["github_username"], "sam")
 
     def test_fills_empty_github_username(self):
         self.path.write_text("github_username=\n")
-        helper.save_username("andrew", self.path)
-        self.assertEqual(self._read()["github_username"], "andrew")
+        helper.save_username("sam", self.path)
+        self.assertEqual(self._read()["github_username"], "sam")
 
     def test_keeps_existing_github_username(self):
         self.path.write_text("github_username=other\n")
-        written = helper.save_username("andrew", self.path)
+        written = helper.save_username("sam", self.path)
         self.assertEqual(written, ["username"])
         self.assertEqual(self._read()["github_username"], "other")
 
     def test_strips_whitespace_and_at(self):
-        helper.save_username("  @andrew ", self.path)
-        self.assertEqual(self._read()["username"], "andrew")
+        helper.save_username("  @sam ", self.path)
+        self.assertEqual(self._read()["username"], "sam")
 
     def test_empty_clears_without_adding_github_username(self):
         written = helper.save_username("", self.path)
@@ -112,8 +112,8 @@ class _EnvCase(unittest.TestCase):
 
 class UsernameReadTests(_EnvCase):
     def test_reads_env_file_and_strips_at(self):
-        self.path.write_text("username=@andrew\n")
-        self.assertEqual(helper.username(), "andrew")
+        self.path.write_text("username=@sam\n")
+        self.assertEqual(helper.username(), "sam")
 
     def test_missing_file_is_empty(self):
         self.assertEqual(helper.username(), "")
@@ -127,11 +127,11 @@ class DashboardUsernameTests(_EnvCase):
         return d
 
     def test_saves_and_flashes(self):
-        d = self._dash(lambda *a, **k: "andrew")
+        d = self._dash(lambda *a, **k: "sam")
         d._settings_username()
         env = helper.read_env_file(self.path)
-        self.assertEqual(env["username"], "andrew")
-        self.assertEqual(env["github_username"], "andrew")
+        self.assertEqual(env["username"], "sam")
+        self.assertEqual(env["github_username"], "sam")
         self.assertIn("username", d.flash_msg)
 
     def test_escape_leaves_file_and_flash_alone(self):
@@ -146,13 +146,13 @@ class DashboardUsernameTests(_EnvCase):
 
         def prompt(*a, **k):
             seen.append(k.get("initial"))
-            return "andrew"
+            return "sam"
 
         d = self._dash(prompt)
         d._settings_username()
-        self.assertEqual(dash.Dashboard._settings_username_value(), "andrew")
+        self.assertEqual(dash.Dashboard._settings_username_value(), "sam")
         d._settings_username()
-        self.assertEqual(seen, ["", "andrew"])
+        self.assertEqual(seen, ["", "sam"])
 
 
 if __name__ == "__main__":

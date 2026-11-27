@@ -40,16 +40,16 @@ def tearDownModule():
     _tmp_dir.cleanup()
 
 
-def url(repo, n, owner="cloudbeds"):
+def url(repo, n, owner="my-org"):
     return f"https://github.com/{owner}/{repo}/pull/{n}"
 
 
-MF234 = url("mfd-folio", 234)
-MC12 = url("mfd-core", 12)
-MFD7 = url("mfd", 7)
-ABBREVS = {"mfd-folio": "MF", "mfd-core": "MC", "mfd": "M"}
+MF234 = url("my-frontend", 234)
+MC12 = url("mf-core", 12)
+MOD7 = url("mod", 7)
+ABBREVS = {"my-frontend": "MF", "my-core": "MC", "mod": "M"}
 PR_BY_URL = {
-    MF234: {"url": MF234, "title": "Folio totals"},
+    MF234: {"url": MF234, "title": "Frontend totals"},
     MC12: {"url": MC12, "title": "Core cache fix"},
 }
 
@@ -174,7 +174,7 @@ class PrGroupingTests(unittest.TestCase):
         hs = {h["pr_url"]: h for h in headers(rows_for())}
         text = dash._jobgroup_header_text(hs[MF234])
         self.assertIn("MF#234", text)
-        self.assertIn("Folio totals", text)
+        self.assertIn("Frontend totals", text)
         self.assertIn("[2 jobs]", text)
         self.assertNotIn("hidden", text)
         collapsed = dash._jobgroup_header_text(
@@ -183,7 +183,7 @@ class PrGroupingTests(unittest.TestCase):
         self.assertIn("— 2 hidden", collapsed)
 
     def test_header_text_without_known_title(self):
-        rows = rows_for(jobs=[J1], links={"j1": [MFD7]})
+        rows = rows_for(jobs=[J1], links={"j1": [MOD7]})
         h = headers(rows)[0]
         self.assertEqual(h["name"], "M#7")
         self.assertEqual(dash._jobgroup_header_text(h), "✅ M#7  [1 job]")
@@ -191,14 +191,14 @@ class PrGroupingTests(unittest.TestCase):
     def test_render_plain_shows_pr_header(self):
         line = dash.format_row_plain(headers(rows_for())[1])
         self.assertIn("▾", line)
-        self.assertIn("MF#234  Folio totals  [2 jobs]", line)
+        self.assertIn("MF#234  Frontend totals  [2 jobs]", line)
 
     def test_pr_group_label(self):
         self.assertEqual(
-            dash.pr_group_label(MF234, ABBREVS, PR_BY_URL), "MF#234  Folio totals"
+            dash.pr_group_label(MF234, ABBREVS, PR_BY_URL), "MF#234  Frontend totals"
         )
-        self.assertEqual(dash.pr_group_label(MFD7, ABBREVS, PR_BY_URL), "M#7")
-        self.assertEqual(dash.pr_group_label(MFD7, ABBREVS), "M#7")
+        self.assertEqual(dash.pr_group_label(MOD7, ABBREVS, PR_BY_URL), "M#7")
+        self.assertEqual(dash.pr_group_label(MOD7, ABBREVS), "M#7")
 
     def test_pr_lookup_by_url(self):
         prs = {"mine": [{"url": MF234, "title": "a"}], "review": [{"url": MF234, "title": "b"}, {"url": MC12}]}
@@ -363,7 +363,7 @@ class DashboardPrGroupTests(unittest.TestCase):
         self.assertEqual(d.expanded_groups, {"g1"})
 
     def test_persist_prunes_urls_no_longer_linked(self):
-        dash._save_collapsed_pr_groups({MF234, MFD7})
+        dash._save_collapsed_pr_groups({MF234, MOD7})
         d = FakeDash()
         d.goto(dash.ROW_JOBGROUP_HEADER, pr_url=MC12)
         d._toggle_expand()
@@ -454,18 +454,18 @@ class JobMatchesPrTokenTests(unittest.TestCase):
         self.assertTrue(self.match("NONE", []))
 
     def test_no_prs_never_matches_other_values(self):
-        for v in ("234", "#234", "MF", "mfd-folio#234", "folio"):
+        for v in ("234", "#234", "MF", "my-frontend#234", "frontend"):
             self.assertFalse(self.match(v, []), v)
 
     def test_repo_hash_number_exact(self):
-        self.assertTrue(self.match("mfd-folio#234", [MF234]))
-        self.assertTrue(self.match("MFD-FOLIO#234", [MF234]))
-        self.assertFalse(self.match("mfd-folio#235", [MF234]))
-        self.assertFalse(self.match("mfd-core#234", [MF234]))
+        self.assertTrue(self.match("my-frontend#234", [MF234]))
+        self.assertTrue(self.match("MY-FRONTEND#234", [MF234]))
+        self.assertFalse(self.match("my-frontend#235", [MF234]))
+        self.assertFalse(self.match("my-core#234", [MF234]))
 
     def test_owner_repo_hash_number(self):
-        self.assertTrue(self.match("cloudbeds/mfd-folio#234", [MF234]))
-        self.assertFalse(self.match("other/mfd-folio#234", [MF234]))
+        self.assertTrue(self.match("my-org/my-frontend#234", [MF234]))
+        self.assertFalse(self.match("other/my-frontend#234", [MF234]))
 
     def test_bare_number_in_any_repo(self):
         self.assertTrue(self.match("234", [MF234]))
@@ -481,12 +481,12 @@ class JobMatchesPrTokenTests(unittest.TestCase):
         self.assertTrue(self.match("MF", [MF234]))
         self.assertTrue(self.match("mc", [MF234, MC12]))
         self.assertFalse(self.match("MC", [MF234]))
-        # Exactly a known abbrev: label match only, not "mf" in "mfd-core".
+        # Exactly a known abbrev: label match only, not "mf" in "my-core".
         self.assertFalse(self.match("MF", [MC12]))
         self.assertTrue(dash.job_matches_pr_token("mf", [MC12], {}))  # unknown abbrev → substring
 
     def test_substring_fallback_url_label_title(self):
-        self.assertTrue(self.match("folio", [MF234]))        # url
+        self.assertTrue(self.match("frontend", [MF234]))        # url
         self.assertTrue(self.match("totals", [MF234]))       # title
         self.assertTrue(self.match("Cache Fix", [MC12]))     # title, case-insens.
         self.assertTrue(self.match("mf#", [MF234]))          # label substring
@@ -494,7 +494,7 @@ class JobMatchesPrTokenTests(unittest.TestCase):
 
     def test_title_lookup_optional(self):
         self.assertFalse(dash.job_matches_pr_token("totals", [MF234], ABBREVS))
-        self.assertTrue(dash.job_matches_pr_token("folio", [MF234], ABBREVS, None))
+        self.assertTrue(dash.job_matches_pr_token("frontend", [MF234], ABBREVS, None))
 
     def test_empty_value_matches(self):
         self.assertTrue(self.match("", []))
@@ -562,12 +562,12 @@ class PrsSortTests(unittest.TestCase):
         self.assertIn("prs", dash.SORT_MODES)
 
     def test_repo_then_number_then_no_pr_last(self):
-        # j2: mfd-core#12 (first PR); j1 & j3: mfd-folio#234 (j3's first is MF234);
+        # j2: my-core#12 (first PR); j1 & j3: my-frontend#234 (j3's first is MF234);
         # j4, j5 no PR -> last, newest first.
         self.assertEqual(self.ids(), ["j2", "j1", "j3", "j4", "j5"])
 
     def test_number_numeric_not_lexical(self):
-        links = {"j1": [url("mfd", 100)], "j2": [url("mfd", 20)], "j3": [url("mfd", 3)]}
+        links = {"j1": [url("mod", 100)], "j2": [url("mod", 20)], "j3": [url("mod", 3)]}
         self.assertEqual(self.ids(jobs=[J1, J2, J3], links=links), ["j3", "j2", "j1"])
 
     def test_ties_newest_first(self):
@@ -579,7 +579,7 @@ class PrsSortTests(unittest.TestCase):
         self.assertEqual(self.ids(pins={"j5"}), ["j5", "j2", "j1", "j3", "j4"])
 
     def test_first_pr_repo_number(self):
-        self.assertEqual(dash._first_pr_repo_number([MF234, MC12]), ("mfd-folio", 234))
+        self.assertEqual(dash._first_pr_repo_number([MF234, MC12]), ("my-frontend", 234))
         self.assertEqual(dash._first_pr_repo_number([]), ("", 0))
         self.assertEqual(dash._first_pr_repo_number(["https://x/y"]), ("https://x/y", 0))
 

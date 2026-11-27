@@ -225,23 +225,23 @@ describe("list", () => {
 
   it("shows chain clustering with --chain", async () => {
     makeJob("step1111", {
-      name: "PAYM-123 Chain [1/3] 1 — First step",
+      name: "PROJ-123 Chain [1/3] 1 — First step",
       template: "bg",
       state: "done",
     });
     makeJob("step2222", {
-      name: "PAYM-123 Chain [2/3] 2 — Second step",
+      name: "PROJ-123 Chain [2/3] 2 — Second step",
       template: "bg",
       state: "done",
     });
     makeJob("step3333", {
-      name: "PAYM-123 Chain [3/3] 3 — Third step",
+      name: "PROJ-123 Chain [3/3] 3 — Third step",
       template: "bg",
       state: "blocked",
     });
 
     const { stdout } = await run("list", "--chain");
-    expect(stdout).toContain("PAYM-123");
+    expect(stdout).toContain("PROJ-123");
     expect(stdout).toContain("3/3 steps");
     expect(stdout).toContain("2 done");
     expect(stdout).toContain("1 blocked");
@@ -310,9 +310,9 @@ describe("tag", () => {
 
   it("auto-categorizes based on name patterns", async () => {
     makeJob("wcag1111", { name: "[WCAG] Fix accessibility" });
-    makeJob("pr111111", { name: "Review PR mfd-core#100" });
+    makeJob("pr111111", { name: "Review PR my-core#100" });
     makeJob("chain111", { name: "Some Chain [1/3] step" });
-    makeJob("jira1111", { name: "PAYM-16872 Fix payment" });
+    makeJob("jira1111", { name: "PROJ-16872 Fix payment" });
     makeJob("slack111", { name: "Slack catchup analysis" });
     makeJob("plain111", { name: "random task with no pattern" });
 
@@ -321,7 +321,7 @@ describe("tag", () => {
 
     expect(sidecar["wcag1111"].category).toBe("WCAG");
     expect(sidecar["chain111"].category).toBe("C");
-    expect(sidecar["jira1111"].category).toBe("PAYM");
+    expect(sidecar["jira1111"].category).toBe("PROJ");
     expect(sidecar["slack111"].category).toBe("SLACK");
     // PR detection
     expect(sidecar["pr111111"].category).toBe("PR");
@@ -670,10 +670,10 @@ describe("rename", () => {
     makeJob("rename77", { name: "old", state: "done" });
     writeFileSync(
       sidecarPath,
-      JSON.stringify({ rename77: { category: "PAYM" } }),
+      JSON.stringify({ rename77: { category: "PROJ" } }),
     );
     await run("rename", "rename77", "untagged new name");
-    expect(readSidecar()["rename77"].category).toBe("PAYM");
+    expect(readSidecar()["rename77"].category).toBe("PROJ");
   });
 
   it("keeps the earliest originalName across repeated renames", async () => {
@@ -814,12 +814,12 @@ describe("archive → restore round-trip", () => {
 
 describe("auto-categorize regex patterns", () => {
   const cases: Array<[string, string]> = [
-    ["[WCAG] Fix release on BENG", "WCAG"],
-    ["[PSW] unblocked greptile issues", "PSW"],
+    ["[WCAG] Fix release on ACME", "WCAG"],
+    ["[API] unblocked greptile issues", "API"],
     ["[AIW] [CLAUDE] Clean up agents", "AIW"],
-    ["PAYM-16872 Moradainn audit", "PAYM"],
+    ["PROJ-16872 Moradainn audit", "PROJ"],
     ["CORE-1234 Fix something", "CORE"],
-    ["Review PR mfd-core#100", "PR"],
+    ["Review PR my-core#100", "PR"],
     ["code review for auth module", "REVIEW"],
     ["standup generation", "INSIGHTS"],
     ["Slack catchup analysis", "SLACK"],
@@ -856,8 +856,8 @@ describe("sb bg", () => {
 
   it("dry-run accepts Jira keys as categories", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [CB_BG, "--dry-run", "PAYM-16872", "Fix payment", "prompt"]);
-    expect(result.stdout).toContain("agent name: [PAYM-16872] Fix payment");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "PROJ-16872", "Fix payment", "prompt"]);
+    expect(result.stdout).toContain("agent name: [PROJ-16872] Fix payment");
   });
 
   it("--devin dry-run shows the devin command without launching", async () => {
@@ -1417,17 +1417,17 @@ describe("dash", () => {
 
   it("chain grouping collapses steps", async () => {
     makeJob("step1111", {
-      name: "PAYM Chain [1/3] First",
+      name: "PROJ Chain [1/3] First",
       template: "bg",
       state: "done",
     });
     makeJob("step2222", {
-      name: "PAYM Chain [2/3] Second",
+      name: "PROJ Chain [2/3] Second",
       template: "bg",
       state: "done",
     });
     makeJob("step3333", {
-      name: "PAYM Chain [3/3] Third",
+      name: "PROJ Chain [3/3] Third",
       template: "bg",
       state: "blocked",
     });
@@ -1441,7 +1441,7 @@ describe("dash", () => {
       (r: any) => r.kind === "chain_header",
     );
     expect(header).toBeDefined();
-    expect(header.name).toBe("PAYM");
+    expect(header.name).toBe("PROJ");
     expect(header.step_count).toBe(3);
     expect(header.total).toBe(3);
     expect(header.summary).toContain("1 blocked");
@@ -1485,12 +1485,12 @@ describe("dash", () => {
 
   it("chain grouping expands when requested", async () => {
     makeJob("step1111", {
-      name: "PAYM Chain [1/2] First",
+      name: "PROJ Chain [1/2] First",
       template: "bg",
       state: "done",
     });
     makeJob("step2222", {
-      name: "PAYM Chain [2/2] Second",
+      name: "PROJ Chain [2/2] Second",
       template: "bg",
       state: "done",
     });
@@ -2110,7 +2110,7 @@ for label, key, _ in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
-       "age": "<1d", "run": "1h05", "mem": "42M", "category": "PAYM",
+       "age": "<1d", "run": "1h05", "mem": "42M", "category": "PROJ",
        "pinned": False, "name": "Some job", "indent": 0}
 prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
@@ -2121,7 +2121,7 @@ ok = (
     and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
     and full.index("1h05") == offs["Run"]      # 4-char run fills its 4-wide field
     and full.index("42M") == offs["Mem"] + 2   # 3-char mem right-aligned in 5
-    and full.index("[PAYM]") == offs["Category"]
+    and full.index("[PROJ]") == offs["Category"]
     and full.index("Some job") == offs["Name"]
 )
 print("ROW_ALIGN=" + str(ok))
@@ -2204,7 +2204,7 @@ spec.loader.exec_module(mod)
 tmp = Path(tempfile.mkdtemp()) / "sub" / "aiw-tag-icons.json"
 mod.TAG_ICONS_FILE = tmp
 print("MISSING=" + str(mod._load_tag_icons() == {}))
-saved = {"PAYM": "", "FOO": "\\U0001F680"}
+saved = {"PROJ": "", "FOO": "\\U0001F680"}
 mod._save_tag_icons(saved)
 print("FILE=" + str(json.loads(tmp.read_text()) == saved))
 print("LOAD=" + str(mod._load_tag_icons() == saved))
@@ -2700,8 +2700,8 @@ print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
 print("TAGS_SIDECAR=" + str('["category"] = cat' in launch and "save_sidecar" in launch))
 print("RELOADS=" + str('self.reload()' in launch))
 f = mod.split_category
-print("SPLIT_CAT=" + repr(f("[paym] fix the login bug")))
-print("SPLIT_JIRA=" + repr(f("[PAYM-17456] scaffold package")))
+print("SPLIT_CAT=" + repr(f("[proj] fix the login bug")))
+print("SPLIT_JIRA=" + repr(f("[PROJ-17456] scaffold package")))
 print("SPLIT_NONE=" + repr(f("Fix the login bug")))
 print("SPLIT_EMPTY=" + repr(f("[AIW]")))
 print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
@@ -2713,8 +2713,8 @@ print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
     expect(stdout).toContain("USES_CLAUDE_BG=True");
     expect(stdout).toContain("TAGS_SIDECAR=True");
     expect(stdout).toContain("RELOADS=True");
-    expect(stdout).toContain("SPLIT_CAT=('PAYM', 'Fix the login bug')");
-    expect(stdout).toContain("SPLIT_JIRA=('PAYM-17456', 'Scaffold package')");
+    expect(stdout).toContain("SPLIT_CAT=('PROJ', 'Fix the login bug')");
+    expect(stdout).toContain("SPLIT_JIRA=('PROJ-17456', 'Scaffold package')");
     expect(stdout).toContain("SPLIT_NONE=('', 'Fix the login bug')");
     expect(stdout).toContain("SPLIT_EMPTY=('AIW', 'Untitled job')");
     expect(stdout).toContain("SPLIT_NOT_CAT=('', '[1/3] chain step')");
@@ -2762,7 +2762,7 @@ mod.subprocess.run = fake_run
 
 d = FakeDash()
 print("ROWS_BEFORE=" + str(len(d.rows)))
-d._launch_job("PAYM", "Fix thing", "[PAYM] fix thing" + chr(10) + "more")
+d._launch_job("PROJ", "Fix thing", "[PROJ] fix thing" + chr(10) + "more")
 print("CURSOR_ID=" + d.rows[d.cursor]["id"])
 print("CURSOR_NAME=" + d.rows[d.cursor]["name"])
 print("SEARCH_CLEARED=" + str(d.search == ""))
@@ -2773,11 +2773,11 @@ print("SIDECAR_CAT=" + sc.get("newjob01", {}).get("category", ""))
 `]);
     expect(stdout).toContain("ROWS_BEFORE=1");
     expect(stdout).toContain("CURSOR_ID=newjob01");
-    expect(stdout).toContain("CURSOR_NAME=[PAYM] Fix thing");
+    expect(stdout).toContain("CURSOR_NAME=[PROJ] Fix thing");
     expect(stdout).toContain("SEARCH_CLEARED=True");
     expect(stdout).toContain("SELECTED_CLEARED=True");
-    expect(stdout).toContain("FLASH=Launched: [PAYM] Fix thing");
-    expect(stdout).toContain("SIDECAR_CAT=PAYM");
+    expect(stdout).toContain("FLASH=Launched: [PROJ] Fix thing");
+    expect(stdout).toContain("SIDECAR_CAT=PROJ");
   });
 
   it("name_from_prompt: first line, collapsed whitespace, word-boundary truncation", async () => {

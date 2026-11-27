@@ -27,8 +27,8 @@ dash = base.dash
 _jira = base._jira
 _helper = dash._helper
 
-FOLIO = "https://github.com/cloudbeds/mfd-folio/pull/234"
-CORE = "https://github.com/cloudbeds/mfd-core/pull/7"
+FRONTEND = "https://github.com/my-org/my-frontend/pull/234"
+CORE = "https://github.com/my-org/my-core/pull/7"
 ENTER, ESC = 10, 27
 
 _tmp = tempfile.TemporaryDirectory()
@@ -40,7 +40,7 @@ _patches = [
     }),
     mock.patch.object(
         dash, "branch_of_cwd",
-        side_effect=lambda cwd: "feat/PAYM-3-fix" if cwd == "/tmp/wt-x" else "",
+        side_effect=lambda cwd: "feat/PROJ-3-fix" if cwd == "/tmp/wt-x" else "",
     ),
 ]
 
@@ -61,11 +61,11 @@ def tearDownModule():
 def default_issues():
     mk = fake_jira.raw_issue
     return [
-        mk("PAYM-1", summary="Ticket alpha", status="Ready for Development"),
-        mk("PAYM-2", summary="Ticket beta", status="In Progress"),
-        mk("PAYM-3", summary="Ticket gamma", status="In Review"),
-        mk("PAYM-4", summary="Ticket delta", status="In Review"),
-        mk("PAYM-5", summary="Ticket epsilon", status="In Progress"),
+        mk("PROJ-1", summary="Ticket alpha", status="Ready for Development"),
+        mk("PROJ-2", summary="Ticket beta", status="In Progress"),
+        mk("PROJ-3", summary="Ticket gamma", status="In Review"),
+        mk("PROJ-4", summary="Ticket delta", status="In Review"),
+        mk("PROJ-5", summary="Ticket epsilon", status="In Progress"),
     ]
 
 
@@ -79,7 +79,7 @@ def job(jid, name, state="done", **kw):
 
 def default_jobs():
     return [
-        job("jobaaaa1", "[PAYM-2] implement thing", state="working"),
+        job("jobaaaa1", "[PROJ-2] implement thing", state="working"),
         job("jobbbbb2", "other work", state="blocked", cwd="/tmp/wt-x"),
         job("jobcccc3", "done job"),
     ]
@@ -87,9 +87,9 @@ def default_jobs():
 
 def pr(repo, n, title, **kw):
     return {
-        "id": f"https://github.com/cloudbeds/{repo}/pull/{n}",
-        "url": f"https://github.com/cloudbeds/{repo}/pull/{n}",
-        "repo": f"cloudbeds/{repo}", "repo_short": repo, "number": n,
+        "id": f"https://github.com/my-org/{repo}/pull/{n}",
+        "url": f"https://github.com/my-org/{repo}/pull/{n}",
+        "repo": f"my-org/{repo}", "repo_short": repo, "number": n,
         "title": title, "author": "al", "is_draft": False, "is_issue": False,
         "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z",
         "kind": "mine", **kw,
@@ -99,9 +99,9 @@ def pr(repo, n, title, **kw):
 def default_prs():
     prs = {k: [] for k in dash.PR_KINDS}
     prs["mine"] = [
-        pr("mfd-folio", 234, "feat: PAYM-2 webhook", ci="SUCCESS",
+        pr("my-frontend", 234, "feat: PROJ-2 webhook", ci="SUCCESS",
            review_decision="APPROVED", head_ref="feat/x"),
-        pr("mfd-core", 7, "feat: unrelated", ci="FAILURE", head_ref="feat/PAYM-5-x"),
+        pr("my-core", 7, "feat: unrelated", ci="FAILURE", head_ref="feat/PROJ-5-x"),
     ]
     return prs
 
@@ -132,12 +132,12 @@ def at(d, key):
 
 
 def line_of(texts, key):
-    return next(t for t in texts if key in t and "PAYM" in t)
+    return next(t for t in texts if key in t and "PROJ" in t)
 
 
 def issue_dict(**kw):
     return {
-        "key": "PAYM-2", "summary": "Ticket beta", "url": "https://jira.test/browse/PAYM-2",
+        "key": "PROJ-2", "summary": "Ticket beta", "url": "https://jira.test/browse/PROJ-2",
         "status": "In Progress", "priority": "Major", "type": "Task",
         "description": "Do it", **kw,
     }
@@ -151,57 +151,57 @@ class LinksMapTests(unittest.TestCase):
     def setUp(self):
         self.jobs = [
             {"_id": "m1", "name": "x"},
-            {"_id": "n1", "name": "[PAYM-2] foo"},
-            {"_id": "i1", "name": "y", "intent": "do PAYM-3 stuff"},
+            {"_id": "n1", "name": "[PROJ-2] foo"},
+            {"_id": "i1", "name": "y", "intent": "do PROJ-3 stuff"},
             {"_id": "b1", "name": "z", "cwd": "/w"},
-            {"_id": "n2", "name": "[PAYM-8] q"},
+            {"_id": "n2", "name": "[PROJ-8] q"},
             {"_id": "b2", "name": "w", "cwd": "/w"},
-            {"_id": "m2", "name": "[PAYM-8] r"},
-            {"_id": "k1", "name": "[PAYM-10] only on a job"},
+            {"_id": "m2", "name": "[PROJ-8] r"},
+            {"_id": "k1", "name": "[PROJ-10] only on a job"},
         ]
         self.sidecar = {
-            "m1": {"jiraLinks": ["paym-1"]},
-            "n2": {"jiraUnlinks": ["PAYM-8"]},
-            "b2": {"jiraUnlinks": ["PAYM-4"]},
-            "m2": {"jiraLinks": ["PAYM-8"], "jiraUnlinks": ["PAYM-8"]},
+            "m1": {"jiraLinks": ["proj-1"]},
+            "n2": {"jiraUnlinks": ["PROJ-8"]},
+            "b2": {"jiraUnlinks": ["PROJ-4"]},
+            "m2": {"jiraLinks": ["PROJ-8"], "jiraUnlinks": ["PROJ-8"]},
         }
         self.prs = {"mine": [
-            {"url": "u1", "title": "PAYM-2 a", "head_ref": "feat/PAYM-2-b PAYM-6"},
-            {"url": "u2", "title": "none", "head_ref": "x/PAYM-6"},
-            {"url": "u1", "title": "PAYM-9 dup", "head_ref": ""},
-            {"url": "u3", "is_issue": True, "title": "PAYM-7"},
-            {"title": "PAYM-7 no url"},
-        ], "assigned": [{"url": "u2", "title": "PAYM-2 again"}]}
+            {"url": "u1", "title": "PROJ-2 a", "head_ref": "feat/PROJ-2-b PROJ-6"},
+            {"url": "u2", "title": "none", "head_ref": "x/PROJ-6"},
+            {"url": "u1", "title": "PROJ-9 dup", "head_ref": ""},
+            {"url": "u3", "is_issue": True, "title": "PROJ-7"},
+            {"title": "PROJ-7 no url"},
+        ], "assigned": [{"url": "u2", "title": "PROJ-2 again"}]}
         self.links = _jira.jira_links_map(
-            self.jobs, self.sidecar, [{"key": "PAYM-1"}, "PAYM-9", {"key": "PAYM-11"}],
-            self.prs, branch_of=lambda cwd: "feat/PAYM-4-x" if cwd == "/w" else "",
+            self.jobs, self.sidecar, [{"key": "PROJ-1"}, "PROJ-9", {"key": "PROJ-11"}],
+            self.prs, branch_of=lambda cwd: "feat/PROJ-4-x" if cwd == "/w" else "",
         )
 
     def test_job_sources(self):
         jobs = {k: v["jobs"] for k, v in self.links.items()}
-        self.assertEqual(jobs["PAYM-1"], [("m1", "manual")])
-        self.assertEqual(jobs["PAYM-2"], [("n1", "name")])
-        self.assertEqual(jobs["PAYM-3"], [("i1", "name")])
-        self.assertEqual(jobs["PAYM-4"], [("b1", "branch")])
-        self.assertEqual(jobs["PAYM-10"], [("k1", "name")])
+        self.assertEqual(jobs["PROJ-1"], [("m1", "manual")])
+        self.assertEqual(jobs["PROJ-2"], [("n1", "name")])
+        self.assertEqual(jobs["PROJ-3"], [("i1", "name")])
+        self.assertEqual(jobs["PROJ-4"], [("b1", "branch")])
+        self.assertEqual(jobs["PROJ-10"], [("k1", "name")])
 
     def test_unlinks_drop_auto_links_but_not_manual(self):
-        self.assertEqual(self.links["PAYM-8"]["jobs"], [("m2", "manual")])
-        self.assertNotIn("b2", [j for j, _ in self.links["PAYM-4"]["jobs"]])
+        self.assertEqual(self.links["PROJ-8"]["jobs"], [("m2", "manual")])
+        self.assertNotIn("b2", [j for j, _ in self.links["PROJ-4"]["jobs"]])
 
     def test_pr_sources_dedupe_and_skip_issues(self):
-        self.assertEqual(self.links["PAYM-2"]["prs"], [("u1", "title")])
-        self.assertEqual(self.links["PAYM-6"]["prs"], [("u1", "head_ref"), ("u2", "head_ref")])
-        self.assertNotIn("PAYM-7", self.links)
-        self.assertEqual(self.links["PAYM-9"]["prs"], [])
+        self.assertEqual(self.links["PROJ-2"]["prs"], [("u1", "title")])
+        self.assertEqual(self.links["PROJ-6"]["prs"], [("u1", "head_ref"), ("u2", "head_ref")])
+        self.assertNotIn("PROJ-7", self.links)
+        self.assertEqual(self.links["PROJ-9"]["prs"], [])
 
     def test_issue_without_links_has_empty_entry(self):
-        self.assertEqual(self.links["PAYM-11"], {"jobs": [], "prs": []})
+        self.assertEqual(self.links["PROJ-11"], {"jobs": [], "prs": []})
 
     def test_default_name_of_reads_meta_then_job(self):
         links = _jira.jira_links_map(
-            [{"_id": "a", "name": "[PAYM-1] x"}], {"a": {"name": "[PAYM-2] y"}}, (), {})
-        self.assertEqual(set(links), {"PAYM-2"})
+            [{"_id": "a", "name": "[PROJ-1] x"}], {"a": {"name": "[PROJ-2] y"}}, (), {})
+        self.assertEqual(set(links), {"PROJ-2"})
 
 
 class PrCardGlyphTests(unittest.TestCase):
@@ -223,8 +223,8 @@ class PromptTests(unittest.TestCase):
     def test_prompt_exact(self):
         self.assertEqual(
             _jira.implement_prompt(issue_dict(), ["MF#234✓A", "MC#7✗"]),
-            "[PAYM-2] Implement PAYM-2: Ticket beta\n\n"
-            "Jira: https://jira.test/browse/PAYM-2\n"
+            "[PROJ-2] Implement PROJ-2: Ticket beta\n\n"
+            "Jira: https://jira.test/browse/PROJ-2\n"
             "Status: In Progress · Priority: Major · Type: Task\n"
             "Linked PRs: MF#234✓A, MC#7✗\n\n"
             "## Description\nDo it",
@@ -232,14 +232,14 @@ class PromptTests(unittest.TestCase):
 
     def test_prompt_with_skill_and_empty_bits(self):
         text = _jira.implement_prompt(issue_dict(description=""), [], ["implement-ticket"])
-        self.assertTrue(text.startswith("[PAYM-2] /implement-ticket PAYM-2\n\nJira:"))
+        self.assertTrue(text.startswith("[PROJ-2] /implement-ticket PROJ-2\n\nJira:"))
         self.assertIn("Linked PRs: none", text)
         self.assertTrue(text.endswith("## Description\n(no description)"))
 
     def test_job_name_capped(self):
         name = _jira.implement_job_name(issue_dict(summary="x" * 200))
         self.assertEqual(len(name), 60)
-        self.assertTrue(name.startswith("Implement PAYM-2: x"))
+        self.assertTrue(name.startswith("Implement PROJ-2: x"))
 
 
 class CardRenderTests(unittest.TestCase):
@@ -255,11 +255,11 @@ class CardRenderTests(unittest.TestCase):
         return {"prs": list(prs), "jobs": jobs, "blocked": blocked, "working": working}
 
     def test_build_board_attaches_links(self):
-        links = {"PAYM-2": self.links(prs=[("MF#234✓A", FOLIO)])}
+        links = {"PROJ-2": self.links(prs=[("MF#234✓A", FRONTEND)])}
         cards = self.board(links)
-        self.assertEqual(cards["PAYM-2"]["links"], links["PAYM-2"])
-        self.assertIsNone(cards["PAYM-1"]["links"])
-        self.assertIsNone(self.board(None)["PAYM-2"]["links"])
+        self.assertEqual(cards["PROJ-2"]["links"], links["PROJ-2"])
+        self.assertIsNone(cards["PROJ-1"]["links"])
+        self.assertIsNone(self.board(None)["PROJ-2"]["links"])
 
     def text(self, card, width):
         group = _jira.Group(card["col"], card["col"], "G", [card], False, (), 0)
@@ -268,70 +268,70 @@ class CardRenderTests(unittest.TestCase):
         return "".join(t for t, _ in segs)
 
     def test_links_column_label_and_jobs(self):
-        cards = self.board({"PAYM-2": self.links(jobs=1, working=1, prs=[("MF#234✓A", FOLIO)])})
-        line = self.text(cards["PAYM-2"], 80)
+        cards = self.board({"PROJ-2": self.links(jobs=1, working=1, prs=[("MF#234✓A", FRONTEND)])})
+        line = self.text(cards["PROJ-2"], 80)
         self.assertIn("MF#234✓A ⚙1", line)
         self.assertNotIn("⚙1!", line)
 
     def test_blocked_marker(self):
-        cards = self.board({"PAYM-2": self.links(jobs=1, blocked=1)})
-        self.assertIn("⚙1!", self.text(cards["PAYM-2"], 80))
+        cards = self.board({"PROJ-2": self.links(jobs=1, blocked=1)})
+        self.assertIn("⚙1!", self.text(cards["PROJ-2"], 80))
 
     def test_compact_links_keep_the_job_count_and_drop_the_label(self):
-        cards = self.board({"PAYM-2": self.links(jobs=1, prs=[("MF#234✓A", FOLIO)])})
-        line = self.text(cards["PAYM-2"], 45)
-        self.assertIn("PAYM-2", line)
+        cards = self.board({"PROJ-2": self.links(jobs=1, prs=[("MF#234✓A", FRONTEND)])})
+        line = self.text(cards["PROJ-2"], 45)
+        self.assertIn("PROJ-2", line)
         self.assertIn("PR✓ ⚙1", line)
         self.assertNotIn("MF#234", line)
 
     def test_no_per_row_no_pr_marker(self):
         empty = self.links()
         cards = self.board({
-            "PAYM-2": empty, "PAYM-3": empty, "PAYM-4": self.links(prs=[("MF#1·", FOLIO)]),
+            "PROJ-2": empty, "PROJ-3": empty, "PROJ-4": self.links(prs=[("MF#1·", FRONTEND)]),
         })
-        for key in ("PAYM-2", "PAYM-3", "PAYM-4"):
+        for key in ("PROJ-2", "PROJ-3", "PROJ-4"):
             self.assertNotIn("no PR", self.text(cards[key], 80))
-        self.assertNotIn("no PR", self.text(self.board(None)["PAYM-3"], 80))
+        self.assertNotIn("no PR", self.text(self.board(None)["PROJ-3"], 80))
 
     def test_plain_board(self):
         issues = [
             _jira.normalize_issue(raw, base_url="https://jira.test")
             for raw in default_issues()
         ]
-        links = {"PAYM-2": self.links(jobs=1, prs=[("MF#234✓A", FOLIO)])}
+        links = {"PROJ-2": self.links(jobs=1, prs=[("MF#234✓A", FRONTEND)])}
         board = _jira.build_board(issues, _jira.default_columns_config(), links=links)
         groups = [g._replace(folded=False) for g in _jira.build_groups(board, None, 5)]
         text = _jira.format_list_plain(groups, 8, width=100)
-        row = next(r for r in text.splitlines() if "PAYM-2 " in r)
+        row = next(r for r in text.splitlines() if "PROJ-2 " in r)
         self.assertIn("MF#234✓A ⚙1", row)
-        self.assertNotIn("⚙", next(r for r in text.splitlines() if "PAYM-1 " in r))
+        self.assertNotIn("⚙", next(r for r in text.splitlines() if "PROJ-1 " in r))
 
 
 class DashLinksTests(unittest.TestCase):
     def test_card_links_computed(self):
         d = make_dash()
-        links = d.jira_card_links["PAYM-2"]
-        self.assertEqual(links["prs"][0], ("MF#234✓A", FOLIO))
+        links = d.jira_card_links["PROJ-2"]
+        self.assertEqual(links["prs"][0], ("MF#234✓A", FRONTEND))
         self.assertEqual((links["jobs"], links["blocked"], links["working"]), (1, 0, 1))
-        self.assertEqual(d.jira_card_links["PAYM-3"]["blocked"], 1)
-        self.assertEqual(d.jira_card_links["PAYM-5"]["prs"][0][0], "MC#7✗")
-        self.assertEqual(d.jira_card_links["PAYM-4"], {"prs": [], "jobs": 0, "blocked": 0, "working": 0})
-        self.assertEqual(d.jira_keys_by_job["jobaaaa1"], ["PAYM-2"])
-        self.assertEqual(d.jira_keys_by_pr[CORE], ["PAYM-5"])
+        self.assertEqual(d.jira_card_links["PROJ-3"]["blocked"], 1)
+        self.assertEqual(d.jira_card_links["PROJ-5"]["prs"][0][0], "MC#7✗")
+        self.assertEqual(d.jira_card_links["PROJ-4"], {"prs": [], "jobs": 0, "blocked": 0, "working": 0})
+        self.assertEqual(d.jira_keys_by_job["jobaaaa1"], ["PROJ-2"])
+        self.assertEqual(d.jira_keys_by_pr[CORE], ["PROJ-5"])
         self.assertEqual(d.sidecar, {})
 
     def test_board_shows_badges_without_sidecar(self):
         d = make_dash()
         texts = base.draw_texts(d)
-        line = line_of(texts, "PAYM-2")
+        line = line_of(texts, "PROJ-2")
         self.assertIn("MF#234✓A", line)
         self.assertIn("⚙1", line)
-        self.assertIn("⚙1!", line_of(texts, "PAYM-3"))
-        self.assertNotIn("no PR", line_of(texts, "PAYM-4"))
-        self.assertIn("MC#7✗", line_of(texts, "PAYM-5"))
+        self.assertIn("⚙1!", line_of(texts, "PROJ-3"))
+        self.assertNotIn("no PR", line_of(texts, "PROJ-4"))
+        self.assertIn("MC#7✗", line_of(texts, "PROJ-5"))
 
     def test_expanded_card_draws_links_line(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         d._handle_jira_key(ord("e"))
         texts = base.draw_texts(d)
         self.assertTrue(any("MF#234✓A ⚙1" in t for t in texts))
@@ -342,12 +342,12 @@ class DashLinksTests(unittest.TestCase):
         d.activity_map = {"jobaaaa1": {"level": "idle", "bg_active": 0, "last_output": None,
                                        "alive": True}}
         d._recompute_jira_links()
-        self.assertEqual(d.jira_card_links["PAYM-2"]["working"], 1)
+        self.assertEqual(d.jira_card_links["PROJ-2"]["working"], 1)
 
 
 class ImplementTests(unittest.TestCase):
     def setUp(self):
-        self.d = at(make_dash(), "PAYM-2")
+        self.d = at(make_dash(), "PROJ-2")
         self.edits, self.launches = [], []
         self.d._edit_and_launch = lambda *a, **k: self.edits.append((a, k))
         self.d._launch_job = lambda *a, **k: self.launches.append((a, k))
@@ -356,11 +356,11 @@ class ImplementTests(unittest.TestCase):
         d = self.d
         d._handle_jira_key(ord("n"))
         (label,), kw = self.edits[0]
-        self.assertEqual(label, "Implement PAYM-2 — prompt")
-        self.assertTrue(kw["initial"].startswith("[PAYM-2] Implement PAYM-2: Ticket beta"))
+        self.assertEqual(label, "Implement PROJ-2 — prompt")
+        self.assertTrue(kw["initial"].startswith("[PROJ-2] Implement PROJ-2: Ticket beta"))
         self.assertIn("Linked PRs: MF#234✓A", kw["initial"])
-        self.assertEqual(kw["name"], "Implement PAYM-2: Ticket beta")
-        self.assertEqual(kw["link_jira_key"], "PAYM-2")
+        self.assertEqual(kw["name"], "Implement PROJ-2: Ticket beta")
+        self.assertEqual(kw["link_jira_key"], "PROJ-2")
 
     def editor(self, keys, initial):
         d = self.d
@@ -386,51 +386,51 @@ class ImplementTests(unittest.TestCase):
         return result
 
     def test_escape_on_the_untouched_prefilled_prompt_closes_without_confirm(self):
-        self.assertIsNone(self.editor([27], "[PAYM-2] Implement PAYM-2"))
+        self.assertIsNone(self.editor([27], "[PROJ-2] Implement PROJ-2"))
         self.d._confirm.assert_not_called()
         self.assertEqual(self.launches, [])
 
     def test_escape_after_an_edit_still_confirms(self):
-        self.assertIsNone(self.editor([ord("x"), 27], "[PAYM-2] Implement PAYM-2"))
+        self.assertIsNone(self.editor([ord("x"), 27], "[PROJ-2] Implement PROJ-2"))
         self.d._confirm.assert_called_once()
 
     def test_skill_changes_first_line(self):
         d = self.d
         d._skills = lambda: ["implement-ticket"]
         d._handle_jira_key(ord("n"))
-        self.assertTrue(self.edits[0][1]["initial"].startswith("[PAYM-2] /implement-ticket PAYM-2"))
+        self.assertTrue(self.edits[0][1]["initial"].startswith("[PROJ-2] /implement-ticket PROJ-2"))
 
     def test_launched_flash_is_rewritten(self):
         d = self.d
         d._edit_and_launch = lambda *a, **k: setattr(d, "flash_msg", "Launched: x")
         d._handle_jira_key(ord("n"))
-        self.assertEqual(d.flash_msg, "Launched implement job for PAYM-2")
+        self.assertEqual(d.flash_msg, "Launched implement job for PROJ-2")
 
     def test_bulk_confirms_and_launches_each(self):
         d = self.d
-        d.selected = {"PAYM-1", "PAYM-2"}
+        d.selected = {"PROJ-1", "PROJ-2"}
         d._confirm = mock.Mock(return_value=True)
         d._handle_jira_key(ord("n"))
         self.assertEqual(d._confirm.call_args.args[0], "Launch an implement job for 2 ticket(s)?")
-        self.assertEqual([a[0] for a, _ in self.launches], ["PAYM-2", "PAYM-1"])
+        self.assertEqual([a[0] for a, _ in self.launches], ["PROJ-2", "PROJ-1"])
         args, kw = self.launches[0]
-        self.assertEqual(args[1], "Implement PAYM-2: Ticket beta")
-        self.assertTrue(args[2].startswith("Implement PAYM-2: Ticket beta"))
-        self.assertEqual(kw, {"link_jira_key": "PAYM-2", "open_after": False})
+        self.assertEqual(args[1], "Implement PROJ-2: Ticket beta")
+        self.assertTrue(args[2].startswith("Implement PROJ-2: Ticket beta"))
+        self.assertEqual(kw, {"link_jira_key": "PROJ-2", "open_after": False})
         self.assertEqual(d.selected, set())
         self.assertEqual(d.flash_msg, "Launched 2 implement job(s) — see Jobs tab (1)")
 
     def test_bulk_declined_launches_nothing(self):
         d = self.d
-        d.selected = {"PAYM-1", "PAYM-2"}
+        d.selected = {"PROJ-1", "PROJ-2"}
         d._confirm = mock.Mock(return_value=False)
         d._handle_jira_key(ord("n"))
         self.assertEqual(self.launches, [])
-        self.assertEqual(d.selected, {"PAYM-1", "PAYM-2"})
+        self.assertEqual(d.selected, {"PROJ-1", "PROJ-2"})
 
     def test_bulk_stops_on_failure(self):
         d = self.d
-        d.selected = {"PAYM-1", "PAYM-2"}
+        d.selected = {"PROJ-1", "PROJ-2"}
         d._confirm = mock.Mock(return_value=True)
         d._launch_job = lambda *a, **k: (
             self.launches.append((a, k)), setattr(d, "flash_msg", "Launch failed: boom"))
@@ -440,12 +440,12 @@ class ImplementTests(unittest.TestCase):
 
     def test_ghost_only_target_refused(self):
         d = self.d
-        d.jira.cache["ghosts"]["PAYM-2"] = {"to": "Bob", "reason": "reassigned"}
-        d.jira_ghosts_session.add("PAYM-2")
+        d.jira.cache["ghosts"]["PROJ-2"] = {"to": "Bob", "reason": "reassigned"}
+        d.jira_ghosts_session.add("PROJ-2")
         d._rebuild_rows()
-        d._jira_select_key("PAYM-2")
+        d._jira_select_key("PROJ-2")
         d._handle_jira_key(ord("n"))
-        self.assertEqual(d.flash_msg, "PAYM-2 left your board")
+        self.assertEqual(d.flash_msg, "PROJ-2 left your board")
         self.assertEqual(self.edits, [])
 
     def test_shift_n_launches_devin_editor(self):
@@ -453,9 +453,9 @@ class ImplementTests(unittest.TestCase):
         with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
             d._handle_jira_key(ord("N"))
         (label,), kw = self.edits[0]
-        self.assertEqual(label, "Implement PAYM-2 — Devin prompt")
+        self.assertEqual(label, "Implement PROJ-2 — Devin prompt")
         self.assertEqual(kw["backend"], "devin")
-        self.assertTrue(kw["initial"].startswith("[PAYM-2] Implement PAYM-2:"))
+        self.assertTrue(kw["initial"].startswith("[PROJ-2] Implement PROJ-2:"))
 
     def test_shift_n_without_devin(self):
         d = self.d
@@ -482,11 +482,11 @@ class LaunchTests(unittest.TestCase):
         with mock.patch.object(dash.subprocess, "run", return_value=done) as run, \
                 mock.patch.object(dash, "prompt_with_attachments",
                                   side_effect=lambda p: (p, [])):
-            d._launch_job("PAYM-2", "Implement PAYM-2: x", "body", link_jira_key="PAYM-2")
+            d._launch_job("PROJ-2", "Implement PROJ-2: x", "body", link_jira_key="PROJ-2")
         self.assertEqual(run.call_args.args[0], [
-            "claude", "--bg", "--name", "[PAYM-2] Implement PAYM-2: x", "body"])
+            "claude", "--bg", "--name", "[PROJ-2] Implement PROJ-2: x", "body"])
         on_disk = json.loads(d.sidecar_path.read_text())
-        self.assertEqual(on_disk["newjob01"], {"category": "PAYM-2", "jiraLinks": ["PAYM-2"]})
+        self.assertEqual(on_disk["newjob01"], {"category": "PROJ-2", "jiraLinks": ["PROJ-2"]})
 
     def _launch_seen(self, run_result):
         d = make_dash()
@@ -522,7 +522,7 @@ class LaunchTests(unittest.TestCase):
             self.assertFalse(any(j.get("_pending") for j in d.jobs))
 
     def test_launch_job_does_not_duplicate_link(self):
-        d = make_dash(sidecar={"newjob01": {"jiraLinks": ["PAYM-2"]}})
+        d = make_dash(sidecar={"newjob01": {"jiraLinks": ["PROJ-2"]}})
         d.reload = mock.Mock()
         d._select_by_id = mock.Mock()
         d._rebuild_rows = mock.Mock()
@@ -532,23 +532,23 @@ class LaunchTests(unittest.TestCase):
         with mock.patch.object(dash.subprocess, "run", return_value=done), \
                 mock.patch.object(dash, "prompt_with_attachments",
                                   side_effect=lambda p: (p, [])):
-            d._launch_job("", "x", "body", link_jira_key="PAYM-2")
-        self.assertEqual(d.sidecar["newjob01"]["jiraLinks"], ["PAYM-2"])
+            d._launch_job("", "x", "body", link_jira_key="PROJ-2")
+        self.assertEqual(d.sidecar["newjob01"]["jiraLinks"], ["PROJ-2"])
 
     def test_edit_and_launch_forwards_key_and_strips_prefix(self):
         d = make_dash()
         d._group_id_at_cursor = lambda: None
-        d._edit_text = lambda *a, **k: "[PAYM-2] Implement PAYM-2: x\n\nbody"
+        d._edit_text = lambda *a, **k: "[PROJ-2] Implement PROJ-2: x\n\nbody"
         d._launch_job = mock.Mock()
-        d._edit_and_launch("L", link_jira_key="PAYM-2")
+        d._edit_and_launch("L", link_jira_key="PROJ-2")
         d._launch_job.assert_called_once_with(
-            "PAYM-2", "Implement PAYM-2: x", "Implement PAYM-2: x\n\nbody",
-            group_id=None, link_pr_url=None, link_jira_key="PAYM-2", model="", effort="")
+            "PROJ-2", "Implement PROJ-2: x", "Implement PROJ-2: x\n\nbody",
+            group_id=None, link_pr_url=None, link_jira_key="PROJ-2", model="", effort="")
 
 
 class LinkJobTests(unittest.TestCase):
     def setUp(self):
-        self.d = at(make_dash(), "PAYM-2")
+        self.d = at(make_dash(), "PROJ-2")
         self.picks = []
         self.choice = "jobcccc3"
 
@@ -561,21 +561,21 @@ class LinkJobTests(unittest.TestCase):
     def test_link_then_unlink_manual(self):
         d = self.d
         d._handle_jira_key(ord("L"))
-        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PAYM-2"]})
-        self.assertIn(("jobcccc3", "manual"), d.jira_links["PAYM-2"]["jobs"])
-        self.assertEqual(d.jira_card_links["PAYM-2"]["jobs"], 2)
-        self.assertEqual(d.flash_msg, "Linked done job → PAYM-2")
+        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PROJ-2"]})
+        self.assertIn(("jobcccc3", "manual"), d.jira_links["PROJ-2"]["jobs"])
+        self.assertEqual(d.jira_card_links["PROJ-2"]["jobs"], 2)
+        self.assertEqual(d.flash_msg, "Linked done job → PROJ-2")
         self.assertEqual(json.loads(d.sidecar_path.read_text()), d.sidecar)
         d._handle_jira_key(ord("L"))
         self.assertNotIn("jobcccc3", d.sidecar)
-        self.assertNotIn("jobcccc3", [j for j, _ in d.jira_links["PAYM-2"]["jobs"]])
-        self.assertEqual(d.flash_msg, "Unlinked done job from PAYM-2")
+        self.assertNotIn("jobcccc3", [j for j, _ in d.jira_links["PROJ-2"]["jobs"]])
+        self.assertEqual(d.flash_msg, "Unlinked done job from PROJ-2")
 
     def test_picker_marks_already_linked(self):
         d = self.d
         d._handle_jira_key(ord("L"))
         title, ids, linked = self.picks[0]
-        self.assertEqual(title, "Link a job to PAYM-2")
+        self.assertEqual(title, "Link a job to PROJ-2")
         self.assertIn("jobaaaa1", linked)
         self.assertEqual(set(ids), {"jobaaaa1", "jobbbbb2", "jobcccc3"})
 
@@ -583,21 +583,21 @@ class LinkJobTests(unittest.TestCase):
         d = self.d
         self.choice = "jobaaaa1"
         d._handle_jira_key(ord("L"))
-        self.assertEqual(d.sidecar["jobaaaa1"], {"jiraUnlinks": ["PAYM-2"]})
-        self.assertNotIn("jobaaaa1", [j for j, _ in d.jira_links["PAYM-2"]["jobs"]])
-        self.assertEqual(d.jira_card_links["PAYM-2"]["jobs"], 0)
-        self.assertEqual(d.flash_msg, "Unlinked [PAYM-2] implement thing from PAYM-2")
+        self.assertEqual(d.sidecar["jobaaaa1"], {"jiraUnlinks": ["PROJ-2"]})
+        self.assertNotIn("jobaaaa1", [j for j, _ in d.jira_links["PROJ-2"]["jobs"]])
+        self.assertEqual(d.jira_card_links["PROJ-2"]["jobs"], 0)
+        self.assertEqual(d.flash_msg, "Unlinked [PROJ-2] implement thing from PROJ-2")
         d._handle_jira_key(ord("L"))
         self.assertNotIn("jobaaaa1", d.sidecar)
-        self.assertIn(("jobaaaa1", "name"), d.jira_links["PAYM-2"]["jobs"])
+        self.assertIn(("jobaaaa1", "name"), d.jira_links["PROJ-2"]["jobs"])
 
     def test_selection_toggles_every_key_with_one_picker(self):
         d = self.d
-        d.selected = {"PAYM-1", "PAYM-2"}
+        d.selected = {"PROJ-1", "PROJ-2"}
         d._handle_jira_key(ord("L"))
         self.assertEqual(len(self.picks), 1)
         self.assertEqual(self.picks[0][0], "Link a job to 2 tickets")
-        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PAYM-2", "PAYM-1"]})
+        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PROJ-2", "PROJ-1"]})
         self.assertEqual(d.flash_msg, "Linked done job → 2 tickets")
 
     def test_cancelled_picker_writes_nothing(self):
@@ -610,7 +610,7 @@ class LinkJobTests(unittest.TestCase):
     def test_cursor_survives_rebuild(self):
         d = self.d
         d._handle_jira_key(ord("L"))
-        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-2")
 
     def test_no_ticket(self):
         d = make_dash(issues=[])
@@ -620,35 +620,35 @@ class LinkJobTests(unittest.TestCase):
 
 class OpenPrsTests(unittest.TestCase):
     def test_opens_linked_prs(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             d._handle_jira_key(ord("P"))
-        opener.assert_called_once_with([FOLIO])
+        opener.assert_called_once_with([FRONTEND])
         self.assertEqual(d.flash_msg, "Opened 1 PR(s) in browser")
 
     def test_none_linked(self):
-        d = at(make_dash(), "PAYM-1")
+        d = at(make_dash(), "PROJ-1")
         with mock.patch.object(dash, "open_urls") as opener:
             d._handle_jira_key(ord("P"))
         opener.assert_not_called()
-        self.assertEqual(d.flash_msg, "No PRs linked to PAYM-1")
-        d.selected = {"PAYM-1", "PAYM-4"}
+        self.assertEqual(d.flash_msg, "No PRs linked to PROJ-1")
+        d.selected = {"PROJ-1", "PROJ-4"}
         d._handle_jira_key(ord("P"))
         self.assertEqual(d.flash_msg, "No PRs linked to 2 tickets")
 
     def test_selection_dedupes_urls(self):
         prs = default_prs()
-        prs["mine"][0]["title"] = "PAYM-2 and PAYM-5"
+        prs["mine"][0]["title"] = "PROJ-2 and PROJ-5"
         d = make_dash(prs=prs)
-        d.selected = {"PAYM-2", "PAYM-5"}
+        d.selected = {"PROJ-2", "PROJ-5"}
         with mock.patch.object(dash, "open_urls", return_value=2) as opener:
             d._handle_jira_key(ord("P"))
-        opener.assert_called_once_with([FOLIO, CORE])
+        opener.assert_called_once_with([FRONTEND, CORE])
 
 
 class JiraFixLoopTests(unittest.TestCase):
     def setUp(self):
-        self.d = at(make_dash(), "PAYM-2")
+        self.d = at(make_dash(), "PROJ-2")
         d = self.d
         d._skills = lambda: ["fix-pr-loop"]
         self.edited = []
@@ -666,19 +666,19 @@ class JiraFixLoopTests(unittest.TestCase):
         self.assertEqual(self.d.flash_msg, "Select a ticket first")
 
     def test_no_linked_prs(self):
-        d = at(self.d, "PAYM-1")
+        d = at(self.d, "PROJ-1")
         d._handle_jira_key(ord("U"))
-        self.assertEqual(d.flash_msg, "No PRs linked to PAYM-1")
+        self.assertEqual(d.flash_msg, "No PRs linked to PROJ-1")
         self.assertEqual(self.edited, [])
 
     def test_one_pr_launches_claude(self):
         self.d._handle_jira_key(ord("U"))
         (label,), kw = self.edited[0]
         self.assertEqual(kw["backend"], "claude")
-        self.assertEqual(kw["initial"], f"[FIX] /fix-pr-loop {FOLIO}")
+        self.assertEqual(kw["initial"], f"[FIX] /fix-pr-loop {FRONTEND}")
         self.assertTrue(kw["name"].startswith("Fix-loop"))
-        self.assertEqual(kw["link_pr_url"], FOLIO)
-        self.assertEqual(kw["link_jira_key"], "PAYM-2")
+        self.assertEqual(kw["link_pr_url"], FRONTEND)
+        self.assertEqual(kw["link_jira_key"], "PROJ-2")
 
     def test_devin_variant(self):
         self.d._action_jira_fix_loop(devin=True)
@@ -686,12 +686,12 @@ class JiraFixLoopTests(unittest.TestCase):
 
     def test_several_prs_use_picker(self):
         prs = default_prs()
-        prs["mine"][0]["title"] = "PAYM-2 and PAYM-5"
-        d = at(make_dash(prs=prs), "PAYM-2")
+        prs["mine"][0]["title"] = "PROJ-2 and PROJ-5"
+        d = at(make_dash(prs=prs), "PROJ-2")
         d._skills = lambda: ["fix-pr-loop"]
         d._edit_and_launch = lambda *a, **k: self.edited.append((a, k))
         d.selected = set()
-        d.jira_links["PAYM-2"]["prs"] = [(FOLIO, "a"), (CORE, "b")]
+        d.jira_links["PROJ-2"]["prs"] = [(FRONTEND, "a"), (CORE, "b")]
         pick = mock.Mock(side_effect=lambda title, items, **k: items[1])
         d._fuzzy_pick = pick
         d._action_jira_fix_loop()
@@ -703,7 +703,7 @@ class JiraFixLoopTests(unittest.TestCase):
         self.assertEqual(self.edited, [])
 
     def test_menu_entries(self):
-        es = dash.jira_action_entries({"key": "PAYM-1"}, 0)
+        es = dash.jira_action_entries({"key": "PROJ-1"}, 0)
         fl = [e for e in es if e[2] == "_action_jira_fix_loop"]
         self.assertEqual([e[3] for e in fl], [(), (True,)])
         self.assertEqual(fl[0][1], "U")
@@ -711,14 +711,14 @@ class JiraFixLoopTests(unittest.TestCase):
 
 class JumpTests(unittest.TestCase):
     def test_jump_filters_jobs_and_returns(self):
-        d = at(make_dash(), "PAYM-5")
-        d._jira_select_key("PAYM-2")
+        d = at(make_dash(), "PROJ-5")
+        d._jira_select_key("PROJ-2")
         cursor = d.jira_cursor
         d._handle_jira_key(ord("J"))
         self.assertEqual(d.tab, dash.TAB_JOBS)
-        self.assertEqual(d.search, "jira:PAYM-2")
+        self.assertEqual(d.search, "jira:PROJ-2")
         self.assertEqual(job_ids(d), ["jobaaaa1"])
-        self.assertEqual(d.flash_msg, "Jobs tab filtered to jira:PAYM-2")
+        self.assertEqual(d.flash_msg, "Jobs tab filtered to jira:PROJ-2")
         d._handle_key(ord("3"))
         self.assertEqual(d.tab, dash.TAB_JIRA)
         self.assertEqual(d.jira_cursor, cursor)
@@ -739,49 +739,49 @@ class JobsTokenTests(unittest.TestCase):
 
     def test_prefix_registered(self):
         self.assertIn("jira", dash.FILTER_TOKEN_PREFIXES)
-        self.assertEqual(dash.parse_filter_query("jira:PAYM-2 x"), ({"jira": ["PAYM-2"]}, "x"))
+        self.assertEqual(dash.parse_filter_query("jira:PROJ-2 x"), ({"jira": ["PROJ-2"]}, "x"))
 
     def test_tokens(self):
-        self.assertEqual(self.ids("jira:PAYM-2"), ["jobaaaa1"])
-        self.assertEqual(self.ids("jira:paym-2"), ["jobaaaa1"])
+        self.assertEqual(self.ids("jira:PROJ-2"), ["jobaaaa1"])
+        self.assertEqual(self.ids("jira:proj-2"), ["jobaaaa1"])
         self.assertEqual(sorted(self.ids("jira:any")), ["jobaaaa1", "jobbbbb2"])
         self.assertEqual(self.ids("jira:none"), ["jobcccc3"])
-        self.assertEqual(sorted(self.ids("jira:PAYM")), ["jobaaaa1", "jobbbbb2"])
-        self.assertEqual(self.ids("jira:PAYM other"), ["jobbbbb2"])
-        self.assertEqual(self.ids("jira:PAYM-3"), ["jobbbbb2"])
+        self.assertEqual(sorted(self.ids("jira:PROJ")), ["jobaaaa1", "jobbbbb2"])
+        self.assertEqual(self.ids("jira:PROJ other"), ["jobbbbb2"])
+        self.assertEqual(self.ids("jira:PROJ-3"), ["jobbbbb2"])
 
     def test_free_text_matches_keys(self):
-        self.assertEqual(self.ids("PAYM-3"), ["jobbbbb2"])
+        self.assertEqual(self.ids("PROJ-3"), ["jobbbbb2"])
 
     def test_matcher_edges(self):
         match = dash.job_matches_jira_token
         self.assertTrue(match("", []))
         self.assertTrue(match("none", []))
         self.assertFalse(match("any", []))
-        self.assertFalse(match("PAYM-1", ["PAYM-12"]))
-        self.assertTrue(match("PAYM-1", ["PAYM-1", "X-2"]))
-        self.assertTrue(match("PAYM", ["PAYM-12"]))
-        self.assertFalse(match("PAY", ["PAYM-12"]))
-        self.assertTrue(match("-12", ["PAYM-12"]))
-        self.assertTrue(match("12", ["PAYM-12"]))
-        self.assertFalse(match("PAYM", []))
+        self.assertFalse(match("PROJ-1", ["PROJ-12"]))
+        self.assertTrue(match("PROJ-1", ["PROJ-1", "X-2"]))
+        self.assertTrue(match("PROJ", ["PROJ-12"]))
+        self.assertFalse(match("PAY", ["PROJ-12"]))
+        self.assertTrue(match("-12", ["PROJ-12"]))
+        self.assertTrue(match("12", ["PROJ-12"]))
+        self.assertFalse(match("PROJ", []))
 
 
 class PrsTabFilterTests(unittest.TestCase):
     def test_build_pr_rows_matches_head_ref_key(self):
         d = make_dash(tab=dash.TAB_PRS)
-        rows = dash.build_pr_rows(d.prs, "PAYM-5", jira_keys=d.jira_keys_by_pr)
+        rows = dash.build_pr_rows(d.prs, "PROJ-5", jira_keys=d.jira_keys_by_pr)
         self.assertEqual([r["url"] for r in rows if r["kind"] == dash.ROW_PR], [CORE])
-        rows = dash.build_pr_rows(d.prs, "PAYM-5")
+        rows = dash.build_pr_rows(d.prs, "PROJ-5")
         self.assertEqual([r for r in rows if r["kind"] == dash.ROW_PR], [])
 
     def test_dash_level_search(self):
         d = make_dash(tab=dash.TAB_PRS)
-        d.search = "PAYM-5"
+        d.search = "PROJ-5"
         d._rebuild_rows()
         urls = [r["url"] for r in d.rows if r["kind"] == dash.ROW_PR]
         self.assertIn(CORE, urls)
-        self.assertNotIn(FOLIO, urls)
+        self.assertNotIn(FRONTEND, urls)
 
 
 class ModalTests(unittest.TestCase):
@@ -789,60 +789,60 @@ class ModalTests(unittest.TestCase):
         return modal.play(d, keys, lambda: d._action_jira_modal())
 
     def test_links_row_and_header(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         frames = self.open_modal(d, [ESC])
         text = modal.text_of(frames[0])
-        self.assertIn("MF#234✓A", modal.row_with(frames[0], "PAYM-2"))
+        self.assertIn("MF#234✓A", modal.row_with(frames[0], "PROJ-2"))
         self.assertIn("Links", text)
         links_row = modal.row_with(frames[0], "Links")
         self.assertIn("MF#234✓A", links_row)
         self.assertIn("jobs: 1 · 1 working", links_row)
 
     def test_rows_expose_links_field_with_pr_hit(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         descs = _jira.editable_fields(fake_jira.default_editmeta())
         rows = d._jira_modal_rows(
-            "PAYM-2", d.jira.cache["issues"]["PAYM-2"], descs, {}, {}, None, False, 120)
+            "PROJ-2", d.jira.cache["issues"]["PROJ-2"], descs, {}, {}, None, False, 120)
         links = [r for r in rows if r["field"] == "links"]
         self.assertEqual(len(links), 1)
-        self.assertIn(("pr", FOLIO), [(k, p) for _, _, k, p in links[0]["hits"]])
+        self.assertIn(("pr", FRONTEND), [(k, p) for _, _, k, p in links[0]["hits"]])
         none = d._jira_modal_rows(
-            "PAYM-4", d.jira.cache["issues"]["PAYM-4"], descs, {}, {}, None, False, 120)
+            "PROJ-4", d.jira.cache["issues"]["PROJ-4"], descs, {}, {}, None, False, 120)
         self.assertEqual([r for r in none if r["field"] == "links"], [])
 
     def test_enter_on_links_row_opens_prs(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             self.open_modal(d, [curses.KEY_DOWN] * 6 + [ENTER, ESC])
-        opener.assert_called_once_with([FOLIO])
+        opener.assert_called_once_with([FRONTEND])
 
     def test_p_opens_prs(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             self.open_modal(d, [ord("P"), ESC])
-        opener.assert_called_once_with([FOLIO])
+        opener.assert_called_once_with([FRONTEND])
 
     def test_l_links_a_job(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         d._pick_job = lambda *a: "jobcccc3"
         self.open_modal(d, [ord("L"), ESC])
-        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PAYM-2"]})
+        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PROJ-2"]})
 
     def test_n_implements(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         edits = []
         d._edit_and_launch = lambda *a, **k: edits.append((a, k))
         self.open_modal(d, [ord("n"), ESC])
-        self.assertEqual(edits[0][1]["link_jira_key"], "PAYM-2")
+        self.assertEqual(edits[0][1]["link_jira_key"], "PROJ-2")
 
     def test_j_closes_and_jumps(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         self.open_modal(d, [ord("J")])
         self.assertEqual(d.tab, dash.TAB_JOBS)
-        self.assertEqual(d.search, "jira:PAYM-2")
+        self.assertEqual(d.search, "jira:PROJ-2")
 
     def test_mouse_on_pr_label_opens_it(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         calls = []
 
         def getch():
@@ -862,8 +862,8 @@ class ModalTests(unittest.TestCase):
                 mock.patch.object(dash.curses, "curs_set"), \
                 mock.patch.object(dash.curses, "color_pair", return_value=0), \
                 mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            d._jira_modal("PAYM-2")
-        opener.assert_called_once_with([FOLIO])
+            d._jira_modal("PROJ-2")
+        opener.assert_called_once_with([FRONTEND])
 
 
 class MouseTests(unittest.TestCase):
@@ -872,7 +872,7 @@ class MouseTests(unittest.TestCase):
         return next(h for h in d.jira_hits if h[4] == kind)
 
     def test_hit_rectangles_cover_the_drawn_text(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         texts_by_pos = {}
         base.draw_texts(d)
         for c in d.scr.addnstr.call_args_list:
@@ -882,16 +882,16 @@ class MouseTests(unittest.TestCase):
         for kind, token in (("pr", "MF#234✓A"), ("jobs", "⚙1")):
             y0, _y1, x0, x1, _k, _p = self.hit(d, kind)
             cx, text = next(
-                (x, t) for (y, x), t in texts_by_pos.items() if y == y0 and "PAYM-2" in t)
+                (x, t) for (y, x), t in texts_by_pos.items() if y == y0 and "PROJ-2" in t)
             self.assertEqual(text[x0 - cx:x1 - cx], token)
 
     def test_pr_click_opens_url(self):
-        d = at(make_dash(), "PAYM-2")
+        d = at(make_dash(), "PROJ-2")
         y0, _y1, x0, _x1, _k, payload = self.hit(d, "pr")
-        self.assertEqual(payload, FOLIO)
+        self.assertEqual(payload, FRONTEND)
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             d._jira_mouse(x0, y0, curses.BUTTON1_CLICKED)
-        opener.assert_called_once_with([FOLIO])
+        opener.assert_called_once_with([FRONTEND])
         self.assertEqual(d.flash_msg, "Opened PR in browser")
 
     def test_jobs_click_jumps(self):
@@ -899,7 +899,7 @@ class MouseTests(unittest.TestCase):
         y0, _y1, x0, _x1, _k, _p = self.hit(d, "jobs")
         d._jira_mouse(x0, y0, curses.BUTTON1_CLICKED)
         self.assertEqual(d.tab, dash.TAB_JOBS)
-        self.assertTrue(d.search.startswith("jira:PAYM-"))
+        self.assertTrue(d.search.startswith("jira:PROJ-"))
         self.assertTrue(job_ids(d))
 
 
@@ -965,7 +965,7 @@ class HelpTests(unittest.TestCase):
         for key in ("n", "P", "J", "L"):
             self.assertIn(key, modal_keys)
         self.assertIn("n", {h.key for h in dash.JIRA_FOOTER_HINTS})
-        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PROJ-1"}, 0)}
         for key in ("L", "P", "J"):
             self.assertIn(key, menu_keys)
 

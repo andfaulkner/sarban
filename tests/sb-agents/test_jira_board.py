@@ -29,7 +29,7 @@ FIXTURE = json.loads((HERE / "fixtures" / "jira-issue-v2.json").read_text())
 
 
 def norm(**kwargs):
-    key = kwargs.pop("key", "PAYM-1")
+    key = kwargs.pop("key", "PROJ-1")
     return jira.normalize_issue(fake_jira.raw_issue(key, **kwargs), now=NOW)
 
 
@@ -40,9 +40,9 @@ def person(name="Jane Doe", account="712020:other"):
 class NormalizeTests(unittest.TestCase):
     def test_fixture_fields(self):
         issue = jira.normalize_issue(FIXTURE, now=NOW)
-        self.assertEqual(issue["key"], "PAYM-17456")
+        self.assertEqual(issue["key"], "PROJ-17456")
         self.assertEqual(issue["id"], "373994")
-        self.assertEqual(issue["project"], "PAYM")
+        self.assertEqual(issue["project"], "PROJ")
         self.assertEqual(issue["summary"], "Add retry handling to the sample payments flow")
         self.assertEqual(issue["status"], "In Progress")
         self.assertEqual(issue["status_category"], "indeterminate")
@@ -54,12 +54,12 @@ class NormalizeTests(unittest.TestCase):
         self.assertTrue(issue["created"].startswith("2026-08-24"))
         self.assertIsNotNone(issue["updated"])
         self.assertIsNone(issue["resolved"])
-        self.assertEqual(issue["parent"], {"key": "PAYM-17495", "summary": "Sample parent epic"})
-        self.assertEqual(issue["sprint"], {"id": 1234, "name": "PAYM 2026-20", "state": "active"})
+        self.assertEqual(issue["parent"], {"key": "PROJ-17495", "summary": "Sample parent epic"})
+        self.assertEqual(issue["sprint"], {"id": 1234, "name": "PROJ 2026-20", "state": "active"})
         self.assertTrue(issue["flagged"])
         self.assertEqual(issue["feature_flag"], "payments.example-flag")
         self.assertTrue(issue["description"].startswith("h2. Context"))
-        self.assertEqual(issue["url"], "https://cloudbeds.atlassian.net/browse/PAYM-17456")
+        self.assertEqual(issue["url"], "https://cloudbeds.atlassian.net/browse/PROJ-17456")
         self.assertEqual(issue["fetched_at"], jira.iso_utc(NOW))
 
     def test_assignee_only_has_id_and_name(self):
@@ -78,17 +78,17 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(issue["description"], "")
         self.assertIsNone(issue["assignee"])
         self.assertFalse(issue["flagged"])
-        raw = fake_jira.raw_issue("PAYM-2")
+        raw = fake_jira.raw_issue("PROJ-2")
         raw["fields"]["description"] = {"type": "doc", "content": []}
         self.assertEqual(jira.normalize_issue(raw, now=NOW)["description"], "")
 
     def test_custom_field_ids_and_base_url(self):
         ids = {"flagged": "customfield_1", "sprint": "customfield_2", "feature_flag": "customfield_3"}
-        raw = fake_jira.raw_issue("PAYM-3", flagged=True, feature_flag="x.y", field_ids=ids)
+        raw = fake_jira.raw_issue("PROJ-3", flagged=True, feature_flag="x.y", field_ids=ids)
         issue = jira.normalize_issue(raw, field_ids=ids, base_url="https://j.test/", now=NOW)
         self.assertTrue(issue["flagged"])
         self.assertEqual(issue["feature_flag"], "x.y")
-        self.assertEqual(issue["url"], "https://j.test/browse/PAYM-3")
+        self.assertEqual(issue["url"], "https://j.test/browse/PROJ-3")
 
     def test_jira_fields_string(self):
         fields = jira.jira_fields().split(",")
@@ -215,19 +215,19 @@ class BoardTests(unittest.TestCase):
     def setUp(self):
         self.config = jira.default_columns_config()
         self.issues = [
-            norm(key="PAYM-1", status="In Progress", summary="Alpha thing"),
-            norm(key="PAYM-2", status="In Progress", summary="Beta thing", labels=["urgent"]),
-            norm(key="PAYM-3", status="In Progress", summary="Gamma"),
-            norm(key="PAYM-4", status="Done", status_category="done", summary="Delta"),
+            norm(key="PROJ-1", status="In Progress", summary="Alpha thing"),
+            norm(key="PROJ-2", status="In Progress", summary="Beta thing", labels=["urgent"]),
+            norm(key="PROJ-3", status="In Progress", summary="Gamma"),
+            norm(key="PROJ-4", status="Done", status_category="done", summary="Delta"),
         ]
 
     def keys(self, board, col):
         return [c["key"] for c in next(c for c in board["columns"] if c["id"] == col)["cards"]]
 
     def test_ordering_current_pinned_then_input(self):
-        pins = {"current": ["PAYM-3"], "pinned": ["PAYM-2"], "watched": []}
+        pins = {"current": ["PROJ-3"], "pinned": ["PROJ-2"], "watched": []}
         board = jira.build_board(self.issues, self.config, pins=pins)
-        self.assertEqual(self.keys(board, "progress"), ["PAYM-3", "PAYM-2", "PAYM-1"])
+        self.assertEqual(self.keys(board, "progress"), ["PROJ-3", "PROJ-2", "PROJ-1"])
         tiers = [c["tier"] for c in board["columns"][0]["cards"]]
         self.assertEqual(tiers, [2, 1, 0])
 
@@ -248,7 +248,7 @@ class BoardTests(unittest.TestCase):
         board = jira.build_board(self.issues, self.config, filter_query="thing")
         self.assertEqual(board["total"], 2)
         board = jira.build_board(self.issues, self.config, filter_query="thing -urgent")
-        self.assertEqual(self.keys(board, "progress"), ["PAYM-1"])
+        self.assertEqual(self.keys(board, "progress"), ["PROJ-1"])
         board = jira.build_board(self.issues, self.config, filter_query="BETA urgent")
         self.assertEqual(board["total"], 1)
         self.assertEqual(board["counts"]["done"], 0)
@@ -257,28 +257,28 @@ class BoardTests(unittest.TestCase):
 
     def test_filter_haystack_fields(self):
         card = norm(
-            key="PAYM-9", assignee=person("Ada Lovelace"), parent=("PAYM-5", "Epic"),
+            key="PROJ-9", assignee=person("Ada Lovelace"), parent=("PROJ-5", "Epic"),
             sprint=[{"id": 1, "name": "Sprint Nine", "state": "active"}], issue_type="Bug",
         )
-        for query in ("ada", "paym-5", "nine", "bug", "major", "paym", "in progress"):
+        for query in ("ada", "proj-5", "nine", "bug", "major", "proj", "in progress"):
             self.assertTrue(jira.filter_matches(card, query), query)
         self.assertFalse(jira.filter_matches(card, "-ada"))
 
     def test_filter_matches_reporter(self):
-        card = norm(key="PAYM-9", assignee=person("Ada Lovelace"), reporter=person("Jane Doe"))
+        card = norm(key="PROJ-9", assignee=person("Ada Lovelace"), reporter=person("Jane Doe"))
         self.assertTrue(jira.filter_matches(card, "jane"))
-        self.assertFalse(jira.filter_matches(norm(key="PAYM-9", assignee=person("Ada Lovelace"),
+        self.assertFalse(jira.filter_matches(norm(key="PROJ-9", assignee=person("Ada Lovelace"),
                                                    reporter=person("Bob Ray")), "jane"))
 
     def test_ghost_attached_to_card(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
-        board = jira.build_board(self.issues, self.config, ghosts={"PAYM-1": ghost})
+        board = jira.build_board(self.issues, self.config, ghosts={"PROJ-1": ghost})
         self.assertEqual(board["columns"][0]["cards"][0]["ghost"], ghost)
         self.assertIsNone(board["columns"][0]["cards"][1]["ghost"])
 
 
 def list_card(**overrides):
-    card = dict(norm(key="PAYM-17456", issue_type="Bug", priority="Major", flagged=False,
+    card = dict(norm(key="PROJ-17456", issue_type="Bug", priority="Major", flagged=False,
                      summary="Fix the retry handling for declined cards in the flow",
                      updated=days_ago(3)))
     card.update({"col": "progress", "tier": 0, "ghost": None, "status_badge": "",
@@ -288,7 +288,7 @@ def list_card(**overrides):
 
 
 def kitchen_card(**overrides):
-    base = dict(key="PAYM-207", tier=2, type="Bug", priority="Blocker", updated=days_ago(12),
+    base = dict(key="PROJ-207", tier=2, type="Bug", priority="Blocker", updated=days_ago(12),
                 summary="Checkout widget retries the charge with a stale idempotency token",
                 links={"prs": [("MPW#547✓A", "url")], "jobs": 2, "blocked": 1})
     base.update(overrides)
@@ -311,18 +311,18 @@ class GroupTests(unittest.TestCase):
     def setUp(self):
         self.config = jira.default_columns_config()
         self.issues = [
-            norm(key="PAYM-1", status="In Progress", updated=jira.iso_utc(NOW - 9 * 86400)),
-            norm(key="PAYM-2", status="In Progress", updated=jira.iso_utc(NOW - 3600)),
-            norm(key="PAYM-3", status="In Review"), norm(key="PAYM-4", status="In Review"),
-            norm(key="PAYM-5", status="Ready for Development"),
-            norm(key="PAYM-6", status="Staged"),
-            norm(key="PAYM-7", status="Backlog"), norm(key="PAYM-8", status="Backlog"),
-            norm(key="PAYM-9", status="In Refinement"),
-            norm(key="PAYM-10", status="Done", status_category="done"),
+            norm(key="PROJ-1", status="In Progress", updated=jira.iso_utc(NOW - 9 * 86400)),
+            norm(key="PROJ-2", status="In Progress", updated=jira.iso_utc(NOW - 3600)),
+            norm(key="PROJ-3", status="In Review"), norm(key="PROJ-4", status="In Review"),
+            norm(key="PROJ-5", status="Ready for Development"),
+            norm(key="PROJ-6", status="Staged"),
+            norm(key="PROJ-7", status="Backlog"), norm(key="PROJ-8", status="Backlog"),
+            norm(key="PROJ-9", status="In Refinement"),
+            norm(key="PROJ-10", status="Done", status_category="done"),
         ]
 
     def board(self, **kwargs):
-        links = {"PAYM-3": {"prs": [("MC#1✓A", "u")], "jobs": 0}}
+        links = {"PROJ-3": {"prs": [("MC#1✓A", "u")], "jobs": 0}}
         return jira.build_board(self.issues, self.config, now=NOW, links=links, **kwargs)
 
     def groups(self, collapsed=(), pins=None):
@@ -337,7 +337,7 @@ class GroupTests(unittest.TestCase):
         self.assertEqual([g.title for g in groups[-2:]], ["Backlog", "In Refinement"])
 
     def test_other_ties_sort_by_title(self):
-        self.issues.append(norm(key="PAYM-11", status="Another"))
+        self.issues.append(norm(key="PROJ-11", status="Another"))
         titles = [g.title for g in self.groups() if g.pref_id == "other"]
         self.assertEqual(titles, ["Backlog", "Another", "In Refinement"])
 
@@ -357,11 +357,11 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(groups["progress"].facts, ("1 stale",))
         self.assertEqual(groups["review"].facts, ("1 no PR",))
         self.assertEqual(groups["ready"].facts, ())
-        self.issues[0] = norm(key="PAYM-1", status="In Progress", updated=jira.iso_utc(NOW - 3600))
+        self.issues[0] = norm(key="PROJ-1", status="In Progress", updated=jira.iso_utc(NOW - 3600))
         self.assertEqual({g.id: g for g in self.groups()}["progress"].facts, ())
 
     def test_tier_count(self):
-        groups = {g.id: g for g in self.groups(pins={"current": ["PAYM-10"], "pinned": ["PAYM-2"]})}
+        groups = {g.id: g for g in self.groups(pins={"current": ["PROJ-10"], "pinned": ["PROJ-2"]})}
         self.assertEqual(groups["done"].tier_count, 1)
         self.assertEqual(groups["progress"].tier_count, 1)
         self.assertEqual(groups["review"].tier_count, 0)
@@ -434,7 +434,7 @@ class RowSegmentsTests(unittest.TestCase):
         text, _segs = row_text(kitchen_card(), 80)
         self.assertEqual(jira.text_width(text), 79)
         self.assertTrue(text.startswith("🔥"))
-        for token in ("MPW#547✓A ⚙2!", "✹", "!!!", "◷12d", "PAYM-207"):
+        for token in ("MPW#547✓A ⚙2!", "✹", "!!!", "◷12d", "PROJ-207"):
             self.assertIn(token, text)
 
     def test_meta_inline_cells_at_160(self):
@@ -499,7 +499,7 @@ class RowSegmentsTests(unittest.TestCase):
             self.assertNotIn("no PR", row_text(list_card(col=col, links={"prs": [], "jobs": 0}), 80)[0])
 
     def test_watched_suffix_is_mandatory(self):
-        card = list_card(key="PAYM-901", watched=True, mine=False, assignee=person("Jane Doe"),
+        card = list_card(key="PROJ-901", watched=True, mine=False, assignee=person("Jane Doe"),
                          summary="Watched: Jane's chargeback dashboard")
         layout = jira.row_layout(80, 9)
         text, segs = row_text(card, 80, key_w=9)
@@ -551,14 +551,14 @@ class RowSegmentsTests(unittest.TestCase):
 
     def test_line2_segments(self):
         layout = jira.row_layout(80, 9)
-        card = list_card(sprint={"id": 1, "name": "PAYM 2026-20", "state": "active"},
-                         labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"},
+        card = list_card(sprint={"id": 1, "name": "PROJ 2026-20", "state": "active"},
+                         labels=["a", "b"], parent={"key": "PROJ-90", "summary": "e"},
                          priority=None, reporter=None, created=None)
         line = jira.line2_segments(card, layout, "rest of summary")
         text = "".join(t for t, _ in line)
         self.assertEqual(jira.text_width(text), 79)
         self.assertEqual(text[layout.summary_x:].rstrip(),
-                         "rest of summary · PAYM 2026-20 · a, b · ↑ PAYM-90")
+                         "rest of summary · PROJ 2026-20 · a, b · ↑ PROJ-90")
         self.assertTrue(all(tone == "muted" for t, tone in line if t.strip()))
         bare = jira.line2_segments(list_card(reporter=None, created=None, updated=None, priority=None),
                                    layout, "")
@@ -577,8 +577,8 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertTrue("".join(t for t, _ in tiny).rstrip().endswith("filed 12d ago"))
 
     def test_line2_meta_by_layout(self):
-        card = list_card(sprint={"id": 1, "name": "PAYM 2026-20", "state": "active"},
-                         labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"},
+        card = list_card(sprint={"id": 1, "name": "PROJ 2026-20", "state": "active"},
+                         labels=["a", "b"], parent={"key": "PROJ-90", "summary": "e"},
                          reporter=person("Jane Doe"), created=days_ago(12))
 
         def line2(width, remainder=""):
@@ -588,12 +588,12 @@ class RowSegmentsTests(unittest.TestCase):
 
         self.assertEqual(
             line2(100, "rest of summary"),
-            "rest of summary · Major · Jane Doe · filed 12d ago · PAYM 2026-20 · a, b · ↑ PAYM-90")
+            "rest of summary · Major · Jane Doe · filed 12d ago · PROJ 2026-20 · a, b · ↑ PROJ-90")
         self.assertNotIn("updated", line2(80))
         card.update(priority=None, reporter=None)
         self.assertTrue(line2(50).startswith("filed 12d ago · updated 3d ago"))
         self.assertNotIn("updated", line2(56))
-        self.assertEqual(line2(160), "PAYM 2026-20 · a, b · ↑ PAYM-90")
+        self.assertEqual(line2(160), "PROJ 2026-20 · a, b · ↑ PROJ-90")
         partial = jira.line2_segments(list_card(reporter=None, created=None),
                                       jira.row_layout(80, 9), "", NOW)
         self.assertEqual("".join(t for t, _ in partial).strip(), "Major")
@@ -776,23 +776,23 @@ class MergeTests(unittest.TestCase):
     def cached(self):
         cache = jira.fresh_cache()
         cache["issues"] = {
-            "PAYM-1": norm(key="PAYM-1"),
-            "PAYM-2": norm(key="PAYM-2"),
-            "PAYM-3": norm(key="PAYM-3", assignee=person()),
-            "PAYM-4": norm(key="PAYM-4", resolved="2026-10-06T10:00:00.000+0000"),
+            "PROJ-1": norm(key="PROJ-1"),
+            "PROJ-2": norm(key="PROJ-2"),
+            "PROJ-3": norm(key="PROJ-3", assignee=person()),
+            "PROJ-4": norm(key="PROJ-4", resolved="2026-10-06T10:00:00.000+0000"),
         }
         return cache
 
     def test_full_vanished_mine_becomes_ghost_and_others_dropped(self):
         cache = self.cached()
-        fetched = [norm(key="PAYM-1"), norm(key="PAYM-9")]
+        fetched = [norm(key="PROJ-1"), norm(key="PROJ-9")]
         cache, new = jira.merge_sync(cache, fetched, dict(ME), "full", NOW)
-        self.assertEqual(list(cache["issues"])[:2], ["PAYM-1", "PAYM-9"])
-        self.assertIn("PAYM-2", cache["issues"])
-        self.assertNotIn("PAYM-3", cache["issues"])
-        self.assertEqual(sorted(new), ["PAYM-2", "PAYM-4"])
-        self.assertEqual(cache["ghosts"]["PAYM-2"]["reason"], "reassigned")
-        self.assertEqual(cache["ghosts"]["PAYM-4"]["reason"], "resolved")
+        self.assertEqual(list(cache["issues"])[:2], ["PROJ-1", "PROJ-9"])
+        self.assertIn("PROJ-2", cache["issues"])
+        self.assertNotIn("PROJ-3", cache["issues"])
+        self.assertEqual(sorted(new), ["PROJ-2", "PROJ-4"])
+        self.assertEqual(cache["ghosts"]["PROJ-2"]["reason"], "reassigned")
+        self.assertEqual(cache["ghosts"]["PROJ-4"]["reason"], "resolved")
         self.assertEqual(cache["full_synced_at"], jira.iso_utc(NOW))
         self.assertEqual(cache["synced_at"], jira.iso_utc(NOW))
         self.assertEqual(cache["identity"], ME)
@@ -801,47 +801,47 @@ class MergeTests(unittest.TestCase):
 
     def test_full_watched_vanished_is_kept(self):
         cache = self.cached()
-        cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW, watched=["PAYM-3"])
-        self.assertIn("PAYM-3", cache["issues"])
-        self.assertIn("PAYM-3", new)
+        cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW, watched=["PROJ-3"])
+        self.assertIn("PROJ-3", cache["issues"])
+        self.assertIn("PROJ-3", new)
 
     def test_full_keeps_existing_ghost_once_and_clears_returned(self):
         cache = self.cached()
         jira.merge_sync(cache, [], dict(ME), "full", NOW)
-        stamp = cache["ghosts"]["PAYM-2"]["at"]
+        stamp = cache["ghosts"]["PROJ-2"]["at"]
         cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW + 100)
         self.assertEqual(new, [])
-        self.assertEqual(cache["ghosts"]["PAYM-2"]["at"], stamp)
-        cache, _ = jira.merge_sync(cache, [norm(key="PAYM-2")], dict(ME), "full", NOW + 200)
-        self.assertNotIn("PAYM-2", cache["ghosts"])
+        self.assertEqual(cache["ghosts"]["PROJ-2"]["at"], stamp)
+        cache, _ = jira.merge_sync(cache, [norm(key="PROJ-2")], dict(ME), "full", NOW + 200)
+        self.assertNotIn("PROJ-2", cache["ghosts"])
 
     def test_incremental_reassigned_becomes_ghost_with_to(self):
         cache = self.cached()
-        update = norm(key="PAYM-1", assignee=person("Jane Doe"))
+        update = norm(key="PROJ-1", assignee=person("Jane Doe"))
         cache, new = jira.merge_sync(cache, [update], dict(ME), "incremental", NOW)
-        self.assertEqual(new, ["PAYM-1"])
-        self.assertEqual(cache["ghosts"]["PAYM-1"]["to"], "Jane Doe")
-        self.assertEqual(cache["ghosts"]["PAYM-1"]["reason"], "reassigned")
-        self.assertEqual(cache["issues"]["PAYM-1"]["assignee"]["displayName"], "Jane Doe")
+        self.assertEqual(new, ["PROJ-1"])
+        self.assertEqual(cache["ghosts"]["PROJ-1"]["to"], "Jane Doe")
+        self.assertEqual(cache["ghosts"]["PROJ-1"]["reason"], "reassigned")
+        self.assertEqual(cache["issues"]["PROJ-1"]["assignee"]["displayName"], "Jane Doe")
         self.assertNotIn("full_synced_at", {k for k, v in cache.items() if v and k == "full_synced_at"})
 
     def test_incremental_unassigned_to_text(self):
         cache = self.cached()
-        cache, _ = jira.merge_sync(cache, [norm(key="PAYM-1", assignee=None)], dict(ME), "incremental", NOW)
-        self.assertEqual(cache["ghosts"]["PAYM-1"]["to"], "unassigned")
+        cache, _ = jira.merge_sync(cache, [norm(key="PROJ-1", assignee=None)], dict(ME), "incremental", NOW)
+        self.assertEqual(cache["ghosts"]["PROJ-1"]["to"], "unassigned")
 
     def test_incremental_mine_again_clears_ghost(self):
         cache = self.cached()
-        cache["ghosts"]["PAYM-1"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
-        cache, new = jira.merge_sync(cache, [norm(key="PAYM-1")], dict(ME), "incremental", NOW)
+        cache["ghosts"]["PROJ-1"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
+        cache, new = jira.merge_sync(cache, [norm(key="PROJ-1")], dict(ME), "incremental", NOW)
         self.assertEqual(new, [])
-        self.assertNotIn("PAYM-1", cache["ghosts"])
+        self.assertNotIn("PROJ-1", cache["ghosts"])
 
     def test_incremental_new_key_appended_and_watched_not_ghost(self):
         cache = self.cached()
-        fetched = [norm(key="PAYM-7"), norm(key="PAYM-8", assignee=person())]
-        cache, new = jira.merge_sync(cache, fetched, dict(ME), "incremental", NOW, watched=["PAYM-8"])
-        self.assertEqual(list(cache["issues"])[-2:], ["PAYM-7", "PAYM-8"])
+        fetched = [norm(key="PROJ-7"), norm(key="PROJ-8", assignee=person())]
+        cache, new = jira.merge_sync(cache, fetched, dict(ME), "incremental", NOW, watched=["PROJ-8"])
+        self.assertEqual(list(cache["issues"])[-2:], ["PROJ-7", "PROJ-8"])
         self.assertEqual(new, [])
         self.assertEqual(cache["ghosts"], {})
         self.assertEqual(cache["full_synced_at"], "")
@@ -855,8 +855,8 @@ class JqlTests(unittest.TestCase):
             " ORDER BY Rank ASC",
         )
         self.assertEqual(
-            jira.base_jql(["PAYM-1", "CAB-2"], 7),
-            "(assignee = currentUser() OR key in (PAYM-1, CAB-2)) AND"
+            jira.base_jql(["PROJ-1", "CAB-2"], 7),
+            "(assignee = currentUser() OR key in (PROJ-1, CAB-2)) AND"
             " (resolution = Unresolved OR resolutiondate >= -7d) ORDER BY Rank ASC",
         )
         self.assertEqual(
@@ -867,8 +867,8 @@ class JqlTests(unittest.TestCase):
     def test_incremental_jql(self):
         since = NOW - 300
         self.assertEqual(
-            jira.incremental_jql(["PAYM-1", "PAYM-2"], since, NOW, ["PAYM-2", "SEC-3"]),
-            "(assignee = currentUser() OR key in (PAYM-1, PAYM-2, SEC-3))"
+            jira.incremental_jql(["PROJ-1", "PROJ-2"], since, NOW, ["PROJ-2", "SEC-3"]),
+            "(assignee = currentUser() OR key in (PROJ-1, PROJ-2, SEC-3))"
             " AND updated >= -7m ORDER BY Rank ASC",
         )
         self.assertEqual(
@@ -893,7 +893,7 @@ class CacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "nested" / "jira.json"
             cache = jira.fresh_cache()
-            cache["issues"]["PAYM-1"] = norm(key="PAYM-1")
+            cache["issues"]["PROJ-1"] = norm(key="PROJ-1")
             self.assertTrue(jira.save_jira_cache(cache, path))
             self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["jira.json"])
             self.assertEqual(jira.load_jira_cache(path), cache)
@@ -909,11 +909,11 @@ class CacheTests(unittest.TestCase):
     def test_partial_cache_is_backfilled(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "jira.json"
-            path.write_text(json.dumps({"issues": {"PAYM-1": {"key": "PAYM-1"}}}))
+            path.write_text(json.dumps({"issues": {"PROJ-1": {"key": "PROJ-1"}}}))
             cache = jira.load_jira_cache(path)
             self.assertEqual(cache["ghosts"], {})
             self.assertEqual(cache["version"], 1)
-            self.assertIn("PAYM-1", cache["issues"])
+            self.assertIn("PROJ-1", cache["issues"])
 
     def test_save_never_raises(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -953,17 +953,17 @@ class PlainFormatTests(unittest.TestCase):
     def board(self, **kwargs):
         config = jira.default_columns_config()
         issues = [
-            norm(key="PAYM-1", summary="First", issue_type="Bug", priority="Major",
+            norm(key="PROJ-1", summary="First", issue_type="Bug", priority="Major",
                  updated=jira.iso_utc(NOW - 3 * 86400)),
-            norm(key="PAYM-22", summary="Flagged one", status="In Review", flagged=True,
+            norm(key="PROJ-22", summary="Flagged one", status="In Review", flagged=True,
                  issue_type="Task", priority="Minor", updated=jira.iso_utc(NOW - 600)),
-            norm(key="PAYM-3", summary="Improve it", issue_type="Improvement", priority="Blocker",
+            norm(key="PROJ-3", summary="Improve it", issue_type="Improvement", priority="Blocker",
                  updated=jira.iso_utc(NOW - 3 * 86400)),
-            norm(key="PAYM-4", summary="Plain task", issue_type="Task", priority="Major",
+            norm(key="PROJ-4", summary="Plain task", issue_type="Task", priority="Major",
                  updated=jira.iso_utc(NOW - 3 * 86400)),
         ]
-        ghosts = {"PAYM-1": {"reason": "reassigned", "to": "Jane Doe", "at": ""}}
-        links = {"PAYM-4": {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 0}}
+        ghosts = {"PROJ-1": {"reason": "reassigned", "to": "Jane Doe", "at": ""}}
+        links = {"PROJ-4": {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 0}}
         return jira.build_board(issues, config, ghosts=ghosts, links=links, now=NOW, **kwargs)
 
     def line(self, text, key):
@@ -973,34 +973,34 @@ class PlainFormatTests(unittest.TestCase):
         text = plain_text(self.board())
         self.assertIn("## In Progress (3)", text)
         self.assertIn("## Blocked (1)", text)
-        self.assertIn("First ↷ Jane", self.line(text, "PAYM-1 "))
-        self.assertIn("✹ Major", self.line(text, "PAYM-1 "))
-        self.assertIn("Jane", self.line(text, "PAYM-1 "))
-        blocked = self.line(text, "PAYM-22")
+        self.assertIn("First ↷ Jane", self.line(text, "PROJ-1 "))
+        self.assertIn("✹ Major", self.line(text, "PROJ-1 "))
+        self.assertIn("Jane", self.line(text, "PROJ-1 "))
+        blocked = self.line(text, "PROJ-22")
         self.assertIn("⚑", blocked)
         self.assertIn("· In Review", blocked)
-        self.assertEqual(self.line(text, "PAYM-4").count("MPW#547✓A ⚙2"), 1)
+        self.assertEqual(self.line(text, "PROJ-4").count("MPW#547✓A ⚙2"), 1)
 
     def test_width_80_equals_the_tui_row(self):
         board = self.board()
         text = plain_text(board, width=80)
         group = next(g for g in jira.build_groups(board, NOW, 5) if g.id == "progress")
-        card = next(c for c in group.cards if c["key"] == "PAYM-4")
+        card = next(c for c in group.cards if c["key"] == "PROJ-4")
         segs = jira.row_segments(jira.Row("ticket", group, card, 0), jira.row_layout(80, 8), False, NOW, 5)
-        self.assertEqual(self.line(text, "PAYM-4"), "".join(t for t, _ in segs).rstrip())
+        self.assertEqual(self.line(text, "PROJ-4"), "".join(t for t, _ in segs).rstrip())
         self.assertTrue(all(jira.text_width(l) <= 79 for l in text.splitlines()))
 
     def test_narrow_plain_adds_a_line_two_per_ticket(self):
         text = plain_text(self.board(), width=80).splitlines()
-        i = next(n for n, l in enumerate(text) if "PAYM-4" in l)
+        i = next(n for n, l in enumerate(text) if "PROJ-4" in l)
         self.assertIn("filed", text[i + 1])
-        self.assertNotIn("PAYM", text[i + 1].split("filed")[0].replace("PAYM-", ""))
+        self.assertNotIn("PROJ", text[i + 1].split("filed")[0].replace("PROJ-", ""))
         wide = plain_text(self.board(), width=160).splitlines()
-        j = next(n for n, l in enumerate(wide) if "PAYM-4" in l)
+        j = next(n for n, l in enumerate(wide) if "PROJ-4" in l)
         self.assertNotIn("filed", wide[j + 1])
 
     def test_unlimited_width_never_truncates(self):
-        issues = [norm(key="PAYM-5", summary="word " * 80, updated=jira.iso_utc(NOW - 3 * 86400))]
+        issues = [norm(key="PROJ-5", summary="word " * 80, updated=jira.iso_utc(NOW - 3 * 86400))]
         board = jira.build_board(issues, jira.default_columns_config(), now=NOW)
         text = plain_text(board)
         self.assertNotIn("…", text)
@@ -1008,17 +1008,17 @@ class PlainFormatTests(unittest.TestCase):
 
     def test_columns_align_across_issue_types(self):
         text = plain_text(self.board(), width=100)
-        ends = {key: self.line(text, key).rstrip().find("3d") for key in ("PAYM-1 ", "PAYM-3", "PAYM-4")}
+        ends = {key: self.line(text, key).rstrip().find("3d") for key in ("PROJ-1 ", "PROJ-3", "PROJ-4")}
         self.assertEqual(len(set(ends.values())), 1, ends)
 
     def test_osc8_wraps_only_the_key_and_keeps_visible_width(self):
         plain = plain_text(self.board(), width=80)
         text = plain_text(self.board(), width=80, hyperlinks=True)
-        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-4\x1b\\PAYM-4\x1b]8;;\x1b\\"
+        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PROJ-4\x1b\\PROJ-4\x1b]8;;\x1b\\"
         self.assertIn(link, text)
         self.assertEqual(text.count("\x1b]8;;\x1b\\"), 4)
         stripped = text
-        for key in ("PAYM-1", "PAYM-22", "PAYM-3", "PAYM-4"):
+        for key in ("PROJ-1", "PROJ-22", "PROJ-3", "PROJ-4"):
             url = "https://cloudbeds.atlassian.net/browse/" + key
             stripped = stripped.replace("\x1b]8;;%s\x1b\\" % url, "").replace("\x1b]8;;\x1b\\", "")
         self.assertEqual(stripped, plain)
@@ -1242,7 +1242,7 @@ class EditmetaWidgetTests(unittest.TestCase):
             CF["red"]: {"value": "Yes", "id": "13450"},
             CF["epic"]: ["alpha", "beta"], CF["points"]: 3.0, CF["ff"]: "pay.flag",
             CF["release"]: "2026-11-01", CF["sprint"]: [{"name": "S1"}, {"name": "S2"}],
-        }, labels=["a", "b"], parent=("PAYM-9", "Parent"), assignee=None)
+        }, labels=["a", "b"], parent=("PROJ-9", "Parent"), assignee=None)
         self.assertEqual(jira.current_value(issue, by_id[CF["flagged"]]), ["10000"])
         self.assertEqual(jira.display_value(by_id[CF["flagged"]], ["10000"]), "Impediment")
         self.assertEqual(jira.current_value(issue, by_id[CF["qc"]]), ["12344", "12401"])
@@ -1262,7 +1262,7 @@ class EditmetaWidgetTests(unittest.TestCase):
         self.assertEqual(jira.current_value(issue, by_id[CF["release"]]), "2026-11-01")
         self.assertEqual(jira.current_value(issue, by_id[CF["sprint"]]), "S1, S2")
         self.assertEqual(jira.current_value(issue, by_id["labels"]), ["a", "b"])
-        self.assertEqual(jira.current_value(issue, by_id["parent"]), "PAYM-9  Parent")
+        self.assertEqual(jira.current_value(issue, by_id["parent"]), "PROJ-9  Parent")
         self.assertEqual(jira.current_value(issue, by_id["assignee"]), "Unassigned")
         self.assertEqual(jira.current_value(issue, by_id["priority"]), "Major")
 
@@ -1301,7 +1301,7 @@ class EditmetaWidgetTests(unittest.TestCase):
         self.assertEqual(jira.parse_labels(""), [])
 
     def test_editmeta_key_and_fresh(self):
-        self.assertEqual(jira.editmeta_key({"project": "PAYM", "type": "Task"}), "PAYM/Task")
+        self.assertEqual(jira.editmeta_key({"project": "PROJ", "type": "Task"}), "PROJ/Task")
         entry = {"fetched_at": jira.iso_utc(1000), "fields": {}}
         self.assertTrue(jira.editmeta_fresh(entry, 1000 + jira.JIRA_EDITMETA_TTL_SECS - 1))
         self.assertFalse(jira.editmeta_fresh(entry, 1000 + jira.JIRA_EDITMETA_TTL_SECS + 1))
@@ -1388,42 +1388,42 @@ class SortTests(unittest.TestCase):
     def setUp(self):
         self.config = jira.default_columns_config()
         self.issues = [
-            norm(key="PAYM-1", priority="Minor", updated=days_ago(3), created=days_ago(9)),
-            norm(key="PAYM-2", priority="Blocker", updated=days_ago(1), created=days_ago(5)),
-            norm(key="PAYM-3", priority="Trivial", updated=days_ago(2), created=days_ago(7)),
-            norm(key="PAYM-4", priority="Major", updated=days_ago(5), created=days_ago(1)),
-            norm(key="PAYM-5", priority="Critical", updated=days_ago(4), created=days_ago(3)),
+            norm(key="PROJ-1", priority="Minor", updated=days_ago(3), created=days_ago(9)),
+            norm(key="PROJ-2", priority="Blocker", updated=days_ago(1), created=days_ago(5)),
+            norm(key="PROJ-3", priority="Trivial", updated=days_ago(2), created=days_ago(7)),
+            norm(key="PROJ-4", priority="Major", updated=days_ago(5), created=days_ago(1)),
+            norm(key="PROJ-5", priority="Critical", updated=days_ago(4), created=days_ago(3)),
         ]
 
     def test_tier_hoist_every_mode(self):
-        pins = {"current": ["PAYM-3"], "pinned": ["PAYM-1"], "watched": []}
+        pins = {"current": ["PROJ-3"], "pinned": ["PROJ-1"], "watched": []}
         for mode in jira.JIRA_SORT_MODES:
             board = jira.build_board(self.issues, self.config, pins=pins, sort_mode=mode)
             keys = board_keys(board, "progress")
-            self.assertEqual(keys[:2], ["PAYM-3", "PAYM-1"], mode)
-            self.assertEqual(sorted(keys[2:]), ["PAYM-2", "PAYM-4", "PAYM-5"], mode)
+            self.assertEqual(keys[:2], ["PROJ-3", "PROJ-1"], mode)
+            self.assertEqual(sorted(keys[2:]), ["PROJ-2", "PROJ-4", "PROJ-5"], mode)
 
     def test_rank_is_input_order(self):
         board = jira.build_board(self.issues, self.config)
-        self.assertEqual(board_keys(board, "progress"), ["PAYM-%d" % i for i in range(1, 6)])
+        self.assertEqual(board_keys(board, "progress"), ["PROJ-%d" % i for i in range(1, 6)])
 
     def test_priority_order_and_stable_ties(self):
         issues = self.issues + [
-            norm(key="PAYM-6", priority="Standard"), norm(key="PAYM-7", priority="Major"),
-            norm(key="PAYM-8", priority="Mystery"),
+            norm(key="PROJ-6", priority="Standard"), norm(key="PROJ-7", priority="Major"),
+            norm(key="PROJ-8", priority="Mystery"),
         ]
         board = jira.build_board(issues, self.config, sort_mode="priority")
         self.assertEqual(board_keys(board, "progress"), [
-            "PAYM-2", "PAYM-5", "PAYM-4", "PAYM-7", "PAYM-6", "PAYM-8", "PAYM-1", "PAYM-3",
+            "PROJ-2", "PROJ-5", "PROJ-4", "PROJ-7", "PROJ-6", "PROJ-8", "PROJ-1", "PROJ-3",
         ])
 
     def test_updated_and_created_newest_first_none_last(self):
         cards = [dict(i) for i in self.issues]
         cards.append({"key": "NONE-1", "updated": None, "created": None, "tier": 0})
         by_updated = [c["key"] for c in jira.sort_cards(cards, "updated")]
-        self.assertEqual(by_updated, ["PAYM-2", "PAYM-3", "PAYM-1", "PAYM-5", "PAYM-4", "NONE-1"])
+        self.assertEqual(by_updated, ["PROJ-2", "PROJ-3", "PROJ-1", "PROJ-5", "PROJ-4", "NONE-1"])
         by_created = [c["key"] for c in jira.sort_cards(cards, "created")]
-        self.assertEqual(by_created, ["PAYM-4", "PAYM-5", "PAYM-2", "PAYM-3", "PAYM-1", "NONE-1"])
+        self.assertEqual(by_created, ["PROJ-4", "PROJ-5", "PROJ-2", "PROJ-3", "PROJ-1", "NONE-1"])
 
     def test_unknown_mode_is_rank_and_input_untouched(self):
         cards = [dict(i, tier=0) for i in self.issues]
@@ -1451,13 +1451,13 @@ class SortTests(unittest.TestCase):
 class CollapsedTests(unittest.TestCase):
     def setUp(self):
         self.config = jira.default_columns_config()
-        self.issues = [norm(key="PAYM-1"), norm(key="PAYM-2", status="Done", status_category="done")]
+        self.issues = [norm(key="PROJ-1"), norm(key="PROJ-2", status="Done", status_category="done")]
 
     def test_collapsed_flag_keeps_cards(self):
         board = jira.build_board(self.issues, self.config, collapsed={"progress"})
         flags = {c["id"]: c["collapsed"] for c in board["columns"]}
         self.assertEqual(flags, {"progress": True, "done": False})
-        self.assertEqual(board_keys(board, "progress"), ["PAYM-1"])
+        self.assertEqual(board_keys(board, "progress"), ["PROJ-1"])
 
     def test_empty_collapsed_column_survives_hide_empty(self):
         board = jira.build_board(self.issues, self.config, collapsed={"review"})
@@ -1474,9 +1474,9 @@ class CollapsedTests(unittest.TestCase):
 
 class FilterTokenTests(unittest.TestCase):
     def card(self, **kwargs):
-        defaults = dict(key="PAYM-9", summary="Retry flow", issue_type="Sub-task", priority="Major",
+        defaults = dict(key="PROJ-9", summary="Retry flow", issue_type="Sub-task", priority="Major",
                         labels=["Backend"], assignee=ME, feature_flag="pay.retry-flag",
-                        sprint=[{"id": 1, "name": "PAYM 2026-20", "state": "active"}])
+                        sprint=[{"id": 1, "name": "PROJ 2026-20", "state": "active"}])
         defaults.update(kwargs)
         card = dict(norm(**defaults))
         card.update({"col": "progress", "tier": 0, "ghost": None, "links": None})
@@ -1507,7 +1507,7 @@ class FilterTokenTests(unittest.TestCase):
 
     def test_project(self):
         card = self.card()
-        self.check(card, "proj:paym", True)
+        self.check(card, "proj:proj", True)
         self.check(card, "proj:SEC", False)
         self.check(card, "proj:PAY", False)
 
@@ -1518,8 +1518,8 @@ class FilterTokenTests(unittest.TestCase):
         self.check(card, "sprint:none", False)
         self.check(card, "sprint:2026-20", True)
         self.check(card, "sprint:nope", False)
-        self.check(card, 'sprint:"PAYM 2026-20"', True)
-        self.check(card, 'sprint:"PAYM 2027"', False)
+        self.check(card, 'sprint:"PROJ 2026-20"', True)
+        self.check(card, 'sprint:"PROJ 2027"', False)
         future = self.card(sprint=[{"id": 2, "name": "Next", "state": "future"}])
         self.check(future, "sprint:future", True)
         self.check(future, "sprint:active", False)
@@ -1557,8 +1557,8 @@ class FilterTokenTests(unittest.TestCase):
         self.check(card, "is:mine", True, identity=dict(ME))
         self.check(card, "is:mine", False, identity={"accountId": "other"})
         self.check(card, "is:mine", False)
-        self.check(card, "is:watched", True, watched={"PAYM-9"})
-        self.check(card, "is:watched", False, watched={"PAYM-1"})
+        self.check(card, "is:watched", True, watched={"PROJ-9"})
+        self.check(card, "is:watched", False, watched={"PROJ-1"})
         self.check(card, "is:ghost", False)
         card["ghost"] = {"reason": "resolved"}
         self.check(card, "is:ghost", True)
@@ -1575,26 +1575,26 @@ class FilterTokenTests(unittest.TestCase):
 
     def test_combinations_and_free_text(self):
         card = self.card()
-        self.check(card, "proj:PAYM sprint:active -label:x", True)
-        self.check(card, "proj:PAYM sprint:active -label:backend", False)
-        self.check(card, "retry proj:PAYM", True)
-        self.check(card, "nothing proj:PAYM", False)
+        self.check(card, "proj:PROJ sprint:active -label:x", True)
+        self.check(card, "proj:PROJ sprint:active -label:backend", False)
+        self.check(card, "retry proj:PROJ", True)
+        self.check(card, "nothing proj:PROJ", False)
         self.check(card, "retry -type:bug pri:maj", True)
 
     def test_parse_filter(self):
         self.assertEqual(
-            jira.parse_filter('a -b type:Bug sprint:"PAYM 20"'),
+            jira.parse_filter('a -b type:Bug sprint:"PROJ 20"'),
             [(False, None, "a"), (True, None, "b"), (False, "type", "Bug"),
-             (False, "sprint", "PAYM 20")],
+             (False, "sprint", "PROJ 20")],
         )
         self.assertEqual(jira.parse_filter("- -type:x"), [(True, "type", "x")])
         self.assertEqual(jira.parse_filter('sprint:"unbalanced x'), [(False, "sprint", "unbalanced x")])
         self.assertEqual(jira.parse_filter(""), [])
 
     def test_preset_helpers(self):
-        search = 'foo proj:PAYM sprint:"A B" type:Bug is:mine -type:x'
-        self.assertEqual(jira.preset_tokens(search), 'proj:PAYM sprint:"A B" type:Bug is:mine')
-        self.assertEqual(jira.strip_prefix(search, "sprint:"), "foo proj:PAYM type:Bug is:mine -type:x")
+        search = 'foo proj:PROJ sprint:"A B" type:Bug is:mine -type:x'
+        self.assertEqual(jira.preset_tokens(search), 'proj:PROJ sprint:"A B" type:Bug is:mine')
+        self.assertEqual(jira.strip_prefix(search, "sprint:"), "foo proj:PROJ type:Bug is:mine -type:x")
         self.assertEqual(jira.set_token(search, "proj:SEC"),
                          'foo sprint:"A B" type:Bug is:mine -type:x proj:SEC')
         self.assertEqual(jira.set_token("foo", "type:Bug"), "foo type:Bug")
@@ -1603,20 +1603,20 @@ class FilterTokenTests(unittest.TestCase):
 
     def test_preset_sections(self):
         issues = [
-            norm(key="PAYM-1", project="PAYM", issue_type="Bug", assignee=ME,
-                 sprint=[{"id": 1, "name": "PAYM 2026-20", "state": "active"}]),
-            norm(key="PAYM-2", project="PAYM", issue_type="Bug", assignee=person()),
+            norm(key="PROJ-1", project="PROJ", issue_type="Bug", assignee=ME,
+                 sprint=[{"id": 1, "name": "PROJ 2026-20", "state": "active"}]),
+            norm(key="PROJ-2", project="PROJ", issue_type="Bug", assignee=person()),
             norm(key="SEC-3", project="SEC", issue_type="Task", assignee=ME,
                  sprint=[{"id": 2, "name": "Alpha", "state": "future"}]),
         ]
         sections = jira.preset_sections(
-            {i["key"]: i for i in issues}, {"watched": ["SEC-3"]}, {"PAYM-2": {}}, dict(ME))
+            {i["key"]: i for i in issues}, {"watched": ["SEC-3"]}, {"PROJ-2": {}}, dict(ME))
         self.assertEqual([t for t, _ in sections], ["Project", "Sprint", "Type", "Scope"])
         rows = dict(sections)
-        self.assertEqual(rows["Project"], [("proj:PAYM", "PAYM", 2), ("proj:SEC", "SEC", 1)])
+        self.assertEqual(rows["Project"], [("proj:PROJ", "PROJ", 2), ("proj:SEC", "SEC", 1)])
         self.assertEqual(rows["Sprint"], [
             ("sprint:active", "active", 1), ("sprint:future", "future", 1), ("sprint:none", "none", 1),
-            ("sprint:Alpha", "Alpha", 1), ('sprint:"PAYM 2026-20"', "PAYM 2026-20", 1),
+            ("sprint:Alpha", "Alpha", 1), ('sprint:"PROJ 2026-20"', "PROJ 2026-20", 1),
         ])
         self.assertEqual(rows["Type"], [("type:Bug", "Bug", 2), ("type:Task", "Task", 1)])
         self.assertEqual(rows["Scope"], [
@@ -1632,18 +1632,18 @@ class FilterTokenTests(unittest.TestCase):
 
     def test_build_board_applies_tokens(self):
         config = jira.default_columns_config()
-        issues = [norm(key="PAYM-1", assignee=ME), norm(key="PAYM-2", assignee=person())]
+        issues = [norm(key="PROJ-1", assignee=ME), norm(key="PROJ-2", assignee=person())]
         board = jira.build_board(issues, config, filter_query="is:mine", identity=dict(ME))
-        self.assertEqual((board["total"], board_keys(board, "progress")), (1, ["PAYM-1"]))
+        self.assertEqual((board["total"], board_keys(board, "progress")), (1, ["PROJ-1"]))
         board = jira.build_board(issues, config, filter_query="is:watched",
-                                 pins={"watched": ["PAYM-2"]})
-        self.assertEqual(board_keys(board, "progress"), ["PAYM-2"])
+                                 pins={"watched": ["PROJ-2"]})
+        self.assertEqual(board_keys(board, "progress"), ["PROJ-2"])
         board = jira.build_board(issues, config, filter_query="is:ghost",
-                                 ghosts={"PAYM-2": {"reason": "resolved", "to": "", "at": ""}})
-        self.assertEqual(board_keys(board, "progress"), ["PAYM-2"])
+                                 ghosts={"PROJ-2": {"reason": "resolved", "to": "", "at": ""}})
+        self.assertEqual(board_keys(board, "progress"), ["PROJ-2"])
         board = jira.build_board(issues, config, filter_query="pr:any",
-                                 links={"PAYM-1": {"prs": [("MC#1", "u")], "jobs": 0}})
-        self.assertEqual(board_keys(board, "progress"), ["PAYM-1"])
+                                 links={"PROJ-1": {"prs": [("MC#1", "u")], "jobs": 0}})
+        self.assertEqual(board_keys(board, "progress"), ["PROJ-1"])
 
 
 class ToneTests(unittest.TestCase):
@@ -1665,12 +1665,12 @@ class ToneTests(unittest.TestCase):
                     "Standard": "", "Minor": "key.low", "Trivial": "key.low", "Mystery": ""}
         for priority, tone in expected.items():
             line = self.segs(self.card(priority=priority))
-            self.assertEqual(self.tone_of(line, "PAYM-17456"), tone, priority)
+            self.assertEqual(self.tone_of(line, "PROJ-17456"), tone, priority)
 
     def test_ghost_row_is_ghost_throughout(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
         line = self.segs(self.card(ghost=ghost))
-        for text in ("PAYM-17456", "✹", "↷ Jane", "!", "3d"):
+        for text in ("PROJ-17456", "✹", "↷ Jane", "!", "3d"):
             self.assertEqual(self.tone_of(line, text), "ghost", text)
 
     def test_priority_mark_tones(self):
@@ -1811,17 +1811,17 @@ class AnsiRenderTests(unittest.TestCase):
     def board(self, **kwargs):
         config = jira.default_columns_config()
         issues = [
-            norm(key="PAYM-1", priority="Blocker", updated=days_ago(1)),
-            norm(key="PAYM-2", priority="Major", updated=days_ago(9)),
-            norm(key="PAYM-3", priority="Minor", updated=days_ago(3)),
+            norm(key="PROJ-1", priority="Blocker", updated=days_ago(1)),
+            norm(key="PROJ-2", priority="Major", updated=days_ago(9)),
+            norm(key="PROJ-3", priority="Minor", updated=days_ago(3)),
         ]
         return jira.build_board(issues, config, now=NOW, **kwargs)
 
     def test_ansi_tones(self):
         text = plain_text(self.board(), ansi=True, stale_days=0, width=80)
-        self.assertIn("\x1b[1;31mPAYM-1\x1b[0m", text)
-        self.assertIn("\x1b[33mPAYM-2\x1b[0m", text)
-        self.assertIn("\x1b[2mPAYM-3\x1b[0m", text)
+        self.assertIn("\x1b[1;31mPROJ-1\x1b[0m", text)
+        self.assertIn("\x1b[33mPROJ-2\x1b[0m", text)
+        self.assertIn("\x1b[2mPROJ-3\x1b[0m", text)
         self.assertIn("\x1b[33m9d\x1b[0m", text)
         self.assertIn("\x1b[2m1d\x1b[0m", text)
         self.assertIn("\x1b[1;31m!!!\x1b[0m", text)
@@ -1834,17 +1834,17 @@ class AnsiRenderTests(unittest.TestCase):
         self.assertNotIn("◷", plain_text(self.board(), stale_days=0, width=80))
 
     def test_pr_and_ghost_tones(self):
-        board = self.board(links={"PAYM-1": {"prs": [("MC#1✓A", "u")], "jobs": 0}},
-                           ghosts={"PAYM-2": {"reason": "reassigned", "to": "Jane Doe", "at": ""}})
+        board = self.board(links={"PROJ-1": {"prs": [("MC#1✓A", "u")], "jobs": 0}},
+                           ghosts={"PROJ-2": {"reason": "reassigned", "to": "Jane Doe", "at": ""}})
         text = plain_text(board, ansi=True, width=80)
         self.assertIn("\x1b[32mMC#1✓A\x1b[0m", text)
-        ghost = next(l for l in text.splitlines() if "PAYM-2" in l)
+        ghost = next(l for l in text.splitlines() if "PROJ-2" in l)
         self.assertIn("\x1b[2m", ghost)
         self.assertIn("↷ Jane", ghost)
 
     def test_osc8_inside_ansi(self):
         text = plain_text(self.board(), hyperlinks=True, ansi=True, width=80)
-        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-1\x1b\\PAYM-1\x1b]8;;\x1b\\"
+        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PROJ-1\x1b\\PROJ-1\x1b]8;;\x1b\\"
         self.assertIn("\x1b[1;31m" + link + "\x1b[0m", text)
 
     def test_ansi_strips_to_the_plain_text(self):
@@ -2014,10 +2014,10 @@ def visible_segments(card, width):
 class JiraGroupsBoardTests(unittest.TestCase):
     def setUp(self):
         self.config = jira.default_columns_config()
-        self.issues = [norm(key="PAYM-%d" % i, summary="Summary %d" % i) for i in range(1, 6)]
+        self.issues = [norm(key="PROJ-%d" % i, summary="Summary %d" % i) for i in range(1, 6)]
         self.groups = [
-            {"id": "b2", "name": "beta", "keys": ["PAYM-4"]},
-            {"id": "a1", "name": "Alpha", "keys": ["PAYM-2", "PAYM-5"]},
+            {"id": "b2", "name": "beta", "keys": ["PROJ-4"]},
+            {"id": "a1", "name": "Alpha", "keys": ["PROJ-2", "PROJ-5"]},
         ]
 
     def keys(self, **kwargs):
@@ -2028,18 +2028,18 @@ class JiraGroupsBoardTests(unittest.TestCase):
         board, _ = self.keys()
         cards = {c["key"]: c for c in next(c for c in board["columns"]
                                            if c["id"] == "progress")["cards"]}
-        self.assertEqual((cards["PAYM-2"]["group"], cards["PAYM-2"]["group_id"]), ("Alpha", "a1"))
-        self.assertEqual((cards["PAYM-4"]["group"], cards["PAYM-4"]["group_id"]), ("beta", "b2"))
-        self.assertEqual((cards["PAYM-1"]["group"], cards["PAYM-1"]["group_id"]), ("", ""))
+        self.assertEqual((cards["PROJ-2"]["group"], cards["PROJ-2"]["group_id"]), ("Alpha", "a1"))
+        self.assertEqual((cards["PROJ-4"]["group"], cards["PROJ-4"]["group_id"]), ("beta", "b2"))
+        self.assertEqual((cards["PROJ-1"]["group"], cards["PROJ-1"]["group_id"]), ("", ""))
 
     def test_group_sort_clusters_a_to_z_ungrouped_last_rank_kept(self):
         _, keys = self.keys(sort_mode="group")
-        self.assertEqual(keys, ["PAYM-2", "PAYM-5", "PAYM-4", "PAYM-1", "PAYM-3"])
+        self.assertEqual(keys, ["PROJ-2", "PROJ-5", "PROJ-4", "PROJ-1", "PROJ-3"])
 
     def test_group_sort_tier_outranks_group(self):
-        pins = {"current": ["PAYM-3"], "pinned": ["PAYM-4"], "watched": []}
+        pins = {"current": ["PROJ-3"], "pinned": ["PROJ-4"], "watched": []}
         _, keys = self.keys(sort_mode="group", pins=pins)
-        self.assertEqual(keys, ["PAYM-3", "PAYM-4", "PAYM-2", "PAYM-5", "PAYM-1"])
+        self.assertEqual(keys, ["PROJ-3", "PROJ-4", "PROJ-2", "PROJ-5", "PROJ-1"])
 
     def sections(self, board):
         return jira.build_groups(board, NOW, 5)
@@ -2050,23 +2050,23 @@ class JiraGroupsBoardTests(unittest.TestCase):
         self.assertEqual([s.id for s in sections[:2]], ["group/a1", "group/b2"])
         self.assertEqual([s.title for s in sections[:2]], ["▣ Alpha", "▣ beta"])
         by_id = {s.id: [c["key"] for c in s.cards] for s in sections}
-        self.assertEqual(by_id["group/a1"], ["PAYM-2", "PAYM-5"])
-        self.assertEqual(by_id["progress"], ["PAYM-1", "PAYM-3"])
+        self.assertEqual(by_id["group/a1"], ["PROJ-2", "PROJ-5"])
+        self.assertEqual(by_id["progress"], ["PROJ-1", "PROJ-3"])
         self.assertEqual(board_keys(board, "progress"),
-                         ["PAYM-2", "PAYM-5", "PAYM-4", "PAYM-1", "PAYM-3"])
+                         ["PROJ-2", "PROJ-5", "PROJ-4", "PROJ-1", "PROJ-3"])
         for mode in ("rank", "priority", "updated", "created"):
             other, _ = self.keys(sort_mode=mode)
             self.assertEqual(other["ticket_groups"], [])
             self.assertFalse([s for s in self.sections(other) if s.id.startswith("group/")])
 
     def test_group_section_spans_statuses_and_hoists_tier(self):
-        self.issues[4] = norm(key="PAYM-5", status="In Review")
-        pins = {"current": ["PAYM-5"], "pinned": [], "watched": []}
+        self.issues[4] = norm(key="PROJ-5", status="In Review")
+        pins = {"current": ["PROJ-5"], "pinned": [], "watched": []}
         board, _ = self.keys(sort_mode="group", pins=pins)
         by_id = {s.id: [c["key"] for c in s.cards] for s in self.sections(board)}
-        self.assertEqual(by_id["group/a1"], ["PAYM-5", "PAYM-2"])
+        self.assertEqual(by_id["group/a1"], ["PROJ-5", "PROJ-2"])
         self.assertNotIn("review", by_id)
-        self.assertEqual(board_keys(board, "review"), ["PAYM-5"])
+        self.assertEqual(board_keys(board, "review"), ["PROJ-5"])
 
     def test_group_section_cards_show_status_not_tag(self):
         board, _ = self.keys(sort_mode="group")
@@ -2079,7 +2079,7 @@ class JiraGroupsBoardTests(unittest.TestCase):
                          jira.text_width(" · In Progress"))
 
     def test_group_section_folds_via_collapsed(self):
-        pins = {"current": ["PAYM-2"], "pinned": [], "watched": []}
+        pins = {"current": ["PROJ-2"], "pinned": [], "watched": []}
         board, _ = self.keys(sort_mode="group", collapsed={"group/a1"}, pins=pins)
         section = self.sections(board)[0]
         self.assertEqual(section.id, "group/a1")
@@ -2091,10 +2091,10 @@ class JiraGroupsBoardTests(unittest.TestCase):
             board, _ = self.keys(filter_query=query)
             return sorted(c["key"] for col in board["columns"] for c in col["cards"])
 
-        self.assertEqual(hit("group:none"), ["PAYM-1", "PAYM-3"])
-        self.assertEqual(hit("group:any"), ["PAYM-2", "PAYM-4", "PAYM-5"])
-        self.assertEqual(hit("group:ALP"), ["PAYM-2", "PAYM-5"])
-        self.assertEqual(hit("-group:any"), ["PAYM-1", "PAYM-3"])
+        self.assertEqual(hit("group:none"), ["PROJ-1", "PROJ-3"])
+        self.assertEqual(hit("group:any"), ["PROJ-2", "PROJ-4", "PROJ-5"])
+        self.assertEqual(hit("group:ALP"), ["PROJ-2", "PROJ-5"])
+        self.assertEqual(hit("-group:any"), ["PROJ-1", "PROJ-3"])
         self.assertTrue(jira.filter_matches({"group": "Focus"}, "group:foc"))
         self.assertFalse(jira.filter_matches({"group": ""}, "group:foc"))
 

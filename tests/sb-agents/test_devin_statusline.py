@@ -105,9 +105,9 @@ class HelperTests(unittest.TestCase):
 class RenderTests(unittest.TestCase):
     SEG = {
         "model": "Fusion: Claude Fable 5.1", "effort": "high",
-        "short_dir": "projects/cloudbeds", "acu": 2.206,
+        "short_dir": "projects/my-org", "acu": 2.206,
         "active_seconds": 723, "pct": 50, "added": 3, "removed": 1,
-        "branch": "feat/x", "repo": "cloudbeds",
+        "branch": "feat/x", "repo": "my-org",
     }
 
     def test_line1(self):
@@ -120,7 +120,7 @@ class RenderTests(unittest.TestCase):
     def test_line2_with_branch(self):
         out = sl.render_line2(self.SEG)
         self.assertIn("🌿 feat/x", out)
-        self.assertIn("🔗 cloudbeds", out)
+        self.assertIn("🔗 my-org", out)
         self.assertIn("50%", out)
         self.assertIn("+3", out)
 

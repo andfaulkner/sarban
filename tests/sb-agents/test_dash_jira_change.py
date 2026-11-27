@@ -101,20 +101,20 @@ class StatusMenuTests(unittest.TestCase):
         first = [c.args[2] for c in snaps[0]]
         self.assertEqual(len([t for t in first if "→ In Review" in t]), 1)
         self.assertEqual([t for t in first if "→ In Progress" in t], [])
-        self.assertTrue(any("Move PAYM-2 (In Progress) →" in t for t in first))
+        self.assertTrue(any("Move PROJ-2 (In Progress) →" in t for t in first))
         self.assertEqual(bodies(d, "POST", "/transitions"), [{"transition": {"id": "91"}}])
-        self.assertEqual(in_col(d, "PAYM-2"), "review")
-        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
-        self.assertEqual(d.flash_msg, "PAYM-2 → In Review")
+        self.assertEqual(in_col(d, "PROJ-2"), "review")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-2")
+        self.assertEqual(d.flash_msg, "PROJ-2 → In Review")
         idx = d.fake.calls.index(calls(d, "POST", "/transitions")[0])
         self.assertTrue(any(
-            c[0] == "GET" and c[1] == "/rest/api/2/issue/PAYM-2" for c in d.fake.calls[idx + 1:]
+            c[0] == "GET" and c[1] == "/rest/api/2/issue/PROJ-2" for c in d.fake.calls[idx + 1:]
         ))
 
     def menu_rows(self, d, dests):
-        per_key = {"PAYM-2": [{"to": t, "via": "", "id": str(i)} for i, t in enumerate(dests)]}
+        per_key = {"PROJ-2": [{"to": t, "via": "", "id": str(i)} for i, t in enumerate(dests)]}
         snaps = []
-        drive(d, snapshotting(d, [ESC], snaps), lambda: d._jira_status_menu(["PAYM-2"], per_key, dests))
+        drive(d, snapshotting(d, [ESC], snaps), lambda: d._jira_status_menu(["PROJ-2"], per_key, dests))
         return [c.args[2] for c in snaps[0] if "→ " in c.args[2] and "Move" not in c.args[2]]
 
     def test_current_status_is_not_a_destination_unless_it_is_the_only_one(self):
@@ -142,11 +142,11 @@ class StatusMenuTests(unittest.TestCase):
             400, {"errorMessages": [], "errors": {"resolution": "Resolution is required"}}
         )
         self.status(d, [ENTER])
-        self.assertEqual(d.jira.cache["issues"]["PAYM-2"]["status"], "In Progress")
-        self.assertEqual(in_col(d, "PAYM-2"), "progress")
-        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
+        self.assertEqual(d.jira.cache["issues"]["PROJ-2"]["status"], "In Progress")
+        self.assertEqual(in_col(d, "PROJ-2"), "progress")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-2")
         self.assertEqual(d.flash_msg, "Needs fields (resolution): o to finish in the browser")
-        self.assertEqual(calls(d, "GET", "/rest/api/2/issue/PAYM-2"), [
+        self.assertEqual(calls(d, "GET", "/rest/api/2/issue/PROJ-2"), [
             c for c in d.fake.calls if c[1].endswith("/transitions")
         ])
 
@@ -158,39 +158,39 @@ class StatusMenuTests(unittest.TestCase):
 
         d.jira.client.transition = boom
         self.status(d, [ENTER])
-        self.assertEqual(in_col(d, "PAYM-2"), "progress")
+        self.assertEqual(in_col(d, "PROJ-2"), "progress")
         self.assertTrue(d.flash_msg.startswith("jira: "))
 
     def test_ghost_is_refused(self):
         d = make()
-        d.jira.cache["ghosts"]["PAYM-2"] = {"to": "Bob", "reason": "reassigned"}
-        d.jira_ghosts_session.add("PAYM-2")
+        d.jira.cache["ghosts"]["PROJ-2"] = {"to": "Bob", "reason": "reassigned"}
+        d.jira_ghosts_session.add("PROJ-2")
         d._rebuild_rows()
-        d._jira_select_key("PAYM-2")
+        d._jira_select_key("PROJ-2")
         self.status(d, [])
         self.assertEqual(d.flash_msg, "Ghost tickets are read-only (o/y/Y only)")
         self.assertEqual(d.fake.calls, [])
 
     def test_multi_moves_all_after_one_confirm(self):
         d = make()
-        d.selected = {"PAYM-2", "PAYM-3", "PAYM-4"}
+        d.selected = {"PROJ-2", "PROJ-3", "PROJ-4"}
         snaps = self.status(d, [curses.KEY_DOWN, ENTER])
         self.assertEqual(len(snaps), 2)
         self.assertEqual(len(calls(d, "GET", "/transitions")), 3)
         self.assertEqual(d.confirms, [
-            ("Move 3 tickets → In Review?", ["PAYM-2", "PAYM-3", "PAYM-4"])
+            ("Move 3 tickets → In Review?", ["PROJ-2", "PROJ-3", "PROJ-4"])
         ])
         self.assertEqual(len(calls(d, "POST", "/transitions")), 3)
         self.assertEqual(d.flash_msg, "Moved 3 → In Review")
-        for key in ("PAYM-2", "PAYM-3", "PAYM-4"):
+        for key in ("PROJ-2", "PROJ-3", "PROJ-4"):
             self.assertIn(key, keys_in(d, "review"))
 
     def test_no_common_transition(self):
         d = make()
         only_done = [t for t in RAW_TRANSITIONS if t["to"]["name"] == "Done"]
         no_done = [t for t in RAW_TRANSITIONS if t["to"]["name"] != "Done"]
-        d.fake.transitions = {"PAYM-2": no_done, "PAYM-3": only_done}
-        d.selected = {"PAYM-2", "PAYM-3"}
+        d.fake.transitions = {"PROJ-2": no_done, "PROJ-3": only_done}
+        d.selected = {"PROJ-2", "PROJ-3"}
         self.status(d, [])
         self.assertEqual(d.flash_msg, "No common transition for 2 tickets")
         self.assertEqual(calls(d, "POST"), [])
@@ -201,17 +201,17 @@ class StatusMenuTests(unittest.TestCase):
         real = d.jira.client.transition
 
         def flaky(key, tid):
-            if key == "PAYM-3":
+            if key == "PROJ-3":
                 return 400, {"errorMessages": ["Nope"], "errors": {}}
             return real(key, tid)
 
         d.jira.client.transition = flaky
-        d.selected = {"PAYM-2", "PAYM-3", "PAYM-4"}
+        d.selected = {"PROJ-2", "PROJ-3", "PROJ-4"}
         self.status(d, [curses.KEY_DOWN, ENTER])
-        self.assertIn("PAYM-2", keys_in(d, "review"))
-        self.assertIn("PAYM-4", keys_in(d, "review"))
-        self.assertEqual(in_col(d, "PAYM-3"), "progress")
-        self.assertIn("failed PAYM-3", d.flash_msg)
+        self.assertIn("PROJ-2", keys_in(d, "review"))
+        self.assertIn("PROJ-4", keys_in(d, "review"))
+        self.assertEqual(in_col(d, "PROJ-3"), "progress")
+        self.assertIn("failed PROJ-3", d.flash_msg)
         self.assertTrue(d.flash_msg.startswith("Moved 2 → In Review"))
 
 
@@ -246,14 +246,14 @@ class AssigneePickerTests(unittest.TestCase):
         searches = calls(d, "GET", "/user/assignable/search")
         self.assertEqual(
             [c[2] for c in searches],
-            [{"issueKey": "PAYM-2", "query": "jan", "maxResults": "20"}],
+            [{"issueKey": "PROJ-2", "query": "jan", "maxResults": "20"}],
         )
         self.assertEqual(bodies(d, "PUT", "/assignee"), [{"accountId": "712020:other"}])
-        self.assertEqual(d.flash_msg, "PAYM-2 → Jane Doe")
-        self.assertEqual(d.jira.cache["ghosts"]["PAYM-2"]["to"], "Jane Doe")
-        self.assertIn("PAYM-2", d.jira_ghosts_session)
-        self.assertEqual(in_col(d, "PAYM-2"), "progress")
-        self.assertTrue(d._jira_card_for("PAYM-2")["ghost"])
+        self.assertEqual(d.flash_msg, "PROJ-2 → Jane Doe")
+        self.assertEqual(d.jira.cache["ghosts"]["PROJ-2"]["to"], "Jane Doe")
+        self.assertIn("PROJ-2", d.jira_ghosts_session)
+        self.assertEqual(in_col(d, "PROJ-2"), "progress")
+        self.assertTrue(d._jira_card_for("PROJ-2")["ghost"])
         self.assertEqual(d.jira.cache["assignees_recent"][0]["accountId"], "712020:other")
         self.assertTrue(any("↷ Jane" in t for t in base.draw_texts(d, 40, 400)))
 
@@ -277,8 +277,8 @@ class AssigneePickerTests(unittest.TestCase):
         d = make()
         self.assign(d, [curses.KEY_DOWN, ENTER])
         self.assertEqual(bodies(d, "PUT", "/assignee"), [{"accountId": None}])
-        self.assertEqual(d.jira.cache["ghosts"]["PAYM-2"]["to"], "unassigned")
-        self.assertEqual(d.flash_msg, "PAYM-2 → Unassigned")
+        self.assertEqual(d.jira.cache["ghosts"]["PROJ-2"]["to"], "unassigned")
+        self.assertEqual(d.flash_msg, "PROJ-2 → Unassigned")
 
     def test_failure_restores_everything(self):
         d = make()
@@ -286,26 +286,26 @@ class AssigneePickerTests(unittest.TestCase):
             400, {"errors": {"assignee": "User does not exist"}}
         )
         self.assign(d, [curses.KEY_DOWN, ENTER])
-        self.assertEqual(d.jira.cache["issues"]["PAYM-2"]["assignee"]["accountId"], "712020:me")
-        self.assertNotIn("PAYM-2", d.jira.cache["ghosts"])
-        self.assertNotIn("PAYM-2", d.jira_ghosts_session)
+        self.assertEqual(d.jira.cache["issues"]["PROJ-2"]["assignee"]["accountId"], "712020:me")
+        self.assertNotIn("PROJ-2", d.jira.cache["ghosts"])
+        self.assertNotIn("PROJ-2", d.jira_ghosts_session)
         self.assertEqual(d.flash_msg, "jira: assignee: User does not exist")
 
     def test_to_me_single(self):
         d = make()
         d._handle_jira_key(ord("A"))
-        self.assertEqual(d.flash_msg, "PAYM-2 is already yours")
+        self.assertEqual(d.flash_msg, "PROJ-2 is already yours")
         self.assertEqual(calls(d, "PUT"), [])
-        person(d, "PAYM-2", JANE)
+        person(d, "PROJ-2", JANE)
         d._handle_jira_key(ord("A"))
         self.assertEqual(bodies(d, "PUT", "/assignee"), [{"accountId": "712020:me"}])
-        self.assertEqual(d.flash_msg, "PAYM-2 → me")
+        self.assertEqual(d.flash_msg, "PROJ-2 → me")
 
     def test_to_me_bulk_confirms_once(self):
         d = make()
-        for key in ("PAYM-2", "PAYM-3", "PAYM-4"):
+        for key in ("PROJ-2", "PROJ-3", "PROJ-4"):
             person(d, key, JANE)
-        d.selected = {"PAYM-2", "PAYM-3", "PAYM-4"}
+        d.selected = {"PROJ-2", "PROJ-3", "PROJ-4"}
         d._handle_jira_key(ord("A"))
         self.assertEqual(len(d.confirms), 1)
         self.assertEqual(len(calls(d, "PUT", "/assignee")), 3)
@@ -315,21 +315,21 @@ class AssigneePickerTests(unittest.TestCase):
         picks = []
         real = d._fuzzy_pick
         d._fuzzy_pick = lambda *a, **k: (picks.append(1), real(*a, **k))[1]
-        d.selected = {"PAYM-2", "PAYM-3", "PAYM-4"}
+        d.selected = {"PROJ-2", "PROJ-3", "PROJ-4"}
         self.assign(d, [curses.KEY_DOWN, ENTER])
         self.assertEqual(len(picks), 1)
         self.assertEqual(d.confirms, [
-            ("Assign 3 tickets → Unassigned?", ["PAYM-2", "PAYM-3", "PAYM-4"])
+            ("Assign 3 tickets → Unassigned?", ["PROJ-2", "PROJ-3", "PROJ-4"])
         ])
         self.assertEqual(len(calls(d, "PUT", "/assignee")), 3)
-        self.assertTrue({"PAYM-2", "PAYM-3", "PAYM-4"} <= set(d.jira_ghosts_session))
+        self.assertTrue({"PROJ-2", "PROJ-3", "PROJ-4"} <= set(d.jira_ghosts_session))
         self.assertEqual(d.flash_msg, "Assigned 3 → Unassigned")
 
     def test_pinned_ticket_does_not_ghost(self):
         d = make()
-        d.jira.pins["pinned"] = ["PAYM-2"]
+        d.jira.pins["pinned"] = ["PROJ-2"]
         self.assign(d, [curses.KEY_DOWN, ENTER])
-        self.assertNotIn("PAYM-2", d.jira.cache["ghosts"])
+        self.assertNotIn("PROJ-2", d.jira.cache["ghosts"])
 
 
 class PickerFetchTests(unittest.TestCase):
@@ -369,49 +369,49 @@ class PickerFetchTests(unittest.TestCase):
 
 class HideTests(unittest.TestCase):
     def ghost_jane(self, d):
-        person(d, "PAYM-2", JANE)
-        d.jira.cache["ghosts"]["PAYM-2"] = {
+        person(d, "PROJ-2", JANE)
+        d.jira.cache["ghosts"]["PROJ-2"] = {
             "reason": "reassigned", "to": "Jane Doe", "at": _jira.iso_utc(time.time()),
         }
-        d.jira_ghosts_session.add("PAYM-2")
+        d.jira_ghosts_session.add("PROJ-2")
         d._rebuild_rows()
-        d._jira_select_key("PAYM-2")
+        d._jira_select_key("PROJ-2")
 
     def test_hide_ghost(self):
         d = make()
         self.ghost_jane(d)
-        stamp = d.jira.cache["issues"]["PAYM-2"]["updated"]
+        stamp = d.jira.cache["issues"]["PROJ-2"]["updated"]
         d._handle_jira_key(ord("H"))
-        self.assertIsNone(d._jira_card_for("PAYM-2"))
-        self.assertEqual(d.jira.cache["hidden"]["PAYM-2"], stamp)
-        self.assertNotIn("PAYM-2", d.jira.cache["ghosts"])
-        self.assertNotIn("PAYM-2", d.jira_ghosts_session)
-        self.assertEqual(d.flash_msg, "Hidden PAYM-2 until it changes")
+        self.assertIsNone(d._jira_card_for("PROJ-2"))
+        self.assertEqual(d.jira.cache["hidden"]["PROJ-2"], stamp)
+        self.assertNotIn("PROJ-2", d.jira.cache["ghosts"])
+        self.assertNotIn("PROJ-2", d.jira_ghosts_session)
+        self.assertEqual(d.flash_msg, "Hidden PROJ-2 until it changes")
         self.assertEqual(d._jira_cursor_card()["col"], "progress")
 
     def test_hide_done_and_refuse_plain(self):
         d = make()
-        d._jira_select_key("PAYM-3")
+        d._jira_select_key("PROJ-3")
         before = keys_in(d, "progress")
         d._handle_jira_key(ord("H"))
         self.assertEqual(d.flash_msg, "H hides ghosts and Done tickets only")
         self.assertEqual(keys_in(d, "progress"), before)
-        d._jira_select_key("PAYM-8")
+        d._jira_select_key("PROJ-8")
         d._handle_jira_key(ord("H"))
-        self.assertIsNone(d._jira_card_for("PAYM-8"))
-        self.assertIn("PAYM-8", d.jira.cache["hidden"])
+        self.assertIsNone(d._jira_card_for("PROJ-8"))
+        self.assertIn("PROJ-8", d.jira.cache["hidden"])
 
     def test_hidden_returns_when_ticket_changes(self):
         d = make()
-        d._jira_select_key("PAYM-8")
+        d._jira_select_key("PROJ-8")
         d._handle_jira_key(ord("H"))
-        raw = next(i for i in d.fake.issues if i["key"] == "PAYM-8")
+        raw = next(i for i in d.fake.issues if i["key"] == "PROJ-8")
         raw["fields"]["updated"] = "2099-01-01T00:00:00.000+0000"
-        d.fake.incremental_keys = {"PAYM-8"}
+        d.fake.incremental_keys = {"PROJ-8"}
         d._start_jira_sync("incremental", force=True)
         base.wait_sync(d)
-        self.assertIn("PAYM-8", keys_in(d, "done"))
-        self.assertNotIn("PAYM-8", d.jira.cache["hidden"])
+        self.assertIn("PROJ-8", keys_in(d, "done"))
+        self.assertNotIn("PROJ-8", d.jira.cache["hidden"])
 
 
 class KeepVisibleTests(unittest.TestCase):
@@ -431,50 +431,50 @@ class KeepVisibleTests(unittest.TestCase):
             with self.subTest(name):
                 d = base.make_dash()
                 cache = d.jira.cache
-                person(d, "PAYM-2", JANE)
-                cache["ghosts"]["PAYM-2"] = {
+                person(d, "PROJ-2", JANE)
+                cache["ghosts"]["PROJ-2"] = {
                     "reason": "reassigned", "to": "Jane Doe",
                     "at": _jira.iso_utc(now - opts["age"] * 60),
                 }
                 if opts.get("hidden"):
-                    cache["hidden"]["PAYM-2"] = cache["issues"]["PAYM-2"]["updated"]
+                    cache["hidden"]["PROJ-2"] = cache["issues"]["PROJ-2"]["updated"]
                 if opts.get("session"):
-                    d.jira_ghosts_session.add("PAYM-2")
+                    d.jira_ghosts_session.add("PROJ-2")
                 if opts.get("restart"):
                     path = base.TMP / "restart-cache.json"
                     _jira.save_jira_cache(cache, path)
                     d = base.make_dash()
                     d.jira.cache = _jira.load_jira_cache(path)
                 d._rebuild_rows()
-                self.assertIs(d._jira_card_for("PAYM-2") is not None, visible)
+                self.assertIs(d._jira_card_for("PROJ-2") is not None, visible)
 
     def full_sync(self, d):
-        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PAYM-2"]
+        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PROJ-2"]
         d._start_jira_sync("full", force=True)
         base.wait_sync(d)
 
     def test_full_sync_keeps_session_ghost(self):
         d = make()
-        person(d, "PAYM-2", JANE)
-        d.jira.cache["ghosts"]["PAYM-2"] = {
+        person(d, "PROJ-2", JANE)
+        d.jira.cache["ghosts"]["PROJ-2"] = {
             "reason": "reassigned", "to": "Jane Doe", "at": "x",
         }
-        d.jira_ghosts_session.add("PAYM-2")
+        d.jira_ghosts_session.add("PROJ-2")
         d._rebuild_rows()
         self.full_sync(d)
-        self.assertTrue(d._jira_card_for("PAYM-2")["ghost"])
+        self.assertTrue(d._jira_card_for("PROJ-2")["ghost"])
 
     def test_full_sync_drops_expired_ghost_without_session(self):
         d = make()
-        person(d, "PAYM-2", JANE)
-        d.jira.cache["ghosts"]["PAYM-2"] = {
+        person(d, "PROJ-2", JANE)
+        d.jira.cache["ghosts"]["PROJ-2"] = {
             "reason": "reassigned", "to": "Jane Doe",
             "at": _jira.iso_utc(time.time() - 3600),
         }
         d._rebuild_rows()
         self.full_sync(d)
-        self.assertIsNone(d._jira_card_for("PAYM-2"))
-        self.assertNotIn("PAYM-2", d.jira.cache["issues"])
+        self.assertIsNone(d._jira_card_for("PROJ-2"))
+        self.assertNotIn("PROJ-2", d.jira.cache["issues"])
 
 
 class SettingsTests(unittest.TestCase):
@@ -531,7 +531,7 @@ class HelpTests(unittest.TestCase):
             self.assertIn(expected, keys)
         footer_keys = {h.key for h in dash.JIRA_FOOTER_HINTS}
         self.assertTrue({"s", "a"} <= footer_keys)
-        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PROJ-1"}, 0)}
         self.assertTrue({"A", "H"} <= menu_keys)
 
 

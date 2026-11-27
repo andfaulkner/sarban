@@ -16,8 +16,8 @@ import test_dash_prs as base  # noqa: E402
 
 dash = base.dash
 
-URL = "https://github.com/cloudbeds/mfd-core/pull/12"
-URL2 = "https://github.com/cloudbeds/mfd/pull/7"
+URL = "https://github.com/my-org/my-core/pull/12"
+URL2 = "https://github.com/my-org/mod/pull/7"
 NO_PR = "No PR here — expand a job's PRs (e) or link one (L)"
 
 
@@ -70,7 +70,7 @@ class PrDictTests(unittest.TestCase):
         pr = make_dash([])._pr_dict_for_url(URL)
         self.assertEqual(
             (pr["repo_short"], pr["number"], pr["title"], pr["is_issue"]),
-            ("mfd-core", 12, "", False),
+            ("my-core", 12, "", False),
         )
 
     def test_junk_url(self):
@@ -78,12 +78,12 @@ class PrDictTests(unittest.TestCase):
 
     def test_job_names_tolerate_empty_title(self):
         pr = make_dash([])._pr_dict_for_url(URL)
-        self.assertEqual(dash.review_job_name(pr), "Review mfd-core#12")
-        self.assertEqual(dash.fix_job_name(pr), "Fix mfd-core#12")
+        self.assertEqual(dash.review_job_name(pr), "Review my-core#12")
+        self.assertEqual(dash.fix_job_name(pr), "Fix my-core#12")
 
 
 class ReviewTests(unittest.TestCase):
-    def assert_review(self, d, url=URL, short="mfd-core#12"):
+    def assert_review(self, d, url=URL, short="my-core#12"):
         self.assertEqual(len(d.launches), 1)
         args, kwargs = d.launches[0]
         self.assertEqual(args, ("REVIEW", f"Review {short}", f"/review-pr {url}"))
@@ -105,7 +105,7 @@ class ReviewTests(unittest.TestCase):
         d = make_dash([job_row([URL, URL2])])
         d._fuzzy_pick = mock.Mock(side_effect=lambda t, items, **k: items[1])
         d._action_pr_review()
-        self.assert_review(d, URL2, "mfd#7")
+        self.assert_review(d, URL2, "mod#7")
 
     def test_job_with_one_pr_skips_picker(self):
         d = make_dash([job_row([URL])])
@@ -150,7 +150,7 @@ class FixTests(unittest.TestCase):
         d = self.run_fix(["FIX"])
         d._edit_and_launch.assert_called_once()
         _, kwargs = d._edit_and_launch.call_args
-        self.assertEqual(kwargs["name"], "Fix mfd-core#12")
+        self.assertEqual(kwargs["name"], "Fix my-core#12")
         self.assertEqual(kwargs["link_pr_url"], URL)
         self.assertEqual(kwargs["initial"], f"[FIX] /fix-pr-checks {URL}")
 

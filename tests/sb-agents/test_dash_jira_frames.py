@@ -109,7 +109,7 @@ def capture_board(scenario: Scenario, size: str, fenv: hf.FrameEnv) -> dict:
     frames = {}
     try:
         narrow = int(size.split("x")[0]) < NARROW_BELOW
-        if not dash.wait_synced(40, marker="PAYM-207" if narrow else ""):
+        if not dash.wait_synced(40, marker="PROJ-207" if narrow else ""):
             raise RuntimeError("board never finished its first sync:\n" + dash.view())
         for step in scenario.steps:
             if size not in scenario.sizes or size not in (step.sizes or scenario.sizes):
@@ -203,7 +203,7 @@ class PinnedDefects(unittest.TestCase):
     def test_d1_current_row_shows_pr_label_and_job_count(self):
         for cl in (1, 2):
             lines = self.frame("board__80x24__cl%d__02-cursor207.txt" % cl).splitlines()
-            row = next(l for l in lines if "PAYM-207" in l)
+            row = next(l for l in lines if "PROJ-207" in l)
             self.assertIn("MPW#547✓A ⚙2", row, cl)
 
     def test_d2_ghost_cue_survives(self):
@@ -240,14 +240,14 @@ class PinnedDefects(unittest.TestCase):
 
     def test_d9_plain_matches_rows(self):
         plain = self.frame("plain__80.txt").splitlines()
-        row = next(l for l in plain if "PAYM-207" in l)
+        row = next(l for l in plain if "PROJ-207" in l)
         tui = next(l for l in self.frame("board__80x24__cl1__02-cursor207.txt").splitlines()
-                   if "PAYM-207" in l)
+                   if "PROJ-207" in l)
         self.assertEqual(row.rstrip(), tui.rstrip())
         self.assertIn("MPW#547✓A ⚙2", row)
         self.assertIn("◷12d", row)
         self.assertIn("✹ !!!", row)
-        ages = {key: next(l for l in plain if key in l).rstrip().rfind(" ") for key in ("PAYM-103 ", "PAYM-102 ", "PAYM-104 ")}
+        ages = {key: next(l for l in plain if key in l).rstrip().rfind(" ") for key in ("PROJ-103 ", "PROJ-102 ", "PROJ-104 ")}
         self.assertEqual(len(set(ages.values())), 1, ages)
 
     def test_g12_nocreds_says_it_once(self):
@@ -273,15 +273,15 @@ class PinnedDefects(unittest.TestCase):
 
     def test_g10_expanded_row_uses_full_width(self):
         lines = self.frame("board__80x40__cl2__09-expanded-next-row.txt").splitlines()
-        first = next(i for i, l in enumerate(lines) if "PAYM-207" in l)
-        nxt = next(i for i, l in enumerate(lines) if l.startswith("📌  PAYM-208"))
+        first = next(i for i, l in enumerate(lines) if "PROJ-207" in l)
+        nxt = next(i for i, l in enumerate(lines) if l.startswith("📌  PROJ-208"))
         self.assertGreater(nxt - first, 2)
         summary_x = 15
         described = lines[first + 1:nxt]
         for line in described:
             self.assertEqual(line[:summary_x].strip(), "", line)
         self.assertGreater(sum(1 for line in described if line.strip()), 5)
-        self.assertEqual(lines[nxt].index("PAYM-208"), lines[first].index("PAYM-207"))
+        self.assertEqual(lines[nxt].index("PROJ-208"), lines[first].index("PROJ-207"))
 
 
 if __name__ == "__main__":

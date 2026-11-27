@@ -6,45 +6,45 @@
     KEY        SUMMARY                                                                                                                         T PRIORITY    REPORTER    FILED    UPD  LINKS
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/58
 ▾ In Progress (34)  · 1 stale
-🔥  PAYM-207   Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r        ✹ Blocker     Jane          13d   ◷12d  MPW#547✓A ⚙2
-📌  PAYM-208   Pinned item: audit the ledger export                                                                                              Major       Jane          13d    12h
-    PAYM-201   In-progress item 1: webhook retry handling                                                                                        Blocker     Jane          13d     7h
-    PAYM-202   In-progress item 2: webhook retry handling                                                                                      ✹ Critical    Jane          13d    12h
-    PAYM-203   In-progress item 3: webhook retry handling                                                                                        Critical    Jane          13d    16h
-    PAYM-204   In-progress item 4: webhook retry handling                                                                                      ↳ Major       Jane          13d    21h
-    PAYM-205   In-progress item 5: webhook retry handling                                                                                      ◆ Major       Jane          13d     2h
-    PAYM-206   In-progress item 6: webhook retry handling                                                                                        Standard    Jane          13d     7h
-    PAYM-209   日本語のサマリー テスト 決済ウィジェット                                                                                          Major       Jane          13d    12h
-    PAYM-210   Fix 🔥 hot path ✅ done                                                                                                         ✹ Critical    Jane          13d    12h  ⚙1
-    PAYM-211   No description on this one                                                                                                        Standard    Jane          13d    12h
-    PAYM-212   Sub-task of the retry epic                                                                                                      ↳ Minor       Jane          13d    12h
-    PAYM-213   In-progress item 13: webhook retry handling                                                                                       Blocker     Jane          13d    16h
-    PAYM-214   In-progress item 14: webhook retry handling                                                                                     ✹ Critical    Jane          13d    21h
-    PAYM-215   In-progress item 15: webhook retry handling                                                                                       Critical    Jane          13d     2h
-    PAYM-216   In-progress item 16: webhook retry handling                                                                                     ↳ Major       Jane          13d     7h
-    PAYM-217   In-progress item 17: webhook retry handling                                                                                     ◆ Major       Jane          13d    12h
-    PAYM-218   In-progress item 18: webhook retry handling                                                                                       Standard    Jane          13d    16h
-    PAYM-219   In-progress item 19: webhook retry handling                                                                                       Standard    Jane          13d    21h
-    PAYM-220   In-progress item 20: webhook retry handling                                                                                     ✹ Minor       Jane          13d     2h
-    PAYM-221   In-progress item 21: webhook retry handling                                                                                       Minor       Jane          13d     7h
-    PAYM-222   In-progress item 22: webhook retry handling                                                                                     ↳ Trivial     Jane          13d    12h
-    PAYM-223   In-progress item 23: webhook retry handling                                                                                     ◆ Trivial     Jane          13d    16h
-    PAYM-224   In-progress item 24: webhook retry handling                                                                                       Blocker     Jane          13d    21h
-    PAYM-225   In-progress item 25: webhook retry handling                                                                                       Blocker     Jane          13d     2h
-    PAYM-226   In-progress item 26: webhook retry handling                                                                                     ✹ Critical    Jane          13d     7h
-    PAYM-227   In-progress item 27: webhook retry handling                                                                                       Critical    Jane          13d    12h
-    PAYM-228   In-progress item 28: webhook retry handling                                                                                     ↳ Major       Jane          13d    16h
-    PAYM-229   In-progress item 29: webhook retry handling                                                                                     ◆ Major       Jane          13d    21h
-    PAYM-230   In-progress item 30: webhook retry handling                                                                                       Standard    Jane          13d     2h
-    PAYM-231   In-progress item 31: webhook retry handling                                                                                       Standard    Jane          13d     7h
-    PAYM-232   In-progress item 32: webhook retry handling                                                                                     ✹ Minor       Jane          13d    12h
-    BENG-12    Booking engine promo banner                                                                                                       Major       Jane          13d     1d
-    PAYM-950   Reassigned away from me ↷ unassigned                                                                                              Major       Jane          13d     7h
+🔥  PROJ-207   Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r        ✹ Blocker     Jane          13d   ◷12d  MPW#547✓A ⚙2
+📌  PROJ-208   Pinned item: audit the ledger export                                                                                              Major       Jane          13d    12h
+    PROJ-201   In-progress item 1: webhook retry handling                                                                                        Blocker     Jane          13d     7h
+    PROJ-202   In-progress item 2: webhook retry handling                                                                                      ✹ Critical    Jane          13d    12h
+    PROJ-203   In-progress item 3: webhook retry handling                                                                                        Critical    Jane          13d    16h
+    PROJ-204   In-progress item 4: webhook retry handling                                                                                      ↳ Major       Jane          13d    21h
+    PROJ-205   In-progress item 5: webhook retry handling                                                                                      ◆ Major       Jane          13d     2h
+    PROJ-206   In-progress item 6: webhook retry handling                                                                                        Standard    Jane          13d     7h
+    PROJ-209   日本語のサマリー テスト 決済ウィジェット                                                                                          Major       Jane          13d    12h
+    PROJ-210   Fix 🔥 hot path ✅ done                                                                                                         ✹ Critical    Jane          13d    12h  ⚙1
+    PROJ-211   No description on this one                                                                                                        Standard    Jane          13d    12h
+    PROJ-212   Sub-task of the retry epic                                                                                                      ↳ Minor       Jane          13d    12h
+    PROJ-213   In-progress item 13: webhook retry handling                                                                                       Blocker     Jane          13d    16h
+    PROJ-214   In-progress item 14: webhook retry handling                                                                                     ✹ Critical    Jane          13d    21h
+    PROJ-215   In-progress item 15: webhook retry handling                                                                                       Critical    Jane          13d     2h
+    PROJ-216   In-progress item 16: webhook retry handling                                                                                     ↳ Major       Jane          13d     7h
+    PROJ-217   In-progress item 17: webhook retry handling                                                                                     ◆ Major       Jane          13d    12h
+    PROJ-218   In-progress item 18: webhook retry handling                                                                                       Standard    Jane          13d    16h
+    PROJ-219   In-progress item 19: webhook retry handling                                                                                       Standard    Jane          13d    21h
+    PROJ-220   In-progress item 20: webhook retry handling                                                                                     ✹ Minor       Jane          13d     2h
+    PROJ-221   In-progress item 21: webhook retry handling                                                                                       Minor       Jane          13d     7h
+    PROJ-222   In-progress item 22: webhook retry handling                                                                                     ↳ Trivial     Jane          13d    12h
+    PROJ-223   In-progress item 23: webhook retry handling                                                                                     ◆ Trivial     Jane          13d    16h
+    PROJ-224   In-progress item 24: webhook retry handling                                                                                       Blocker     Jane          13d    21h
+    PROJ-225   In-progress item 25: webhook retry handling                                                                                       Blocker     Jane          13d     2h
+    PROJ-226   In-progress item 26: webhook retry handling                                                                                     ✹ Critical    Jane          13d     7h
+    PROJ-227   In-progress item 27: webhook retry handling                                                                                       Critical    Jane          13d    12h
+    PROJ-228   In-progress item 28: webhook retry handling                                                                                     ↳ Major       Jane          13d    16h
+    PROJ-229   In-progress item 29: webhook retry handling                                                                                     ◆ Major       Jane          13d    21h
+    PROJ-230   In-progress item 30: webhook retry handling                                                                                       Standard    Jane          13d     2h
+    PROJ-231   In-progress item 31: webhook retry handling                                                                                       Standard    Jane          13d     7h
+    PROJ-232   In-progress item 32: webhook retry handling                                                                                     ✹ Minor       Jane          13d    12h
+    ACME-12    Booking engine promo banner                                                                                                       Major       Jane          13d     1d
+    PROJ-950   Reassigned away from me ↷ unassigned                                                                                              Major       Jane          13d     7h
 ▾ Blocked (2)
-    PAYM-301   Flagged while in review: PCI scope question · In Review                                                                           ⚑ Critical  Jane          13d     1d  MC#99✗A
-    PAYM-302   Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r        ✹ ⚑ Blocker   Jane          13d     9d  ⚙1
+    PROJ-301   Flagged while in review: PCI scope question · In Review                                                                           ⚑ Critical  Jane          13d     1d  MC#99✗A
+    PROJ-302   Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r        ✹ ⚑ Blocker   Jane          13d     9d  ⚙1
 ▾ In Review (6)  · 6 no PR
-    PAYM-401   In review item 1: ledger totals                                                                                                   Critical    Jane          13d     1d
-    PAYM-402   In review item 2: ledger totals                                                                                                 ✹ Major       Jane          13d     1d
-    PAYM-403   In review item 3: ledger totals                                                                                                   Standard    Jane          13d     1d
+    PROJ-401   In review item 1: ledger totals                                                                                                   Critical    Jane          13d     1d
+    PROJ-402   In review item 2: ledger totals                                                                                                 ✹ Major       Jane          13d     1d
+    PROJ-403   In review item 3: ledger totals                                                                                                   Standard    Jane          13d     1d
  Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  c=current  t=pin  e=expand  r=sync  q=quit  ?=help

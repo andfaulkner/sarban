@@ -58,16 +58,16 @@ def tearDownModule():
 def raw_issues():
     mk = fake_jira.raw_issue
     return [
-        mk("PAYM-1", summary="Ticket alpha", status="Ready for Development"),
-        mk("PAYM-2", summary="Ticket beta", status="In Progress", labels=["urgent"]),
-        mk("PAYM-3", summary="Ticket gamma", status="In Progress"),
-        mk("PAYM-4", summary="Ticket delta", status="In Progress"),
-        mk("PAYM-5", summary="Ticket epsilon", status="In Progress"),
-        mk("PAYM-6", summary="Ticket zeta", status="In Review", flagged=True),
-        mk("PAYM-7", summary="Ticket eta", status="Staged"),
-        mk("PAYM-8", summary="Ticket theta", status="Done", status_category="done"),
-        mk("PAYM-9", summary="Ticket iota", status="Backlog", status_category="new"),
-        mk("PAYM-10", summary="Ticket kappa", status="In Review"),
+        mk("PROJ-1", summary="Ticket alpha", status="Ready for Development"),
+        mk("PROJ-2", summary="Ticket beta", status="In Progress", labels=["urgent"]),
+        mk("PROJ-3", summary="Ticket gamma", status="In Progress"),
+        mk("PROJ-4", summary="Ticket delta", status="In Progress"),
+        mk("PROJ-5", summary="Ticket epsilon", status="In Progress"),
+        mk("PROJ-6", summary="Ticket zeta", status="In Review", flagged=True),
+        mk("PROJ-7", summary="Ticket eta", status="Staged"),
+        mk("PROJ-8", summary="Ticket theta", status="Done", status_category="done"),
+        mk("PROJ-9", summary="Ticket iota", status="Backlog", status_category="new"),
+        mk("PROJ-10", summary="Ticket kappa", status="In Review"),
     ]
 
 
@@ -186,13 +186,13 @@ class TabTests(unittest.TestCase):
 
     def test_tab_state_round_trip_keeps_jira_cursor(self):
         d = make_dash()
-        select(d, "PAYM-4")
+        select(d, "PROJ-4")
         d.jira_scroll = 2
         d._handle_key(ord("1"))
         self.assertEqual(d.tab, dash.TAB_JOBS)
         d.jira_cursor, d.jira_scroll = 0, 0
         d._handle_key(ord("3"))
-        self.assertEqual(d._jira_cursor_key(), "PAYM-4")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-4")
         self.assertEqual(d.jira_scroll, 2)
 
     def test_legacy_four_tuple_state_is_tolerated(self):
@@ -214,7 +214,7 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(
             col_ids(d), ["progress", "blocked", "review", "ready", "stage", "done", "other"]
         )
-        self.assertEqual(keys_in(d, "blocked"), ["PAYM-6"])
+        self.assertEqual(keys_in(d, "blocked"), ["PROJ-6"])
         card = d.jira_board["columns"][1]["cards"][0]
         self.assertEqual(card["status_badge"], "In Review")
         self.assertEqual(d.rows, [])
@@ -222,9 +222,9 @@ class BoardTests(unittest.TestCase):
     def test_rows_are_headers_then_tickets_with_other_split(self):
         d = make_dash()
         self.assertEqual(row_keys(d), [
-            "#progress", "PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "#blocked", "PAYM-6",
-            "#review", "PAYM-10", "#ready", "PAYM-1", "#stage", "PAYM-7", "#done", "PAYM-8",
-            "#other/Backlog", "PAYM-9"])
+            "#progress", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "#blocked", "PROJ-6",
+            "#review", "PROJ-10", "#ready", "PROJ-1", "#stage", "PROJ-7", "#done", "PROJ-8",
+            "#other/Backlog", "PROJ-9"])
         self.assertEqual(d.jira_key_w, 8)
 
 
@@ -255,7 +255,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(d.jira_cursor, 0)
         d._handle_jira_key(curses.KEY_BTAB)
         self.assertEqual(d.jira_cursor, 0)
-        select(d, "PAYM-7")
+        select(d, "PROJ-7")
         d._handle_jira_key(curses.KEY_BTAB)
         self.assertEqual(d._jira_cursor_row().group.id, "stage")
 
@@ -267,25 +267,25 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(d._jira_cursor_row().group.folded)
         self.assertEqual(d._jira_cursor_row().kind, "header")
         d._handle_jira_key(curses.KEY_RIGHT)
-        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-2")
         d._handle_jira_key(curses.KEY_RIGHT)
-        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-2")
 
     def test_left_folds_and_lands_on_header_after_collapsing_expanded_first(self):
         d = make_dash()
-        select(d, "PAYM-3")
-        d.jira_expanded = {"PAYM-3"}
+        select(d, "PROJ-3")
+        d.jira_expanded = {"PROJ-3"}
         d._handle_jira_key(curses.KEY_LEFT)
         self.assertEqual(d.jira_expanded, set())
-        self.assertEqual(d._jira_cursor_key(), "PAYM-3")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-3")
         d._handle_jira_key(curses.KEY_LEFT)
         row = d._jira_cursor_row()
         self.assertEqual((row.kind, row.group.id, row.group.folded), ("header", "progress", True))
-        self.assertNotIn("PAYM-3", row_keys(d))
+        self.assertNotIn("PROJ-3", row_keys(d))
 
     def test_x_toggles_and_persists_pref_id(self):
         d = make_dash()
-        select(d, "PAYM-9")
+        select(d, "PROJ-9")
         d._handle_jira_key(ord("x"))
         self.assertEqual(json.loads((TMP / "prefs.json").read_text())["jira_collapsed_columns"], ["other"])
         self.assertEqual(d._jira_cursor_row().group.id, "other/Backlog")
@@ -298,9 +298,9 @@ class NavigationTests(unittest.TestCase):
 
     def test_select_key_inside_folded_group_lands_on_header(self):
         d = make_dash()
-        select(d, "PAYM-7")
+        select(d, "PROJ-7")
         d._jira_fold(True)
-        d._jira_select_key("PAYM-7")
+        d._jira_select_key("PROJ-7")
         self.assertEqual((d._jira_cursor_row().kind, d._jira_cursor_row().group.id), ("header", "stage"))
         d._jira_fold(False)
 
@@ -328,27 +328,27 @@ class NavigationTests(unittest.TestCase):
         d = make_dash()
         d._handle_jira_key(ord(" "))
         self.assertEqual(d.selected, set())
-        select(d, "PAYM-3")
+        select(d, "PROJ-3")
         d._handle_jira_key(ord(" "))
-        self.assertEqual(d.selected, {"PAYM-3"})
-        self.assertEqual(d._jira_cursor_key(), "PAYM-3")
-        select(d, "PAYM-5")
+        self.assertEqual(d.selected, {"PROJ-3"})
+        self.assertEqual(d._jira_cursor_key(), "PROJ-3")
+        select(d, "PROJ-5")
         d._handle_jira_key(ord(" "))
-        select(d, "PAYM-2")
+        select(d, "PROJ-2")
         d._handle_jira_key(ord(" "))
-        self.assertEqual([c["key"] for c in d._jira_targets()], ["PAYM-2", "PAYM-3", "PAYM-5"])
+        self.assertEqual([c["key"] for c in d._jira_targets()], ["PROJ-2", "PROJ-3", "PROJ-5"])
         d._handle_jira_key(ord(" "))
-        self.assertEqual(d.selected, {"PAYM-3", "PAYM-5"})
+        self.assertEqual(d.selected, {"PROJ-3", "PROJ-5"})
 
     def test_targets_default_to_cursor_card(self):
         d = make_dash()
         self.assertEqual(d._jira_targets(), [])
-        select(d, "PAYM-4")
-        self.assertEqual([c["key"] for c in d._jira_targets()], ["PAYM-4"])
+        select(d, "PROJ-4")
+        self.assertEqual([c["key"] for c in d._jira_targets()], ["PROJ-4"])
 
     def test_bare_escape_clears_selection(self):
         d = make_dash()
-        d.selected = {"PAYM-1"}
+        d.selected = {"PROJ-1"}
         d._read_escape_seq = lambda: ""
         self.assertTrue(d._handle_key(27))
         self.assertEqual(d.selected, set())
@@ -370,20 +370,20 @@ class NavigationTests(unittest.TestCase):
 
     def test_expand_works_again_after_escape_collapsed_it(self):
         d = make_dash()
-        select(d, "PAYM-2")
+        select(d, "PROJ-2")
         d._read_escape_seq = lambda: ""
         d._handle_jira_key(ord("e"))
-        self.assertEqual(d.jira_expanded, {"PAYM-2"})
+        self.assertEqual(d.jira_expanded, {"PROJ-2"})
         self.assertTrue(d._handle_key(27))
         self.assertEqual(d.jira_expanded, set())
         d._handle_jira_key(ord("e"))
-        self.assertEqual(d.jira_expanded, {"PAYM-2"})
+        self.assertEqual(d.jira_expanded, {"PROJ-2"})
 
     def test_escape_collapses_expanded_cards_before_quit(self):
         d = make_dash()
         d._confirm_quit = mock.Mock(return_value=False)
         d._read_escape_seq = lambda: ""
-        d.jira_expanded = frozenset({"PAYM-1"})
+        d.jira_expanded = frozenset({"PROJ-1"})
         self.assertTrue(d._handle_key(27))
         self.assertEqual(d.jira_expanded, frozenset())
         d._confirm_quit.assert_not_called()
@@ -393,28 +393,28 @@ class ActionTests(unittest.TestCase):
     def test_open_uses_cursor_url_and_selection(self):
         d = make_dash()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            select(d, "PAYM-2")
+            select(d, "PROJ-2")
             d._handle_jira_key(ord("o"))
-            opener.assert_called_once_with(["https://jira.test/browse/PAYM-2"])
+            opener.assert_called_once_with(["https://jira.test/browse/PROJ-2"])
             self.assertEqual(d.flash_msg, "Opened 1 ticket(s) in browser")
-            d.selected = {"PAYM-2", "PAYM-6"}
+            d.selected = {"PROJ-2", "PROJ-6"}
             opener.reset_mock(return_value=True)
             opener.return_value = 2
             d._handle_jira_key(ord("o"))
             urls = opener.call_args.args[0]
-        self.assertEqual(urls, ["https://jira.test/browse/PAYM-2", "https://jira.test/browse/PAYM-6"])
+        self.assertEqual(urls, ["https://jira.test/browse/PROJ-2", "https://jira.test/browse/PROJ-6"])
 
     def test_copy_key_and_url(self):
         d = make_dash()
-        d.selected = {"PAYM-2", "PAYM-6"}
+        d.selected = {"PROJ-2", "PROJ-6"}
         with mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as copy:
             d._handle_jira_key(ord("y"))
-            self.assertEqual(copy.call_args.args[0], "PAYM-2\nPAYM-6")
+            self.assertEqual(copy.call_args.args[0], "PROJ-2\nPROJ-6")
             self.assertEqual(d.flash_msg, "Copied 2 key(s)")
             d._handle_jira_key(ord("Y"))
             self.assertEqual(
                 copy.call_args.args[0],
-                "https://jira.test/browse/PAYM-2\nhttps://jira.test/browse/PAYM-6",
+                "https://jira.test/browse/PROJ-2\nhttps://jira.test/browse/PROJ-6",
             )
             self.assertEqual(d.flash_msg, "Copied 2 URL(s)")
         with mock.patch.object(dash, "_copy_to_clipboard", return_value=False):
@@ -428,7 +428,7 @@ class ActionTests(unittest.TestCase):
         for ch in "ticket -alpha":
             d._handle_search_key(ord(ch))
         self.assertEqual(d.jira_board["total"], 9)
-        self.assertNotIn("PAYM-1", sum((keys_in(d, c) for c in col_ids(d)), []))
+        self.assertNotIn("PROJ-1", sum((keys_in(d, c) for c in col_ids(d)), []))
         for _ in range(len(" -alpha")):
             d._handle_search_key(127)
         for ch in " urgent":
@@ -442,28 +442,28 @@ class ActionTests(unittest.TestCase):
 class SyncTests(unittest.TestCase):
     def test_r_runs_incremental_and_keeps_cursor(self):
         d = make_dash()
-        select(d, "PAYM-4")
+        select(d, "PROJ-4")
         d._handle_jira_key(ord("r"))
         self.assertEqual(d.flash_msg, "Syncing Jira…")
         self.assertTrue(wait_sync(d))
         search = [c for c in d.fake.calls if c[1] == "/rest/api/2/search/jql"]
         self.assertIn("updated >= -", search[-1][2]["jql"])
-        self.assertEqual(d._jira_cursor_key(), "PAYM-4")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-4")
         self.assertTrue(d.flash_msg.startswith("Jira synced"))
         self.assertIsNotNone(d.jira_synced_mono)
 
     def test_full_sync_turns_vanished_ticket_into_ghost_card(self):
         d = make_dash()
-        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PAYM-4"]
+        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PROJ-4"]
         d._handle_jira_key(ord("R"))
         self.assertEqual(d.flash_msg, "Full Jira sync…")
         self.assertTrue(wait_sync(d))
         search = [c for c in d.fake.calls if c[1] == "/rest/api/2/search/jql"]
         self.assertIn("resolution = Unresolved", search[-1][2]["jql"])
         self.assertNotIn("updated >=", search[-1][2]["jql"])
-        self.assertIn("PAYM-4", d.jira.cache["ghosts"])
-        self.assertIn("PAYM-4", d.jira_ghosts_session)
-        card = next(c for c in d.jira_board["columns"][0]["cards"] if c["key"] == "PAYM-4")
+        self.assertIn("PROJ-4", d.jira.cache["ghosts"])
+        self.assertIn("PROJ-4", d.jira_ghosts_session)
+        card = next(c for c in d.jira_board["columns"][0]["cards"] if c["key"] == "PROJ-4")
         self.assertEqual(card["ghost"]["reason"], "reassigned")
 
     def test_no_client_makes_no_call_and_shows_hint(self):
@@ -676,7 +676,7 @@ class DrawSmokeTests(unittest.TestCase):
             if w < 56:
                 self.assertNotIn("UPD", texts)
             self.assertTrue(any("▾ In Progress (4)" in t for t in texts), w)
-            self.assertTrue(any(t.strip() == "PAYM-2" or "PAYM-2" in t for t in texts), w)
+            self.assertTrue(any(t.strip() == "PROJ-2" or "PROJ-2" in t for t in texts), w)
             self.assertFalse(any(("‹" in t or "›" in t) for t in texts), w)
             self.assertTrue(any(t.strip() == "1/17" for t in texts), w)
             foot = texts[-1]
@@ -696,14 +696,14 @@ class DrawSmokeTests(unittest.TestCase):
 
     def test_rule_row_carries_position(self):
         d = make_dash()
-        select(d, "PAYM-3")
+        select(d, "PROJ-3")
         draw_texts(d, 40, 80)
         calls = [(c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list]
         self.assertIn((dash.PLAIN_LAYOUT.sep_y, 80 - 1 - len(" 3/17 "), " 3/17 "), calls)
 
     def test_scroll_follows_cursor_in_a_short_terminal(self):
         d = make_dash()
-        select(d, "PAYM-8")
+        select(d, "PROJ-8")
         draw_texts(d, 12, 120)
         self.assertGreater(d.jira_scroll, 0)
         self.assertLessEqual(d.jira_scroll, d.jira_cursor)
@@ -713,8 +713,8 @@ class DrawSmokeTests(unittest.TestCase):
 
     def test_expanded_row_pushes_the_next_rows_down(self):
         d = make_dash()
-        select(d, "PAYM-2")
-        d.jira_expanded = {"PAYM-2"}
+        select(d, "PROJ-2")
+        d.jira_expanded = {"PROJ-2"}
         row = d._jira_cursor_row()
         self.assertGreater(d._jira_row_height(row), 1)
 
@@ -823,9 +823,9 @@ class DrawSmokeTests(unittest.TestCase):
 
     def test_selected_card_shows_marker(self):
         d = make_dash()
-        d.selected = {"PAYM-1"}
+        d.selected = {"PROJ-1"}
         texts = draw_texts(d)
-        self.assertTrue(any("●" in t and "PAYM-1" in t for t in texts))
+        self.assertTrue(any("●" in t and "PROJ-1" in t for t in texts))
 
 
 class MouseTests(unittest.TestCase):
@@ -859,11 +859,11 @@ class MouseTests(unittest.TestCase):
         draw_texts(d)
         d._jira_modal = mock.Mock()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            d._on_mouse(30, self.y_of(d, "PAYM-3"), curses.BUTTON1_CLICKED)
-            self.assertEqual(d._jira_cursor_key(), "PAYM-3")
+            d._on_mouse(30, self.y_of(d, "PROJ-3"), curses.BUTTON1_CLICKED)
+            self.assertEqual(d._jira_cursor_key(), "PROJ-3")
             d._jira_modal.assert_not_called()
-            d._on_mouse(30, self.y_of(d, "PAYM-4"), curses.BUTTON1_DOUBLE_CLICKED)
-        d._jira_modal.assert_called_once_with("PAYM-4")
+            d._on_mouse(30, self.y_of(d, "PROJ-4"), curses.BUTTON1_DOUBLE_CLICKED)
+        d._jira_modal.assert_called_once_with("PROJ-4")
         opener.assert_not_called()
 
     def test_pr_label_click_opens_url(self):
@@ -1084,15 +1084,15 @@ class RenderCliTests(unittest.TestCase):
         self.assertNotIn("\x1b]8", out)
         self.assertEqual(err, "")
         out, _ = self.run_main(*base, "--hyperlinks", "always")
-        self.assertIn("\x1b]8;;https://jira.test/browse/PAYM-1\x1b\\PAYM-1\x1b]8;;\x1b\\", out)
+        self.assertIn("\x1b]8;;https://jira.test/browse/PROJ-1\x1b\\PROJ-1\x1b]8;;\x1b\\", out)
         plain, _ = self.run_main(*base, "--hyperlinks", "never", "--width", "80")
-        self.assertIn("    PAYM-2  ", plain)
+        self.assertIn("    PROJ-2  ", plain)
         self.assertTrue(all(len(line) <= 79 for line in plain.splitlines()))
         unlimited, _ = self.run_main(*base, "--hyperlinks", "never")
         self.assertNotIn("…", unlimited)
         out, _ = self.run_main(*base, "--hyperlinks", "never", "--filter", "alpha")
-        self.assertIn("PAYM-1", out)
-        self.assertNotIn("PAYM-2", out)
+        self.assertIn("PROJ-1", out)
+        self.assertNotIn("PROJ-2", out)
 
     def test_render_carries_pr_labels_and_job_counts(self):
         self.write_cache()
@@ -1104,10 +1104,10 @@ class RenderCliTests(unittest.TestCase):
             "sessionId": "jobaaaa1", "cwd": str(TMP),
         }))
         sidecar = TMP / "render-sidecar.json"
-        sidecar.write_text(json.dumps({"jobaaaa1": {"jiraLinks": ["PAYM-2"]}}))
-        url = "https://github.com/cloudbeds/mfd-payments-widget/pull/547"
-        pr = {"id": url, "url": url, "repo": "cloudbeds/mfd-payments-widget",
-              "repo_short": "mfd-payments-widget", "number": 547, "title": "fix: PAYM-2 retry",
+        sidecar.write_text(json.dumps({"jobaaaa1": {"jiraLinks": ["PROJ-2"]}}))
+        url = "https://github.com/my-org/my-payments-widget/pull/547"
+        pr = {"id": url, "url": url, "repo": "my-org/my-payments-widget",
+              "repo_short": "my-payments-widget", "number": 547, "title": "fix: PROJ-2 retry",
               "author": "me", "is_draft": False, "is_issue": False, "created": "", "updated": "",
               "kind": "mine", "ci": "SUCCESS", "review_decision": "APPROVED", "head_ref": "x"}
         prs = {k: [] for k in dash.PR_KINDS}
@@ -1116,7 +1116,7 @@ class RenderCliTests(unittest.TestCase):
         with mock.patch.object(dash, "load_prs_cache", return_value=(prs, "")):
             out, _ = self.run_main("--render", "--tab", "jira", "--jira-from-cache",
                                    "--hyperlinks", "never", "--width", "100", env=env)
-        row = next(line for line in out.splitlines() if "PAYM-2 " in line)
+        row = next(line for line in out.splitlines() if "PROJ-2 " in line)
         self.assertIn("MPW#547✓A ⚙1", row)
 
     def test_no_color_env_turns_ansi_off_unless_forced(self):
@@ -1156,7 +1156,7 @@ class RenderCliTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1)
 
 
-def jane_issue(key="PAYM-11", **kw):
+def jane_issue(key="PROJ-11", **kw):
     kw.setdefault("summary", "Ticket from Jane")
     kw.setdefault("assignee", fake_jira.OTHER)
     return fake_jira.raw_issue(key, **kw)
@@ -1200,51 +1200,51 @@ def disk_pins(d):
 class WatchTests(unittest.TestCase):
     def test_w_watches_then_unwatches_with_ghost(self):
         d = make_with(jane_issue())
-        d._jira_select_key("PAYM-11")
+        d._jira_select_key("PROJ-11")
         d._handle_jira_key(ord("w"))
-        self.assertEqual(d.flash_msg, "Watching PAYM-11")
-        self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
+        self.assertEqual(d.flash_msg, "Watching PROJ-11")
+        self.assertEqual(disk_pins(d)["watched"], ["PROJ-11"])
         self.assertIsNotNone(d._jira_thread)
         self.assertIn("@" + _jira.first_name("Jane Doe"), " ".join(draw_texts(d, 40, 400)))
         wait_sync(d)
         d._handle_jira_key(ord("w"))
-        self.assertEqual(d.flash_msg, "Unwatched PAYM-11")
-        ghost = d.jira.cache["ghosts"]["PAYM-11"]
+        self.assertEqual(d.flash_msg, "Unwatched PROJ-11")
+        ghost = d.jira.cache["ghosts"]["PROJ-11"]
         self.assertEqual((ghost["reason"], ghost["to"]), ("unwatched", "Jane Doe"))
-        self.assertIn("PAYM-11", d.jira_ghosts_session)
+        self.assertIn("PROJ-11", d.jira_ghosts_session)
         self.assertEqual(disk_pins(d)["watched"], [])
-        card = d._jira_card_for("PAYM-11")
+        card = d._jira_card_for("PROJ-11")
         self.assertTrue(card["ghost"])
         self.assertIn("↷", " ".join(draw_texts(d, 40, 400)))
 
     def test_unwatch_of_mine_creates_no_ghost(self):
         d = make_with()
-        d.jira.pins["watched"] = ["PAYM-2"]
-        d._jira_select_key("PAYM-2")
+        d.jira.pins["watched"] = ["PROJ-2"]
+        d._jira_select_key("PROJ-2")
         d._handle_jira_key(ord("w"))
-        self.assertEqual(d.flash_msg, "Unwatched PAYM-2")
-        self.assertNotIn("PAYM-2", d.jira.cache["ghosts"])
-        self.assertNotIn("PAYM-2", d.jira_ghosts_session)
+        self.assertEqual(d.flash_msg, "Unwatched PROJ-2")
+        self.assertNotIn("PROJ-2", d.jira.cache["ghosts"])
+        self.assertNotIn("PROJ-2", d.jira_ghosts_session)
 
     def test_w_on_ghost_converts_to_watch(self):
         d = make_with(jane_issue())
-        d.jira.cache["ghosts"]["PAYM-11"] = {"reason": "reassigned", "to": "Jane Doe",
+        d.jira.cache["ghosts"]["PROJ-11"] = {"reason": "reassigned", "to": "Jane Doe",
                                              "at": _jira.iso_utc(time.time())}
-        d.jira_ghosts_session = {"PAYM-11"}
+        d.jira_ghosts_session = {"PROJ-11"}
         d._rebuild_rows()
-        d._jira_select_key("PAYM-11")
+        d._jira_select_key("PROJ-11")
         d._handle_jira_key(ord("w"))
-        self.assertNotIn("PAYM-11", d.jira.cache["ghosts"])
-        self.assertNotIn("PAYM-11", d.jira_ghosts_session)
-        self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
-        self.assertFalse(d._jira_card_for("PAYM-11")["ghost"])
+        self.assertNotIn("PROJ-11", d.jira.cache["ghosts"])
+        self.assertNotIn("PROJ-11", d.jira_ghosts_session)
+        self.assertEqual(disk_pins(d)["watched"], ["PROJ-11"])
+        self.assertFalse(d._jira_card_for("PROJ-11")["ghost"])
 
     def test_multi_select_watch(self):
-        d = make_with(jane_issue(), jane_issue("PAYM-12"))
-        d.selected = {"PAYM-11", "PAYM-12"}
+        d = make_with(jane_issue(), jane_issue("PROJ-12"))
+        d.selected = {"PROJ-11", "PROJ-12"}
         d._handle_jira_key(ord("w"))
         self.assertEqual(d.flash_msg, "Watching 2 ticket(s)")
-        self.assertEqual(set(disk_pins(d)["watched"]), {"PAYM-11", "PAYM-12"})
+        self.assertEqual(set(disk_pins(d)["watched"]), {"PROJ-11", "PROJ-12"})
         self.assertEqual(d.selected, set())
 
     def test_w_without_target_flashes(self):
@@ -1255,23 +1255,23 @@ class WatchTests(unittest.TestCase):
 
     def test_watch_key_by_url_validates_with_one_get(self):
         d = make_with()
-        d.fake.issues.append(jane_issue("PAYM-12"))
-        d._input_prompt = lambda *a, **k: "https://jira.test/browse/PAYM-12"
+        d.fake.issues.append(jane_issue("PROJ-12"))
+        d._input_prompt = lambda *a, **k: "https://jira.test/browse/PROJ-12"
         d._handle_jira_key(ord("W"))
-        self.assertEqual(d.flash_msg, "Watching PAYM-12")
-        self.assertEqual(len(issue_gets(d, "PAYM-12")), 1)
-        self.assertIn("PAYM-12", keys_in(d, "progress"))
-        self.assertEqual(disk_pins(d)["watched"], ["PAYM-12"])
+        self.assertEqual(d.flash_msg, "Watching PROJ-12")
+        self.assertEqual(len(issue_gets(d, "PROJ-12")), 1)
+        self.assertIn("PROJ-12", keys_in(d, "progress"))
+        self.assertEqual(disk_pins(d)["watched"], ["PROJ-12"])
         wait_sync(d)
         calls = d.fake.calls
-        self.assertLess(calls.index(issue_gets(d, "PAYM-12")[0]), calls.index(search_calls(d)[0]))
-        self.assertEqual(len(issue_gets(d, "PAYM-12")), 1)
+        self.assertLess(calls.index(issue_gets(d, "PROJ-12")[0]), calls.index(search_calls(d)[0]))
+        self.assertEqual(len(issue_gets(d, "PROJ-12")), 1)
         d._handle_jira_key(ord("W"))
-        self.assertEqual(d.flash_msg, "Already watching PAYM-12")
+        self.assertEqual(d.flash_msg, "Already watching PROJ-12")
 
     def test_watch_key_rejections(self):
         d = make_with()
-        for text, want in (("PAYM-999", "PAYM-999 not found on Jira"),
+        for text, want in (("PROJ-999", "PROJ-999 not found on Jira"),
                            ("garbage", "Not a Jira key: garbage")):
             d._input_prompt = lambda *a, text=text, **k: text
             d._handle_jira_key(ord("W"))
@@ -1291,16 +1291,16 @@ class WatchTests(unittest.TestCase):
 
     def test_watched_key_enters_full_sync_jql_and_filter(self):
         d = make_with(jane_issue())
-        d._jira_select_key("PAYM-11")
+        d._jira_select_key("PROJ-11")
         d._handle_jira_key(ord("w"))
         wait_sync(d)
         d._start_jira_sync("full", force=True)
         wait_sync(d)
-        self.assertIn("key in (PAYM-11)", search_calls(d)[-1][2]["jql"])
+        self.assertIn("key in (PROJ-11)", search_calls(d)[-1][2]["jql"])
         d.search = "is:watched"
         d._rebuild_rows()
         shown = [c["key"] for col in d.jira_board["columns"] for c in col["cards"]]
-        self.assertEqual(shown, ["PAYM-11"])
+        self.assertEqual(shown, ["PROJ-11"])
 
 
 class NotifyTests(unittest.TestCase):
@@ -1308,55 +1308,55 @@ class NotifyTests(unittest.TestCase):
         self.d = d = make_with(jane_issue())
         self.sent = []
         d._jira_notifier = lambda *a: self.sent.append(a)
-        d.jira.pins["watched"] = ["PAYM-11"]
-        d.fake.incremental_keys = {"PAYM-11"}
+        d.jira.pins["watched"] = ["PROJ-11"]
+        d.fake.incremental_keys = {"PROJ-11"}
 
     def sync(self):
         self.d._start_jira_sync("incremental", force=True)
         wait_sync(self.d)
 
     def test_status_change_notifies_once(self):
-        set_status(self.d, "PAYM-11", "Staged")
+        set_status(self.d, "PROJ-11", "Staged")
         self.sync()
         self.assertEqual(self.sent, [(
-            "PAYM-11 → Staged", "Ticket from Jane", "https://jira.test/browse/PAYM-11")])
+            "PROJ-11 → Staged", "Ticket from Jane", "https://jira.test/browse/PROJ-11")])
         self.sync()
         self.assertEqual(len(self.sent), 1)
 
     def test_throttle_per_ticket(self):
-        set_status(self.d, "PAYM-11", "Staged")
+        set_status(self.d, "PROJ-11", "Staged")
         self.sync()
-        set_assignee(self.d, "PAYM-11", {"accountId": "712020:bob", "displayName": "Bob Stone"})
+        set_assignee(self.d, "PROJ-11", {"accountId": "712020:bob", "displayName": "Bob Stone"})
         self.sync()
         self.assertEqual(len(self.sent), 1)
-        self.d._jira_notified["PAYM-11"] -= 601
-        set_assignee(self.d, "PAYM-11", None)
+        self.d._jira_notified["PROJ-11"] -= 601
+        set_assignee(self.d, "PROJ-11", None)
         self.sync()
-        self.assertEqual([s[0] for s in self.sent], ["PAYM-11 → Staged", "PAYM-11 unassigned"])
+        self.assertEqual([s[0] for s in self.sent], ["PROJ-11 → Staged", "PROJ-11 unassigned"])
 
     def test_status_and_assignee_in_one_notification(self):
-        set_status(self.d, "PAYM-11", "Staged")
-        set_assignee(self.d, "PAYM-11", {"accountId": "712020:bob", "displayName": "Bob Stone"})
+        set_status(self.d, "PROJ-11", "Staged")
+        set_assignee(self.d, "PROJ-11", {"accountId": "712020:bob", "displayName": "Bob Stone"})
         self.sync()
-        self.assertEqual([s[0] for s in self.sent], ["PAYM-11 → Staged"])
+        self.assertEqual([s[0] for s in self.sent], ["PROJ-11 → Staged"])
 
     def test_only_watched_or_pinned_tickets(self):
         d = self.d
-        d.fake.incremental_keys = {"PAYM-11", "PAYM-3", "PAYM-4"}
-        d.jira.pins["pinned"] = ["PAYM-3"]
-        for key in ("PAYM-3", "PAYM-4"):
+        d.fake.incremental_keys = {"PROJ-11", "PROJ-3", "PROJ-4"}
+        d.jira.pins["pinned"] = ["PROJ-3"]
+        for key in ("PROJ-3", "PROJ-4"):
             set_status(d, key, "In Review")
         self.sync()
-        self.assertEqual([s[0] for s in self.sent], ["PAYM-3 → In Review"])
+        self.assertEqual([s[0] for s in self.sent], ["PROJ-3 → In Review"])
 
     def test_disabled(self):
         self.d.jira_notify = False
-        set_status(self.d, "PAYM-11", "Staged")
+        set_status(self.d, "PROJ-11", "Staged")
         self.sync()
         self.assertEqual(self.sent, [])
 
     def test_failed_sync_does_not_notify(self):
-        set_status(self.d, "PAYM-11", "Staged")
+        set_status(self.d, "PROJ-11", "Staged")
         self.d.fake.fail_next(500, {"errorMessages": ["boom"]})
         self.sync()
         self.assertEqual(self.sent, [])
@@ -1394,8 +1394,8 @@ class NotifyTests(unittest.TestCase):
 class SprintJoinTests(unittest.TestCase):
     ENTRY = {"id": "91", "name": "In Review", "to": "In Review",
              "category": "indeterminate", "via": ""}
-    ACTIVE = [{"id": 1234, "name": "PAYM 2026-20", "state": "active"}]
-    CLOSED = [{"id": 99, "name": "PAYM 2026-19", "state": "closed"}]
+    ACTIVE = [{"id": 1234, "name": "PROJ 2026-20", "state": "active"}]
+    CLOSED = [{"id": 99, "name": "PROJ 2026-19", "state": "closed"}]
 
     def make(self, *extra, answer=True):
         d = make_with(*extra)
@@ -1409,29 +1409,29 @@ class SprintJoinTests(unittest.TestCase):
         d._jira_sprint_notes = []
         return d
 
-    def move(self, d, key="PAYM-2", entry=None):
+    def move(self, d, key="PROJ-2", entry=None):
         return d._jira_apply_transition(key, entry or self.ENTRY, key)
 
     def posts(self, d):
         return [c for c in agile_calls(d) if c[0] == "POST"]
 
     def test_own_active_sprint_skips_agile(self):
-        d = self.make(fake_jira.raw_issue("PAYM-20", sprint=self.ACTIVE))
-        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PAYM-2"] + [
-            fake_jira.raw_issue("PAYM-2", status="In Progress", sprint=self.ACTIVE)]
-        d.jira.cache["issues"]["PAYM-2"] = _jira.normalize_issue(
+        d = self.make(fake_jira.raw_issue("PROJ-20", sprint=self.ACTIVE))
+        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PROJ-2"] + [
+            fake_jira.raw_issue("PROJ-2", status="In Progress", sprint=self.ACTIVE)]
+        d.jira.cache["issues"]["PROJ-2"] = _jira.normalize_issue(
             d.fake.issues[-1], base_url="https://jira.test")
         self.assertIsNone(self.move(d))
         self.assertEqual(agile_calls(d), [])
         self.assertEqual(d._jira_sprint_notes, [])
 
     def test_sibling_sprint_posts_without_board_lookup(self):
-        d = self.make(fake_jira.raw_issue("PAYM-20", sprint=self.ACTIVE))
-        d.jira.cache["issues"]["PAYM-2"]["sprint"] = {"id": 99, "name": "old", "state": "closed"}
+        d = self.make(fake_jira.raw_issue("PROJ-20", sprint=self.ACTIVE))
+        d.jira.cache["issues"]["PROJ-2"]["sprint"] = {"id": 99, "name": "old", "state": "closed"}
         self.assertIsNone(self.move(d))
         self.assertEqual([(c[1], c[3]) for c in agile_calls(d)],
-                         [("/rest/agile/1.0/sprint/1234/issue", {"issues": ["PAYM-2"]})])
-        self.assertEqual(d._jira_sprint_notes, ["added to PAYM 2026-20"])
+                         [("/rest/agile/1.0/sprint/1234/issue", {"issues": ["PROJ-2"]})])
+        self.assertEqual(d._jira_sprint_notes, ["added to PROJ 2026-20"])
 
     def test_board_lookup_cached_for_next_ticket(self):
         d = self.make()
@@ -1439,19 +1439,19 @@ class SprintJoinTests(unittest.TestCase):
         self.assertEqual([c[1] for c in agile_calls(d)], [
             "/rest/agile/1.0/board", "/rest/agile/1.0/board/7/sprint",
             "/rest/agile/1.0/sprint/1234/issue"])
-        self.assertEqual(d.jira.cache["sprints"]["PAYM"]["id"], 1234)
-        d.jira.cache["issues"]["PAYM-2"]["sprint"] = None
+        self.assertEqual(d.jira.cache["sprints"]["PROJ"]["id"], 1234)
+        d.jira.cache["issues"]["PROJ-2"]["sprint"] = None
         d.fake.calls.clear()
-        self.move(d, "PAYM-3")
+        self.move(d, "PROJ-3")
         self.assertEqual([c[1] for c in agile_calls(d)], ["/rest/agile/1.0/sprint/1234/issue"])
 
     def test_no_active_sprint_note_and_negative_cache(self):
         d = self.make()
         d.fake.sprints = {7: []}
         self.assertIsNone(self.move(d))
-        self.assertEqual(d._jira_sprint_notes, ["sprint: no active sprint for PAYM"])
+        self.assertEqual(d._jira_sprint_notes, ["sprint: no active sprint for PROJ"])
         n = len(agile_calls(d))
-        self.move(d, "PAYM-3")
+        self.move(d, "PROJ-3")
         self.assertEqual(len(agile_calls(d)), n)
 
     def test_failure_only_flashes_and_keeps_status(self):
@@ -1459,8 +1459,8 @@ class SprintJoinTests(unittest.TestCase):
         d.jira.client.add_to_sprint = lambda sid, keys: (
             400, {"errorMessages": ["Issue cannot be added"]})
         self.assertIsNone(self.move(d))
-        self.assertEqual(d.jira.cache["issues"]["PAYM-2"]["status"], "In Review")
-        raw = next(i for i in d.fake.issues if i["key"] == "PAYM-2")
+        self.assertEqual(d.jira.cache["issues"]["PROJ-2"]["status"], "In Review")
+        raw = next(i for i in d.fake.issues if i["key"] == "PROJ-2")
         self.assertEqual(raw["fields"]["status"]["name"], "In Review")
         self.assertEqual(d._jira_sprint_notes, ["sprint: Issue cannot be added"])
 
@@ -1476,16 +1476,16 @@ class SprintJoinTests(unittest.TestCase):
         self.move(d)
         self.assertEqual(agile_calls(d), [])
         self.assertEqual(d._jira_sprint_notes, ["sprint join off for this session"])
-        self.move(d, "PAYM-3")
+        self.move(d, "PROJ-3")
         self.assertEqual(len(d.confirms), 1)
         self.assertEqual(agile_calls(d), [])
 
     def test_accepted_once_asks_once(self):
         d = self.make()
         self.move(d)
-        self.move(d, "PAYM-3")
+        self.move(d, "PROJ-3")
         self.assertEqual(len(d.confirms), 1)
-        self.assertIn("PAYM-2", d.confirms[0])
+        self.assertIn("PROJ-2", d.confirms[0])
         self.assertEqual(len(self.posts(d)), 2)
 
     def test_done_transition_ignored(self):
@@ -1502,13 +1502,13 @@ class SprintJoinTests(unittest.TestCase):
 
     def test_status_menu_flash(self):
         d = self.make()
-        d._jira_select_key("PAYM-2")
+        d._jira_select_key("PROJ-2")
         keys = iter([10])
         d._getch = lambda: next(keys)
         d._read_escape_seq = lambda: ""
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._handle_jira_key(ord("s"))
-        self.assertEqual(d.flash_msg, "PAYM-2 → In Review · added to PAYM 2026-20")
+        self.assertEqual(d.flash_msg, "PROJ-2 → In Review · added to PROJ 2026-20")
 
     def test_settings_toggle(self):
         d = self.make()
@@ -1541,7 +1541,7 @@ class WatchHelpTests(unittest.TestCase):
         help_keys = [k for _, rows in d._help_sections() for k, _ in rows]
         self.assertIn("w", help_keys)
         self.assertIn("W", help_keys)
-        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PROJ-1"}, 0)}
         self.assertTrue({"w", "W"} <= menu_keys)
 
 

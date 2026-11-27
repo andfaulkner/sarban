@@ -19,9 +19,9 @@ FIELD_IDS_DEFAULT = {
     "feature_flag": "customfield_12021",
 }
 
-TRANSITIONS_FIXTURE = Path(__file__).parent / "fixtures" / "jira-transitions-paym.json"
+TRANSITIONS_FIXTURE = Path(__file__).parent / "fixtures" / "jira-transitions-proj.json"
 
-EDITMETA_FIXTURE = Path(__file__).parent / "fixtures" / "jira-editmeta-paym.json"
+EDITMETA_FIXTURE = Path(__file__).parent / "fixtures" / "jira-editmeta-proj.json"
 
 ME = {
     "accountId": "712020:me",
@@ -57,7 +57,7 @@ def raw_issue(key, summary="A sample ticket", status="In Progress",
               assignee=ME, reporter=OTHER, labels=(),
               created="2026-10-01T09:00:00.000+0000",
               updated="2026-10-07T12:34:56.000+0000", resolved=None,
-              project="PAYM", parent=None, description="", flagged=False,
+              project="PROJ", parent=None, description="", flagged=False,
               sprint=None, feature_flag="", field_ids=FIELD_IDS_DEFAULT, custom=None):
     fields = {
         "summary": summary,
@@ -114,8 +114,8 @@ class FakeJira:
         self.users = [dict(u) for u in (DEFAULT_USERS if users is None else users)]
         self.comments = {k: list(v) for k, v in (comments or {}).items()}
         self._next_comment_id = 1000
-        self.boards = {"PAYM": 7} if boards is None else dict(boards)
-        self.sprints = ({7: [{"id": 1234, "name": "PAYM 2026-20", "state": "active"}]}
+        self.boards = {"PROJ": 7} if boards is None else dict(boards)
+        self.sprints = ({7: [{"id": 1234, "name": "PROJ 2026-20", "state": "active"}]}
                         if sprints is None else {k: list(v) for k, v in sprints.items()})
         self.sprint_adds = []
         self.identity = identity

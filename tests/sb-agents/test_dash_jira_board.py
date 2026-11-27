@@ -57,23 +57,23 @@ def raw_issues():
         return mk(key, **kw)
 
     return [
-        issue("PAYM-1", summary="Ticket alpha", status="Ready for Development",
+        issue("PROJ-1", summary="Ticket alpha", status="Ready for Development",
               priority="Standard", updated=ago(days=8)),
-        issue("PAYM-2", summary="Ticket beta", status="In Progress", priority="Blocker",
+        issue("PROJ-2", summary="Ticket beta", status="In Progress", priority="Blocker",
               issue_type="Bug"),
-        issue("PAYM-3", summary="Ticket gamma", status="In Progress", priority="Major",
+        issue("PROJ-3", summary="Ticket gamma", status="In Progress", priority="Major",
               updated=ago(days=6)),
-        issue("PAYM-4", summary="Ticket delta", status="In Progress", priority="Minor",
+        issue("PROJ-4", summary="Ticket delta", status="In Progress", priority="Minor",
               updated=ago(hours=3)),
-        issue("PAYM-5", summary="Ticket epsilon", status="In Progress", priority="Trivial",
+        issue("PROJ-5", summary="Ticket epsilon", status="In Progress", priority="Trivial",
               updated=ago(days=4),
-              sprint=[{"id": 1, "name": "PAYM 2026-20", "state": "active"}]),
-        issue("PAYM-6", summary="Ticket zeta", status="In Review", flagged=True,
+              sprint=[{"id": 1, "name": "PROJ 2026-20", "state": "active"}]),
+        issue("PROJ-6", summary="Ticket zeta", status="In Review", flagged=True,
               priority="Critical"),
-        issue("PAYM-7", summary="Ticket eta", status="Staged", issue_type="Bug"),
-        issue("PAYM-8", summary="Ticket theta", status="Done", status_category="done"),
-        issue("PAYM-9", summary="Ticket iota", status="Backlog", status_category="new"),
-        issue("PAYM-10", summary="Ticket kappa", status="In Review"),
+        issue("PROJ-7", summary="Ticket eta", status="Staged", issue_type="Bug"),
+        issue("PROJ-8", summary="Ticket theta", status="Done", status_category="done"),
+        issue("PROJ-9", summary="Ticket iota", status="Backlog", status_category="new"),
+        issue("PROJ-10", summary="Ticket kappa", status="In Review"),
         issue("SEC-1", summary="Ticket sec", status="In Progress", project="SEC"),
     ]
 
@@ -151,54 +151,54 @@ class PinTests(Base):
 
     def test_c_t_p_plus_minus_hoist_and_persist(self):
         d = make_dash()
-        focus(d, "progress", "PAYM-4")
+        focus(d, "progress", "PROJ-4")
         d._handle_jira_key(ord("c"))
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-4", "PAYM-2", "PAYM-3", "PAYM-5", "SEC-1"])
+        self.assertEqual(keys_in(d, "progress"), ["PROJ-4", "PROJ-2", "PROJ-3", "PROJ-5", "SEC-1"])
         self.assertEqual(d.flash_msg, "Marked 1 as current")
-        self.assertEqual(d._jira_cursor_key(), "PAYM-4")
-        self.assertEqual(self.pins_file(d)["current"], ["PAYM-4"])
-        d._jira_select_key("PAYM-5")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-4")
+        self.assertEqual(self.pins_file(d)["current"], ["PROJ-4"])
+        d._jira_select_key("PROJ-5")
         d._handle_jira_key(ord("t"))
         self.assertEqual(d.flash_msg, "Pinned 1 ticket(s) — moved to top")
-        d._jira_select_key("PAYM-3")
+        d._jira_select_key("PROJ-3")
         d._handle_jira_key(ord("p"))
         self.assertEqual(keys_in(d, "progress"),
-                         ["PAYM-4", "PAYM-3", "PAYM-5", "PAYM-2", "SEC-1"])
-        self.assertEqual(self.pins_file(d)["pinned"], ["PAYM-5", "PAYM-3"])
-        self.assertEqual(d._jira_cursor_key(), "PAYM-3")
-        d._jira_select_key("PAYM-2")
+                         ["PROJ-4", "PROJ-3", "PROJ-5", "PROJ-2", "SEC-1"])
+        self.assertEqual(self.pins_file(d)["pinned"], ["PROJ-5", "PROJ-3"])
+        self.assertEqual(d._jira_cursor_key(), "PROJ-3")
+        d._jira_select_key("PROJ-2")
         d._handle_jira_key(ord("+"))
         self.assertEqual(d.flash_msg, "Promoted 1 to pinned")
         self.assertEqual(keys_in(d, "progress"),
-                         ["PAYM-4", "PAYM-2", "PAYM-3", "PAYM-5", "SEC-1"])
-        d._jira_select_key("PAYM-4")
+                         ["PROJ-4", "PROJ-2", "PROJ-3", "PROJ-5", "SEC-1"])
+        d._jira_select_key("PROJ-4")
         d._handle_jira_key(ord("-"))
         self.assertEqual(d.flash_msg, "Demoted 1 to pinned")
         self.assertEqual(keys_in(d, "progress"),
-                         ["PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "SEC-1"])
+                         ["PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "SEC-1"])
         self.assertEqual(self.pins_file(d)["current"], [])
-        self.assertEqual(d._jira_cursor_key(), "PAYM-4")
+        self.assertEqual(d._jira_cursor_key(), "PROJ-4")
         d._handle_jira_key(ord("t"))
         self.assertEqual(d.flash_msg, "Unpinned 1 ticket(s)")
 
     def test_selection_and_edges(self):
         d = make_dash()
         focus(d, "progress")
-        d.selected = {"PAYM-3", "PAYM-5"}
+        d.selected = {"PROJ-3", "PROJ-5"}
         d._handle_jira_key(ord("c"))
         self.assertEqual(d.flash_msg, "Marked 2 as current")
         self.assertEqual(d.selected, set())
-        self.assertEqual(keys_in(d, "progress")[:2], ["PAYM-3", "PAYM-5"])
-        d.selected = {"PAYM-3", "PAYM-5"}
+        self.assertEqual(keys_in(d, "progress")[:2], ["PROJ-3", "PROJ-5"])
+        d.selected = {"PROJ-3", "PROJ-5"}
         d._handle_jira_key(ord("+"))
         self.assertEqual(d.flash_msg, "Promoted 2 to active")
-        d.selected = {"PAYM-3", "PAYM-5"}
+        d.selected = {"PROJ-3", "PROJ-5"}
         d._handle_jira_key(ord("+"))
         self.assertEqual(d.flash_msg, "Already active")
-        d.selected = {"PAYM-3", "PAYM-5"}
+        d.selected = {"PROJ-3", "PROJ-5"}
         d._handle_jira_key(ord("c"))
         self.assertEqual(d.flash_msg, "Unmarked 2 current")
-        d.selected = {"PAYM-2"}
+        d.selected = {"PROJ-2"}
         d._handle_jira_key(ord("-"))
         self.assertEqual(d.flash_msg, "Already standard")
 
@@ -211,55 +211,55 @@ class PinTests(Base):
 
     def test_persistence_across_dashboards(self):
         d = make_dash()
-        focus(d, "progress", "PAYM-5")
+        focus(d, "progress", "PROJ-5")
         d._handle_jira_key(ord("c"))
-        d._jira_select_key("PAYM-4")
+        d._jira_select_key("PROJ-4")
         d._handle_jira_key(ord("t"))
         d2 = make_dash()
         d2.jira.pins = _jira.load_jira_pins(d.jobs_dir)
         d2._rebuild_rows()
-        self.assertEqual(keys_in(d2, "progress"), ["PAYM-5", "PAYM-4", "PAYM-2", "PAYM-3", "SEC-1"])
+        self.assertEqual(keys_in(d2, "progress"), ["PROJ-5", "PROJ-4", "PROJ-2", "PROJ-3", "SEC-1"])
 
     def test_pinned_ghost_is_never_dropped_by_sync(self):
         issues = raw_issues()
         issues[3] = fake_jira.raw_issue(
-            "PAYM-4", summary="Ticket delta", status="In Progress", assignee=fake_jira.OTHER,
+            "PROJ-4", summary="Ticket delta", status="In Progress", assignee=fake_jira.OTHER,
             updated=ago(hours=3),
         )
         d = make_dash(issues=issues)
-        d.jira.cache["issues"]["PAYM-4"] = _jira.normalize_issue(
+        d.jira.cache["issues"]["PROJ-4"] = _jira.normalize_issue(
             issues[3], base_url="https://jira.test")
         d._rebuild_rows()
-        focus(d, "progress", "PAYM-4")
+        focus(d, "progress", "PROJ-4")
         d._handle_jira_key(ord("t"))
-        self.assertIn("PAYM-4", d._jira_protected_keys())
-        others = [i for i in d.jira.cache["issues"].values() if i["key"] != "PAYM-4"]
+        self.assertIn("PROJ-4", d._jira_protected_keys())
+        others = [i for i in d.jira.cache["issues"].values() if i["key"] != "PROJ-4"]
         d._jira_result = {"ok": True, "kind": "full", "issues": others,
                           "identity": dict(fake_jira.ME)}
         self.assertTrue(d._poll_jira_sync())
-        self.assertIn("PAYM-4", d.jira.cache["issues"])
-        self.assertIn("PAYM-4", d.jira.cache["ghosts"])
-        card = next(c for c in d.jira_board["columns"][0]["cards"] if c["key"] == "PAYM-4")
+        self.assertIn("PROJ-4", d.jira.cache["issues"])
+        self.assertIn("PROJ-4", d.jira.cache["ghosts"])
+        card = next(c for c in d.jira_board["columns"][0]["cards"] if c["key"] == "PROJ-4")
         self.assertTrue(card["ghost"])
         self.assertEqual(card["tier"], 1)
-        d._jira_select_key("PAYM-4")
+        d._jira_select_key("PROJ-4")
         d._handle_jira_key(ord("t"))
         self.assertEqual(d.flash_msg, "Unpinned 1 ticket(s)")
 
     def test_poll_prunes_stale_pin_and_rewrites_file(self):
         d = make_dash()
         d.jira.pins = {
-            "pinned": ["GONE-1", "PAYM-2"], "current": [], "watched": [],
+            "pinned": ["GONE-1", "PROJ-2"], "current": [], "watched": [],
             "seen": {"GONE-1": _jira.iso_utc(time.time() - 31 * 86400)},
         }
         _jira.save_jira_pins(d.jobs_dir, d.jira.pins)
         d._jira_result = {"ok": True, "kind": "incremental", "issues": [],
                           "identity": dict(fake_jira.ME)}
         self.assertTrue(d._poll_jira_sync())
-        self.assertEqual(d.jira.pins["pinned"], ["PAYM-2"])
+        self.assertEqual(d.jira.pins["pinned"], ["PROJ-2"])
         on_disk = self.pins_file(d)
-        self.assertEqual(on_disk["pinned"], ["PAYM-2"])
-        self.assertEqual(list(on_disk["seen"]), ["PAYM-2"])
+        self.assertEqual(on_disk["pinned"], ["PROJ-2"])
+        self.assertEqual(list(on_disk["seen"]), ["PROJ-2"])
 
     def test_poll_without_pins_does_not_write_file(self):
         d = make_dash()
@@ -275,25 +275,25 @@ class ToneDrawTests(Base):
 
     def test_blocker_major_and_cursor(self):
         d = make_dash()
-        focus(d, "progress", "PAYM-4")
+        focus(d, "progress", "PROJ-4")
         calls = draw_calls(d)
         red_bold = (dash.C_RED << 8) | curses.A_BOLD
         yellow = dash.C_YELLOW << 8
-        self.assertIn(red_bold, [c[3] for c in calls if c[2] == "PAYM-2"])
-        self.assertIn(yellow, [c[3] for c in calls if c[2] == "PAYM-3"])
-        focus(d, "progress", "PAYM-2")
-        attrs = [c[3] for c in draw_calls(d) if c[2] == "PAYM-2"]
+        self.assertIn(red_bold, [c[3] for c in calls if c[2] == "PROJ-2"])
+        self.assertIn(yellow, [c[3] for c in calls if c[2] == "PROJ-3"])
+        focus(d, "progress", "PROJ-2")
+        attrs = [c[3] for c in draw_calls(d) if c[2] == "PROJ-2"]
         self.assertIn(red_bold | curses.A_REVERSE, attrs)
         self.assertTrue(all(a & curses.A_REVERSE for a in attrs))
 
     def test_stale_and_old_ages(self):
         d = make_dash()
-        focus(d, "progress", "PAYM-4")
+        focus(d, "progress", "PROJ-4")
         calls = draw_calls(d)
         self.assertIn((dash.C_RED << 8) | curses.A_BOLD, [c[3] for c in calls if c[2] == "◷6d"])
         self.assertIn(dash.C_YELLOW << 8, [c[3] for c in calls if c[2] == "8d"])
         self.assertFalse([c for c in calls if c[2] == "4d" and c[3]])
-        lines = [c[2] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8]
+        lines = [c[2] for c in calls if "PROJ-3" in c[2] and len(c[2]) > 8]
         self.assertTrue(any("◷" in t for t in lines))
 
 
@@ -312,7 +312,7 @@ class FoldTests(Base):
         self.assertEqual(self.prefs()["jira_collapsed_columns"], ["progress"])
         texts = self.draw_texts(d)
         self.assertTrue(any(t.startswith("▸ In Progress (5)") for t in texts))
-        self.assertFalse(any("PAYM-2" in t for t in texts))
+        self.assertFalse(any("PROJ-2" in t for t in texts))
         d._handle_jira_key(ord("x"))
         self.assertEqual(d.flash_msg, "Unfolded In Progress")
         self.assertEqual(self.prefs()["jira_collapsed_columns"], [])
@@ -327,7 +327,7 @@ class FoldTests(Base):
 
     def test_folded_header_shows_current_ticket_count(self):
         d = make_dash()
-        focus(d, "progress", "PAYM-2")
+        focus(d, "progress", "PROJ-2")
         d._handle_jira_key(ord("c"))
         focus(d, "progress")
         d._handle_jira_key(ord("x"))
@@ -361,27 +361,27 @@ class OpenCurrentTests(Base):
             d._handle_jira_key(ord("O"))
         opener.assert_not_called()
         self.assertEqual(d.flash_msg, "No current ticket - press c to mark one")
-        focus(d, "progress", "PAYM-2")
+        focus(d, "progress", "PROJ-2")
         d._handle_jira_key(ord("c"))
-        url = d.jira.cache["issues"]["PAYM-2"]["url"]
+        url = d.jira.cache["issues"]["PROJ-2"]["url"]
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             d._handle_jira_key(ord("O"))
         opener.assert_called_once_with([url])
-        self.assertEqual(d.flash_msg, "Opened PAYM-2 in browser")
-        d.jira.pins["current"] = ["PAYM-2", "PAYM-3"]
+        self.assertEqual(d.flash_msg, "Opened PROJ-2 in browser")
+        d.jira.pins["current"] = ["PROJ-2", "PROJ-3"]
         d._rebuild_rows()
         with mock.patch.object(dash, "open_urls", return_value=2) as opener:
             d._handle_jira_key(ord("O"))
-        self.assertEqual(opener.call_args.args[0], [url, d.jira.cache["issues"]["PAYM-3"]["url"]])
+        self.assertEqual(opener.call_args.args[0], [url, d.jira.cache["issues"]["PROJ-3"]["url"]])
         self.assertEqual(d.flash_msg, "Opened 2 current ticket(s) in browser")
 
     def test_falls_back_to_browse_url_when_key_not_cached(self):
         d = make_dash()
-        d.jira.pins["current"] = ["PAYM-999"]
+        d.jira.pins["current"] = ["PROJ-999"]
         with mock.patch.object(dash, "open_urls", return_value=1) as opener, \
                 mock.patch.object(_jira, "jira_base_url", return_value="https://x.atlassian.net/"):
             d._handle_jira_key(ord("O"))
-        opener.assert_called_once_with(["https://x.atlassian.net/browse/PAYM-999"])
+        opener.assert_called_once_with(["https://x.atlassian.net/browse/PROJ-999"])
 
 
 class PresetTests(Base):
@@ -398,14 +398,14 @@ class PresetTests(Base):
 
     def test_pick_accumulates_and_replaces(self):
         d = make_dash()
-        self.pick(d, "proj:PAYM")
-        self.assertEqual(d.search, "proj:PAYM")
-        self.assertEqual(self.prefs()["jira_filters"], "proj:PAYM")
+        self.pick(d, "proj:PROJ")
+        self.assertEqual(d.search, "proj:PROJ")
+        self.assertEqual(self.prefs()["jira_filters"], "proj:PROJ")
         self.assertNotIn("SEC-1", keys_in(d, "progress"))
-        self.assertEqual(d.flash_msg, "Filter: proj:PAYM")
+        self.assertEqual(d.flash_msg, "Filter: proj:PROJ")
         self.pick(d, "sprint:active")
         self.pick(d, "type:Bug")
-        self.assertEqual(d.search, "proj:PAYM sprint:active type:Bug")
+        self.assertEqual(d.search, "proj:PROJ sprint:active type:Bug")
         self.assertEqual(d.jira_board["total"], 0)
         self.pick(d, "proj:SEC")
         self.assertEqual(d.search, "sprint:active type:Bug proj:SEC")
@@ -413,39 +413,39 @@ class PresetTests(Base):
 
     def test_quoted_sprint_token_filters_board(self):
         d = make_dash()
-        self.pick(d, 'sprint:"PAYM 2026-20"')
-        self.assertEqual(d.search, 'sprint:"PAYM 2026-20"')
-        self.assertEqual(self.prefs()["jira_filters"], 'sprint:"PAYM 2026-20"')
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-5"])
+        self.pick(d, 'sprint:"PROJ 2026-20"')
+        self.assertEqual(d.search, 'sprint:"PROJ 2026-20"')
+        self.assertEqual(self.prefs()["jira_filters"], 'sprint:"PROJ 2026-20"')
+        self.assertEqual(keys_in(d, "progress"), ["PROJ-5"])
         self.assertEqual(d.jira_board["total"], 1)
 
     def test_current_marker_and_rows_drawn(self):
         d = make_dash()
-        d.search = 'proj:PAYM sprint:"PAYM 2026-20"'
+        d.search = 'proj:PROJ sprint:"PROJ 2026-20"'
         scripted(d, [ord("q")])
         run_screen(d._action_jira_presets)
         texts = [c.args[2] for c in d.scr.addnstr.call_args_list]
         self.assertIn(" Filter presets", texts)
         self.assertIn("── Project ──", texts)
         self.assertEqual(sum("◂ current" in t for t in texts), 2)
-        self.assertTrue(any(t.startswith(" PAYM ") for t in texts))
+        self.assertTrue(any(t.startswith(" PROJ ") for t in texts))
         self.assertIn(
             " ↑/↓=move  Enter=apply  click=apply  c=clear presets  Esc/q=cancel", texts)
 
     def test_escape_and_q_keep_c_clears(self):
         d = make_dash()
-        d.search = "free proj:PAYM"
+        d.search = "free proj:PROJ"
         scripted(d, [ord("q")])
         run_screen(d._action_jira_presets)
-        self.assertEqual(d.search, "free proj:PAYM")
+        self.assertEqual(d.search, "free proj:PROJ")
         scripted(d, [ESC])
         run_screen(d._action_jira_presets)
-        self.assertEqual(d.search, "free proj:PAYM")
+        self.assertEqual(d.search, "free proj:PROJ")
         scripted(d, [ord("c")])
         run_screen(d._action_jira_presets)
         self.assertEqual(d.search, "free")
         self.assertEqual(self.prefs()["jira_filters"], "")
-        d.search = "proj:PAYM"
+        d.search = "proj:PROJ"
         scripted(d, [ord("c")])
         run_screen(d._action_jira_presets)
         self.assertEqual(d.search, "")
@@ -457,7 +457,7 @@ class PresetTests(Base):
         scripted(d, [curses.KEY_MOUSE])
         with mock.patch.object(dash.curses, "getmouse", side_effect=lambda: next(events)):
             run_screen(d._action_jira_presets)
-        self.assertEqual(d.search, "proj:PAYM")
+        self.assertEqual(d.search, "proj:PROJ")
 
     def test_search_confirm_remembers_presets(self):
         d = make_dash()
@@ -468,13 +468,13 @@ class PresetTests(Base):
         self.assertEqual(d.jira_preset, "proj:SEC")
 
     def test_preset_reapplied_on_start(self):
-        PREFS.write_text(json.dumps({"jira_filters": "proj:PAYM"}))
+        PREFS.write_text(json.dumps({"jira_filters": "proj:PROJ"}))
         d = base.make_dash(dash.TAB_JOBS)
         d._tab_state = {}
         d._init_jira()
-        self.assertEqual(d.jira_preset, "proj:PAYM")
+        self.assertEqual(d.jira_preset, "proj:PROJ")
         d._switch_tab(dash.TAB_JIRA)
-        self.assertEqual(d.search, "proj:PAYM")
+        self.assertEqual(d.search, "proj:PROJ")
 
 
 class SortTests(Base):
@@ -482,10 +482,10 @@ class SortTests(Base):
         d = make_dash()
         d._jira_set_sort("priority")
         self.assertEqual(keys_in(d, "progress"),
-                         ["PAYM-2", "PAYM-3", "SEC-1", "PAYM-4", "PAYM-5"])
-        d.jira.pins = {"pinned": ["PAYM-4"], "current": ["PAYM-5"], "watched": []}
+                         ["PROJ-2", "PROJ-3", "SEC-1", "PROJ-4", "PROJ-5"])
+        d.jira.pins = {"pinned": ["PROJ-4"], "current": ["PROJ-5"], "watched": []}
         d._rebuild_rows()
-        self.assertEqual(keys_in(d, "progress")[:2], ["PAYM-5", "PAYM-4"])
+        self.assertEqual(keys_in(d, "progress")[:2], ["PROJ-5", "PROJ-4"])
         self.assertEqual(d.flash_msg, "Sort within group: priority")
         self.assertTrue(any("sort:priority" in t for t in base.draw_texts(d, 40, 200)))
 
@@ -561,12 +561,12 @@ class SettingsTests(Base):
 
     def test_edit_statuses_round_trip_and_regroup(self):
         d = self.d = make_dash()
-        extra = fake_jira.raw_issue("PAYM-20", summary="Dev ticket", status="Dev",
+        extra = fake_jira.raw_issue("PROJ-20", summary="Dev ticket", status="Dev",
                                     updated=ago(hours=1))
-        d.jira.cache["issues"]["PAYM-20"] = _jira.normalize_issue(
+        d.jira.cache["issues"]["PROJ-20"] = _jira.normalize_issue(
             extra, base_url="https://jira.test")
         d._rebuild_rows()
-        self.assertNotIn("PAYM-20", keys_in(d, "progress"))
+        self.assertNotIn("PROJ-20", keys_in(d, "progress"))
         d._input_prompt = mock.Mock(return_value="In Progress, Dev")
         self.run_columns([ord("e"), ord("q")])
         self.assertEqual(d._input_prompt.call_args.kwargs["initial"],
@@ -578,7 +578,7 @@ class SettingsTests(Base):
         for i, col in enumerate(loaded["columns"]):
             if i != 0:
                 self.assertEqual(col, defaults["columns"][i])
-        self.assertIn("PAYM-20", keys_in(d, "progress"))
+        self.assertIn("PROJ-20", keys_in(d, "progress"))
         self.assertEqual(d.flash_msg, "Statuses for In Progress: 2")
 
     def test_edit_cancelled_changes_nothing(self):
@@ -598,14 +598,14 @@ class SettingsTests(Base):
 
     def test_stale_days_setting(self):
         d = make_dash()
-        lines = [c for c in draw_calls(d) if "PAYM-5" in c[2] and len(c[2]) > 8]
+        lines = [c for c in draw_calls(d) if "PROJ-5" in c[2] and len(c[2]) > 8]
         self.assertFalse(any("◷" in c[2] for c in lines))
         d._input_prompt = mock.Mock(return_value="3")
         d._settings_jira_stale_days()
         self.assertEqual(d.jira_stale_days, 3)
         self.assertEqual(self.prefs()["jira_stale_days"], 3)
         self.assertEqual(d.flash_msg, "Stale after: 3 days")
-        lines = [c for c in draw_calls(d) if "PAYM-5" in c[2] and len(c[2]) > 8]
+        lines = [c for c in draw_calls(d) if "PROJ-5" in c[2] and len(c[2]) > 8]
         self.assertTrue(any("◷" in c[2] for c in lines))
         d._input_prompt = mock.Mock(return_value="0")
         d._settings_jira_stale_days()
@@ -616,7 +616,7 @@ class SettingsTests(Base):
 
     def test_card_lines_cycle_and_height(self):
         d = make_dash()
-        focus(d, "progress", "PAYM-2")
+        focus(d, "progress", "PROJ-2")
         row = d._jira_cursor_row()
         heights = []
         d.scr.getmaxyx.return_value = (40, 160)
@@ -657,16 +657,16 @@ class SettingsTests(Base):
         focus(d, "progress")
         d.jira_card_lines = 1
         calls = draw_calls(d, w=160, color_pair=lambda n: 0)
-        ys = sorted({c[0] for c in calls if c[2].strip() in ("PAYM-2", "PAYM-3")})
+        ys = sorted({c[0] for c in calls if c[2].strip() in ("PROJ-2", "PROJ-3")})
         self.assertEqual(ys[1] - ys[0], 1)
         d.jira_card_lines = 2
         calls = draw_calls(d, color_pair=lambda n: 0)
-        ys = sorted({c[0] for c in calls if c[2].strip() in ("PAYM-2", "PAYM-3")})
+        ys = sorted({c[0] for c in calls if c[2].strip() in ("PROJ-2", "PROJ-3")})
         self.assertEqual(ys[1] - ys[0], 2)
 
     def test_hide_empty_toggle(self):
         d = make_dash()
-        d.search = "PAYM-2"
+        d.search = "PROJ-2"
         d._rebuild_rows()
         self.assertEqual(col_ids(d), ["progress"])
         d._settings_jira_hide_empty()
@@ -722,7 +722,7 @@ class RenderTests(Base):
             issue = _jira.normalize_issue(raw, base_url="https://jira.test")
             cache["issues"][issue["key"]] = issue
         _jira.save_jira_cache(cache)
-        _jira.save_jira_pins(jobs_dir, {"pinned": [], "current": ["PAYM-4"], "watched": []})
+        _jira.save_jira_pins(jobs_dir, {"pinned": [], "current": ["PROJ-4"], "watched": []})
         return self.run_main("--render", "--tab", "jira", "--jira-from-cache",
                              "--hyperlinks", "never", "--jobs-dir", str(jobs_dir), *extra)
 
@@ -742,14 +742,14 @@ class RenderTests(Base):
         out, _ = self.render("--color", "never")
         section = out.split("## In Progress")[1].split("\n\n")[0]
         keys = [re.search(r"[A-Z]+-\d+", line).group(0) for line in section.strip().splitlines()[1:]]
-        self.assertEqual(keys[0], "PAYM-4")
-        self.assertEqual(sorted(keys), sorted(["PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "SEC-1"]))
+        self.assertEqual(keys[0], "PROJ-4")
+        self.assertEqual(sorted(keys), sorted(["PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "SEC-1"]))
 
     def test_filter_token(self):
         out, _ = self.render("--color", "never", "--filter", "type:Bug")
-        self.assertIn("PAYM-2", out)
-        self.assertIn("PAYM-7", out)
-        self.assertNotIn("PAYM-3", out)
+        self.assertIn("PROJ-2", out)
+        self.assertIn("PROJ-7", out)
+        self.assertNotIn("PROJ-3", out)
 
     def test_color_flag_choices(self):
         with self.assertRaises(SystemExit):
