@@ -1,5 +1,5 @@
  ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  synced Ns ago  auto:12
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  synced Ns ago  auto:12~
 ─┴────────┴─┴───────┴─╯        ╰─┴──────────┴─ 59 tickets · 34 in progress · 2 b
 
 

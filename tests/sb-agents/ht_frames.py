@@ -132,15 +132,25 @@ class Dash:
         sh("ht", "remove", self.sid)
 
 
+CLOCK_RE = re.compile(r"\s+\d{2}:\d{2}(?::\d{2})?\s*$")
+# At 80 columns the header is clipped mid-"auto:120s"; where it is clipped depends
+# on the digit count of the (masked) sync age, so every clipped form maps to one.
+AUTO_CLIPPED_RE = re.compile(r"auto:(?:1(?:20?)?)?$")
+
+
 def normalize_frame(text: str) -> str:
     lines = [l for l in text.splitlines() if not l.startswith("cursor:")]
     out = []
-    for line in lines:
+    for i, line in enumerate(lines):
+        if i == 0:
+            # The tab strip shows a live clock at the right edge.
+            line = CLOCK_RE.sub("", line)
         line = SYNCED_RE.sub("synced Ns ago", line)
         line = RAM_RE.sub("RAM: … used", line)
         line = RETRY_RE.sub("retry in Ns", line)
         line = ELAPSED_RE.sub("tickets… Ns", line)
-        out.append(CACHED_RE.sub("cached N ago", line).rstrip())
+        line = CACHED_RE.sub("cached N ago", line).rstrip()
+        out.append(AUTO_CLIPPED_RE.sub("auto:12~", line))
     return "\n".join(out) + "\n"
 
 
