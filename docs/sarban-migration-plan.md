@@ -973,3 +973,12 @@ All renames done with `git mv`, one commit per step. No source files were missin
 - 21: `cb-agents-tests.yml` workflow and `cb-agents-code-map.md` → `sb-*`
 
 File contents still reference `cb`; that is for later steps. Not renamed (not in plan): `docs/reference/cb-agents-guide.html`.
+
+## Status — 2026-11-27 — step 3: Phase 3 content updates (Steps 22–28)
+
+Done: `sb`, `scripts/sb-agents*`, `sb-git/ticket/worktree/bg`, the workflow, `vitest.config.ts`, `tests/sb-agents/` and `tests/sb-menu/` now say `sb` instead of `cb`. One commit per step.
+
+- Replaced `cb-agents|git|ticket|worktree|bg|menu` → `sb-*`, `cb_agents` → `sb_agents`, `./cb` → `./sb`, `cb <subcommand>` → `sb <subcommand>`, plus tmux option `@cb_last_client`, temp-file prefixes and `.cb-tmp`.
+- Extra fix: `claude-chain`, `what-next.py`, `setup.sh`, `hooks/notification-redirect.sh` pointed at renamed files; updated those paths only.
+- Left for later steps: `CB_*` env vars (Step 70), `cb:review` / `cb:address-review` skill names, `~/.config/cb-docker-monitor`, `scripts/hooks/notification-open-job.sh` (still defaults to `<root>/cb`; the `cb` symlink keeps it working), `./cb` in other scripts and `scripts/TICKET-WORKFLOW.md`, and the `cb` stub in `tests/dispatch-comment-fix`.
+- Verified: syntax checks pass. `npx vitest run --project sb-agents --project sb-menu` (outside the sandbox, which blocks tmux/ptys) gives 233/235 passing. `test_dash_sgr_mouse.py` passes alone (timed out under load). `test_dash_jira_frames.py` fails on golden diffs from a clock in the header and a `c=current` vs `!=active` key hint, not from the rename.
