@@ -962,3 +962,14 @@ Notes for the next step:
 - Step 15: removed all `Fetch(domain:*cloudbeds*)` entries from `.devin/config.json`. Only `.devin/skills/fix-pr-loop/SKILL.md` had Cloudbeds content (mfd-translations, `/cb:review`, ai-pr-reviewer); genericized. Other `.devin/skills` have no Cloudbeds content but still say `./cb` (Phase 3).
 - Still to do later: `.claude/skills/*` and other files still mention Cloudbeds, and `.claude/settings.json` is untouched.
 - Tests for deleted scripts are gone; `npm test` may still reference removed paths (Step 73).
+
+## Status — 2026-11-27 — step 2: Phase 2 file renames (Steps 17–21)
+
+All renames done with `git mv`, one commit per step. No source files were missing.
+- 17: `cb` → `sb`, plus symlink `cb` → `sb` (kept until references are updated)
+- 18: nine `scripts/cb-agents*` files → `sb-agents*`
+- 19: `cb-git`, `cb-ticket`, `cb-worktree`, `cb-bg` → `sb-*`
+- 20: `tests/cb-agents`, `tests/cb-menu` → `tests/sb-*`
+- 21: `cb-agents-tests.yml` workflow and `cb-agents-code-map.md` → `sb-*`
+
+File contents still reference `cb`; that is for later steps. Not renamed (not in plan): `docs/reference/cb-agents-guide.html`.
