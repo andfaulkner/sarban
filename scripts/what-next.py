@@ -212,7 +212,7 @@ def gather_git(root, selected, paths, bases):
         repo_path = Path(paths.get(name) or root / "repos" / name)
         if not repo_path.is_dir():
             continue
-        base = bases.get(name, "main")
+        base = bases.get(name, "dev")
         main = scan_checkout(repo_path, name, base)
         if main is None:
             info(f"skipping {name}: not a git checkout")
