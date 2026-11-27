@@ -61,7 +61,7 @@ first mention:
 :point_right: *PR link* <PR_URL>
 :mag_right: *Reviewers*<@SLACK_ID1>, <@SLACK_ID2>
 :technologist: *Requested by* <@REQUESTER_SLACK_ID>
-:noted: *Additional info* INFO_TEXT
+:memo: *Additional info* INFO_TEXT
 ```
 
 If early feedback, append a fifth line:

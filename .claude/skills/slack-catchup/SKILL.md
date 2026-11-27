@@ -225,7 +225,7 @@ Copy the raw NDJSON files to a known location so `./sb slack-catchup --prev`
 can re-process them without re-fetching from Slack:
 
 ```bash
-PERSIST_DIR="./temp/slack-catchup-raw"
+PERSIST_DIR="./tmp/slack-catchup-raw"
 rm -rf "$PERSIST_DIR"
 mkdir -p "$PERSIST_DIR"
 cp "$TMP_DIR"/*.ndjson "$PERSIST_DIR/" 2>/dev/null || true

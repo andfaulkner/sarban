@@ -546,7 +546,7 @@ REVIEW_POST = (
     ":point_right: *PR link* <https://github.com/my-org/my-payments/pull/123>\n"
     ":mag_right: *Reviewers*<@U111>, <@U222>\n"
     ":technologist: *Requested by* <@U333>\n"
-    ":noted: *Additional info* please look"
+    ":memo: *Additional info* please look"
 )
 
 
@@ -590,7 +590,7 @@ def post_text(url, reviewers):
     return (
         f":point_right: *PR link* <{url}>\n"
         f":mag_right: *Reviewers*{', '.join(f'<@{u}>' for u in reviewers)}\n"
-        ":technologist: *Requested by* <@UREQ>\n:noted: *Additional info* hi"
+        ":technologist: *Requested by* <@UREQ>\n:memo: *Additional info* hi"
     )
 
 

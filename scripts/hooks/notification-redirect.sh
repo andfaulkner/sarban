@@ -10,8 +10,7 @@
 # Bg sessions:     send replacement via terminal-notifier, exit 0 (can't suppress default).
 #
 # The click action (notification-open-job.sh) opens the job in a new TAB of
-# the frontmost iTerm2 window. The native notification's click goes through
-# the ~/.local/bin/claude wrapper, which calls the same script.
+# the frontmost iTerm2 window.
 
 set -uo pipefail
 
