@@ -1092,7 +1092,7 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                  "_action_queue_after", ()),
                 ("Queue a Devin session after this one…", "Ctrl-Alt-A",
                  "_action_queue_after_devin", ()),
-                ("Chain editor…", "C", "_action_chain_editor", ()),
+                ("Queue editor…", "C", "_action_queue_editor", ()),
                 ("Remove from queue", "x", "_action_kill", ()),
             ],
         )
@@ -1109,7 +1109,7 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                  "_action_queue_after", ()),
                 ("Run a Devin session after this one…", "Ctrl-Alt-A",
                  "_action_queue_after_devin", ()),
-                ("Chain editor…", "C", "_action_chain_editor", ()),
+                ("Queue editor…", "C", "_action_queue_editor", ()),
             ],
         )
 
@@ -1445,7 +1445,7 @@ class ChainEditorTests(DashBase):
     def drive(self, keys):
         it = iter(keys)
         self.d._getch = lambda: next(it)
-        self.d._action_chain_editor()
+        self.d._action_queue_editor()
 
     def test_tab_nests_and_cursor_row_reselected_on_close(self):
         d = self.d
@@ -1495,7 +1495,7 @@ class HelpAndMenuTests(unittest.TestCase):
                   "} / { (on a queued row)", "Ctrl-R (on a queued row)",
                   "i (on a queued row)", "B (on a queued row)"):
             self.assertIn(k, keys)
-        c = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "chain editor")
+        c = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queue editor")
         self.assertIn("C", [ln[1] for ln in c if ln[0] == "key"])
         self.assertTrue(any(
             "failed" in ln[2] and "multi-parent" in ln[2].lower()

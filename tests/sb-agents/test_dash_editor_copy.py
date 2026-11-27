@@ -105,7 +105,56 @@ class TestEditorCopy(unittest.TestCase):
         self.assertIn("Copy failed", d.flashes[-1])
 
 
+class TestEditorStash(unittest.TestCase):
+    def _run(self, keys, **kw):
+        d = _editor(keys)
+        with mock.patch.object(dash.curses, "curs_set"), \
+                mock.patch.object(dash.curses, "nonl"), \
+                mock.patch.object(dash.curses, "nl"), \
+                mock.patch.object(dash.curses, "mousemask"):
+            result = d._edit_text(
+                "Prompt", **{"editor_mode": "normal", "multiline": True, **kw}
+            )
+        return d, result
+
+    def test_stash_clears_then_restores(self):
+        keys = [ord(c) for c in "hi"] + [19] + [ord("x"), 127, 19, 13]
+        d, result = self._run(keys)
+        self.assertEqual(result, "hi")
+        self.assertIsNone(d._prompt_stash)
+
+    def test_stash_survives_to_next_editor(self):
+        d, result = self._run([ord("a"), 19, 27], allow_empty=True)
+        self.assertIsNone(result)
+        d2 = _editor([19, 13])
+        d2._prompt_stash = d._prompt_stash
+        with mock.patch.object(dash.curses, "curs_set"), \
+                mock.patch.object(dash.curses, "nonl"), \
+                mock.patch.object(dash.curses, "nl"), \
+                mock.patch.object(dash.curses, "mousemask"):
+            self.assertEqual(
+                d2._edit_text("Prompt", editor_mode="normal", multiline=True), "a"
+            )
+
+    def test_masked_field_does_not_stash(self):
+        d, result = self._run([ord("s"), 19, 13], mask=True)
+        self.assertEqual(result, "s")
+        self.assertIsNone(getattr(d, "_prompt_stash", None))
+
+
 class TestTtyExtensions(unittest.TestCase):
+    def test_clears_ixon_so_ctrl_s_arrives(self):
+        master, slave = pty.openpty()
+        try:
+            attrs = termios.tcgetattr(slave)
+            attrs[0] |= termios.IXON
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+            dash._disable_tty_extensions(slave)
+            self.assertEqual(termios.tcgetattr(slave)[0] & termios.IXON, 0)
+        finally:
+            os.close(master)
+            os.close(slave)
+
     def test_clears_iexten_only(self):
         master, slave = pty.openpty()
         try:
