@@ -8,7 +8,7 @@
 #
 # Usage:
 #   slack-catchup.sh              # Run catchup report (interactive or piped)
-#   slack-catchup.sh --save       # Save report to docs/slack-catchup/
+#   slack-catchup.sh --save       # Save report to tmp/slack-catchup/
 #   slack-catchup.sh --help       # Show usage
 # =============================================================================
 
@@ -16,9 +16,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(cd "$SCRIPT_DIR/.." && pwd)"
-SAVE_DIR="$WORKSPACE/docs/slack-catchup"
-RAW_DATA_DIR="$WORKSPACE/temp/slack-catchup-raw"
-CATCHUP_ARCHIVE_DIR="$WORKSPACE/temp/slack-catchups"
+SAVE_DIR="$WORKSPACE/tmp/slack-catchup"
+RAW_DATA_DIR="$WORKSPACE/tmp/slack-catchup-raw"
+CATCHUP_ARCHIVE_DIR="$WORKSPACE/tmp/slack-catchups"
 PROCESS_SCRIPT="$WORKSPACE/.claude/skills/slack-catchup/scripts/process-slack-data.sh"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
@@ -71,7 +71,7 @@ while [[ $# -gt 0 ]]; do
       echo ""
       echo -e "  ${BOLD}Usage:${RESET}"
       echo "    ./sb slack-catchup              Run the catchup report"
-      echo "    ./sb slack-catchup --save       Also save to docs/slack-catchup/"
+      echo "    ./sb slack-catchup --save       Also save to tmp/slack-catchup/"
       echo "    ./sb slack-catchup --prev       Re-display the last catchup report"
       echo ""
       echo -e "  ${BOLD}Requires:${RESET}"

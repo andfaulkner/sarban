@@ -30,8 +30,6 @@ TODAY=$(TZ=America/New_York date +%Y-%m-%d)
 BRIEFING_FILE="$BRIEFING_DIR/${TODAY}.md"
 RAW_FILE="$BRIEFING_DIR/${TODAY}-raw.txt"
 LOG_FILE="$BRIEFING_DIR/.log"
-SQUAD_FILE="$WORKSPACE/.claude/squad-members.md"
-PROMPT_FILE="$SCRIPT_DIR/prompt.txt"
 
 mkdir -p "$BRIEFING_DIR"
 

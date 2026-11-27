@@ -91,7 +91,7 @@
 #   --devin           Run every step on the Devin backend (same as
 #                     --backend devin), regardless of file metadata
 #   --backend B       Force every step's backend: claude or devin
-#   --pick            Show interactive file picker (used by ./sb menu)
+#   --pick            Show interactive file picker (what ./sb chain-pick runs)
 #   -h, --help        Show this help
 
 set -euo pipefail
@@ -487,7 +487,7 @@ pick_chain_file() {
   done
 }
 
-# --pick: interactive picker (used by ./sb menu)
+# --pick: interactive picker (what ./sb chain-pick runs)
 # No file + no --pick: show help
 if [[ -z "$CHAIN_FILE" ]]; then
   if $PICK_MODE; then
