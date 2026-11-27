@@ -1,6 +1,6 @@
 import { DockerClient } from './docker.js';
 import { UI } from './ui.js';
-import { detectStatus, isMFE } from './status.js';
+import { detectStatus, isDevContainer } from './status.js';
 
 // Cache of DEV_SERVER_PORT per container ID
 const portCache = new Map();
@@ -90,7 +90,7 @@ async function main() {
 
 async function detectAllStatuses(docker, ui, containers) {
   const promises = containers
-    .filter(c => c.state === 'running' && isMFE(c.name))
+    .filter(c => c.state === 'running' && isDevContainer(c.name))
     .map(async (c) => {
       try {
         const id = c.fullId || c.id;
@@ -108,7 +108,7 @@ async function detectAllStatuses(docker, ui, containers) {
 
 async function checkAllServing(docker, ui, containers) {
   const promises = containers
-    .filter(c => c.state === 'running' && isMFE(c.name))
+    .filter(c => c.state === 'running' && isDevContainer(c.name))
     .map(async (c) => {
       try {
         const id = c.fullId || c.id;

@@ -1,6 +1,6 @@
 import { writeSync } from 'fs';
 import blessed from 'blessed';
-import { Status, isMFE, getDependencies } from './status.js';
+import { Status, isDevContainer, getDependencies } from './status.js';
 import { loadPins, savePins } from './pins.js';
 
 const COLUMNS = ['name', 'state', 'phase', 'serving', 'uptime', 'cpu', 'mem', 'memPct'];
@@ -444,7 +444,7 @@ export class UI {
       lines.push('');
     }
 
-    if (isMFE(row.name)) {
+    if (isDevContainer(row.name)) {
       lines.push(`Internal Status: ${row.internalStatus}`);
       const deps = getDependencies(row.name);
       if (deps.dependsOn.length) lines.push(`Depends on:  ${deps.dependsOn.join(', ')}`);
@@ -775,7 +775,7 @@ export class UI {
     // Determine displayed status — transitional action status takes priority
     const displayStatus = row.actionStatus || statusPlainText(row.internalStatus);
 
-    const servStr = servingDisplay(row, isMFE(row.name));
+    const servStr = servingDisplay(row, isDevContainer(row.name));
 
     if (stopped && !row.actionStatus) {
       const pinPlain = row.pinned ? '★' : ' ';
@@ -919,8 +919,8 @@ function stateColorize(state, paddedText) {
 
 // Returns { plain, colored(width) } for the BUILT column.
 // Answers: "can the browser fetch the built bundle from this container?"
-function servingDisplay(row, isMfe) {
-  if (!isMfe) return { plain: '-', colored: (w) => '-'.padEnd(w) };
+function servingDisplay(row, isDevContainer) {
+  if (!isDevContainer) return { plain: '-', colored: (w) => '-'.padEnd(w) };
   if (row.state !== 'running') return { plain: '-', colored: (w) => '-'.padEnd(w) };
   if (row.serving === true) return { plain: 'yes', colored: (w) => `{green-fg}{bold}${'yes'.padEnd(w)}{/}` };
   if (row.serving === false) return { plain: 'no', colored: (w) => `{red-fg}${'no'.padEnd(w)}{/}` };

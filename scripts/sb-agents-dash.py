@@ -19017,7 +19017,7 @@ class Dashboard:
             ("/ or f", "Filter by name, image, state or phase (-word excludes; Esc clears)"),
             ("r", "Refresh now; the list also refreshes every few seconds (SB_AGENTS_DOCKER_REFRESH_SECS, 0 = off) while this tab is open"),
             (".", "Actions menu for the container under the cursor, with hotkeys"),
-            ("", "PHASE for dev containers (name prefixes in SB_AGENTS_DOCKER_DEV_PREFIXES): starting → installing → compiling → ready, or error; read from the container logs, and ready only once the dev server answers an HTTP probe (SERVING). Other containers show running"),
+            ("", "PHASE for dev containers (name prefixes in SB_DOCKER_DEV_PREFIXES): starting → installing → compiling → ready, or error; read from the container logs, and ready only once the dev server answers an HTTP probe (SERVING). Other containers show running"),
         ]),
     ]
 

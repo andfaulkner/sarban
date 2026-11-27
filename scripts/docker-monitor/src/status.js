@@ -7,7 +7,7 @@ export const Status = {
   STARTING: 'starting',  // container just started, not yet installing/building
   INSTALLING: 'installing',
   COMPILING: 'compiling',
-  READY: 'ready',        // build done AND serving confirmed (or non-MFE)
+  READY: 'ready',        // build done AND serving confirmed
   ERROR: 'error',
 };
 
@@ -18,17 +18,16 @@ function devPrefixes() {
     .split(',').map((p) => p.trim()).filter(Boolean);
 }
 
-export function isMFE(name) {
-  return devPrefixes().some((p) => name.startsWith(p)) &&
-    !name.endsWith('-1');
+export function isDevContainer(name) {
+  return devPrefixes().some((p) => name.startsWith(p));
 }
 
 // Detect the lifecycle phase of a container.
-// For MFE containers, uses log patterns as the primary signal with serving
+// For dev-server containers, uses log patterns as the primary signal with serving
 // status as ground truth for "ready" — you're not ready unless you're serving.
 export function detectStatus(containerState, containerName, logs, stats, uptimeSeconds, serving) {
   if (containerState !== 'running') return Status.STOPPED;
-  if (!isMFE(containerName)) return Status.RUNNING;
+  if (!isDevContainer(containerName)) return Status.RUNNING;
 
   // If the HTTP probe confirms the dev server is responding, it's ready — period.
   if (serving === true) return Status.READY;

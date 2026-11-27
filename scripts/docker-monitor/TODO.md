@@ -25,7 +25,7 @@
 - [x] `?` correctly opens help over info overlay
 - [x] SERVING column — HTTP probe checks if dev server responds
 - [x] Confirm prompt only dismisses on y/n/Esc
-- [x] Fix dev-server serving detection — probe `/` not `/remoteEntry.js`
+- [x] Fix dev-server serving detection — probe `/`
 - [x] Rename columns: STATUS→PHASE (lifecycle phase), BUILT→SERVING
 - [x] PHASE integrates serving signal: SERVING=yes → ready, SERVING=no + logs say ready → starting
 - [x] New status values: starting, compiling (was building)
