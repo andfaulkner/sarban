@@ -39,8 +39,8 @@
 #   claude   each step is a `claude --bg` job (default)
 #   devin    each step is a detached `devin -p` session, run with
 #            CB_AGENTS_DEVIN_ARGS (default: --permission-mode dangerous), the
-#            same as `cb bg --devin`. The session is renamed to the step's
-#            agent name so ./cb agents folds it into the chain.
+#            same as `sb bg --devin`. The session is renamed to the step's
+#            agent name so ./sb agents folds it into the chain.
 # Devin steps ignore model/effort/permissions (Claude-only); use
 # `devin_model:` (an id from `devin models list`) to pick the Devin model.
 # Devin has no --add-dir, so `cwd:` is passed to the agent as a "Working
@@ -92,7 +92,7 @@
 #   --devin           Run every step on the Devin backend (same as
 #                     --backend devin), regardless of file metadata
 #   --backend B       Force every step's backend: claude or devin
-#   --pick            Show interactive file picker (used by ./cb menu)
+#   --pick            Show interactive file picker (used by ./sb menu)
 #   -h, --help        Show this help
 
 set -euo pipefail
@@ -488,7 +488,7 @@ pick_chain_file() {
   done
 }
 
-# --pick: interactive picker (used by ./cb menu)
+# --pick: interactive picker (used by ./sb menu)
 # No file + no --pick: show help
 if [[ -z "$CHAIN_FILE" ]]; then
   if $PICK_MODE; then
@@ -1331,7 +1331,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     echo "" >&2
     echo "${RED}Preflight still failing after ${PREFLIGHT_TIMEOUT}s — aborting chain.${RESET}" >&2
     echo "Fix the failing check above, then resume with:" >&2
-    echo "  ./cb chain \"$CHAIN_FILE\" --resume" >&2
+    echo "  ./sb chain \"$CHAIN_FILE\" --resume" >&2
     break
   fi
 
@@ -1370,6 +1370,6 @@ fi
 
 if [[ "$failed_count" -gt 0 ]]; then
   echo ""
-  echo "$failed_count step(s) failed. Resume with: ./cb chain \"$CHAIN_FILE\" --resume"
+  echo "$failed_count step(s) failed. Resume with: ./sb chain \"$CHAIN_FILE\" --resume"
   exit 1
 fi

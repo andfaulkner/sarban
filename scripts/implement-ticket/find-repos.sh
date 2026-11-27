@@ -18,7 +18,7 @@ if [[ $# -eq 0 ]]; then
 fi
 
 if [[ ! -f "$ONELINERS" ]]; then
-    echo "Error: $ONELINERS not found. Run ./cb setup first." >&2
+    echo "Error: $ONELINERS not found. Run ./sb setup first." >&2
     exit 1
 fi
 

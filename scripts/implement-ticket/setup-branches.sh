@@ -20,7 +20,7 @@ BRANCH_NAME="$1"
 shift
 
 if [[ ! -f "$BASE_BRANCHES" ]]; then
-    echo "Error: $BASE_BRANCHES not found. Run ./cb setup first." >&2
+    echo "Error: $BASE_BRANCHES not found. Run ./sb setup first." >&2
     exit 1
 fi
 

@@ -170,7 +170,7 @@ info "Author: $full_name <$email> / @$github_username"
 # ─── Determine repos to scan ─────────────────────────────────────────────────
 
 if [[ ! -f "$SELECTED_REPOS" ]]; then
-  error "No selected-repos.txt found. Run ./cb setup first."
+  error "No selected-repos.txt found. Run ./sb setup first."
   exit 1
 fi
 
@@ -335,7 +335,7 @@ done
 # ─── Unselected repos + worktrees (G4, G6, D9) ──────────────────────────────
 # Bounded: only repos/*/ (including *-wt-* worktrees) NOT in selected-repos.txt
 # with in-window commits by this user are surfaced. Selection itself is
-# untouched — ./cb setup still owns it.
+# untouched — ./sb setup still owns it.
 
 declare -A SELECTED_SET=()
 for repo in "${QUALIFYING_REPOS[@]}"; do
