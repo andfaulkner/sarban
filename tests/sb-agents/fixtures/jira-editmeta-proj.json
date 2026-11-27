@@ -159,11 +159,11 @@
       ],
       "allowedValues": [
         {
-          "value": "Answer was not understood",
+          "value": "Awaiting reply",
           "id": "12348"
         },
         {
-          "value": "Could be resolved by support tools",
+          "value": "Cannot reproduce",
           "id": "12339"
         },
         {
@@ -171,7 +171,7 @@
           "id": "12401"
         },
         {
-          "value": "Incorrect reporter",
+          "value": "Incorrect component",
           "id": "12341"
         },
         {
@@ -179,7 +179,7 @@
           "id": "12344"
         },
         {
-          "value": "Issue identified but not enough information",
+          "value": "Needs more information",
           "id": "12338"
         }
       ]
@@ -221,35 +221,35 @@
       ],
       "allowedValues": [
         {
-          "value": "Accounting",
+          "value": "Admin Console",
           "id": "12602"
         },
         {
-          "value": "Availability, Rates, and Inventory",
+          "value": "Analytics",
           "id": "12587"
         },
         {
-          "value": "Billing Portal",
+          "value": "Authentication",
           "id": "12599"
         },
         {
-          "value": "Calendar",
+          "value": "Billing",
           "id": "12612"
         },
         {
-          "value": "Digital Marketing Suite (Acme Amplify)",
+          "value": "Mobile App",
           "id": "12584"
         },
         {
-          "value": "Acme Booking Engine",
+          "value": "Public API",
           "id": "12583"
         },
         {
-          "value": "Channel Distribution",
+          "value": "Search",
           "id": "12588"
         },
         {
-          "value": "Channel Management",
+          "value": "Web App",
           "id": "12589"
         }
       ]
@@ -366,11 +366,11 @@
       "allowedValues": [
         {
           "id": "12498",
-          "name": "Booking Engine"
+          "name": "Web App"
         },
         {
           "id": "12661",
-          "name": "CBPay"
+          "name": "API"
         }
       ]
     },
