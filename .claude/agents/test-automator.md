@@ -30,7 +30,7 @@ jest.mock('remoteApp/Models', () => ({
   SomeModel: { /* mock */ },
 }), { virtual: true });
 
-jest.mock('sharedPermissions/FeatureFlags', () => ({
+jest.mock('flags/FeatureFlags', () => ({
   useFeatureFlag: jest.fn().mockReturnValue(true),
 }), { virtual: true });
 ```
