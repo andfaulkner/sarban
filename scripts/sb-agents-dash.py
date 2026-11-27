@@ -687,6 +687,31 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     return prefix, state_text, mid, cat_text, group_text, name_text
 
 
+# Columns a narrow dashboard drops (side panel open), first to last, until
+# the Name column has NAME_MIN_CELLS. Done, icon, state and name always stay.
+AUTO_HIDE_ORDER = ("id", "mem", "datetime", "run", "group", "category", "prs", "pin", "age")
+NAME_MIN_CELLS = 24
+
+
+def auto_hidden_columns(width, hidden, show_group):
+    """The hidden-column set to draw with at `width` cells: the user's
+    `hidden` set plus the AUTO_HIDE_ORDER columns that must go so the Name
+    column keeps NAME_MIN_CELLS. Returns `hidden` itself (same object) when
+    nothing more has to go; the user's pref is never changed."""
+    hidden = set() if hidden is None else hidden
+    segs = visible_segments(hidden, show_group)
+    widths = {col: display_width(label) for label, _key, col in segs if col}
+    fixed = sum(display_width(label) for label, _key, _col in segs if label != "Name")
+    extra = set()
+    for col in AUTO_HIDE_ORDER:
+        if width - fixed >= NAME_MIN_CELLS:
+            break
+        if col in widths:
+            extra.add(col)
+            fixed -= widths[col]
+    return hidden | extra if extra else hidden
+
+
 # ── Text-editor cursor movement (pure, testable) ───────────────────────────
 
 
@@ -8547,6 +8572,70 @@ def reveal_ancestors(rows, jid):
     return chains, gids
 
 
+# Which pane is active, and which row is open (step 3 of the plan). Both
+# glyphs are one cell (east-asian width A, like ● and ─ already in use).
+OPEN_ROW_GLYPH = "▶"       # right edge of the open job's row, and the sticky line
+HOLLOW_CURSOR_GLYPH = "▏"  # the cursor row while the job pane is active
+OPEN_ROW_CELLS = 2         # " ▶" reserved at the right edge of the open row
+STICKY_OPEN_HINT = "o = go to it"
+
+
+def sticky_open_needed(open_idx, scroll, shown):
+    """Whether the sticky `▶ open: …` line is drawn: the open job's row index
+    `open_idx` (None = not in the list) is not among the `shown` rows that
+    start at `scroll`."""
+    return open_idx is None or not scroll <= open_idx < scroll + shown
+
+
+def sticky_open_text(state, name, width):
+    """The sticky line for the open job at `width` cells: the name is cut
+    first, then the hint goes."""
+    lead = f" {OPEN_ROW_GLYPH} open: "
+    state = f"{state} " if state else ""
+    name = " ".join(str(name or "").split())
+    hint = f"   {STICKY_OPEN_HINT}"
+    room = width - display_width(lead) - display_width(state) - display_width(hint)
+    if room < 8:
+        hint = ""
+        room = width - display_width(lead) - display_width(state)
+    if display_width(name) > room:
+        name = fit_cells(name, max(0, room - 1)) + "…" if room > 1 else ""
+    return fit_cells(lead + state + name + hint, width)
+
+
+def panel_footer_hints(tab_jobs, shift_tab=True, zoomed=False):
+    """Footer lead while a panel is open: the panel keys, before the tab's own
+    hints, since a narrow pane clips the footer from the right."""
+    switch = "⇧Tab" if shift_tab else "^⇧→"
+    parts = [f"{switch}=panel"]
+    if tab_jobs:
+        parts += ["o=open job", "O=full"]
+    elif not zoomed:
+        parts.append("^⇧↑=full")
+    if not zoomed:
+        # The dashboard only shows zoomed in a window too narrow to split,
+        # where full screen / back and resizing do nothing.
+        parts.append("⌥⇧←/→=size")
+    return " " + "  ".join(parts) + "  │"
+
+
+def hollow_cursor_x(row, hidden):
+    """Column of the hollow cursor marker for `row`: a cell that is always
+    blank on that kind of row, so the marker never covers a glyph."""
+    kind = row.get("kind")
+    indent = 4 * (row.get("indent") or 0)
+    lead = (0 if "done" in hidden else 3) + (0 if "icon" in hidden else 3)
+    if kind == ROW_PR_JOB:
+        return 3                   # "     ├ " (never indented)
+    if kind in (ROW_QUEUED, ROW_JOB_PR):
+        return indent + 3          # inside the blank run before ├ / ↳
+    if kind == ROW_GROUP_HEADER:
+        return lead + 1            # between the lead and the section name
+    if kind == ROW_PR:
+        return 2                   # the selection mark cell (● when selected)
+    return lead + indent + 2       # job, chain and group rows: before Sel
+
+
 def load_open_mode(prefs=None):
     prefs = _load_dash_prefs() if prefs is None else prefs
     mode = prefs.get("open_mode")
@@ -8922,6 +9011,7 @@ class Dashboard:
     _panel_title_reload = None
     _panel_devin_before = frozenset()
     _panel_open_pending = ""  # --open <id>, opened after the first draw
+    _sticky_y = None          # screen line of the sticky open-job line
 
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS, open_id=""):
@@ -10037,15 +10127,17 @@ class Dashboard:
                 c, w, c.name in self.docker_pins,
                 pending=self._docker_pending.get(c.id),
             )
-            base = curses.A_REVERSE if ri == self.cursor else 0
+            base = Dashboard._cursor_attr(self, ri == self.cursor)
             x = 0
             if row["id"] in self.selected:
                 segments[0] = (segments[0][0][0] + "●", segments[0][1])
             for text, tone in segments:
                 self._safe_addstr(row_y, x, text, base | tone_attrs.get(tone, 0))
                 x += display_width(text)
-            if ri == self.cursor:
+            if base:
                 self._safe_addstr(row_y, x, " " * max(0, w - 1 - x), base)
+            elif ri == self.cursor and row["id"] not in self.selected:
+                self._safe_addstr(row_y, 1, HOLLOW_CURSOR_GLYPH, curses.A_BOLD)
             row_y += 1
             ri += 1
         self._safe_addstr(
@@ -10417,11 +10509,15 @@ class Dashboard:
                 break
             row = rows[ri]
             is_cursor = ri == self.jira_cursor
+            hollow = is_cursor and Dashboard._hollow_cursor(self)
+            is_cursor = is_cursor and not hollow
             if row.kind == "header":
                 segs = _jira.header_segments(row.group, w)
                 self._jira_draw_card_line(
                     y, 0, segs, curses.A_REVERSE if is_cursor else 0, w - 1
                 )
+                if hollow:
+                    self._safe_addstr(y, 1, HOLLOW_CURSOR_GLYPH, curses.A_BOLD)
                 hits.append((y, y + 1, 0, w, "header", ri))
                 y += 1
                 continue
@@ -10436,6 +10532,8 @@ class Dashboard:
                 stale_days=self.jira_stale_days, wrap=wrap,
             )
             self._jira_draw_card_line(y, 0, segs, attr, w - 1)
+            if hollow and card["key"] not in self.selected:
+                self._safe_addstr(y, 2, HOLLOW_CURSOR_GLYPH, curses.A_BOLD)
             links = card.get("links") or {}
             cell = "".join(t for t, _ in _jira.links_cell(links, layout.links_w))
             if links.get("prs") and not layout.compact_links:
@@ -13013,7 +13111,7 @@ class Dashboard:
             [_make_job_row(e) for e in enriched], self.name_display
         )
 
-    def _show_group_column(self):
+    def _group_column_wanted(self):
         return (
             group_column_shown(
                 GROUP_MODES[getattr(self, "group_idx", 0)],
@@ -13023,9 +13121,32 @@ class Dashboard:
             and not getattr(self, "zombie_mode", False)
         )
 
+    def _show_group_column(self):
+        return Dashboard._group_column_wanted(self) and "group" not in Dashboard._hidden_cols(self)
+
+    def _hidden_cols(self, w=None):
+        """The hidden columns to draw and hit-test with. In the side panel
+        host a narrow dashboard pane also drops columns (auto_hidden_columns)
+        so names stay readable; outside it this is the user's own set."""
+        hidden = getattr(self, "hidden_columns", None)
+        hidden = set() if hidden is None else hidden
+        if not getattr(self, "panel_hosted", False):
+            return hidden
+        if w is None:
+            w = self.scr.getmaxyx()[1]
+        return auto_hidden_columns(w, hidden, Dashboard._group_column_wanted(self))
+
+    def _row_width(self, row, w):
+        """Cells a row may use: the open job's row keeps OPEN_ROW_CELLS at the
+        right edge for its ▶ marker."""
+        if Dashboard._panel_row_is_open(self, row):
+            return max(1, w - OPEN_ROW_CELLS)
+        return w
+
     def _name_geometry(self, row, w):
+        w = Dashboard._row_width(self, row, w)
         parts = job_row_parts(
-            row, w, self.hidden_columns, show_group=self._show_group_column()
+            row, w, Dashboard._hidden_cols(self), show_group=self._show_group_column()
         )
         name_x = sum(display_width(p) for p in parts[:-1])
         return name_x, w - name_x
@@ -13097,14 +13218,11 @@ class Dashboard:
             height = lambda i: self._row_height(i, w)
         else:
             height = lambda i: 1
-        if self.cursor < self.scroll:
-            self.scroll = self.cursor
-        while (
-            self.scroll < self.cursor
-            and sum(height(i) for i in range(self.scroll, self.cursor + 1))
-            > avail
-        ):
-            self.scroll += 1
+        Dashboard._clamp_scroll_to(self, avail, height)
+        if avail > 1 and Dashboard._sticky_needed(self, avail, height):
+            # The sticky open-job line takes the last table line.
+            avail -= 1
+            Dashboard._clamp_scroll_to(self, avail, height)
         cap = 0
         total = 0
         for i in range(len(self.rows) - 1, -1, -1):
@@ -13114,6 +13232,16 @@ class Dashboard:
                 break
         if self.scroll > cap:
             self.scroll = cap
+
+    def _clamp_scroll_to(self, avail, height):
+        if self.cursor < self.scroll:
+            self.scroll = self.cursor
+        while (
+            self.scroll < self.cursor
+            and sum(height(i) for i in range(self.scroll, self.cursor + 1))
+            > avail
+        ):
+            self.scroll += 1
 
     def _action_toggle_full_name(self):
         self.show_full_name = not self.show_full_name
@@ -14164,12 +14292,15 @@ class Dashboard:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
             key = sort_key_at_x(
-                mx, self.hidden_columns, show_group=self._show_group_column()
+                mx, Dashboard._hidden_cols(self), show_group=self._show_group_column()
             )
             if key:
                 self._set_sort_mode(key)
             return
         w = self.scr.getmaxyx()[1]
+        if my == getattr(self, "_sticky_y", None):
+            self._action_find_open_job()
+            return
         y = lay.rows_y
         ri = self.scroll
         while ri < len(self.rows):
@@ -14186,7 +14317,9 @@ class Dashboard:
         if my < lay.rows_y or ri >= len(self.rows):
             return
         if (
-            my == y and mx >= w - BTN_CELLS
+            my == y
+            and (rw := Dashboard._row_width(self, self.rows[ri], w)) - BTN_CELLS
+            <= mx < rw
             and getattr(self, "tab", TAB_JOBS) != TAB_PRS
             and self._name_overflows(self.rows[ri], w)
         ):
@@ -14311,11 +14444,12 @@ class Dashboard:
             getattr(self, choice[2])(*choice[3])
 
     def _x_in_prs_cell(self, row, mx):
-        if "prs" in self.hidden_columns:
+        hidden = Dashboard._hidden_cols(self)
+        if "prs" in hidden:
             return False
         w = self.scr.getmaxyx()[1]
         prefix, state_text, mid, *_ = job_row_parts(
-            row, w, self.hidden_columns, show_group=self._show_group_column()
+            row, w, hidden, show_group=self._show_group_column()
         )
         end = display_width(prefix) + display_width(state_text) + display_width(mid)
         return end - PRS_COL_CELLS - 1 <= mx < end
@@ -15317,8 +15451,77 @@ class Dashboard:
     def _panel_row_is_open(self, row):
         return bool(
             row and row.get("kind") in JOB_ROW_KINDS
-            and self._panel_showing(row.get("id"))
+            and Dashboard._panel_showing(self, row.get("id"))
         )
+
+    def _hollow_cursor(self):
+        """True while a panel is open and its job pane is the active one: the
+        dashboard's cursor row then loses its reverse video (one active
+        selector on screen), keeping a hollow ▏ marker."""
+        return bool(
+            getattr(self, "panel_hosted", False)
+            and getattr(self, "panel_job", None)
+            and getattr(self, "panel_active", False)
+        )
+
+    def _cursor_attr(self, is_cursor):
+        """Reverse video for a cursor row, unless the job pane is active."""
+        if is_cursor and not Dashboard._hollow_cursor(self):
+            return curses.A_REVERSE
+        return 0
+
+    def _open_marker_attr(self):
+        return curses.color_pair(C_CYAN) | curses.A_BOLD
+
+    def _open_row_index(self):
+        """Index in self.rows of the open job's row; None when it is not
+        listed (filtered, folded away, another project) or nothing is open."""
+        jid = getattr(self, "panel_job", None)
+        for i, r in enumerate(getattr(self, "rows", None) or ()):
+            if r.get("id") == jid and r.get("kind") in JOB_ROW_KINDS:
+                return i
+        return None
+
+    def _sticky_wanted(self):
+        """Whether the Jobs tab can show the sticky line at all: a resolved
+        job is open and the table lists jobs."""
+        jid = getattr(self, "panel_job", None)
+        return bool(
+            getattr(self, "panel_hosted", False) and jid
+            and not str(jid).startswith(DEVIN_LATEST)
+            and getattr(self, "tab", TAB_JOBS) == TAB_JOBS
+            and not getattr(self, "zombie_mode", False)
+        )
+
+    def _rows_shown(self, start, avail, height):
+        """How many rows from `start` fit in `avail` lines."""
+        n, used = 0, 0
+        rows = getattr(self, "rows", None) or ()
+        while start + n < len(rows):
+            used += height(start + n)
+            if used > avail:
+                break
+            n += 1
+        return n
+
+    def _sticky_needed(self, avail, height):
+        if not Dashboard._sticky_wanted(self):
+            return False
+        return sticky_open_needed(
+            Dashboard._open_row_index(self), self.scroll,
+            Dashboard._rows_shown(self, self.scroll, avail, height),
+        )
+
+    def _panel_job_label(self):
+        """(state, name) of the open job for the sticky line."""
+        jid = self.panel_job
+        idx = Dashboard._open_row_index(self)
+        if idx is not None:
+            row = self.rows[idx]
+            return row.get("state", ""), row.get("name") or jid
+        title = Dashboard._panel_title_for(self, jid) or getattr(self, "_panel_title", "")
+        name, _, state = (title or str(jid)).rpartition(" · ")
+        return (state, name) if name else ("", state)
 
     def _panel_open(self, cmd, job_id, cwd, title="", full=None):
         """Show shell command `cmd` (job `job_id`) in the side panel. True
@@ -15698,6 +15901,7 @@ class Dashboard:
 
     def draw(self, flush=True):
         self.scr.erase()
+        self._sticky_y = None
         h, w = self.scr.getmaxyx()
         self._tab_spans = []
         self._awake_span = None
@@ -16016,7 +16220,7 @@ class Dashboard:
                 self._safe_addstr(y, 0, PR_COLUMN_HEADER, curses.A_DIM)
             else:
                 for label, key, _col_id in visible_segments(
-                    self.hidden_columns, show_group=self._show_group_column()
+                    Dashboard._hidden_cols(self, w), show_group=self._show_group_column()
                 ):
                     if key == active_sort:
                         attr = curses.A_BOLD | curses.A_UNDERLINE
@@ -16033,6 +16237,13 @@ class Dashboard:
             avail = h - lay.rows_y - 1
             row_y = lay.rows_y
             ri = self.scroll
+            sticky = avail > 1 and Dashboard._sticky_needed(
+                self, avail, lambda i: self._row_height(i, w)
+            )
+            if sticky:
+                avail -= 1
+                Dashboard._draw_sticky_open(self, lay.rows_y + avail, w)
+            self._sticky_y = lay.rows_y + avail if sticky else None
             bottom = lay.rows_y + avail
             while row_y < bottom and ri < len(self.rows):
                 row = self.rows[ri]
@@ -16057,6 +16268,14 @@ class Dashboard:
 
         if flush:
             self.scr.refresh()
+
+    def _draw_sticky_open(self, y, w):
+        """`▶ open: <state> <name>   o = go to it` on the last table line,
+        for an open job whose row is not on screen."""
+        state, name = Dashboard._panel_job_label(self)
+        text = sticky_open_text(state, name, w - 1)
+        self._safe_addstr(y, 0, text, curses.A_UNDERLINE)
+        self._safe_addstr(y, 1, OPEN_ROW_GLYPH, Dashboard._open_marker_attr(self))
 
     def _footer_text(self, w):
         if self.searching:
@@ -16097,11 +16316,41 @@ class Dashboard:
                 "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "x=delete  r=refresh  *=scope  ?=help  q=quit"
             )
+        if (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)
+                and not self.searching):
+            foot = panel_footer_hints(
+                getattr(self, "tab", TAB_JOBS) == TAB_JOBS and not self.zombie_mode,
+                getattr(self, "panel_shift_tab", True),
+                getattr(self, "panel_zoomed", False),
+            ) + foot
         return foot
 
     def _draw_row(self, y, w, row, is_cursor, is_sel,
                   name_lines=None, name_x=None):
+        """One table row. While the job pane is active the cursor row is
+        drawn plain with a hollow marker; the open job's row is underlined
+        and points at the panel with a ▶ at the right edge."""
+        hollow = is_cursor and Dashboard._hollow_cursor(self)
+        is_open = Dashboard._panel_row_is_open(self, row)
+        rw = Dashboard._row_width(self, row, w)
+        Dashboard._draw_row_body(
+            self, y, rw, row, is_cursor and not hollow, is_sel,
+            name_lines=name_lines, name_x=name_x, is_open=is_open,
+        )
+        if hollow:
+            self._safe_addstr(
+                y, hollow_cursor_x(row, Dashboard._hidden_cols(self, w)), HOLLOW_CURSOR_GLYPH,
+                curses.A_BOLD,
+            )
+        if is_open:
+            self._safe_addstr(
+                y, rw, " " + OPEN_ROW_GLYPH, Dashboard._open_marker_attr(self),
+            )
+
+    def _draw_row_body(self, y, w, row, is_cursor, is_sel,
+                       name_lines=None, name_x=None, is_open=False):
         kind = row["kind"]
+        hidden = Dashboard._hidden_cols(self)
 
         if kind == ROW_SEPARATOR:
             self._safe_addstr(y, 2, "─" * min(w - 4, 80), curses.A_DIM)
@@ -16206,8 +16455,8 @@ class Dashboard:
             attr = category_attr(row.get("name", ""))
             if attr is None:
                 attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
-            lead = ("   " if "icon" not in self.hidden_columns else "") + (
-                "   " if "done" not in self.hidden_columns else ""
+            lead = ("   " if "icon" not in hidden else "") + (
+                "   " if "done" not in hidden else ""
             )
             name = _group_header_name(row)
             if row.get("collapsible") and not row.get("expanded"):
@@ -16221,9 +16470,9 @@ class Dashboard:
             expanded = row.get("expanded")
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
-            icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
+            icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
             nest = "    " * (row.get("indent") or 0)
-            prefix = f"{done_cell(row, self.hidden_columns)}{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
+            prefix = f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -16249,9 +16498,9 @@ class Dashboard:
             expanded = row.get("expanded")
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
-            icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
+            icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
             nest = "    " * (row.get("indent") or 0)
-            prefix = f"{done_cell(row, self.hidden_columns)}{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
+            prefix = f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {sel_mark}"
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -16273,12 +16522,14 @@ class Dashboard:
         state = row["state"]
         state_cp = STATE_COLORS.get(state, C_DEFAULT)
         line, state_text, mid, cat_text, group_text, name_text = job_row_parts(
-            {**row, "_selected": is_sel}, w, self.hidden_columns,
+            {**row, "_selected": is_sel}, w, hidden,
             show_group=self._show_group_column(),
         )
         state_start = len(line)
 
-        base_attr = curses.A_REVERSE if is_cursor else 0
+        base_attr = (curses.A_REVERSE if is_cursor else 0) | (
+            curses.A_UNDERLINE if is_open else 0
+        )
         cat_override = category_attr(row.get("category", ""))
         cat_attr = base_attr | cat_override if cat_override is not None else base_attr
         # The glyphs in prefix/mid are 1 char / 2 cells; display_width tracks
@@ -20117,6 +20368,34 @@ class Dashboard:
         ]),
     ]
 
+    # Panel keys; shown in the Jobs help and appended to the other tabs' help.
+    HELP_PANEL_SECTION = ("Side panel", [
+        ("", "Runs when ./sb agents starts in its tmux host (SB_AGENTS_PANEL=1): "
+             "a job opens in a pane on the right and the job list stays live on the left"),
+        ("Enter / → / click", "Open the job in the side panel (full screen when Settings › "
+                              "Open jobs in says so); on the open job's row, move to the panel"),
+        ("O", "Open the job full screen; on the open job's row, toggle full screen"),
+        ("o / click ▶ open:", "Go to the open job's row, unfolding the chain, group or section "
+                              "that hides it"),
+        ("← (on the open job's row)", "Close the panel; in the job, ← at an empty prompt closes "
+                                      "it too and lands on its row"),
+        ("Shift-Tab / Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab "
+                                         "(Settings › Shift-Tab switches panels turns Shift-Tab off)"),
+        ("Ctrl-Shift-↑ / ↓", "Full screen / back to the side panel"),
+        ("Alt-Shift-← / →", "Panel wider / narrower by 4 columns"),
+        ("drag / double-click the divider", "Resize / reset the width; the width is remembered"),
+        ("click the other pane", "Only moves there; the next click acts"),
+        ("", "● title = the active pane, ○ = the other one; the dashboard's cursor row is "
+             "reversed only while the dashboard is active, a ▏ marks it otherwise"),
+        ("", "▶ at a row's right edge (row underlined) = the job open in the panel; "
+             "▶ open: above the footer when that row is off screen"),
+        ("", "Below 121 columns jobs open full screen, and a split window that shrinks "
+             "shows one pane at a time (Shift-Tab flips)"),
+        ("", "A narrow dashboard drops ID, Mem, Date/Time, Run, Group, Category, PRs, Pin, "
+             "then Age to keep names readable; your column settings are unchanged"),
+        ("", "Every panel action is also in the ☰ / right-click menu"),
+    ])
+
     HELP_JOBS_SECTIONS = [
         ("Find a job", [
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
@@ -20135,7 +20414,9 @@ class Dashboard:
             ("", "Shift+↓/↑, PgUp/PgDn and Home/End also work in every menu, picker and viewer"),
         ]),
         ("Open a job", [
-            ("Enter / → / click", "Attach in Claude (← returns here)"),
+            ("Enter / → / click", "Open the job: in the side panel inside the host (see Side panel), "
+                                  "else full screen in Claude (← returns here)"),
+            ("O / o", "Inside the host: open full screen / go to the open job's row"),
             ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
             ("", "Inside a Devin job: wheel / PgUp scroll the output (also after it finished — reopening replays the transcript); wheel-down or PgDn back to the bottom, ← or q return to the live view; a second ← returns here"),
             ("v", "Peek at the transcript without leaving"),
@@ -20144,6 +20425,7 @@ class Dashboard:
             ("I", "Prompt history: scroll previously launched prompts (3 lines each), Enter/→ opens the job, v views the full prompt, / filters"),
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
+        HELP_PANEL_SECTION,
         ("Chain accordions", [
             ("Enter / → / e", "Expand / collapse the chain under cursor"),
             ("E", "Expand / collapse all chains (toggles)"),
@@ -20394,12 +20676,13 @@ class Dashboard:
     HELP_SECTIONS = HELP_TABS + HELP_JOBS_SECTIONS
 
     def _help_sections(self):
+        panel = [self.HELP_PANEL_SECTION]
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
-            return self.HELP_TABS + self.HELP_PRS_SECTIONS
+            return self.HELP_TABS + self.HELP_PRS_SECTIONS + panel
         if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
-            return self.HELP_TABS + self.HELP_JIRA_SECTIONS
+            return self.HELP_TABS + self.HELP_JIRA_SECTIONS + panel
         if getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
-            return self.HELP_TABS + self.HELP_DOCKER_SECTIONS
+            return self.HELP_TABS + self.HELP_DOCKER_SECTIONS + panel
         return self.HELP_SECTIONS
 
     @staticmethod

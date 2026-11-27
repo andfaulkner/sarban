@@ -66,6 +66,7 @@ DEFAULT_PANEL_FRACTION = 0.6
 # Claude Code sets the terminal title and would overwrite it.
 OPT_JOB = "@sb_panel_job"
 OPT_TITLE = "@sb_panel_title"
+OPT_SPLIT_COLS = "@sb_panel_split_cols"
 OPT_SHIFT_TAB = "@sb_panel_shift_tab"
 DASH_TITLE = "Dashboard"
 
@@ -238,6 +239,9 @@ def host_argv(dash_cmd, env=None, pid=None, cwd=None, term=None, dash_term=None,
     argv += ["source-file", "-q", conf, ";"]
     argv += ["set", "-g", "default-terminal", term, ";"]
     argv += ["set", "-s", "@sb_panel_py", shlex.join([sys.executable, str(SCRIPT_FILE)]), ";"]
+    # Narrowest window that splits (can_split); the conf's C-S-Down and the
+    # title chip read it so a narrow window never un-zooms into a sliver.
+    argv += ["set", "-g", OPT_SPLIT_COLS, str(MIN_DASH_COLS + 1 + MIN_PANEL_COLS), ";"]
     if copy_cmd:
         argv += ["set", "-s", "copy-command", copy_cmd, ";"]
     argv += ["new-session", "-s", name, "-c", cwd or os.getcwd()]
@@ -255,7 +259,19 @@ def host_argv(dash_cmd, env=None, pid=None, cwd=None, term=None, dash_term=None,
     argv += list(dash_cmd)
     # Title of the dashboard pane, read by the border format.
     argv += [";", "set", "-p", OPT_TITLE, DASH_TITLE]
+    if env.get("NO_COLOR"):
+        argv += no_color_styles()
     return argv
+
+
+def no_color_styles():
+    """Window options that drop the conf's colour cue (accent border, faded
+    inactive pane) under NO_COLOR. The title chips (● / ○, reverse) and the
+    dashboard's selector still tell the active pane."""
+    return [";", "set", "-w", "pane-border-style", "default",
+            ";", "set", "-w", "pane-active-border-style", "bold",
+            ";", "set", "-w", "window-style", "default",
+            ";", "set", "-w", "window-active-style", "default"]
 
 
 # ─── Width maths (pure) ─────────────────────────────────────────────────────
