@@ -14,13 +14,13 @@ Chain: `docs/prompts/agents-awake-2026-11-27-prompt.md` (4 steps: backend, dash 
 
 ### Where the button sits
 
-- Row `TABS_TOP_Y` (row 0), immediately left of the clock, one space gap: `… [awake 3h12m] 15:04:09`.
+- Row `TABS_TOP_Y` (row 0), immediately left of the clock, two space gap, padded chip: `… ☕ Stay Awake 3h12m 15:04:09`.
 - The clock is drawn only when `clock_x > x + 2` (x = end of the tab tops). The button needs its own room too: draw it only when `button_x > x + 2`; when it does not fit, drop the button and keep the clock. Zombie mode (no tabs) skips it.
 - Record the drawn span as `self._awake_span = (x0, x1)` (reset to `None` at the start of each `draw`), like `_tab_spans`.
 
 ### What it shows
 
-- Idle: `[awake]`, dim (`curses.color_pair(C_DIM) | curses.A_DIM`). Plain ASCII so cell width is never in doubt (no ☕: N-class + VS16 drifts the cursor, see the `curses-tui` skill).
+- Idle: `☕ Stay Awake`, dim (`curses.color_pair(C_DIM) | curses.A_DIM`). ☕ (U+2615) is a plain wide char with no VS16, so `display_width` counts it as 2 cells.
 - Active: `[awake 3h12m]`, bold green (`C_GREEN | A_BOLD`), text from `format_remaining(remaining)`: `45s`, `12m`, `3h12m`, `2d03h`. Partial minutes round up, so it never shows `0m` while on.
 - Focused (arrow keys): `A_REVERSE | A_BOLD`, the same highlight the focused tab uses.
 
@@ -188,7 +188,7 @@ For step 2:
 Done (all in `scripts/sb-agents-dash.py`; logic stays in the backend):
 
 - Loads `sb-agents-awake.py` as `_awake`. New method group after `_input_prompt`: `_awake_state` (status cached 1 s), `_awake_label`, `_draw_awake_button`, `_awake_start` / `_awake_stop` / `_awake_custom`, `_awake_menu`, `_start_awake_first_run`, `_poll_awake`.
-- Button: `[awake]` dim, `[awake 3h12m]` bold green, reverse+bold when focused. Drawn one space left of the clock on row 0; dropped when it does not fit (`bx <= tab end + 2`) and in zombie mode. Span in `_awake_span`, reset each `draw`.
+- Button: padded chip, `☕ Stay Awake` (reverse+dim) or `☕ Stay Awake 3h12m` (reverse+bold green), reverse+bold+underline when focused. Drawn two spaces left of the clock on row 0; dropped when it does not fit (`bx <= tab end + 2`) and in zombie mode. Span in `_awake_span`, reset each `draw`.
 - Keys: → on the last tab (Docker) moves focus to the button; Enter / Space opens the menu; ← goes back to the Docker tab; ↓ / `j` leaves like the tab strip; Esc / `q` clear; any other key clears and falls through; `1`–`4`, `[`, `]` clear it. All reads of the new attributes use `getattr`, because `unit.test.ts` calls `_handle_key` on a `SimpleNamespace`.
 - Mouse: left click on the span (row 0) opens the menu, checked before the tab spans.
 - Menu (`_menu_frame` / `_menu_mouse`): 1–48 hours, `Custom…`, `Turn off` while active. ↑/↓/`j`/`k`, Enter, `1`–`7`, click, Esc / `q`. Custom uses `_edit_text(..., hint=<error>)` and re-prompts with the `parse_duration` error shown next to the label; Esc returns to the menu. A missing tool shows the install hint under the title.
