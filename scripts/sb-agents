@@ -119,6 +119,30 @@ if [[ "$1" == "dash" ]]; then
     exit 1
   fi
   shift
+  # Side panel host (docs/todos/todo-agents-job-panel.md): with the feature on
+  # and a terminal, run this same command as the left pane of a tmux window so
+  # jobs can open beside the dashboard. The backend execs tmux, or exits 3 when
+  # it should not host (no tmux, too old, plain mode…) and we carry on here.
+  # tmux exits 0 when the session ends; any other code means the host failed,
+  # so fall back to the dashboard without the panel. Off (SB_AGENTS_PANEL=0,
+  # or unset while PANEL_DEFAULT_ON is False) costs one grep and nothing else.
+  PANEL="$SCRIPT_DIR/sb-agents-panel.py"
+  if [[ -z "${SB_AGENTS_PANEL_HOST:-}" && -t 0 && -t 1 && -f "$PANEL" ]]; then
+    panel_on=0
+    case "${SB_AGENTS_PANEL:-}" in
+      1|true|yes|on) panel_on=1 ;;
+      "") grep -q '^PANEL_DEFAULT_ON = True' "$PANEL" && panel_on=1 ;;
+    esac
+    if (( panel_on )); then
+      host_rc=0
+      python3 "$PANEL" host -- "$SCRIPT_DIR/sb-agents" dash "$@" || host_rc=$?
+      if [[ $host_rc -eq 0 ]]; then
+        exit 0
+      elif [[ $host_rc -ne 3 ]]; then
+        echo "sb agents: side panel host failed (exit $host_rc); running without it" >&2
+      fi
+    fi
+  fi
   RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/sb-agents-resume.XXXXXX")"
   trap 'rm -f "$RESUME_FILE"' EXIT
   SELECT_ID=""
@@ -154,6 +178,18 @@ if [[ "$1" == "dash" ]]; then
     done
     DASH_ARGS=(${KEPT[@]+"${KEPT[@]}"})
   done
+  # Inside the panel host: end our own tmux session so a panel left open does
+  # not keep the window alive (the tmux client then exits and restores the
+  # terminal). Clean up first: killing the session ends this script too.
+  # The pause lets tmux finish writing the dashboard's last frame: when the
+  # session ends with output still queued, tmux drops it along with the codes
+  # that restore the terminal (alternate screen, mouse, focus reports, paste).
+  if [[ -n "${SB_AGENTS_PANEL_HOST:-}" && -n "${SB_AGENTS_PANEL_SESSION:-}" ]]; then
+    rm -f "$RESUME_FILE"
+    sleep 0.2
+    tmux -L "${SB_AGENTS_PANEL_SOCKET:-sb-agents-ui}" \
+      kill-session -t "=$SB_AGENTS_PANEL_SESSION" 2>/dev/null || true
+  fi
   exit 0
 fi
 
