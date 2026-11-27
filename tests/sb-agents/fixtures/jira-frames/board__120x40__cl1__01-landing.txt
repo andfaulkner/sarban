@@ -6,9 +6,9 @@
     KEY        SUMMARY                                                                    T P     UPD  LINKS
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/58
 ▾ In Progress (34)  · 1 stale
-🔥  PROJ-207   Checkout widget retries the charge with a stale idempotency token after    ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               the gate… · Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, widget, regression · ↑ PROJ-90
-📌  PROJ-208   Pinned item: audit the ledger export                                         !     12h
+🔥  PROJ-207   Uploader widget retries the upload with a stale idempotency token after    ✹ !!!  ◷12d  MWA#547✓A ⚙2
+               the backe… · Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads, widget, regression · ↑ PROJ-90
+📌  PROJ-208   Pinned item: audit the report export                                         !     12h
                Major · Jane Doe · filed 13d ago
     PROJ-201   In-progress item 1: webhook retry handling                                   !!!    7h
                Blocker · Jane Doe · filed 13d ago
@@ -17,12 +17,12 @@
     PROJ-203   In-progress item 3: webhook retry handling                                   !!    16h
                Critical · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-204   In-progress item 4: webhook retry handling                                 ↳ !     21h
-               Major · Jane Doe · filed 13d ago · payments
+               Major · Jane Doe · filed 13d ago · uploads
     PROJ-205   In-progress item 5: webhook retry handling                                 ◆ !      2h
                Major · Jane Doe · filed 13d ago
     PROJ-206   In-progress item 6: webhook retry handling                                          7h
                Standard · Jane Doe · filed 13d ago · PROJ 2026-20
-    PROJ-209   日本語のサマリー テスト 決済ウィジェット                                     !     12h
+    PROJ-209   日本語のサマリー テスト 検索ウィジェット                                     !     12h
                Major · Jane Doe · filed 13d ago
     PROJ-210   Fix 🔥 hot path ✅ done                                                    ✹ !!    12h  ⚙1
                Critical · Jane Doe · filed 13d ago

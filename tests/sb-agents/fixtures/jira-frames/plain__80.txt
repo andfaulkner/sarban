@@ -1,7 +1,7 @@
 ## In Progress (34)  · 1 stale
-🔥  PROJ-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, w…
-📌  PROJ-208   Pinned item: audit the ledger export   !     12h
+🔥  PROJ-207   Uploader widget retries the upload   ✹ !!!  ◷12d  MWA#547✓A ⚙2
+               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads, wi…
+📌  PROJ-208   Pinned item: audit the report export   !     12h
                Major · Jane Doe · filed 13d ago
     PROJ-201   In-progress item 1: webhook retry      !!!    7h
                handling · Blocker · Jane Doe · filed 13d ago
@@ -10,13 +10,13 @@
     PROJ-203   In-progress item 3: webhook retry      !!    16h
                handling · Critical · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-204   In-progress item 4: webhook retry    ↳ !     21h
-               handling · Major · Jane Doe · filed 13d ago · payments
+               handling · Major · Jane Doe · filed 13d ago · uploads
     PROJ-205   In-progress item 5: webhook retry    ◆ !      2h
                handling · Major · Jane Doe · filed 13d ago
     PROJ-206   In-progress item 6: webhook retry             7h
                handling · Standard · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-209   日本語のサマリー テスト                !     12h
-               決済ウィジェット · Major · Jane Doe · filed 13d ago
+               検索ウィジェット · Major · Jane Doe · filed 13d ago
     PROJ-210   Fix 🔥 hot path ✅ done              ✹ !!    12h  ⚙1
                Critical · Jane Doe · filed 13d ago
     PROJ-211   No description on this one                   12h
@@ -30,7 +30,7 @@
     PROJ-215   In-progress item 15: webhook retry     !!     2h
                handling · Critical · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-216   In-progress item 16: webhook retry   ↳ !      7h
-               handling · Major · Jane Doe · filed 13d ago · payments
+               handling · Major · Jane Doe · filed 13d ago · uploads
     PROJ-217   In-progress item 17: webhook retry   ◆ !     12h
                handling · Major · Jane Doe · filed 13d ago
     PROJ-218   In-progress item 18: webhook retry           16h
@@ -38,7 +38,7 @@
     PROJ-219   In-progress item 19: webhook retry           21h
                handling · Standard · Jane Doe · filed 13d ago
     PROJ-220   In-progress item 20: webhook retry   ✹        2h
-               handling · Minor · Jane Doe · filed 13d ago · payments
+               handling · Minor · Jane Doe · filed 13d ago · uploads
     PROJ-221   In-progress item 21: webhook retry            7h
                handling · Minor · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-222   In-progress item 22: webhook retry   ↳       12h
@@ -46,7 +46,7 @@
     PROJ-223   In-progress item 23: webhook retry   ◆       16h
                handling · Trivial · Jane Doe · filed 13d ago
     PROJ-224   In-progress item 24: webhook retry     !!!   21h
-               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments
+               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads
     PROJ-225   In-progress item 25: webhook retry     !!!    2h
                handling · Blocker · Jane Doe · filed 13d ago
     PROJ-226   In-progress item 26: webhook retry   ✹ !!     7h
@@ -54,7 +54,7 @@
     PROJ-227   In-progress item 27: webhook retry     !!    12h
                handling · Critical · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-228   In-progress item 28: webhook retry   ↳ !     16h
-               handling · Major · Jane Doe · filed 13d ago · payments
+               handling · Major · Jane Doe · filed 13d ago · uploads
     PROJ-229   In-progress item 29: webhook retry   ◆ !     21h
                handling · Major · Jane Doe · filed 13d ago
     PROJ-230   In-progress item 30: webhook retry            2h
@@ -62,44 +62,44 @@
     PROJ-231   In-progress item 31: webhook retry            7h
                handling · Standard · Jane Doe · filed 13d ago
     PROJ-232   In-progress item 32: webhook retry   ✹       12h
-               handling · Minor · Jane Doe · filed 13d ago · payments
-    ACME-12    Booking engine promo banner            !      1d
+               handling · Minor · Jane Doe · filed 13d ago · uploads
+    ACME-12    Marketing site promo banner            !      1d
                Major · Jane Doe · filed 13d ago
     PROJ-950   Reassigned away from me ↷ unassigned   !      7h
                Major · Jane Doe · filed 13d ago
 
 ## Blocked (2)
-    PROJ-301   Flagged while in review: PCI scope     ⚑      1d  MC#99✗A
+    PROJ-301   Flagged while in review: API scope     ⚑      1d  MC#99✗A
                question · Critical · Jane Doe · filed 13d ago
-    PROJ-302   Checkout widget retries the charge   ✹ ⚑      9d  ⚙1
-               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, w…
+    PROJ-302   Uploader widget retries the upload   ✹ ⚑      9d  ⚙1
+               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads, wi…
 
 ## In Review (6)  · 6 no PR
-    PROJ-401   In review item 1: ledger totals        !!     1d
+    PROJ-401   In review item 1: report totals        !!     1d
                Critical · Jane Doe · filed 13d ago
-    PROJ-402   In review item 2: ledger totals      ✹ !      1d
+    PROJ-402   In review item 2: report totals      ✹ !      1d
                Major · Jane Doe · filed 13d ago
-    PROJ-403   In review item 3: ledger totals               1d
+    PROJ-403   In review item 3: report totals               1d
                Standard · Jane Doe · filed 13d ago
-    PROJ-404   In review item 4: ledger totals               1d
+    PROJ-404   In review item 4: report totals               1d
                Minor · Jane Doe · filed 13d ago
-    ACME-1234  Booking engine cache warmup          ✹ !!     1d
+    ACME-1234  Search service cache warmup          ✹ !!     1d
                Critical · Jane Doe · filed 13d ago
-    PROJ-901   Watched: Jane's chargeback @Jane       !      1d
+    PROJ-901   Watched: Jane's throughput @Jane       !      1d
                dashboard · Major · Bob Stone · filed 13d ago
 
 ## Ready (6)
-    PROJ-101   Ready item 1: refund flow polish       !!     1d
+    PROJ-101   Ready item 1: export flow polish       !!     1d
                Critical · Jane Doe · filed 13d ago
-    PROJ-102   Ready item 2: refund flow polish     ✹ !      1d
+    PROJ-102   Ready item 2: export flow polish     ✹ !      1d
                Major · Jane Doe · filed 13d ago
-    PROJ-103   Ready item 3: refund flow polish              1d
+    PROJ-103   Ready item 3: export flow polish              1d
                Standard · Jane Doe · filed 13d ago
-    PROJ-104   Ready item 4: refund flow polish              1d
+    PROJ-104   Ready item 4: export flow polish              1d
                Minor · Jane Doe · filed 13d ago
-    PROJ-105   Ready item 5: refund flow polish              1d
+    PROJ-105   Ready item 5: export flow polish              1d
                Trivial · Jane Doe · filed 13d ago
-    PROJ-106   Ready item 6: refund flow polish     ✹ !!!    1d
+    PROJ-106   Ready item 6: export flow polish     ✹ !!!    1d
                Blocker · Jane Doe · filed 13d ago
 
 ## Stage (3)
@@ -117,11 +117,11 @@
                Minor · Jane Doe · filed 13d ago
 
 ## Done (3)
-    PROJ-701   Done item 1: invoice PDF                      1d
+    PROJ-701   Done item 1: summary PDF                      1d
                Standard · Jane Doe · filed 13d ago
-    PROJ-702   Done item 2: invoice PDF                      2d
+    PROJ-702   Done item 2: summary PDF                      2d
                Standard · Jane Doe · filed 13d ago
-    PROJ-703   Done item 3: invoice PDF                      3d
+    PROJ-703   Done item 3: summary PDF                      3d
                Standard · Jane Doe · filed 13d ago
 
 ## Backlog (1)

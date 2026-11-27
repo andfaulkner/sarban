@@ -4,7 +4,7 @@
   "self": "https://your-org.atlassian.net/rest/api/2/issue/373994",
   "key": "PROJ-17456",
   "fields": {
-    "summary": "Add retry handling to the sample payments flow",
+    "summary": "Add retry handling to the sample uploads flow",
     "issuetype": {
       "self": "https://your-org.atlassian.net/rest/api/2/issuetype/6",
       "id": "6",
@@ -55,12 +55,12 @@
     },
     "created": "2026-08-24T11:47:46.705-0700",
     "description": "h2. Context\n\nSome *bold* text and a {{mono}} span.\n\n* item one\n* item two\n\n{code}echo hi{code}",
-    "customfield_12021": "payments.example-flag",
+    "customfield_12021": "uploads.example-flag",
     "project": {
       "self": "https://your-org.atlassian.net/rest/api/2/project/12749",
       "id": "12749",
       "key": "PROJ",
-      "name": "Payments",
+      "name": "Platform",
       "projectTypeKey": "software",
       "simplified": false
     },
@@ -88,7 +88,7 @@
     },
     "labels": [
       "backend",
-      "payments"
+      "uploads"
     ],
     "customfield_10105": [
       {

@@ -6,9 +6,9 @@
     KEY        SUMMARY                              T P     UPD  LINKS
 ───────────────────────────────────────────────────────────────────────── 2/58
 ▾ In Progress (34)  · 1 stale
-🔥  PROJ-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, w…
-📌  PROJ-208   Pinned item: audit the ledger export   !     12h
+🔥  PROJ-207   Uploader widget retries the upload   ✹ !!!  ◷12d  MWA#547✓A ⚙2
+               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads, wi…
+📌  PROJ-208   Pinned item: audit the report export   !     12h
                Major · Jane Doe · filed 13d ago
     PROJ-201   In-progress item 1: webhook retry      !!!    7h
                handling · Blocker · Jane Doe · filed 13d ago
@@ -17,7 +17,7 @@
     PROJ-203   In-progress item 3: webhook retry      !!    16h
                handling · Critical · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-204   In-progress item 4: webhook retry    ↳ !     21h
-               handling · Major · Jane Doe · filed 13d ago · payments
+               handling · Major · Jane Doe · filed 13d ago · uploads
     PROJ-205   In-progress item 5: webhook retry    ◆ !      2h
                handling · Major · Jane Doe · filed 13d ago
     PROJ-206   In-progress item 6: webhook retry             7h

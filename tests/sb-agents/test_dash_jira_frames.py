@@ -204,7 +204,7 @@ class PinnedDefects(unittest.TestCase):
         for cl in (1, 2):
             lines = self.frame("board__80x24__cl%d__02-cursor207.txt" % cl).splitlines()
             row = next(l for l in lines if "PROJ-207" in l)
-            self.assertIn("MPW#547✓A ⚙2", row, cl)
+            self.assertIn("MWA#547✓A ⚙2", row, cl)
 
     def test_d2_ghost_cue_survives(self):
         self.assertTrue(any("↷ unassigned" in p.read_text() for p in self.boards()))
@@ -244,7 +244,7 @@ class PinnedDefects(unittest.TestCase):
         tui = next(l for l in self.frame("board__80x24__cl1__02-cursor207.txt").splitlines()
                    if "PROJ-207" in l)
         self.assertEqual(row.rstrip(), tui.rstrip())
-        self.assertIn("MPW#547✓A ⚙2", row)
+        self.assertIn("MWA#547✓A ⚙2", row)
         self.assertIn("◷12d", row)
         self.assertIn("✹ !!!", row)
         ages = {key: next(l for l in plain if key in l).rstrip().rfind(" ") for key in ("PROJ-103 ", "PROJ-102 ", "PROJ-104 ")}
