@@ -115,15 +115,16 @@ sarban/
 ├── README.md
 ├── CHANGELOG.md
 ├── Makefile                    # Points at ./sb help
-├── package.json                # Vitest test scripts and changelog hooks
+├── package.json                # Vitest test scripts, changelog hooks, patch-package postinstall
 ├── vitest.config.ts            # One Vitest project per folder under tests/
 ├── .env.example                # Template for developer environment
 ├── .mcp.json.example           # Template for MCP server config
 ├── repos/                      # Child git repositories (dynamic, per developer)
 ├── scripts/
-│   ├── setup/                  # setup.sh and its helpers (clone repos, git credentials, coworkers, plugins)
+│   ├── setup/                  # setup.sh and its helpers (clone repos, git credentials, coworkers, plugins; setup-squad.sh is the old name of setup-coworkers.sh)
 │   ├── hooks/                  # Hook scripts wired in .claude/settings.json (guardrails, typecheck, notifications)
-│   ├── briefing/               # Morning briefing and its launchd install scripts
+│   ├── automation/             # agents-sessionend-hook.sh: optional SessionEnd hook (register it yourself) that logs session ends
+│   ├── briefing/               # Morning briefing, its prompt.txt and its launchd install scripts
 │   ├── implement-ticket/       # Helper scripts for /implement-ticket
 │   ├── docker-monitor/         # ./sb docker-monitor TUI (Node)
 │   ├── migrate-repos.sh        # Repo migration/symlink tool
@@ -133,10 +134,11 @@ sarban/
 │   ├── regenerate-context.sh
 │   ├── sb-git                  # Multi-repo git operations
 │   ├── sb-ticket               # Ticket-aware branches
+│   ├── work-tracker/           # Run by hand: sync-all.sh scans branches, PRs and Jira into .claude/work-tracker/state.json (sb ticket reads it)
 │   ├── sb-worktree             # Multi-repo worktrees
 │   ├── sb-bg, claude-chain     # Background agents and chained prompts
 │   ├── sb-agents*, sb-agents-*.py   # ./sb agents dashboard (see the code map)
-│   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs
+│   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs (and the older .sh version)
 ├── .claude/
 │   ├── agents/                 # Claude Code agent definitions
 │   ├── rules/                  # Rules Claude loads for this workspace (some only for matching paths)
@@ -228,7 +230,7 @@ Use it whenever a ticket, Slack thread, PR or code identifier uses a domain term
 
 - Each repo has its own base branch (commonly `dev` or `main`) — see "Base Branch Per Repo" below
 - Feature branches: `feature/JIRA-123-description` or `feat/JIRA-123-description`
-- Fix branches: `fix/JIRA-456-description`
+- Fix branches: `fix/JIRA-456-description` (some teams use `defect/JIRA-456-description`)
 
 ### Base Branch Per Repo
 
