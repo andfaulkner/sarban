@@ -251,7 +251,7 @@ rename_claude_project_dirs() {
 
   # Find directories that match the old path pattern
   # This handles both exact matches and subdirectory matches
-  # e.g., -Users-dev-projects-mfd and -Users-dev-projects-mfd-.claude
+  # e.g., -Users-dev-projects-my-repo and -Users-dev-projects-my-repo-.claude
   for dir in "$projects_dir"/${old_dir_name}*; do
     [[ ! -d "$dir" ]] && continue
     local dir_basename
@@ -614,7 +614,7 @@ symlink_repos() {
 
 main() {
   echo ""
-  echo -e "${BOLD}Cloudbeds Workspace — Repo Migration Tool${RESET}"
+  echo -e "${BOLD}Sarban Workspace — Repo Migration Tool${RESET}"
   echo ""
 
   # ── Choose mode ────────────────────────────────────────────────────────
@@ -671,8 +671,8 @@ main() {
       target="$SOURCE_ARG"
       info "Target from --source flag: $target"
     else
-      echo -e "  Enter the folder that contains your Cloudbeds repos."
-      echo -e "  ${DIM}Example: ~/projects/cloudbeds-repos${RESET}"
+      echo -e "  Enter the folder that contains your repos."
+      echo -e "  ${DIM}Example: ~/projects/my-repos${RESET}"
       echo ""
       read -rp "  Repos folder: " target
     fi
@@ -701,7 +701,7 @@ main() {
     echo "  This performs an actual move (not copy). A backup is created first."
     echo "  Comma-separated; wrap paths containing commas in double quotes."
     echo ""
-    echo -e "  ${DIM}Example: ~/projects/mfd-repos,~/work/cloudbeds-other${RESET}"
+    echo -e "  ${DIM}Example: ~/projects/my-repos,~/work/other-repos${RESET}"
     echo ""
     read -rp "  Source folder(s) (Enter to skip): " source_input
   fi
