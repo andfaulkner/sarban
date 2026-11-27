@@ -58,7 +58,7 @@ for repo in "$@"; do
         fi
     else
         echo "  FAIL Could not checkout/pull $base" >&2
-        ((errors++))
+        errors=$((errors + 1))
     fi
 
     # Restore stash

@@ -58,6 +58,9 @@ JIRA_EDITMETA_TTL_SECS = 3600
 JIRA_RADIO_MAX = 6
 JIRA_MODAL_DESC_LINES = 6
 JIRA_KEY_RE = re.compile(r"\b([A-Z]{2,}-\d+)\b")
+# Priority and status names below are example defaults for one Jira scheme. Priority
+# and status names are per site: names not listed here sort as "unknown" priority and
+# land in the Other column; override columns in the columns file (SB_AGENTS_JIRA_COLUMNS).
 JIRA_PRIORITY_DEFAULT = ["Blocker", "Critical", "Major", "Standard", "Minor", "Trivial"]
 JIRA_FIXED_FIELDS = ("summary", "status", "assignee", "priority", "labels", "parent", "description")
 JIRA_MODAL_SKIP = frozenset(
