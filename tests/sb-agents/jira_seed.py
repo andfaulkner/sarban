@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed an isolated Jira-tab board for the cb-agents dash and serve a fake Jira.
+"""Seed an isolated Jira-tab board for the sb-agents dash and serve a fake Jira.
 
   jira_seed.py --root PATH --state ok|hang|auth|rate|down [--cache auto|none|ghost|full] [--cl 1|2|3]
 
@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE))
 import fake_jira  # noqa: E402
 from fake_jira import ME, OTHER, raw_issue, raw_comment  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("cbjira", REPO / "scripts" / "cb-agents-jira.py")
+spec = importlib.util.spec_from_file_location("cbjira", REPO / "scripts" / "sb-agents-jira.py")
 cbjira = importlib.util.module_from_spec(spec)
 os.environ["CB_AGENTS_JIRA_CACHE"] = str(ROOT / "state" / "jira-cache.json")
 spec.loader.exec_module(cbjira)

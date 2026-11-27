@@ -4,7 +4,7 @@ import { PYTHON } from "../python-bin";
 
 const DASH_JIRA_FRAMES_TESTS = join(__dirname, "test_dash_jira_frames.py");
 
-describe("cb-agents Jira frame goldens", () => {
+describe("sb-agents Jira frame goldens", () => {
   it("every pinned frame matches its golden", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_JIRA_FRAMES_TESTS], { timeout: 180_000 });

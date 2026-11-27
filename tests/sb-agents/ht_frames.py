@@ -1,4 +1,4 @@
-"""Headless-terminal (ht) driver that captures cb-agents-dash frames in an isolated root."""
+"""Headless-terminal (ht) driver that captures sb-agents-dash frames in an isolated root."""
 
 import difflib
 import json
@@ -14,7 +14,7 @@ from typing import NamedTuple
 REPO = Path(__file__).resolve().parent.parent.parent
 HERE = Path(__file__).resolve().parent
 SHIMS = HERE / "shims"
-DASH = REPO / "scripts" / "cb-agents-dash.py"
+DASH = REPO / "scripts" / "sb-agents-dash.py"
 SEED = HERE / "jira_seed.py"
 
 SYNCED_RE = re.compile(r"synced \d+s ago")

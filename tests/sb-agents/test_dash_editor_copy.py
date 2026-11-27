@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Unit tests for copying text out of the prompt editor in cb-agents-dash.
+"""Unit tests for copying text out of the prompt editor in sb-agents-dash.
 
 The dashboard keeps terminal mouse reporting on for the table (click to
 sort/open, wheel to scroll). While the prompt editor (n / Ctrl-N / d) is
 open that must be switched off so the terminal's own drag-select works,
 and Ctrl-Y must copy the whole prompt to the clipboard.
 
-Run directly:  python3 tests/cb-agents/test_dash_editor_copy.py
+Run directly:  python3 tests/sb-agents/test_dash_editor_copy.py
 """
 
 import importlib.util
@@ -20,7 +20,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

@@ -4,7 +4,7 @@
 gh is never contacted: fetch / post / resolve helpers are patched or given a
 fake runner.
 
-Run directly:  python3 tests/cb-agents/test_dash_pr_diff.py
+Run directly:  python3 tests/sb-agents/test_dash_pr_diff.py
 """
 
 import json

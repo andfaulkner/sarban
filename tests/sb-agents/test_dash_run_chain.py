@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for the `H` chain-file launcher in cb-agents-dash.
+"""Unit tests for the `H` chain-file launcher in sb-agents-dash.
 
 Covers list_chain_files, chain_launch_cmd, chain_launch_log and the
 _action_run_chain method, plus the key wiring and menu ordering.
 
-Run directly:  python3 tests/cb-agents/test_dash_run_chain.py
+Run directly:  python3 tests/sb-agents/test_dash_run_chain.py
 """
 
 import datetime
@@ -18,7 +18,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

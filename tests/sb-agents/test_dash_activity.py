@@ -6,7 +6,7 @@ in the main or subagent transcripts, a live worker tree running tool shells,
 or busy cpu. Covers the process-table parser, transcript tail timestamps,
 job_activity levels, effective_state / is_zombie, and the dash wiring.
 
-Run directly:  python3 tests/cb-agents/test_dash_activity.py
+Run directly:  python3 tests/sb-agents/test_dash_activity.py
 """
 
 import importlib.util
@@ -23,7 +23,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

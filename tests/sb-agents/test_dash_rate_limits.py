@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Claude rate-limit segments in scripts/cb-agents-dash.py.
+"""Unit tests for the Claude rate-limit segments in scripts/sb-agents-dash.py.
 
 format_rate_limits() turns the statusline mirror file
 (~/.claude/aiw-rate-limits.json, written by .claude/statusline.sh) into the
@@ -7,7 +7,7 @@ format_rate_limits() turns the statusline mirror file
 The dashboard also polls Anthropic's OAuth usage endpoint (headless jobs never
 write the mirror) and _pick_rate_source() takes whichever source is fresher.
 
-Run directly:  python3 tests/cb-agents/test_dash_rate_limits.py
+Run directly:  python3 tests/sb-agents/test_dash_rate_limits.py
 """
 
 import datetime
@@ -24,7 +24,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

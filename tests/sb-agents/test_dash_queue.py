@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Unit tests for "run a job after this one finishes": the queue.json storage,
-parent-status rule, launcher and watcher in scripts/cb-agents-helper.py and
-the ↳ queued rows / A / N keys in scripts/cb-agents-dash.py.
+parent-status rule, launcher and watcher in scripts/sb-agents-helper.py and
+the ↳ queued rows / A / N keys in scripts/sb-agents-dash.py.
 
-Run directly:  python3 tests/cb-agents/test_dash_queue.py
+Run directly:  python3 tests/sb-agents/test_dash_queue.py
 """
 
 import contextlib
@@ -29,7 +29,7 @@ def _load(name, filename):
     return mod
 
 
-dash = _load("dash", "cb-agents-dash.py")
+dash = _load("dash", "sb-agents-dash.py")
 helper = dash._helper
 
 SETTLE = helper.QUEUE_SETTLE_SECS
@@ -581,7 +581,7 @@ class CliTests(TempDirCase):
             "CB_AGENTS_ARCHIVE_DIR": str(self.archive_dir),
         }
         return subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "cb-agents-helper.py"), *args],
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-helper.py"), *args],
             env=env, capture_output=True, text=True,
         )
 
@@ -921,7 +921,7 @@ class QueuedRowTests(unittest.TestCase):
             "CB_AGENTS_SIDECAR": str(base / "sidecar.json"),
         }
         out = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),
              "--render", "--color", "never"],
             env=env, capture_output=True, text=True, check=True,
         ).stdout.splitlines()

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for prompt history (↑ recall) in the cb-agents-dash prompt editor.
+"""Unit tests for prompt history (↑ recall) in the sb-agents-dash prompt editor.
 
 ↑ on an empty box recalls prior launched prompts, shell-history style, and
 _edit_and_launch records every launched prompt.
 
-Run directly:  python3 tests/cb-agents/test_dash_editor_history.py
+Run directly:  python3 tests/sb-agents/test_dash_editor_history.py
 """
 
 import importlib.util
@@ -18,7 +18,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

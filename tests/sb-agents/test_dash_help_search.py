@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for `/` search in the `?` help overlay
-(scripts/cb-agents-dash.py: help_lines and Dashboard._show_help).
+(scripts/sb-agents-dash.py: help_lines and Dashboard._show_help).
 
-Run directly:  python3 tests/cb-agents/test_dash_help_search.py
+Run directly:  python3 tests/sb-agents/test_dash_help_search.py
 """
 
 import curses
@@ -20,7 +20,7 @@ def _load(name, filename):
     return mod
 
 
-dash = _load("dash", "cb-agents-dash.py")
+dash = _load("dash", "sb-agents-dash.py")
 
 SECTIONS = [
     ("Tabs", [("1", "Jobs tab"), ("2", "PRs tab")]),

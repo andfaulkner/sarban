@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Unit tests for pausing / resuming jobs (Z) in cb-agents-dash and the
+"""Unit tests for pausing / resuming jobs (Z) in sb-agents-dash and the
 `pause` / `resume` helper subcommands.
 
-Run directly:  python3 tests/cb-agents/test_dash_pause.py
+Run directly:  python3 tests/sb-agents/test_dash_pause.py
 """
 
 import importlib.util
@@ -15,7 +15,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

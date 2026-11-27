@@ -86,7 +86,7 @@ STATE_SCENARIOS = (
 
 
 def capture_state(spec: StateScenario) -> dict:
-    root = Path(tempfile.mkdtemp(prefix="cb-jira-frames-"))
+    root = Path(tempfile.mkdtemp(prefix="sb-jira-frames-"))
     seed = hf.Seed(root, state=spec.state, cl=1, cache=spec.cache, creds=spec.creds)
     dash = hf.Dash(seed.frame_env, spec.frame.split("__")[0], "80x24")
     try:
@@ -154,7 +154,7 @@ class JiraFrameGoldens(unittest.TestCase):
     @classmethod
     def run_job(cls, scenario: Scenario, size: str) -> dict:
         t0 = time.time()
-        root = Path(tempfile.mkdtemp(prefix="cb-jira-frames-"))
+        root = Path(tempfile.mkdtemp(prefix="sb-jira-frames-"))
         cls.roots.append(root)
         seed = hf.Seed(root, state="ok", cl=scenario.cl)
         try:

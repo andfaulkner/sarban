@@ -3,7 +3,7 @@
 
 Slack is never contacted: fetch / post / token helpers are patched.
 
-Run directly:  python3 tests/cb-agents/test_dash_slack_thread.py
+Run directly:  python3 tests/sb-agents/test_dash_slack_thread.py
 """
 
 import sys

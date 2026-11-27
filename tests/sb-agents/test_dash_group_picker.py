@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for the Group-by picker in cb-agents-dash.
+"""Unit tests for the Group-by picker in sb-agents-dash.
 
 Covers the pure pin/cycle helpers, the modal loop and the g / view-box
 click entry points.
 
-Run directly:  python3 tests/cb-agents/test_dash_group_picker.py
+Run directly:  python3 tests/sb-agents/test_dash_group_picker.py
 """
 
 import curses
@@ -17,7 +17,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

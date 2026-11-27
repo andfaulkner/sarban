@@ -2,7 +2,7 @@
 """Unit tests for the Jira credentials workflow: helper writer, dashboard
 prompt flow, Enter on the empty Jira tab, and masked editor drawing.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_credentials.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_credentials.py
 """
 
 import importlib.util
@@ -23,8 +23,8 @@ def _load(name, filename):
     return mod
 
 
-helper = _load("helper", "cb-agents-helper.py")
-dash = _load("dash", "cb-agents-dash.py")
+helper = _load("helper", "sb-agents-helper.py")
+dash = _load("dash", "sb-agents-dash.py")
 _jira = dash._jira
 
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Unit tests for flicker-free repaints of the cb-agents-dash prompt editor.
+"""Unit tests for flicker-free repaints of the sb-agents-dash prompt editor.
 
 The editor repaints the dashboard underneath itself on every keystroke. If
 that repaint flushed to the terminal, the job rows under the editor box
 would flash before the box was painted over them. The dashboard repaint
 must therefore be deferred so the editor issues the only refresh.
 
-Run directly:  python3 tests/cb-agents/test_dash_editor_flicker.py
+Run directly:  python3 tests/sb-agents/test_dash_editor_flicker.py
 """
 
 import importlib.util
@@ -17,7 +17,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

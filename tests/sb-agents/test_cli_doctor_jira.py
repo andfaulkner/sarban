@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Jira checks in `cb-agents-helper doctor`, link / unlink / jira-for, and the
+"""Jira checks in `sb-agents-helper doctor`, link / unlink / jira-for, and the
 pure watch / notify / hygiene helpers. Jira is the in-process FakeJira.
 
-Run directly:  python3 tests/cb-agents/test_cli_doctor_jira.py
+Run directly:  python3 tests/sb-agents/test_cli_doctor_jira.py
 """
 
 import contextlib

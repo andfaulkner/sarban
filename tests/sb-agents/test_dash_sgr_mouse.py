@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""SGR-1006 mouse decoding for cb-agents-dash (macOS ncurses leaves it undecoded).
+"""SGR-1006 mouse decoding for sb-agents-dash (macOS ncurses leaves it undecoded).
 
-Run directly:  python3 tests/cb-agents/test_dash_sgr_mouse.py
+Run directly:  python3 tests/sb-agents/test_dash_sgr_mouse.py
 """
 
 import importlib.util
@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPTS_DIR = HERE.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -169,7 +169,7 @@ class SgrClickEndToEnd(unittest.TestCase):
         sys.path.insert(0, str(HERE))
         import ht_frames as hf
 
-        root = Path(tempfile.mkdtemp(prefix="cb-sgr-mouse-"))
+        root = Path(tempfile.mkdtemp(prefix="sb-sgr-mouse-"))
         seed = hf.Seed(root)
         d = hf.Dash(seed.frame_env, "sgr-mouse", "100x30")
         try:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Unit tests for PR <-> job links in cb-agents-dash.
+"""Unit tests for PR <-> job links in sb-agents-dash.
 
-Run directly:  python3 tests/cb-agents/test_dash_pr_links.py
+Run directly:  python3 tests/sb-agents/test_dash_pr_links.py
 """
 
 import importlib.util
@@ -17,7 +17,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -554,7 +554,7 @@ class RenderCliTests(unittest.TestCase):
 
     def render(self, *args):
         out = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"), *args],
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"), *args],
             env=self.env, capture_output=True, text=True, check=True,
         )
         return out.stdout

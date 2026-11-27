@@ -3,7 +3,7 @@
 
 No network, no real curses: a mocked screen and the in-process FakeJira.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_groups.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_groups.py
 """
 
 import curses

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests for Devin CLI session support in scripts/cb-agents-dash.py.
+"""Unit tests for Devin CLI session support in scripts/sb-agents-dash.py.
 
 Covers session discovery mapping (devin_session_to_job), ATIF transcript
 parsing, launch/resume command building, enrich_job defaults, and the
 "devin:latest[:CAT]" select token.
 
-Run directly:  python3 tests/cb-agents/test_dash_devin.py
+Run directly:  python3 tests/sb-agents/test_dash_devin.py
 """
 
 import fcntl
@@ -29,7 +29,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -121,7 +121,7 @@ class TestTranscript(unittest.TestCase):
 
 
 class TestCommands(unittest.TestCase):
-    """Devin sessions open under the cb-agents-attach supervisor
+    """Devin sessions open under the sb-agents-attach supervisor
     (`--devin-tmux [--session-id SID] --cwd DIR -- <devin argv>`) so ← returns to the dashboard."""
 
     @classmethod
@@ -139,7 +139,7 @@ class TestCommands(unittest.TestCase):
             os.environ.pop("CB_AGENTS_DEVIN_ARGS", None)
             cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
         sup, devin = self._split(cmd)
-        self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
+        self.assertTrue(sup[1].endswith("sb-agents-attach.py"), sup)
         self.assertEqual(sup[2:], ["--devin-tmux", "--cwd", "/tmp/my dir"])
         self.assertEqual(
             devin, [dash.DEVIN_BIN, "--permission-mode", "dangerous",
@@ -202,7 +202,7 @@ class TestCommands(unittest.TestCase):
     def test_resume(self):
         cmd = dash.devin_resume_cmd("sid 1", "/tmp/x")
         sup, devin = self._split(cmd)
-        self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
+        self.assertTrue(sup[1].endswith("sb-agents-attach.py"), sup)
         self.assertEqual(sup[2:], ["--devin-tmux", "--session-id", "sid 1", "--cwd", "/tmp/x"])
         self.assertEqual(devin, [dash.DEVIN_BIN, "--resume", "sid 1"])
 
@@ -210,7 +210,7 @@ class TestCommands(unittest.TestCase):
         # The supervisor's own parser must agree with what the dash emits.
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+            "attach", SCRIPTS_DIR / "sb-agents-attach.py"
         )
         attach = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(attach)
@@ -226,7 +226,7 @@ class TestCommands(unittest.TestCase):
     def test_outer_without_tmux_falls_back_to_plain_supervisor(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+            "attach", SCRIPTS_DIR / "sb-agents-attach.py"
         )
         attach = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(attach)
@@ -244,7 +244,7 @@ class TestCommands(unittest.TestCase):
     def test_inner_detach_needs_tmux_pane(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+            "attach", SCRIPTS_DIR / "sb-agents-attach.py"
         )
         attach = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(attach)
@@ -262,7 +262,7 @@ class TestCommands(unittest.TestCase):
     @staticmethod
     def _load_attach():
         spec = importlib.util.spec_from_file_location(
-            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+            "attach", SCRIPTS_DIR / "sb-agents-attach.py"
         )
         attach = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(attach)

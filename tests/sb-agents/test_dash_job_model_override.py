@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Unit tests for the per-launch model override (Ctrl-O) in the
-cb-agents-dash prompt editor.
+sb-agents-dash prompt editor.
 
 Claude jobs get the model + effort picker; Devin sessions get a Devin
 model picker whose effort step bakes the level into the model slug.
 
-Run directly:  python3 tests/cb-agents/test_dash_job_model_override.py
+Run directly:  python3 tests/sb-agents/test_dash_job_model_override.py
 """
 
 import importlib.util
@@ -16,7 +16,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

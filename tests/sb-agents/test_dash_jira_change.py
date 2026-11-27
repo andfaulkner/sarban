@@ -3,7 +3,7 @@
 
 Every write goes to the in-process FakeJira; nothing touches the network.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_change.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_change.py
 """
 
 import copy

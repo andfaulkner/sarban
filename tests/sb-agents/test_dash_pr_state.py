@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests for PR state (CI / review / threads) in cb-agents-dash:
+"""Unit tests for PR state (CI / review / threads) in sb-agents-dash:
 the GraphQL fetch, the Checks column, the Jobs-tab CI glyph and the
 `n` fix-job action on the PRs tab.
 
 Never calls the real `gh`, `claude` or `open`.
 
-Run directly:  python3 tests/cb-agents/test_dash_pr_state.py
+Run directly:  python3 tests/sb-agents/test_dash_pr_state.py
 """
 
 import importlib.util
@@ -21,7 +21,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -983,7 +983,7 @@ class RenderCliTests(unittest.TestCase):
             CB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
             CB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
             CB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
-            CB_AGENTS_DEVIN_BIN="cb-agents-test-no-devin",
+            CB_AGENTS_DEVIN_BIN="sb-agents-test-no-devin",
         )
         prs = prs_of(mine=[
             pr_item("mfd-folio", 234, "folio thing", ci="SUCCESS",
@@ -995,7 +995,7 @@ class RenderCliTests(unittest.TestCase):
 
     def render(self, *args):
         out = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"), *args],
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"), *args],
             env=self.env, capture_output=True, text=True, check=True,
         )
         return out.stdout

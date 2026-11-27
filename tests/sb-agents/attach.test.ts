@@ -3,11 +3,11 @@ import { join } from "path";
 import { PYTHON } from "../python-bin";
 
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
-const ATTACH = join(SCRIPTS_DIR, "cb-agents-attach.py");
+const ATTACH = join(SCRIPTS_DIR, "sb-agents-attach.py");
 const GATE_TESTS = join(__dirname, "test_attach_gate.py");
 const INTEGRATION = join(__dirname, "integration_attach.py");
 
-describe("cb-agents-attach supervisor", () => {
+describe("sb-agents-attach supervisor", () => {
   it("passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync(PYTHON, ["-m", "py_compile", ATTACH]);

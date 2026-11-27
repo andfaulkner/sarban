@@ -1,4 +1,4 @@
-"""Scripted in-process Jira for the cb agents tests (shared helper, not a suite).
+"""Scripted in-process Jira for the sb agents tests (shared helper, not a suite).
 
 FakeJira plugs into JiraClient as its `opener`, or runs as a real http.server
 on 127.0.0.1 via serve() for the tests that need an actual socket.

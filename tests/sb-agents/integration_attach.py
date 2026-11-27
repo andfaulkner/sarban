@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration tests for scripts/cb-agents-attach.py against fake-claude.py.
+"""Integration tests for scripts/sb-agents-attach.py against fake-claude.py.
 
 Drives the real supervisor process (piped stdio, PTY child) through the
 user-visible scenarios:
@@ -76,7 +76,7 @@ Startup capture:
              output, input timings, PTY-size meta) in a scratch dir; Devin
              sessions leave none.
 
-Run directly:  python3 tests/cb-agents/integration_attach.py
+Run directly:  python3 tests/sb-agents/integration_attach.py
 Prints ALL PASS and exits 0 on success.
 """
 
@@ -94,7 +94,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SUPERVISOR = HERE.parent.parent / "scripts" / "cb-agents-attach.py"
+SUPERVISOR = HERE.parent.parent / "scripts" / "sb-agents-attach.py"
 FAKE = HERE / "fake-claude.py"
 FAKE_DEVIN = HERE / "fake-devin.py"
 
@@ -105,7 +105,7 @@ FAILURES = []
 
 # Startup captures from these runs go to a scratch dir, never the real
 # tmp/attach-debug/ (they would rotate out genuine evidence).
-CAPTURE_DIR = tempfile.mkdtemp(prefix="cb-attach-capture-")
+CAPTURE_DIR = tempfile.mkdtemp(prefix="sb-attach-capture-")
 os.environ["CB_AGENTS_ATTACH_CAPTURE_DIR"] = CAPTURE_DIR
 
 
@@ -479,9 +479,9 @@ class TmuxEnv:
     """Private tmux socket + Devin data dir; kills the server on exit."""
 
     def __init__(self, busy=True):
-        self.sock = f"cb-agents-test-{os.getpid()}"
-        self.data_dir = tempfile.mkdtemp(prefix="cb-agents-devin-")
-        self.cwd = tempfile.mkdtemp(prefix="cb-agents-cwd-")
+        self.sock = f"sb-agents-test-{os.getpid()}"
+        self.data_dir = tempfile.mkdtemp(prefix="sb-agents-devin-")
+        self.cwd = tempfile.mkdtemp(prefix="sb-agents-cwd-")
         self.env = dict(os.environ)
         self.env.update({
             "CB_AGENTS_TMUX_SOCKET": self.sock,
@@ -715,7 +715,7 @@ def scenario_devin_tmux_stash():
     tenv = TmuxEnv(busy=False)
     tenv.env["FAKE_DEVIN_PROMPT_LINE"] = "1"
     tenv.env["FAKE_DEVIN_PASTE_MIN_GAP_MS"] = "5"
-    stash_root = tempfile.mkdtemp(prefix="cb-agents-stash-root-")
+    stash_root = tempfile.mkdtemp(prefix="sb-agents-stash-root-")
     tenv.env["CB_AGENTS_STASH_ROOT"] = stash_root
     sid = "fake-session"
     name = "devin-" + sid

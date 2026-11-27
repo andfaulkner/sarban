@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the original-prompt view (`i`) and the Name-column
-"given name / original prompt" setting in scripts/cb-agents-dash.py.
+"given name / original prompt" setting in scripts/sb-agents-dash.py.
 
-Run directly:  python3 tests/cb-agents/test_dash_name_display.py
+Run directly:  python3 tests/sb-agents/test_dash_name_display.py
 """
 
 import curses
@@ -16,7 +16,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -68,7 +68,7 @@ class TaskPrefixTests(unittest.TestCase):
     def test_strip_task_prefix(self):
         strip = dash._helper.strip_task_prefix
         self.assertEqual(strip("## Task in fix the thing"), "In fix the thing")
-        self.assertEqual(strip("## Task In `./cb agents`, do it"), "In `./cb agents`, do it")
+        self.assertEqual(strip("## Task In `./sb agents`, do it"), "In `./sb agents`, do it")
         self.assertEqual(strip("## Task fix it"), "Fix it")
         self.assertEqual(strip("## Task: fix it"), "Fix it")
         self.assertEqual(strip("## task\nfix it"), "Fix it")
@@ -89,7 +89,7 @@ class TaskPrefixTests(unittest.TestCase):
     def test_display_name_strips_prefix(self):
         dn = dash._helper.display_name
         self.assertEqual(dn({"name": "## Task fix it"}, {}), "Fix it")
-        self.assertEqual(dn({"name": "## Task In `./cb agents`, go"}, {}), "In `./cb agents`, go")
+        self.assertEqual(dn({"name": "## Task In `./sb agents`, go"}, {}), "In `./sb agents`, go")
         self.assertEqual(dn({"name": "x"}, {"displayName": "## Task mine"}), "Mine")
 
     def test_name_from_prompt_strips_prefix(self):
