@@ -46,9 +46,9 @@ function line1(
     .replace(/\x1b\]8;;[^\x07]*\x07/g, "");
 }
 
-/** The "🤝 …" segment of line 1, or "" when the bar has none. */
+/** What follows "🤝 Sidekick: " on line 1, or "" when the bar has no segment. */
 function sidekick(line: string): string {
-  const m = line.match(/🤝 ([^|]*)\|/);
+  const m = line.match(/🤝 Sidekick: ([^|]*)\|/);
   return m ? m[1].trim() : "";
 }
 
@@ -71,40 +71,40 @@ describe("statusline.sh sidekick segment", () => {
   it("shows the agent file's model and effort for an Opus/Fable session", () => {
     writeAgent(proj, ["model: sonnet", "effort: medium"]);
     const l = line1(proj);
-    expect(l).toContain("[Fable 5.1] | ⚡ high |");
-    expect(sidekick(l)).toBe("Sonnet ⚡medium");
+    expect(l).toContain("[Fable 5.1] | ⚡ high | 🤝 Sidekick: Sonnet medium |");
+    expect(sidekick(l)).toBe("Sonnet medium");
   });
 
   it("renders a full model id as a short name with version", () => {
     writeAgent(proj, ["model: claude-sonnet-5-5", "effort: medium"]);
-    expect(sidekick(line1(proj))).toBe("Sonnet 5.5 ⚡medium");
+    expect(sidekick(line1(proj))).toBe("Sonnet 5.5 medium");
   });
 
   it("keeps a [1m] context suffix on the name", () => {
     writeAgent(proj, ["model: claude-opus-4-6[1m]", "effort: low"]);
-    expect(sidekick(line1(proj))).toBe("Opus 4.6 [1m] ⚡low");
+    expect(sidekick(line1(proj))).toBe("Opus 4.6 [1m] low");
   });
 
   it("'inherit' shows the parent session's model", () => {
     writeAgent(proj, ["model: inherit", "effort: medium"]);
-    expect(sidekick(line1(proj))).toBe("Fable 5.1 ⚡medium");
+    expect(sidekick(line1(proj))).toBe("Fable 5.1 medium");
   });
 
   it("with no model line the subagent runs on the parent's model", () => {
     writeAgent(proj, ["effort: medium"]);
-    expect(sidekick(line1(proj))).toBe("Fable 5.1 ⚡medium");
+    expect(sidekick(line1(proj))).toBe("Fable 5.1 medium");
   });
 
   it("with no model line CLAUDE_CODE_SUBAGENT_MODEL is the default", () => {
     writeAgent(proj, ["effort: medium"]);
     const l = line1(proj, { CLAUDE_CODE_SUBAGENT_MODEL: "claude-haiku-5-5" });
-    expect(sidekick(l)).toBe("Haiku 5.5 ⚡medium");
+    expect(sidekick(l)).toBe("Haiku 5.5 medium");
   });
 
   it("the agent file's model beats CLAUDE_CODE_SUBAGENT_MODEL", () => {
     writeAgent(proj, ["model: sonnet", "effort: medium"]);
     const l = line1(proj, { CLAUDE_CODE_SUBAGENT_MODEL: "haiku" });
-    expect(sidekick(l)).toBe("Sonnet ⚡medium");
+    expect(sidekick(l)).toBe("Sonnet medium");
   });
 
   it("CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 overrides the agent file's model", () => {
@@ -113,30 +113,30 @@ describe("statusline.sh sidekick segment", () => {
       CLAUDE_CODE_SUBAGENT_MODEL: "haiku",
       CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
     });
-    expect(sidekick(l)).toBe("Haiku ⚡medium");
+    expect(sidekick(l)).toBe("Haiku medium");
   });
 
   it("with no effort line the subagent runs at the session effort", () => {
     writeAgent(proj, ["model: sonnet"]);
-    expect(sidekick(line1(proj))).toBe("Sonnet ⚡high");
+    expect(sidekick(line1(proj))).toBe("Sonnet high");
   });
 
   it("with no effort line CLAUDE_CODE_SUBAGENT_EFFORT beats the session effort", () => {
     writeAgent(proj, ["model: sonnet"]);
     const l = line1(proj, { CLAUDE_CODE_SUBAGENT_EFFORT: "low" });
-    expect(sidekick(l)).toBe("Sonnet ⚡low");
+    expect(sidekick(l)).toBe("Sonnet low");
   });
 
   it("the agent file's effort beats CLAUDE_CODE_SUBAGENT_EFFORT and the session effort", () => {
     writeAgent(proj, ["model: sonnet", "effort: medium"]);
     const l = line1(proj, { CLAUDE_CODE_SUBAGENT_EFFORT: "low" });
-    expect(sidekick(l)).toBe("Sonnet ⚡medium");
+    expect(sidekick(l)).toBe("Sonnet medium");
   });
 
   it("CLAUDE_CODE_EFFORT_LEVEL beats the agent file's effort", () => {
     writeAgent(proj, ["model: sonnet", "effort: medium"]);
     const l = line1(proj, { CLAUDE_CODE_EFFORT_LEVEL: "xhigh" });
-    expect(sidekick(l)).toBe("Sonnet ⚡xhigh");
+    expect(sidekick(l)).toBe("Sonnet xhigh");
   });
 
   it("shows no effort when neither the file nor the session has one", () => {
@@ -168,7 +168,7 @@ describe("statusline.sh sidekick segment", () => {
       writeAgent(other, ["model: haiku", "effort: low"]);
       writeAgent(proj, ["model: sonnet", "effort: medium"]);
       const l = line1(proj, { CLAUDE_PROJECT_DIR: other });
-      expect(sidekick(l)).toBe("Haiku ⚡low");
+      expect(sidekick(l)).toBe("Haiku low");
     } finally {
       rmSync(other, { recursive: true, force: true });
     }

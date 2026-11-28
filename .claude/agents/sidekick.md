@@ -2,7 +2,7 @@
 name: sidekick
 description: "Cheap helper for the main Opus/Fable session. Use for mechanical, well-specified work: searching and summarising files, bulk edits, running tests and reporting the result, reading logs, fetching PR or ticket data. Not for design, debugging theory, or anything needing judgment."
 tools: Read, Write, Edit, Bash, Glob, Grep
-model: sonnet
+model: claude-sonnet-5-5
 effort: medium
 ---
 

@@ -121,7 +121,7 @@ fi
 
 # Sidekick: a cheaper helper agent that Opus/Fable sessions delegate to
 # (.claude/agents/sidekick.md). Shown only when the main model is Opus or Fable
-# and SB_SIDEKICK is not 0. The model and effort follow Claude Code's documented
+# and SB_SIDEKICK is not 0, as "🤝 Sidekick: <model> <effort>". The model and effort follow Claude Code's documented
 # resolution order for subagents, so the bar shows what the sidekick really
 # runs with. The one input it cannot see is a model / effort named on the
 # Agent tool call itself; the sidekick rule tells the model not to do that.
@@ -164,7 +164,7 @@ if [ "${SB_SIDEKICK:-1}" != "0" ]; then
           SK_EFFORT="${CLAUDE_CODE_SUBAGENT_EFFORT:-$EFFORT}"
         fi
         if [ -n "$SK_MODEL" ]; then
-          SIDEKICK_BLOCK=" ${CYAN}🤝 ${SK_MODEL}${SK_EFFORT:+ ⚡${SK_EFFORT}}${RESET} |"
+          SIDEKICK_BLOCK=" ${CYAN}🤝 Sidekick: ${SK_MODEL}${SK_EFFORT:+ ${SK_EFFORT}}${RESET} |"
           [ -z "$EFFORT_BLOCK" ] && SIDEKICK_BLOCK=" |${SIDEKICK_BLOCK}"
         fi
       fi
