@@ -9202,6 +9202,8 @@ class Dashboard:
     MENU_LABEL = " ≡ "
     _menu_span = None  # ≡ button, right end of the Models row
     _awake_focus = False
+    _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
+    _cursor_y = None  # screen row of the selected table row, set by draw
     _awake_cache = None
     _awake_first = None
     _awake_install = None
@@ -14028,10 +14030,71 @@ class Dashboard:
             return f"{name} [{state}]" if state else str(name)
         return ""
 
+    def _tooltip_anchor(self):
+        """(y, x0, x1) of the focused item on screen, or None when unknown."""
+        w = self.scr.getmaxyx()[1]
+        def span(items, idx, y):
+            return (y, items[idx][0], items[idx][1])
+        if self._tab_focus is not None:
+            spans = self._tab_spans or []
+            if self._tab_focus < len(spans):
+                return (TABS_Y, spans[self._tab_focus][0], spans[self._tab_focus][1])
+            return None
+        if getattr(self, "_awake_focus", False):
+            sp = self._awake_span
+            return (TABS_TOP_Y, sp[0], sp[1]) if sp else None
+        if self._topbar_focus is not None and self._topbar_items:
+            return span(self._topbar_items, self._topbar_focus, MODELS_Y)
+        if self._view_focus is not None and self._view_items:
+            return span(self._view_items, self._view_focus, VIEW_Y)
+        if self._cursor_y is not None:
+            return (self._cursor_y, 0, w)
+        return None
+
     def _show_tooltip(self):
         text = " ".join(self._tooltip_text().split())
-        self.flash_msg = text or "Nothing focused"
+        anchor = self._tooltip_anchor()
+        if text and anchor:
+            self._tooltip = (text, *anchor)
+            self.flash_msg = ""
+        else:
+            self._tooltip = None
+            self.flash_msg = text or "Nothing focused"
         return True
+
+    @staticmethod
+    def tooltip_box(text, anchor, h, w):
+        """(y, x, lines, box_w) for a tiny bordered box beside anchor
+        (ay, x0, x1): right of it, else left, else below, else above."""
+        import textwrap
+        ay, x0, x1 = anchor
+        inner = max(8, min(36, w - 6))
+        lines = textwrap.wrap(text, inner) or [""]
+        lines = lines[: max(1, h - 4)]
+        bw = max(display_width(ln) for ln in lines) + 4
+        bh = len(lines) + 2
+        y = max(0, min(ay - 1, h - 1 - bh))
+        if x1 + 1 + bw <= w and x1 - x0 < w - 2 * bw:
+            return y, x1 + 1, lines, bw
+        if x0 - 1 - bw >= 0 and x1 - x0 < w - 2 * bw:
+            return y, x0 - 1 - bw, lines, bw
+        x = max(0, min(x0, w - bw))
+        below = ay + 1
+        if below + bh <= h - 1:
+            return below, x, lines, bw
+        return max(0, ay - bh), x, lines, bw
+
+    def _draw_tooltip(self, h, w):
+        if not self._tooltip:
+            return
+        text, ay, x0, x1 = self._tooltip
+        y, x, lines, bw = self.tooltip_box(text, (ay, x0, x1), h, w)
+        attr = curses.A_REVERSE
+        self._safe_addstr(y, x, "┌" + "─" * (bw - 2) + "┐", attr)
+        for i, ln in enumerate(lines):
+            pad = " " * (bw - 4 - display_width(ln))
+            self._safe_addstr(y + 1 + i, x, "│ " + ln + pad + " │", attr)
+        self._safe_addstr(y + 1 + len(lines), x, "└" + "─" * (bw - 2) + "┘", attr)
 
     @staticmethod
     def decode_escape_key(seq):
@@ -14175,6 +14238,7 @@ class Dashboard:
     })
 
     def _handle_key(self, ch):
+        self._tooltip = None  # any key closes the tooltip modal
         # A bare Esc asks before quitting (so does q); an Esc-prefixed sequence is a modified key the
         # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
         # (so Ctrl-R reaches rename even when the terminal reports it as an
@@ -16440,6 +16504,7 @@ class Dashboard:
         self._tab_spans = []
         self._awake_span = None
         self._view_items = ()
+        self._cursor_y = None
         lay = self._layout()
         if h < lay.rows_y + 2 or w < 40:
             self._safe_addstr(0, 0, f"Terminal too small — need 40×{lay.rows_y + 2}")
@@ -16786,6 +16851,8 @@ class Dashboard:
                 is_sel = row["id"] in self.selected
                 name_x, lines = self._name_lines(row, w, is_cursor)
                 lines = lines[:bottom - row_y]
+                if is_cursor:
+                    self._cursor_y = row_y
                 self._draw_row(
                     row_y, w, row, is_cursor, is_sel,
                     name_lines=lines, name_x=name_x,
@@ -16800,6 +16867,7 @@ class Dashboard:
             foot_y, 0, foot[:w],
             curses.color_pair(C_DIM) | curses.A_DIM
         )
+        self._draw_tooltip(h, w)
 
         if flush:
             self.scr.refresh()

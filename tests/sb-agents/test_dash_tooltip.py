@@ -3,6 +3,7 @@
 
 import importlib.util
 import unittest
+from unittest.mock import MagicMock
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
@@ -20,6 +21,10 @@ def _d():
     d._topbar_focus = None
     d._view_focus = None
     d._awake_focus = False
+    d._tab_spans = [(0, 10, "jobs"), (11, 20, "prs")]
+    d._cursor_y = 12
+    d.scr = MagicMock()
+    d.scr.getmaxyx.return_value = (30, 100)
     return d
 
 
@@ -35,18 +40,40 @@ class TooltipTest(unittest.TestCase):
     def test_selected_row(self):
         d = _d()
         d._show_tooltip()
-        self.assertEqual(d.flash_msg, "[FIX] long job name here [working]")
+        text, y, x0, x1 = d._tooltip
+        self.assertEqual(text, "[FIX] long job name here [working]")
+        self.assertEqual(y, 12)
 
     def test_tab_focus(self):
         d = _d()
         d._tab_focus = 1
         d._show_tooltip()
-        self.assertIn(dash.TABS[1], d.flash_msg)
+        text, y, x0, x1 = d._tooltip
+        self.assertIn(dash.TABS[1], text)
+        self.assertEqual((y, x0, x1), (dash.TABS_Y, 11, 20))
+
+    def test_box_beside_button(self):
+        y, x, lines, bw = dash.Dashboard.tooltip_box("hello world", (3, 10, 20), 30, 100)
+        self.assertEqual(x, 21)  # right of the item
+        self.assertEqual(y, 2)
+        self.assertEqual(bw, len(lines[0]) + 4)
+
+    def test_box_flips_left_then_below(self):
+        y, x, lines, bw = dash.Dashboard.tooltip_box("hello world", (3, 80, 99), 30, 100)
+        self.assertEqual(x, 80 - 1 - bw)
+        y, x, lines, bw = dash.Dashboard.tooltip_box("hello", (12, 0, 100), 30, 100)
+        self.assertEqual(y, 13)  # full-width row: box goes below
+
+    def test_any_key_closes(self):
+        d = _d()
+        d._show_tooltip()
+        d._handle_key(-1)
+        self.assertIsNone(d._tooltip)
 
     def test_raw_ctrl_slash_byte(self):
         d = _d()
         self.assertTrue(d._handle_key(31))
-        self.assertIn("long job name", d.flash_msg)
+        self.assertIn("long job name", d._tooltip[0])
 
 
 if __name__ == "__main__":
