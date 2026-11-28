@@ -51,10 +51,10 @@ class HideDoneTests(unittest.TestCase):
         f = Fake()
         self.assertEqual(f._without_done(self.jobs), self.jobs)
 
-    def test_on_drops_done_state_and_done_flag(self):
+    def test_on_drops_only_jobs_marked_done(self):
         f = Fake()
         f.hide_done = True
-        self.assertEqual([j["_id"] for j in f._without_done(self.jobs)], ["b"])
+        self.assertEqual([j["_id"] for j in f._without_done(self.jobs)], ["a", "b"])
 
     def test_toggle_flash_says_what_is_listed(self):
         d = dash.Dashboard.__new__(dash.Dashboard)

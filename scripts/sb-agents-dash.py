@@ -13257,17 +13257,13 @@ class Dashboard:
         return [j for j in self.jobs if _helper.job_in_dir(j, root)]
 
     def _without_done(self, jobs):
-        """Drop finished jobs (state done, or marked done with D) while the
-        "active" button is on. Display only: self.jobs stays complete."""
+        """Drop jobs explicitly marked done (D / .) while the "active"
+        button is on. A job that merely finished (state done) stays listed.
+        Display only: self.jobs stays complete."""
         if not getattr(self, "hide_done", False):
             return jobs
-        activity = getattr(self, "activity_map", None) or {}
         sidecar = getattr(self, "sidecar", None) or {}
-        return [
-            j for j in jobs
-            if _helper.effective_state(j, activity.get(j["_id"])) != "done"
-            and not sidecar.get(j["_id"], {}).get("done")
-        ]
+        return [j for j in jobs if not sidecar.get(j["_id"], {}).get("done")]
 
     def _action_toggle_hide_done(self):
         """The "active" button beside group: hide finished jobs / show
