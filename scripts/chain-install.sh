@@ -4,12 +4,14 @@
 # Usage:
 #   ./sb chain-install [options]
 #
-# Creates two symlinks into this checkout, so both stay current with it:
-#   <bin-dir>/claude-chain         -> scripts/claude-chain   (the runner)
-#   <skills-dir>/create-chain      -> .claude/skills/create-chain  (the skill)
+# Creates four symlinks into this checkout, so they stay current with it:
+#   <bin-dir>/claude-chain         -> scripts/claude-chain    (the runner)
+#   <bin-dir>/chain-watch          -> scripts/chain-watch.py  (detached launch + watch)
+#   <skills-dir>/create-chain      -> .claude/skills/create-chain
+#   <skills-dir>/feature-chain     -> .claude/skills/feature-chain
 #
 # After that, `claude-chain <file>` runs a chain from any repo, and
-# /create-chain is available in every Claude Code session.
+# /create-chain and /feature-chain are available in every Claude Code session.
 #
 # Options:
 #   --status          Show what is linked and stop
@@ -52,7 +54,9 @@ done
 # link<TAB>target pairs
 LINKS=(
   "$BIN_DIR/claude-chain	$ROOT/scripts/claude-chain"
+  "$BIN_DIR/chain-watch	$ROOT/scripts/chain-watch.py"
   "$SKILLS_DIR/create-chain	$ROOT/.claude/skills/create-chain"
+  "$SKILLS_DIR/feature-chain	$ROOT/.claude/skills/feature-chain"
 )
 
 # Print one of: linked | missing | other-link | not-a-link
@@ -149,7 +153,7 @@ case "$MODE" in
     path_note
     if [[ "$failed" -eq 0 ]]; then
       echo ""
-      echo "Done. From any repo: claude-chain <chain-file>, and /create-chain in Claude Code."
+      echo "Done. From any repo: claude-chain <chain-file>, chain-watch, and /create-chain and /feature-chain in Claude Code."
     fi
     ;;
   status)

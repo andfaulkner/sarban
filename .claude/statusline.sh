@@ -121,8 +121,17 @@ fi
 
 # Sidekick: a cheaper helper agent that Opus/Fable sessions delegate to
 # (.claude/agents/sidekick.md). Shown only when the main model is Opus or Fable
-# and SB_SIDEKICK is not 0. Model and effort are read from the agent file, so
-# the bar always matches what the agent really runs with.
+# and SB_SIDEKICK is not 0. The model and effort follow Claude Code's documented
+# resolution order for subagents, so the bar shows what the sidekick really
+# runs with. The one input it cannot see is a model / effort named on the
+# Agent tool call itself; the sidekick rule tells the model not to do that.
+pretty_model() {
+  # claude-sonnet-5-5 -> Sonnet 5.5; claude-opus-4-6[1m] -> Opus 4.6 [1m];
+  # aliases like "sonnet" -> Sonnet
+  printf '%s' "$1" \
+    | sed -E 's/^claude-//; s/\[([^]]*)\]$/ [\1]/; s/-([0-9]+)-([0-9]+)( |$)/ \1.\2\3/; s/-([0-9]+)( |$)/ \1\2/' \
+    | awk '{print toupper(substr($0,1,1)) substr($0,2)}'
+}
 SIDEKICK_BLOCK=""
 MODEL_ID=$(echo "$input" | jq -r '.model.id // .model.display_name // empty' | tr '[:upper:]' '[:lower:]')
 if [ "${SB_SIDEKICK:-1}" != "0" ]; then
@@ -134,12 +143,26 @@ if [ "${SB_SIDEKICK:-1}" != "0" ]; then
         SK_FRONT=$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$SK_FILE")
         SK_MODEL=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^model:[[:space:]]*//p' | head -1 | tr -d '"'"'")
         SK_EFFORT=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^effort:[[:space:]]*//p' | head -1 | tr -d '"'"'")
-        [ "$SK_MODEL" = "inherit" ] && SK_MODEL="$MODEL_ID"
-        # CLAUDE_CODE_EFFORT_LEVEL beats the agent file, so show what really runs.
-        [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ] && SK_EFFORT="$CLAUDE_CODE_EFFORT_LEVEL"
-        # claude-sonnet-5-5 -> Sonnet 5.5; aliases like "sonnet" -> Sonnet
-        SK_MODEL=$(printf '%s' "$SK_MODEL" | sed -E 's/^claude-//; s/-([0-9]+)-([0-9]+)$/ \1.\2/' \
-          | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
+        # Model: CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 forces CLAUDE_CODE_SUBAGENT_MODEL;
+        # else the agent file's model; else CLAUDE_CODE_SUBAGENT_MODEL; else the
+        # parent's model ("inherit").
+        if [ "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE:-}" = "1" ] && [ -n "${CLAUDE_CODE_SUBAGENT_MODEL:-}" ]; then
+          SK_MODEL="$CLAUDE_CODE_SUBAGENT_MODEL"
+        elif [ -z "$SK_MODEL" ]; then
+          SK_MODEL="${CLAUDE_CODE_SUBAGENT_MODEL:-inherit}"
+        fi
+        if [ "$SK_MODEL" = "inherit" ]; then
+          SK_MODEL="$MODEL"
+        else
+          SK_MODEL=$(pretty_model "$SK_MODEL")
+        fi
+        # Effort: CLAUDE_CODE_EFFORT_LEVEL beats everything (auto = unset); else the
+        # agent file's effort; else CLAUDE_CODE_SUBAGENT_EFFORT; else the session's.
+        if [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ] && [ "$CLAUDE_CODE_EFFORT_LEVEL" != "auto" ]; then
+          SK_EFFORT="$CLAUDE_CODE_EFFORT_LEVEL"
+        elif [ -z "$SK_EFFORT" ]; then
+          SK_EFFORT="${CLAUDE_CODE_SUBAGENT_EFFORT:-$EFFORT}"
+        fi
         if [ -n "$SK_MODEL" ]; then
           SIDEKICK_BLOCK=" ${CYAN}🤝 ${SK_MODEL}${SK_EFFORT:+ ⚡${SK_EFFORT}}${RESET} |"
           [ -z "$EFFORT_BLOCK" ] && SIDEKICK_BLOCK=" |${SIDEKICK_BLOCK}"

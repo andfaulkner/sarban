@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""chain-watch — launch a ./sb chain detached and watch it to the end.
+"""chain-watch — launch a chain (claude-chain / ./sb chain) detached and watch it to the end.
 
   chain-watch.py start  <chain-file> [--resume] [--force] [-- <claude-chain args>]
   chain-watch.py status <chain-file> [--json]
@@ -38,9 +38,16 @@ If the runner dies while a step's job is still working, `wait` keeps waiting
 for that job to stop before it reports `runner-dead`, so a restart never runs
 beside an orphaned copy of the same step.
 
-Env overrides (tests): SB_CHAIN_WATCH_ROOT (workspace root),
-SB_CHAIN_WATCH_RUNNER (the claude-chain script), SB_AGENTS_JOBS_DIR
-(~/.claude/jobs).
+Works from any repository: `./sb chain-install` links it onto PATH as
+`chain-watch`. The project is resolved the way claude-chain resolves it:
+CHAIN_ROOT, else the git repository this is run from, else the current
+directory (`./sb chain-watch` sets CHAIN_ROOT to the workspace). State lives in
+the project's tmp/chain-runs/ (CHAIN_STATE_DIR overrides), and the runner is
+started in the project root.
+
+Env overrides (tests): SB_CHAIN_WATCH_ROOT (project root, wins over
+CHAIN_ROOT), SB_CHAIN_WATCH_RUNNER (the claude-chain script),
+SB_AGENTS_JOBS_DIR (~/.claude/jobs).
 """
 
 import argparse
@@ -82,7 +89,34 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def repo_root():
-    return Path(os.environ.get("SB_CHAIN_WATCH_ROOT") or SELF_DIR.parent)
+    """The project the chain belongs to, resolved as scripts/claude-chain does."""
+    explicit = os.environ.get("SB_CHAIN_WATCH_ROOT") or os.environ.get("CHAIN_ROOT")
+    if explicit:
+        return Path(explicit).resolve()
+    try:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, timeout=10,
+        )
+        if top.returncode == 0 and top.stdout.strip():
+            return Path(top.stdout.strip())
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return Path.cwd().resolve()
+
+
+def state_dir():
+    override = os.environ.get("CHAIN_STATE_DIR")
+    return Path(override) if override else repo_root() / "tmp" / "chain-runs"
+
+
+def self_cmd():
+    """How to name this command in a hint the reader will run."""
+    explicit = os.environ.get("CHAIN_WATCH_CMD")
+    if explicit:
+        return explicit
+    import shutil
+    return "chain-watch" if shutil.which("chain-watch") else str(SELF_DIR / "chain-watch.py")
 
 
 def runner_path():
@@ -102,13 +136,13 @@ def chain_paths(chain_file):
     if stem.endswith(".md"):
         stem = stem[:-3]
     slug = re.sub(r"[^a-zA-Z0-9._-]", "-", stem)
-    state_dir = repo_root() / "tmp" / "chain-runs"
+    sdir = state_dir()
     return {
         "chain_file": abs_path,
         "stem": stem,
-        "state_dir": state_dir,
-        "state_file": state_dir / f"{slug}-{path_hash}.state",
-        "run_file": state_dir / f"{slug}-{path_hash}.run.json",
+        "state_dir": sdir,
+        "state_file": sdir / f"{slug}-{path_hash}.state",
+        "run_file": sdir / f"{slug}-{path_hash}.run.json",
     }
 
 
@@ -172,6 +206,10 @@ def cmd_start(args):
 
     logs_dir = paths["state_dir"] / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
+    # Same as the runner: keep the state dir out of the project's git status.
+    ignore = paths["state_dir"] / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     log = logs_dir / f"{paths['stem']}-launch-{stamp}.log"
     exit_file = logs_dir / f"{paths['stem']}-launch-{stamp}.exit"
@@ -182,7 +220,7 @@ def cmd_start(args):
     # CHAIN_ROOT pins the runner to this workspace, so its state file is the
     # one chain_paths() names whatever directory this was started from.
     env = dict(os.environ, SB_CHAIN_WATCH_EXIT_FILE=str(exit_file),
-               CHAIN_ROOT=str(repo_root()))
+               CHAIN_ROOT=str(repo_root()), CHAIN_STATE_DIR=str(paths["state_dir"]))
     with open(log, "ab") as log_handle:
         proc = subprocess.Popen(
             ["bash", "-c", wrapper, "chain-watch"] + cmd,
@@ -626,7 +664,7 @@ def render(snap):
         lines.append("next: the last step's job finished, so there is nothing left to run")
     elif restart:
         lines.append(
-            f"rerun from step {restart}: {SELF_DIR / 'chain-watch.py'} start "
+            f"rerun from step {restart}: {self_cmd()} start "
             f"{snap['chain_file']} -- --start-from {restart}"
         )
     return "\n".join(lines)

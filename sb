@@ -161,7 +161,7 @@ run_command() {
       exec "$SCRIPTS_DIR/chain-install.sh" "$@"
       ;;
     chain-watch)
-      exec "$SCRIPTS_DIR/chain-watch.py" "$@"
+      CHAIN_ROOT="$SCRIPT_DIR" CHAIN_WATCH_CMD="./sb chain-watch" exec "$SCRIPTS_DIR/chain-watch.py" "$@"
       ;;
     agents)
       exec "$SCRIPTS_DIR/sb-agents" dash "$@"
@@ -253,7 +253,7 @@ show_help() {
   _row briefing      "Morning standup briefing (--install to set up 8:15 AM daemon)"
   _row post-pr       "Post a PR to Slack with tagged reviewers"
   _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
-  _row chain-install "Link claude-chain and the /create-chain skill for use from any repo (--status, --uninstall)"
+  _row chain-install "Link claude-chain, chain-watch and the chain skills for use from any repo (--status, --uninstall)"
   _row chain-watch   "Launch a chain detached and watch it: start, status, wait (used by /feature-chain)"
   echo ""
   echo -e "  ${BOLD}Docs${RESET}"
