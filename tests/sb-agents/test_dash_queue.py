@@ -1519,6 +1519,7 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                 ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
                 ("View queued prompt", "v", "_peek_job", ()),
                 ("Edit queued prompt…", "i", "_action_view_prompt", ()),
+                ("Model & effort…", "Ctrl-O", "_action_queued_model_effort", ()),
                 ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
                 ("Pause / resume", "p", "_action_pin", ()),
                 ("Switch backend (Claude ↔ Devin)", "B",
@@ -2143,10 +2144,6 @@ class QueueGroupSyncTests(DashBase):
         self.assertEqual(d.flash_msg, "Select a job first")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class QueueHeaderDeleteTests(DashBase):
     def setUp(self):
         super().setUp()
@@ -2176,3 +2173,333 @@ class QueueHeaderDeleteTests(DashBase):
         d.goto(dash.ROW_QUEUE_HEADER)
         d._action_kill()
         self.assertEqual(len(self.queue()), 2)
+
+
+# ── Held jobs: a running job frozen as a queue step ─────────────────────────
+
+def held(qid="h3", after="queued:q2", job_id="j3", **kw):
+    return entry(qid, after=after, job_id=job_id, **kw)
+
+
+HELD_PROCS = ({50: {"ppid": 1}, 51: {"ppid": 50}}, {50: [51]})
+
+
+class HeldBasicsTests(unittest.TestCase):
+    def test_entry_is_held_and_map(self):
+        self.assertTrue(helper.entry_is_held(held()))
+        self.assertFalse(helper.entry_is_held(entry("a")))
+        self.assertEqual(
+            helper.held_job_ids([entry("a"), held()]), {"j3": held()})
+
+    def test_listed_state_shows_held_for_a_paused_held_job(self):
+        job = {"_id": "j3", "state": "running"}
+        act = {"level": helper.ACTIVITY_PAUSED}
+        self.assertEqual(helper.listed_state(job, act, {"j3"}), "held")
+        self.assertEqual(helper.listed_state(job, act, set()), "paused")
+        self.assertEqual(
+            helper.listed_state(job, {"level": helper.ACTIVITY_IDLE}, {"j3"}),
+            "idle")
+
+    def test_state_color(self):
+        self.assertEqual(helper.state_color("held"), helper.state_color("paused"))
+
+
+class QueueTailRefTests(unittest.TestCase):
+    def test_empty_queue_is_the_root(self):
+        self.assertEqual(helper.queue_tail_ref([], "j1"), "j1")
+        self.assertEqual(helper.queue_tail_ref([entry("x", after="j9")], "j1"), "j1")
+
+    def test_chain(self):
+        entries = [entry("b", after="queued:a"), entry("a", after="j1")]
+        self.assertEqual(helper.queue_tail_ref(entries, "j1"), "queued:b")
+
+    def test_siblings_breadth_first(self):
+        entries = [
+            entry("a", after="j1"), entry("c", after="queued:a"),
+            entry("b", after="j1"), entry("x", after="j9"),
+        ]
+        # order a, b, c: c is last
+        self.assertEqual(helper.queue_tail_ref(entries, "j1"), "queued:c")
+        self.assertEqual(
+            helper.queue_tail_ref(entries[:1] + entries[2:], "j1"), "queued:b")
+
+    def test_first_parent_only(self):
+        entries = [entry("a", after="j1"), entry("m", after=["j9", "queued:a"])]
+        self.assertEqual(helper.queue_tail_ref(entries, "j1"), "queued:a")
+
+
+class HoldJobTests(TempDirCase):
+    def hold(self, job_id="j3", target="j1", **kw):
+        args = dict(backend="claude", name="job three", category="FOO",
+                    prompt="do three", cwd="/tmp", group_id="g1")
+        args.update(kw)
+        return helper.hold_job_in_queue(self.jobs_dir, job_id, target, **args)
+
+    def test_worked_example(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("q2", after="j1"), entry("q4", after="j3"),
+        ])
+        h, err = self.hold()
+        self.assertEqual(err, "")
+        self.assertEqual(h["after"], ["queued:q2"])
+        self.assertEqual(h["job_id"], "j3")
+        self.assertEqual(
+            (h["name"], h["category"], h["prompt"], h["cwd"], h["group_id"],
+             h["backend"]),
+            ("job three", "FOO", "do three", "/tmp", "g1", "claude"))
+        by_id = {e["id"]: e for e in self.queue()}
+        self.assertEqual(set(by_id), {"q2", "q4", h["id"]})
+        self.assertEqual(by_id["q4"]["after"], [f"queued:{h['id']}"])
+        self.assertEqual(by_id[h["id"]], h)
+        self.assertEqual(
+            helper.queue_root_job(by_id["q4"], by_id), "j1")
+
+    def test_job_with_no_steps_on_an_empty_queue(self):
+        h, err = self.hold()
+        self.assertEqual((err, h["after"]), ("", ["j1"]))
+        self.assertEqual(self.queue(), [h])
+
+    def test_empty_prompt_falls_back_to_name(self):
+        h, _ = self.hold(prompt="")
+        self.assertEqual(h["prompt"], "job three")
+        self.assertEqual(self.queue()[0]["id"], h["id"])
+
+    def test_multi_parent_after_and_duplicates(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("m", after=["j9", "j3"]), entry("d", after=["j3", "j3"]),
+        ])
+        h, _ = self.hold()
+        by_id = {e["id"]: e for e in self.queue()}
+        ref = f"queued:{h['id']}"
+        self.assertEqual(by_id["m"]["after"], ["j9", ref])
+        self.assertEqual(by_id["d"]["after"], [ref])
+
+    def test_tail_is_computed_before_moving_the_jobs_steps(self):
+        # j3's own step must not become the tail of j1's queue
+        helper.write_queue(self.jobs_dir, [entry("q4", after="j3")])
+        h, _ = self.hold()
+        self.assertEqual(h["after"], ["j1"])
+
+    def test_refusals_leave_the_queue_alone(self):
+        before = [entry("q2", after="j1"), held("h5", after="j1", job_id="j5")]
+        helper.write_queue(self.jobs_dir, before)
+        for job_id, target in (("j3", "j3"), ("j5", "j1"), ("j3", "j5")):
+            h, err = self.hold(job_id=job_id, target=target)
+            self.assertIsNone(h)
+            self.assertTrue(err)
+            self.assertEqual(self.queue(), before)
+
+    def test_cycle_refused(self):
+        before = [entry("q4", after="j3")]
+        helper.write_queue(self.jobs_dir, before)
+        with mock.patch.object(helper, "queue_tail_ref", return_value="queued:q4"):
+            h, err = self.hold()
+        self.assertIsNone(h)
+        self.assertIn("cycle", err)
+        self.assertEqual(self.queue(), before)
+
+
+class HeldLaunchTests(TempDirCase):
+    def patches(self, roster=None, lock=None, procs=HELD_PROCS, resumed=2):
+        resume = mock.Mock(return_value=resumed)
+        run = mock.Mock()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(
+            helper, "read_roster", return_value=roster or {}))
+        stack.enter_context(mock.patch.object(
+            helper, "devin_lock_pid", side_effect=lambda i: (lock or {}).get(i)))
+        stack.enter_context(mock.patch.object(
+            helper, "read_process_table", return_value=procs))
+        stack.enter_context(mock.patch.object(helper, "resume_tree", resume))
+        stack.enter_context(mock.patch.object(helper.subprocess, "run", run))
+        return stack, resume, run
+
+    def test_resumes_claude_job_without_launching(self):
+        stack, resume, run = self.patches(roster={"j3": 50})
+        with stack:
+            jid, err = helper.launch_queued(held(category="FOO", group_id="g1"),
+                                            self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, err), ("j3", ""))
+        resume.assert_called_once()
+        self.assertEqual(resume.call_args.args[:2], ("claude", 50))
+        run.assert_not_called()
+        self.assertFalse(self.sidecar.exists())
+
+    def test_resumes_devin_session(self):
+        stack, resume, _ = self.patches(lock={"j3": 50})
+        with stack:
+            jid, err = helper.launch_queued(held(backend="devin"),
+                                            self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, err), ("j3", ""))
+        self.assertEqual(resume.call_args.args[:2], ("devin", 50))
+
+    def test_dead_process_is_an_error(self):
+        for kw in ({}, {"roster": {"j3": 99}}):
+            stack, resume, run = self.patches(**kw)
+            with stack:
+                jid, err = helper.launch_queued(held(), self.jobs_dir, self.sidecar)
+            self.assertEqual((jid, err), ("", "held job is no longer running"))
+            resume.assert_not_called()
+            run.assert_not_called()
+
+    def test_nothing_signalled_is_an_error(self):
+        stack, _, _ = self.patches(roster={"j3": 50}, resumed=0)
+        with stack:
+            jid, err = helper.launch_queued(held(), self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, err), ("", "could not resume the held job"))
+
+
+class EnforceHoldsTests(TempDirCase):
+    def run_enforce(self, paused, roster=None):
+        pause = mock.Mock(return_value=2)
+        with mock.patch.object(helper, "pause_tree", pause), \
+                mock.patch.object(helper, "job_paused", return_value=paused), \
+                mock.patch.object(helper, "devin_lock_pid", return_value=None):
+            out = helper.enforce_holds(
+                self.jobs_dir, {"j3": 50} if roster is None else roster,
+                *HELD_PROCS)
+        return out, pause
+
+    def test_refreezes_a_running_held_job(self):
+        helper.write_queue(self.jobs_dir, [held()])
+        out, pause = self.run_enforce(paused=False)
+        self.assertEqual(out, ["j3"])
+        self.assertEqual(pause.call_args.args[:2], ("claude", 50))
+
+    def test_leaves_a_paused_one(self):
+        helper.write_queue(self.jobs_dir, [held()])
+        out, pause = self.run_enforce(paused=True)
+        self.assertEqual(out, [])
+        pause.assert_not_called()
+
+    def test_skips_a_gone_process_and_plain_entries(self):
+        helper.write_queue(self.jobs_dir, [held(), entry("a")])
+        out, pause = self.run_enforce(paused=False, roster={})
+        self.assertEqual(out, [])
+        pause.assert_not_called()
+
+    def test_skips_an_entry_claimed_before_the_lock(self):
+        helper.write_queue(self.jobs_dir, [held()])
+        real_lock = helper.queue_lock
+
+        @contextlib.contextmanager
+        def claim_then_lock(jobs_dir):
+            # the dashboard's "launch now" claims the entry between the
+            # watcher's first read and its lock
+            with mock.patch.object(helper, "queue_lock", real_lock):
+                helper.claim_queue_entry(jobs_dir, "h3")
+            with real_lock(jobs_dir):
+                yield
+
+        with mock.patch.object(helper, "queue_lock", claim_then_lock):
+            out, pause = self.run_enforce(paused=False)
+        self.assertEqual(out, [])
+        pause.assert_not_called()
+
+
+class HeldQueueTickTests(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        self.resume = mock.Mock(return_value=2)
+        self.pause = mock.Mock(return_value=2)
+        self.run = mock.Mock()
+        for target, value in (
+            ("read_roster", mock.Mock(return_value={"j3": 50})),
+            ("read_process_table", mock.Mock(return_value=HELD_PROCS)),
+            ("devin_lock_pid", mock.Mock(return_value=None)),
+            ("job_paused", mock.Mock(return_value=True)),
+            ("resume_tree", self.resume), ("pause_tree", self.pause),
+        ):
+            p = mock.patch.object(helper, target, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(helper.subprocess, "run", self.run)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tick(self, verdicts):
+        def launch(e, jobs_dir, sidecar):
+            if helper.entry_is_held(e):
+                return helper.launch_queued(e, jobs_dir, sidecar)
+            return f"new-{e['id']}", ""
+
+        return helper.queue_tick(
+            self.jobs_dir, self.sidecar, self.archive_dir, {}, now=0,
+            launch=launch,
+            status=lambda after, *a, **k: verdicts.get(after, "running"),
+        )
+
+    def test_worked_example_end_to_end(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("q2", after="j1"), held("h3", after="queued:q2"),
+            entry("q4", after="queued:h3"),
+        ])
+        self.assertEqual(self.tick({}), [])
+        self.resume.assert_not_called()
+        self.assertEqual(self.tick({"j1": "finished"}),
+                         [("q2", "launched", "new-q2")])
+        by_id = {e["id"]: e for e in self.queue()}
+        self.assertEqual(by_id["h3"]["after"], ["new-q2"])
+        self.resume.assert_not_called()
+        events = self.tick({"j1": "finished", "new-q2": "finished"})
+        self.assertEqual(events, [("h3", "launched", "j3")])
+        self.resume.assert_called_once()
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("q4", ["j3"])])
+        self.run.assert_not_called()
+        self.pause.assert_not_called()
+
+    def test_dead_held_job_fails_the_step_without_relaunching(self):
+        helper.read_roster.return_value = {}
+        helper.write_queue(self.jobs_dir, [
+            held("h3", after="j1"), entry("q4", after="queued:h3"),
+        ])
+        events = self.tick({"j1": "finished"})
+        self.assertEqual(events, [("h3", "error", "held job is no longer running")])
+        by_id = {e["id"]: e for e in self.queue()}
+        self.assertEqual(by_id["h3"]["error"], "held job is no longer running")
+        self.assertEqual(by_id["q4"]["after"], ["queued:h3"])
+        self.run.assert_not_called()
+
+    def test_refreezes_a_resumed_held_job_while_it_waits(self):
+        helper.job_paused.return_value = False
+        helper.write_queue(self.jobs_dir, [held("h3", after="j1")])
+        self.assertEqual(self.tick({}), [("h3", "re-held", "j3")])
+        self.pause.assert_called_once()
+        self.resume.assert_not_called()
+
+
+class HeldStorageTests(TempDirCase):
+    def test_set_queue_paused_skips_held_entries(self):
+        helper.write_queue(self.jobs_dir, [entry("a"), held("h3", after="j1")])
+        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "h3"], True), 1)
+        by_id = {e["id"]: e for e in self.queue()}
+        self.assertTrue(by_id["a"]["paused"])
+        self.assertNotIn("paused", by_id["h3"])
+
+
+class HeldCliTests(TempDirCase):
+    run_cli = CliTests.run_cli
+
+    def test_queue_lists_held_state_and_job(self):
+        helper.write_queue(self.jobs_dir, [held("h3", after="j1", job_id="j3abcdefgh")])
+        out = self.run_cli("queue").stdout
+        self.assertRegex(out, r"h3  held    claude  j1")
+        self.assertTrue(out.rstrip().endswith("job j3abcdef"))
+
+    def test_doctor_flags_and_fixes_a_lost_held_job(self):
+        write_state(self.jobs_dir, "j1")
+        write_state(self.jobs_dir, "j3", state="running")
+        helper.write_queue(self.jobs_dir, [
+            held("ok", after="j1", job_id="j3"),
+            held("lost", after="j1", job_id="nojob99"),
+        ])
+        out = self.run_cli("doctor", "--no-fix").stdout
+        self.assertIn("queue lost: held job nojob99 not found", out)
+        self.assertNotIn("queue ok", out)
+        self.run_cli("doctor", "--fix")
+        self.assertEqual([e["id"] for e in self.queue()], ["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

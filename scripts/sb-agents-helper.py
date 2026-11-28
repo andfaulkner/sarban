@@ -1581,6 +1581,7 @@ ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
 ACTIVITY_BLOCKED = "blocked"
 STATE_IDLE, STATE_STALE = "idle", "stale"
 ACTIVITY_PAUSED = STATE_PAUSED = "paused"
+STATE_HELD = "held"  # paused and waiting as a step in a queue (queue.json job_id)
 TERMINAL_STATES = {"done", "failed", "stopped"}
 TRANSCRIPT_TAIL_BYTES = 64 * 1024
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
@@ -1922,6 +1923,14 @@ def effective_state(job, activity=None):
     return raw
 
 
+def listed_state(job, activity, held=()):
+    """effective_state, with a paused job that is held in a queue as `held`."""
+    state = effective_state(job, activity)
+    if state == STATE_PAUSED and job.get("_id") in held:
+        return STATE_HELD
+    return state
+
+
 def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
     """One roster + ps pass for all jobs -> (activity_by_job, cpu_sample, mem_by_job)."""
     roster = read_roster()
@@ -2226,6 +2235,7 @@ def state_color(state):
         "stale": "\033[2m",      # dim
         "stopped": "\033[2m",    # dim
         "paused": "\033[34m",    # blue
+        "held": "\033[34m",      # blue
     }
     return colors.get(state, "")
 
@@ -2318,8 +2328,13 @@ def cmd_list(args):
         return
 
     activity_map = {}
+    held = set()
     if not args.archived:
         activity_map = build_activity_map(jobs)[0]
+        held = set(held_job_ids(read_queue(jobs_dir)))
+
+    def state_of(job):
+        return listed_state(job, activity_map.get(job["_id"]), held)
 
     # Apply filters
     if args.state:
@@ -2327,7 +2342,7 @@ def cmd_list(args):
         jobs = [
             j for j in jobs
             if j.get("state") in states
-            or effective_state(j, activity_map.get(j["_id"])) in states
+            or state_of(j) in states
         ]
     if args.tag:
         tags_filter = set(args.tag.split(","))
@@ -2356,7 +2371,7 @@ def cmd_list(args):
             key=lambda j: display_name(j, sidecar.get(j["_id"], {})).lower()
         )
     elif sort_key == "state":
-        jobs.sort(key=lambda j: effective_state(j, activity_map.get(j["_id"])))
+        jobs.sort(key=state_of)
     elif sort_key == "category":
         jobs.sort(key=lambda j: job_category(j, sidecar.get(j["_id"], {})))
 
@@ -2373,7 +2388,7 @@ def cmd_list(args):
                 "nameSource": job.get("nameSource", ""),
                 "state": job.get("state", ""),
                 "rawState": job.get("state", ""),
-                "effectiveState": effective_state(job, act),
+                "effectiveState": state_of(job),
                 "activity": act["level"] if act else "",
                 "lastOutputAt": (
                     datetime.fromtimestamp(last_out, timezone.utc)
@@ -2403,28 +2418,28 @@ def cmd_list(args):
             )
             for step in cl["steps"]:
                 sid = step["_id"][:8]
-                st = effective_state(step, activity_map.get(step["_id"]))
+                st = state_of(step)
                 print(f"      {c(DIM, sid)} {c(state_color(st), st):18s}")
         if standalone:
             print()
             for job in standalone:
                 _print_job_row(job, sidecar, pin_set, hidden,
-                               activity_map.get(job["_id"]))
+                               activity_map.get(job["_id"]), held)
         return
 
     # Flat listing
     for job in jobs:
         _print_job_row(job, sidecar, pin_set, hidden,
-                       activity_map.get(job["_id"]))
+                       activity_map.get(job["_id"]), held)
 
 
-def _print_job_row(job, sidecar, pin_set, hidden=None, activity=None):
+def _print_job_row(job, sidecar, pin_set, hidden=None, activity=None, held=()):
     if hidden is None:
         hidden = set()
     jid = job["_id"][:8]
     meta = sidecar.get(job["_id"], {})
     name = display_name(job, meta) or "(unnamed)"
-    state = effective_state(job, activity)
+    state = listed_state(job, activity, held)
     created = format_date(job.get("createdAt", ""))
     if activity is not None:
         age = format_age_fine(activity["last_output"] or job.get("updatedAt"))
@@ -3260,6 +3275,111 @@ def queue_root_job(entry, by_id):
     return rid
 
 
+# ── Held jobs: a running session frozen as a queue step ─────────────────────
+#
+# A held entry is a normal queue entry plus "job_id". The job is paused
+# (SIGSTOP) while it waits and resumed (SIGCONT) when the queue reaches it,
+# so it stays the same session with its transcript intact.
+
+def entry_is_held(entry):
+    return bool(entry.get("job_id"))
+
+
+def held_job_ids(entries):
+    """{job_id: entry} for every held entry."""
+    return {e["job_id"]: e for e in entries if entry_is_held(e)}
+
+
+def queue_tail_ref(entries, root_id):
+    """What a step added at the end of root_id's queue waits behind: the last
+    entry in breadth-first order over first parents (the dashboard's
+    _collect_queue_entries order), or root_id when nothing waits behind it."""
+    by_after = {}
+    for e in entries:
+        by_after.setdefault((entry_parents(e) or [""])[0], []).append(e)
+    pending, seen, last = list(by_after.get(root_id, [])), set(), None
+    while pending:
+        e = pending.pop(0)
+        if e["id"] in seen:
+            continue
+        seen.add(e["id"])
+        last = e
+        pending.extend(by_after.get(f"{QUEUE_PREFIX}{e['id']}", []))
+    return f"{QUEUE_PREFIX}{last['id']}" if last else root_id
+
+
+def hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
+                      category, prompt, cwd, group_id=""):
+    """Put a live job at the end of target_root's queue as a held step, and
+    move the steps queued behind it along, order kept -> (entry, error)."""
+    if target_root == job_id:
+        return None, "the job is the root of that queue"
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        resolve_gone_parents(entries, read_queue_gone(jobs_dir))
+        held = held_job_ids(entries)
+        if job_id in held:
+            return None, "the job is already held in a queue"
+        if target_root in held:
+            return None, "that queue's root is a held job"
+        tail = queue_tail_ref(entries, target_root)
+        by_id = {e["id"]: e for e in entries}
+        if queue_root_job({"after": [tail]}, by_id) == job_id:
+            return None, "moving the job there would make a cycle"
+        entry = {
+            **new_queue_entry(tail, backend, category, name,
+                              prompt or name or job_id, cwd, group_id),
+            "job_id": job_id,
+        }
+        ref = f"{QUEUE_PREFIX}{entry['id']}"
+        for e in entries:
+            if job_id in e["after"]:
+                e["after"] = list(dict.fromkeys(
+                    ref if a == job_id else a for a in e["after"]
+                ))
+        entries.append(entry)
+        resolve_gone_parents(entries, read_queue_gone(jobs_dir))
+        write_queue(jobs_dir, entries)
+    return entry, ""
+
+
+def _held_job_pid(job_id, roster):
+    """(backend, pid) of a held job's live session; pid is 0 when gone."""
+    if job_id in roster:
+        return "claude", roster[job_id]
+    return "devin", devin_lock_pid(job_id) or 0
+
+
+def resume_held_job(entry, jobs_dir):
+    """SIGCONT a held job's session -> (job_id, error). Never relaunches."""
+    backend, pid = _held_job_pid(entry["job_id"], read_roster())
+    if not pid:
+        return "", "held job is no longer running"
+    procs, children = read_process_table()
+    if pid not in procs:
+        return "", "held job is no longer running"
+    if not resume_tree(backend, pid, procs, children):
+        return "", "could not resume the held job"
+    return entry["job_id"], ""
+
+
+def enforce_holds(jobs_dir, roster, procs, children):
+    """Re-freeze held jobs that something resumed -> job ids re-frozen. The
+    queue is re-read under the lock first, so a job just claimed for
+    "launch now" (or taken out with x) is left alone."""
+    refrozen = []
+    for jid in held_job_ids(read_queue(jobs_dir)):
+        backend, pid = _held_job_pid(jid, roster)
+        if not pid or pid not in procs or job_paused(backend, pid, procs, children):
+            continue
+        with queue_lock(jobs_dir):
+            if jid not in held_job_ids(read_queue(jobs_dir)):
+                continue
+            if pause_tree(backend, pid, procs, children):
+                refrozen.append(jid)
+    return refrozen
+
+
 def regroup_queue(entries, group_of, known_jobs):
     """Point each entry's group_id at the group of the job it waits behind
     (`group_of`: job id -> group id). A root that is a known job in no group
@@ -3425,6 +3545,8 @@ def set_queue_paused(jobs_dir, qids, paused):
         entries = read_queue(jobs_dir)
         changed = 0
         for e in entries:
+            if entry_is_held(e):
+                continue  # a held job is already frozen; never flag it
             if e["id"] in qids and bool(e.get("paused")) != bool(paused):
                 if paused:
                     e["paused"] = True
@@ -3743,7 +3865,10 @@ def trust_dir(cwd, config_path=None):
 
 def launch_queued(entry, jobs_dir, sidecar_path):
     """Start a queued entry -> (job_id, error). Devin may return ("", "") when
-    the session started but could not be identified."""
+    the session started but could not be identified. A held entry resumes
+    its frozen job instead of launching anything."""
+    if entry_is_held(entry):
+        return resume_held_job(entry, jobs_dir)
     cat = entry.get("category") or ""
     cwd = entry.get("cwd") or ""
     cwd = cwd if os.path.isdir(cwd) else os.getcwd()
@@ -3864,10 +3989,15 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
     by_id = {e["id"]: e for e in entries}
     events = [(qid, "reparented", ",".join(by_id[qid]["after"])) for qid in moved]
     pending = queue_pending(entries)
-    if not pending:
+    held = held_job_ids(entries)
+    if not pending and not held:
         return events
     roster = read_roster()
     procs, children = read_process_table()
+    for jid in enforce_holds(jobs_dir, roster, procs, children):
+        events.append((held[jid]["id"], "re-held", jid))
+    if not pending:
+        return events
     for entry in pending:
         qid = entry["id"]
         verdict, detail = entry_verdict(
@@ -3991,9 +4121,12 @@ def cmd_queue(args):
     for e in entries:
         label = f"[{e['category']}] {e.get('name', '')}" if e.get("category") else e.get("name", "")
         tail = f"  {c(RED, '(' + e['error'] + ')')}" if e.get("error") else ""
-        state = "failed" if e.get("error") else "paused" if e.get("paused") else "queued"
+        state = ("failed" if e.get("error") else STATE_HELD if entry_is_held(e)
+                 else "paused" if e.get("paused") else "queued")
         after = ",".join(a[:8] for a in e["after"])
-        print(f"{e['id']}  {state:6s}  {e.get('backend', 'claude'):6s}  {after:8s}  {label}{tail}")
+        job = f"  job {e['job_id'][:8]}" if entry_is_held(e) else ""
+        print(f"{e['id']}  {state:6s}  {e.get('backend', 'claude'):6s}  {after:8s}  "
+              f"{label}{tail}{job}")
 
 
 def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
@@ -4021,9 +4154,19 @@ def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
             or devin_session_by_id(after) is not None
         )
 
+    def held_job_alive(jid):
+        return (
+            jid in known_ids
+            or (Path(archive_dir) / jid / "state.json").is_file()
+            or devin_session_by_id(jid) is not None
+        )
+
     for e in entries:
         lost = next((a for a in e["after"] if not parent_alive(a)), None)
-        if lost is not None:
+        if entry_is_held(e) and not held_job_alive(e["job_id"]):
+            gone.append(e["id"])
+            issues.append(f"queue {e['id']}: held job {e['job_id'][:8]} not found")
+        elif lost is not None:
             gone.append(e["id"])
             issues.append(f"queue {e['id']}: parent {lost[:8]} not found")
         elif e.get("error"):
@@ -4640,14 +4783,22 @@ def cmd_jira_for(args):
         print(min(found)[1])
 
 
-def pause_resume_ids(ids, action):
-    """SIGSTOP / SIGCONT the sessions behind `ids`. Returns True when all succeeded."""
+def pause_resume_ids(ids, action, jobs_dir=None):
+    """SIGSTOP / SIGCONT the sessions behind `ids`. Returns True when all
+    succeeded. With `jobs_dir`, a job held in a queue is never resumed."""
     roster = read_roster()
     procs, children = read_process_table()
     act = pause_tree if action == "pause" else resume_tree
     done = "paused" if action == "pause" else "resumed"
+    held = held_job_ids(read_queue(jobs_dir)) if jobs_dir and action == "resume" else {}
     ok = True
     for jid in ids:
+        if jid in held:
+            qid = held[jid]["id"]
+            print(f"{jid}: held in a queue (step {qid}) — "
+                  f"sb agents-cli queue --rm {qid} takes it out first")
+            ok = False
+            continue
         if jid in roster:
             backend, pid = "claude", roster[jid]
         else:
@@ -4667,7 +4818,7 @@ def pause_resume_ids(ids, action):
 
 
 def cmd_pause_resume(args):
-    if not pause_resume_ids(args.job_id, args.command):
+    if not pause_resume_ids(args.job_id, args.command, resolve_paths(args)[0]):
         sys.exit(1)
 
 

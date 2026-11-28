@@ -7,6 +7,7 @@ Run directly:  python3 tests/sb-agents/test_dash_pause.py
 
 import importlib.util
 import io
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -301,6 +302,36 @@ class PauseResumeIds(unittest.TestCase):
         ok, out, _, _ = self.run_cmd(["abc"], "pause", {"abc": 50}, count=0)
         self.assertFalse(ok)
         self.assertIn("abc: nothing to pause", out)
+
+    def test_resume_refuses_a_held_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            helper.write_queue(tmp, [{
+                "id": "h3", "after": ["j1"], "job_id": "abc", "prompt": "p",
+                "name": "n", "backend": "claude",
+            }])
+            out = io.StringIO()
+            rp, pt, rt, _, resume = patched()
+            with rp, pt, rt, mock.patch.object(
+                helper, "read_roster", return_value={"abc": 50, "other": 60}
+            ), redirect_stdout(out):
+                ok = helper.pause_resume_ids(["abc", "other"], "resume", tmp)
+                paused_ok = helper.pause_resume_ids(["abc"], "pause", tmp)
+        self.assertFalse(ok)
+        self.assertIn("abc: held in a queue (step h3) — "
+                      "sb agents-cli queue --rm h3 takes it out first",
+                      out.getvalue())
+        self.assertIn("resumed other", out.getvalue())
+        self.assertEqual([c.args[:2] for c in resume.call_args_list],
+                         [("claude", 60)])
+        self.assertTrue(paused_ok)
+
+    def test_cli_passes_the_jobs_dir(self):
+        args = helper.build_parser().parse_args(
+            ["--jobs-dir", "/x/jobs", "resume", "a"])
+        with mock.patch.object(helper, "pause_resume_ids",
+                               return_value=True) as prid:
+            helper.cmd_pause_resume(args)
+        self.assertEqual(str(prid.call_args.args[2]), "/x/jobs")
 
     def test_cli_exit_code(self):
         args = helper.build_parser().parse_args(["pause", "a", "b"])
