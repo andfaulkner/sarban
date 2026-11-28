@@ -2135,3 +2135,34 @@ class QueueGroupSyncTests(DashBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueueHeaderDeleteTests(DashBase):
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("q1", after="j2", error="boom"),
+            entry("q2", after="queued:q1", error="boom"),
+        ])
+        self.d.reload()
+
+    def test_x_on_header_deletes_whole_queue(self):
+        d = self.d
+        d.goto(dash.ROW_QUEUE_HEADER)
+        d._action_kill()
+        self.assertEqual(self.queue(), [])
+        self.assertIn("Deleted 1 queue", d.flash_msg)
+
+    def test_clear_failed_queues_keeps_live_ones(self):
+        d = self.d
+        helper.enqueue(self.jobs_dir, entry("q3", after="j1"))
+        d.reload()
+        d._action_clear_failed_queues()
+        self.assertEqual([e["id"] for e in self.queue()], ["q3"])
+
+    def test_declined_keeps_queue(self):
+        d = self.d
+        d._confirm = lambda *a, **k: False
+        d.goto(dash.ROW_QUEUE_HEADER)
+        d._action_kill()
+        self.assertEqual(len(self.queue()), 2)

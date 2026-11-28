@@ -3006,6 +3006,8 @@ def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
         "parent_id": parent_id,
         "name": name,
         "queue_count": len(entries),
+        "qids": [e["id"] for e in entries],
+        "queue_failed": sum(1 for e in entries if e.get("error")),
         "expanded": expanded,
         "selectable": True,
         "indent": parent_indent,
@@ -8644,6 +8646,9 @@ def job_action_entries(row, n_selected):
         return [
             ("Expand / collapse", "Enter / e", "_toggle_expand", ()),
             ("Rename queue…", "Ctrl-R", "_action_rename_queue", ()),
+            ("Delete this queue", "x", "_action_kill", ()),
+            ("Delete every fully failed queue", "",
+             "_action_clear_failed_queues", ()),
         ]
     if kind == ROW_QUEUED:
         return [
@@ -15318,6 +15323,34 @@ class Dashboard:
             self._select_by_id(jid)
         self.flash_msg = f"Launched: {row['name']}"
 
+    def _remove_queues(self, headers, ask=True):
+        """Drop every step of the queues under *headers* (they will not run)."""
+        qids = [q for h in headers for q in h.get("qids", [])]
+        if not qids:
+            return 0
+        if ask and not self._confirm(
+            f"Delete {len(headers)} queue(s) with {len(qids)} step(s)? "
+            "(they will not run)",
+            [h["name"][:60] for h in headers],
+        ):
+            return 0
+        for qid in qids:
+            _helper.remove_queue_entry(self.jobs_dir, qid)
+        self.reload()
+        self.flash_msg = f"Deleted {len(headers)} queue(s), {len(qids)} step(s)"
+        return len(qids)
+
+    def _action_clear_failed_queues(self):
+        dead = [
+            r for r in self.rows
+            if r["kind"] == ROW_QUEUE_HEADER and r.get("qids")
+            and r.get("queue_failed") == len(r["qids"])
+        ]
+        if not dead:
+            self.flash_msg = "No fully failed queues"
+            return
+        self._remove_queues(dead)
+
     def _remove_queued(self, row):
         if not self._confirm(
             "Remove the queued job? (it will not run)", [row["name"]]
@@ -20771,6 +20804,9 @@ class Dashboard:
                 return
             if row["kind"] == ROW_QUEUED:
                 self._remove_queued(row)
+                return
+            if row["kind"] == ROW_QUEUE_HEADER:
+                self._remove_queues([row])
                 return
         queued = [
             r for r in self.rows
