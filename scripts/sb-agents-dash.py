@@ -184,7 +184,7 @@ STATE_ORDER = ["starting", "blocked", "working", "idle", "open", "running",
 # float to the top of their pin tier; anything else keeps the column order.
 ATTENTION_ORDER = ["starting", "blocked", "working", "idle", "open"]
 PENDING_PREFIX = "pending:"
-PENDING_ROW_MSG = "Still starting — try again in a moment"
+PENDING_ROW_MSG = "Still starting — try again in a moment (x removes it)"
 
 
 def attention_rank(state):
@@ -14379,6 +14379,10 @@ class Dashboard:
 
         nrows = len(self.rows)
 
+        if ch == ord("x") and is_pending_id(self._cursor_row_id()):
+            self._discard_pending_launch(self._cursor_row_id())
+            return True
+
         if (is_pending_id(self._cursor_row_id())
                 and ch not in self._PENDING_ROW_KEYS):
             self.flash_msg = PENDING_ROW_MSG
@@ -18621,6 +18625,16 @@ class Dashboard:
             "level": _helper.ACTIVITY_ACTIVE, "paused": False,
         }
 
+    def _discard_pending_launch(self, rid):
+        """Delete a launch placeholder stuck in "starting": forget the launch
+        and drop its row. A session it started later shows up as a normal row."""
+        launches = getattr(self, "_pending_launches", None) or []
+        launches[:] = [l for l in launches if l["job"]["_id"] != rid]
+        self._drop_job(rid)
+        self.selected.discard(rid)
+        self._rebuild_rows()
+        self.flash_msg = "Removed the launch stuck in starting"
+
     def _drop_job(self, jid):
         self.jobs = [j for j in self.jobs if j["_id"] != jid]
 
@@ -21071,6 +21085,7 @@ class Dashboard:
             ("Z", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Z again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Z resumes them. Enter / K / x on a paused job resume it first"),
             ("a", "Archive (done / failed / stopped only; stop Devin first)"),
             ("x", "Delete (stops first if running)"),
+            ("x (on a row stuck in starting)", "Remove the launch placeholder"),
             ("y", "Copy job name(s) to clipboard"),
         ]),
         ("State column", [
