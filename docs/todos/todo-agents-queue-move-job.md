@@ -1,0 +1,424 @@
+# Move a running or paused job onto an existing queue
+
+Plan for a `./sb agents` feature. Built by the chain
+`docs/prompts/agents-queue-move-job-2026-11-28-prompt.md`. Each chain step is a
+fresh agent that knows only this doc and its own prompt.
+
+## Goal
+
+In the Jobs tab of `./sb agents`, let the user take a job that is already
+running (or paused) and put it at the end of an existing queue. The job is
+frozen and waits there; when the queue reaches it, the queue resumes it. The
+job is the same session the whole time, so its transcript and history are
+kept. Anything already queued to run after that job comes along, in the same
+order, so the two queues become one.
+
+## Background: how queues work today
+
+Read `docs/reference/sb-agents-code-map.md` first. Do not search for files.
+
+- A queue is a real job (the "root") plus entries in `~/.claude/jobs/queue.json`
+  that wait behind it. Each entry has `id`, `after` (a list: a job id, a Devin
+  session id, or `queued:<entry id>`), `backend`, `category`, `name`, `prompt`,
+  `cwd`, `group_id`, `created`, and optionally `paused`, `error`, `model`,
+  `effort`. Code: `scripts/sb-agents-helper.py`, section
+  `# ── Run-after queue` (`read_queue`, `enqueue`, `remove_queue_entry`,
+  `claim_queue_entry`, `settle_queue_dependents`, `queue_tick`,
+  `launch_queued`, `parent_status`, `entry_verdict`, `queue_root_job`).
+- A detached watcher (`sb agents-cli queue-watch`, `cmd_queue_watch` →
+  `queue_tick`) launches an entry once all its parents are finished: it claims
+  the entry (`claim_queue_entry`), calls `launch_queued`, then
+  `settle_queue_dependents(qid, jid)` re-points entries waiting on
+  `queued:<qid>` at the new job id. The new job becomes the queue's root.
+- Pause is SIGSTOP / SIGCONT on the job's process tree (`pause_targets`,
+  `pause_tree`, `resume_tree`, `job_paused`, `pause_resume_ids` in the
+  helper). "paused" is derived from `ps`, never stored. `parent_status`
+  already returns `running` for a paused parent, so steps behind a paused job
+  keep waiting.
+- Dashboard (`scripts/sb-agents-dash.py`): `build_rows` → `attach_queued_rows`
+  puts a `ROW_QUEUE_HEADER` row, the root job row and one `ROW_QUEUED` row per
+  entry (`queued_row`) under each root, in the order `_collect_queue_entries`
+  gives (breadth-first over each entry's first parent, file order among
+  siblings). Queue actions: `_action_queue_after` (`A`),
+  `_action_queue_editor` (`C`, uses `chain_tree_nodes` / `chain_node_line` /
+  `_queue_editor_key`), `_action_launch_queued_now` (Enter on a queued row),
+  `_remove_queued` / `_remove_queues` (`x`), `_pause_queued_rows` (`p`),
+  `_action_pause` (`Z`), `_open_in_claude` (resumes a paused job before
+  attaching), `_confirm` (yes/no modal), `_fuzzy_pick` / `_menu_frame`
+  (pickers), the `.` Actions menu builders around the `"Queue editor…"`
+  entries, and the Jobs-tab key dispatch (`elif ch == ord("A")` … block).
+- Tests: `tests/sb-agents/test_dash_queue.py` and `test_dash_pause.py`
+  (Python `unittest`, run by `tests/sb-agents/unit.test.ts`). They load the
+  scripts with `importlib` and use small fake dashboard classes that borrow
+  `Dashboard` methods.
+
+## Scope
+
+In:
+
+- A new kind of queue entry: a **held job** (an entry with a `job_id`).
+- A new shown state, `held`, separate from `paused`.
+- A dashboard action "Move to a queue…" on a live job row, with a queue
+  picker and a "pause it first?" modal for a running job.
+- The moved job's own queued steps move with it, order kept. Its old queue
+  goes away.
+- The watcher resumes a held job when the queue reaches it, and keeps it
+  frozen until then.
+- Guards so a held job is not resumed by the normal resume paths.
+- Claude jobs and Devin sessions (both already support pause).
+- Tests, `?` help, the code map and the dashboard work history.
+
+Out:
+
+- Moving a job to a position other than the end of the queue (the existing
+  `<` / `>` reorder keys work on the held row afterwards).
+- Moving several jobs in one action.
+- Moving a `claude-chain` step job (`ROW_CHAIN_STEP`) or a finished job.
+- Moving a job that is already held (take it out of its queue first).
+- Creating a new queue behind a job that has none (`A` already does that for
+  new prompts).
+- A CLI command that moves a job. The CLI only lists, removes and refuses to
+  resume held jobs.
+- Pushing or opening a PR.
+
+## Assumptions
+
+These were chosen without asking the user.
+
+1. "Running" means the job's process is alive and not paused: working, idle
+   or blocked all count.
+2. The job is never relaunched or copied. Holding is SIGSTOP on the same
+   session and resuming is SIGCONT, so the transcript and history are
+   untouched. This is how "the stream/history doesn't get erased" is met.
+3. The special state is called `held`.
+4. While held, the job's normal row is hidden from the Jobs table. It shows
+   only as a row inside the queue. This is how "no copy outside the queue" is
+   met.
+5. The job goes to the **end** of the chosen queue: behind the last entry in
+   display order (`_collect_queue_entries` order). In a queue with parallel
+   branches that means it waits for that last entry's branch only.
+6. Taking a held job out of the queue (`x`) leaves it as a normal paused job
+   (still frozen, `Z` resumes it). Steps behind it stay in the queue and wait
+   on what it waited on (what `remove_queue_entry` already does).
+7. Resuming a held job early is possible but takes a confirm: Enter on the
+   held row ("launch now"). `Z`, the step-level `p`, opening the job and
+   `agents-cli resume` all refuse.
+8. If a held job's process is gone when the queue reaches it (reboot, daemon
+   restart), the step fails with a clear error and the steps behind it wait.
+   Nothing is relaunched.
+9. An already-paused job is moved without the "pause first?" modal (the
+   picker is the confirmation).
+
+## Repos and branches
+
+Only the Sarban workspace repo (`/Users/andfaulkner/projects/ai-tools/sarban`).
+Work in place on the current branch (`main`). No worktree. No push, no PR.
+
+## Commit format
+
+```
+type(scope): description
+```
+
+For example `feat(agents): hold a running job in a queue`. Lines under 100
+characters. No `Co-Authored-By` or other trailers. Name the files on both
+commands: `git add -- <file>…` then `git commit -m "…" -- <file>…`. Never
+`git add -A`, `git add .`, `git commit -a` or a bare `git commit`.
+
+## Design
+
+### Data model (`scripts/sb-agents-helper.py`)
+
+A held-job entry is a normal queue entry plus `"job_id": "<job or Devin
+session id>"`. `prompt` must stay non-empty (`read_queue` drops entries
+without one): store the job's original prompt (`intent`) or, when unknown,
+its name. `name` / `category` / `backend` / `cwd` / `group_id` are copied
+from the job. No other new file.
+
+Add near the other queue helpers:
+
+- `entry_is_held(entry)` → `bool(entry.get("job_id"))`.
+- `held_job_ids(entries)` → `{job_id: entry}` for held entries.
+- `queue_tail_ref(entries, root_id)` → what a step added at the end of
+  `root_id`'s queue waits behind: `queued:<id>` of the last entry in
+  breadth-first order over first parents (the same order as the dashboard's
+  `_collect_queue_entries`), or `root_id` when nothing waits behind it.
+- `hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
+  category, prompt, cwd, group_id="")` → `(entry, error)`. Under
+  `queue_lock`, in one write:
+  1. Refuse (return `(None, "<reason>")`) when `target_root == job_id`, when
+     `job_id` is already held, when `target_root` is itself a held job, or
+     when `queue_root_job` of the tail would be `job_id` (a cycle).
+  2. `tail = queue_tail_ref(entries, target_root)`, computed **before** the
+     job's own steps are touched.
+  3. Build the held entry with `new_queue_entry(tail, …)` plus `job_id`.
+  4. In every other entry, replace `job_id` in `after` with
+     `queued:<held entry id>` (multi-parent lists too, duplicates dropped).
+     This is what moves the job's own queue across with its order kept.
+  5. Append the held entry, `resolve_gone_parents`, `write_queue`.
+- `resume_held_job(entry, jobs_dir)` → `(job_id, error)`. Find the live
+  process the way `pause_resume_ids` does (`read_roster()` for Claude,
+  `devin_lock_pid` for Devin). No live process → `("", "held job is no longer
+  running")`. `resume_tree` signalled nothing → `("", "could not resume the
+  held job")`. Otherwise `(entry["job_id"], "")`.
+- `launch_queued`: when `entry_is_held(entry)`, return
+  `resume_held_job(entry, jobs_dir)` and do nothing else (no category or
+  group write). `queue_tick` and `_action_launch_queued_now` then work
+  unchanged: claim → launch → `settle_queue_dependents(qid, job_id)` points
+  the steps behind it back at the real job, which becomes the queue's root.
+- `enforce_holds(jobs_dir, roster, procs, children)` → list of job ids
+  re-frozen. For each held entry whose job has a live process that is not
+  paused (`job_paused` false): take `queue_lock`, re-read the queue, and only
+  if the entry is still there call `pause_tree`. Call it at the top of
+  `queue_tick` (after `queue_snapshot`, before the launch loop; it needs the
+  roster and process table, so read those first even when nothing is
+  pending) and add a `(qid, "re-held", job_id)` event for the log. The lock
+  re-check keeps it from re-freezing a job that the dashboard has just
+  claimed for "launch now".
+- `set_queue_paused` skips held entries (a held step is never given the
+  `paused` flag). `QUEUE_EDITABLE_FIELDS` stays as is; the dashboard blocks
+  the edits (below).
+- `pause_resume_ids(ids, action)`: for `resume`, an id that is a held job is
+  not resumed. Print `<id>: held in a queue (step <qid>) — sb agents-cli
+  queue --rm <qid> takes it out first` and count it as a failure. It needs
+  the jobs dir to read the queue: `cmd_pause_resume` already has `args`, so
+  pass `resolve_paths(args)[0]` through (keep the default so existing callers
+  and tests still work).
+- `cmd_queue` listing: state column shows `held` for a held entry (width 6
+  already fits) and the line ends with `job <job_id[:8]>`.
+- `cmd_list` (`agents-cli list`): a job that is held shows state `held`
+  instead of `paused`.
+- `_doctor_queue`: a held entry whose job is not in `known_ids`, not archived
+  and not a Devin session is an issue (`queue <qid>: held job <id> not
+  found`) and is removed by the existing fix.
+- Add `STATE_HELD = "held"` beside `STATE_PAUSED`, and a colour for it in the
+  helper's ANSI state colours (same blue as `paused` is fine).
+
+### Dashboard rows (`scripts/sb-agents-dash.py`)
+
+- `build_rows`: split `jobs` into shown and held (`_helper.held_job_ids(queue)`).
+  Only shown jobs go to `sorted_enriched_jobs`, so a held job has no normal
+  row in any grouping mode, group or chain. Keep passing **all** job ids as
+  `known_ids` to `attach_queued_rows`. `self.jobs` stays unfiltered (the
+  chain / group / queue syncs need it), as it does for the scope filter.
+- `queued_row(entry, parent=None, indent=0, orphan=False, job=None)`: for a
+  held entry set `"held": True`, `"job_id"`, state `held` (or `failed` when
+  the entry has an error), and copy from the job, when it is known, what the
+  read-only views need: `session_id`, `cwd`, `pid`, `backend`, `alive`.
+  `attach_queued_rows` takes a `held_jobs` map (job id → enriched job row or
+  raw job) and passes it down. A held entry whose job is unknown still
+  renders (state `held`, name from the entry).
+- `chain_tree_nodes` / `chain_node_line` (queue editor): same `held` state
+  and flag on the node.
+- State colour map (the dict with `"queued": C_DIM, "paused": C_BLUE`): add
+  `"held"`. Add `held` to `STATE_ORDER` next to `paused` if rows of that
+  state can reach a sort.
+- Plain modes (`_plain_queued_row`, `--render`, `--render-json`): show
+  `held`.
+- The title-row job count: count only shown jobs, so a held job is not
+  counted twice.
+
+### Dashboard guards for a held row
+
+A held row is `ROW_QUEUED` with `row["held"]`.
+
+| Key / action | On a held row |
+|--------------|---------------|
+| Enter (`_action_launch_queued_now`) | Confirm text becomes `Resume this held job now, ahead of the queue?`. Yes → the existing claim / `launch_queued` / settle path. Flash `Resumed: <name>` |
+| `x` (`_remove_queued`) | Confirm text becomes `Take this job out of the queue? It stays paused — Z resumes it`. Then `remove_queue_entry`. After reload, select the job's normal row |
+| `x` on a queue header (`_remove_queues`) | When the queue has held steps, add a line to the confirm: `N held job(s) stay paused` |
+| `Z` (`_action_pause`) | No change to the job. Flash `Held in a queue — Enter resumes it now, x takes it out` |
+| `p` (`_pause_queued_rows`), queue editor `p` | Refuse: `A held job is already paused` (skip held rows in a mixed selection) |
+| `K` (`_action_stop`) | Refuse: `Held job — x takes it out of the queue first` |
+| `i` / `e` edit prompt, `B` backend, model / effort, Ctrl-R rename, queue editor `e` / `b` / `r` | Refuse: `A held job can't be edited — it is a running session` |
+| `v` peek, `i` view prompt | Show the job's transcript peek / original prompt (read-only), using the job fields on the row |
+| `<` / `>`, `{` / `}`, Space, `A` (queue after it) | Unchanged: they work on the entry |
+| `_open_in_claude` (also reached by `--open <id>`) | If the id is a held job: do not resume or attach. Flash the same `Held in a queue…` message |
+
+`_resume_rows` is also called by stop / delete paths for paused rows. A held
+job has no normal row, so those paths cannot reach it; do not add a resume
+there.
+
+### Dashboard action: "Move to a queue…"
+
+New method `_action_move_to_queue` on `Dashboard`.
+
+1. Row: the cursor row (if rows are selected with Space and it is not exactly
+   one job, flash `Move one job at a time`). It must be `ROW_JOB` or
+   `ROW_JOBGROUP_MEMBER` and pass the same liveness test as
+   `_pause_eligible_rows`. Otherwise flash why: a held row → `Already in a
+   queue — x takes it out first`; another queued row → `Queued job is not
+   running yet`; a chain step or header → `A chain step can't be moved to a
+   queue`; a finished job → `Only a running or paused job can be moved to a
+   queue`.
+2. Targets: every queue in `self._scoped_queue()` (group entries by
+   `_helper.queue_root_job`), minus the queue whose root is this job, minus
+   queues whose root is not a known job. None left → flash `No other queue
+   to move it to`.
+3. Picker (`_fuzzy_pick`, or a `_menu_frame` list like the other pickers):
+   one line per queue: the queue's name (same rule as `_queue_header_row`:
+   `self.queue_names[root]`, else the first entry's name), the root job's
+   name and the step count. Esc cancels with no change.
+4. If the job is not paused: `_confirm("Pause this job and move it to the
+   queue?", [<job name>, "→ <queue name>", "It stays paused until the queue
+   reaches it."])`. No → stop, nothing changes. Yes → `pause_tree`, then read
+   the process table again and check `job_paused`. Not paused → flash `Could
+   not pause the job — not moved` and stop.
+5. `_helper.hold_job_in_queue(…)` with the job's backend, bare name,
+   category, original prompt (`_original_prompt_for_row(row)`, else the
+   job's `intent`, else its name), cwd and the group the root is in. On an
+   error or `OSError`: if step 4 paused the job, `resume_tree` it again;
+   flash the error.
+6. Clean up the merged queue's view state: drop `self.queue_names[job_id]`
+   (save with `_save_queue_names`) and discard `job_id` from
+   `self.collapsed_queues` (`_persist_collapsed_queues`). Un-collapse the
+   target queue so the moved row is visible.
+7. Start the watcher the way `_enqueue_after`'s path does (find where the
+   dashboard calls `_helper.ensure_queue_watcher` and reuse it),
+   `self.selected.clear()`, `self.reload(force_devin=True)`, select
+   `queued:<held entry id>`, flash `Moved to queue <name>: <job name>` plus
+   ` (+N queued step(s))` when the job brought steps with it.
+
+Wiring:
+
+- Key: `Q` on the Jobs tab, if it is unbound there (check the Jobs-tab key
+  dispatch and the `?` help; `q` is quit, `Q` looked free on 2026-11-28). If
+  `Q` is taken, leave the action menu-only and say so in the status section.
+- `.` Actions menu: `("Move to a queue…", "Q", "_action_move_to_queue", ())`
+  next to `"Queue editor…"` in the job-row menu and the multi-select menu
+  that lists `"Pause / resume"`. For a held row's menu, show the entries that
+  work (`Resume now…`, `Take out of the queue`, view prompt) and leave out the
+  ones the guards refuse.
+- `?` help, footer hints and any key-list fixtures the tests compare against.
+
+### The worked example (must hold)
+
+Queue A: job 1 (root, running), job 2 (entry `q2`, after job 1).
+Queue B: job 3 (root, running), job 4 (entry `q4`, after job 3).
+Move job 3 onto queue A →
+
+- job 3 is frozen; a held entry `h3` exists with `after: ["queued:q2"]`,
+  `job_id: job 3`.
+- `q4.after == ["queued:h3"]`.
+- The Jobs table shows one queue: job 1, job 2, job 3 (`held`), job 4. No
+  separate row for job 3, no queue header for queue B.
+- When job 1 finishes, job 2 launches as a new job. When that finishes, the
+  watcher resumes job 3 (SIGCONT, same session) and `q4.after == [job 3]`.
+
+## Steps
+
+### Step 1 — Helper: held-job entries, watcher, CLI
+
+Deliver everything under "Data model". Tests in
+`tests/sb-agents/test_dash_queue.py` (helper side) and
+`tests/sb-agents/test_dash_pause.py` (the `resume` refusal), with the process
+table, roster and signals mocked as the existing tests do. Cover at least:
+`queue_tail_ref` (empty queue, chain, siblings), `hold_job_in_queue` (the
+worked example, a job with no steps, each refusal, multi-parent `after`),
+`launch_queued` on a held entry (resumes, no new job; dead process → error),
+`queue_tick` end to end (parents finished → held job resumed → dependents
+re-pointed at the job id; parents running → nothing), `enforce_holds`
+(re-freezes a running held job, leaves a paused one, skips an entry that was
+just claimed), `set_queue_paused` skipping held entries, `cmd_queue` output,
+`_doctor_queue`, `pause_resume_ids` refusing a held job.
+
+Checks:
+
+```bash
+python3 -m py_compile scripts/sb-agents-helper.py
+python3 tests/sb-agents/test_dash_queue.py
+python3 tests/sb-agents/test_dash_pause.py
+```
+
+Leaves committed: `scripts/sb-agents-helper.py`, the two test files, this
+doc's status section.
+
+### Step 2 — Dashboard: held rows and guards
+
+Deliver "Dashboard rows" and "Dashboard guards for a held row". Tests in
+`tests/sb-agents/test_dash_queue.py` (or a new
+`tests/sb-agents/test_dash_queue_hold.py` registered in
+`tests/sb-agents/unit.test.ts` the same way `DASH_QUEUE_TESTS` is). Cover:
+`build_rows` hides a held job in `none`, `chain`, `category` grouping and
+inside a job group; the held row's state, flag and job fields; a held entry
+with an unknown job still renders; every row of the guards table; the queue
+editor node.
+
+Checks:
+
+```bash
+python3 -m py_compile scripts/sb-agents-dash.py
+python3 tests/sb-agents/test_dash_queue.py
+python3 tests/sb-agents/test_dash_pause.py
+npx vitest run --project sb-agents
+```
+
+Leaves committed: `scripts/sb-agents-dash.py`, tests, any fixture the change
+legitimately alters, this doc's status section.
+
+### Step 3 — Dashboard: the "Move to a queue…" action
+
+Deliver "Dashboard action" and its wiring. Tests: every refusal in step 1 of
+the action; no targets; picker cancelled; running job + confirm No (no
+signal sent, queue unchanged); running job + Yes (paused, then held entry
+written); pause fails (not moved); already-paused job (no pause modal);
+`hold_job_in_queue` error after a pause (job resumed again); the worked
+example through the action and then `build_rows` (one queue, order job 1,
+job 2, job 3 held, job 4; no row for job 3 elsewhere; no header for queue
+B); `queue_names` / `collapsed_queues` cleanup; menu entries and help text.
+
+Checks: the same four commands as step 2.
+
+Leaves committed: `scripts/sb-agents-dash.py`, tests, fixtures, this doc's
+status section.
+
+### Step 4 — Check the whole feature and document it
+
+1. Run every check from steps 1–3 plus `npx vitest run` for the whole
+   workspace (outside the sandbox if the fake-Devin tests need `nohup`).
+   Fix what fails if the fix is small; otherwise record it.
+2. Walk the worked example with real files, no real jobs: a temp jobs dir
+   (`--jobs-dir`, and `SB_AGENTS_DASH_PREFS` pointed at a temp file), state
+   files for jobs 1–4, a `queue.json` with `q2` and `q4`, then
+   `hold_job_in_queue` from a short Python snippet, then
+   `python3 scripts/sb-agents-dash.py --render` (check how the tests pass a
+   jobs dir to `--render`) and `scripts/sb-agents agents-cli queue` against
+   that dir. Confirm the order and that job 3 appears once.
+3. Compare the code with every line of the Design section and the guards
+   table. List anything missing.
+4. Update `docs/reference/sb-agents-code-map.md` (the `queue.json` sentence:
+   held-job entries, `job_id`, the `held` state, the `Q` key) and add a
+   `- [x]` line for the feature to `docs/todos/todo-agents-dashboard.md` in
+   the style of the queue lines there.
+5. Write the final status below: what works, what does not, what was not
+   tested against a real terminal or real jobs.
+
+Leaves committed: the docs, any small fixes, this doc's status section.
+
+## Risks
+
+- **A long freeze kills an in-flight API request.** Already true of `Z`
+  (see the pause line in `docs/todos/todo-agents-dashboard.md`): on resume
+  the backend retries. Nothing to fix; say so in the docs line.
+- **The held job's process dies while it waits** (reboot, daemon restart).
+  The step fails with `held job is no longer running`. Do not relaunch.
+- **`enforce_holds` racing "launch now" or `x`.** Both remove the entry
+  under `queue_lock` before they touch the process; `enforce_holds` re-reads
+  under the same lock before it signals. Keep that order.
+- **The 26,000-line dashboard file.** Read only the functions named here.
+  Use `grep -n` to find them; line numbers move.
+- **Existing tests and frame fixtures** may pin menu contents, help text or
+  key lists. Update a fixture only when the new entry is the cause, and say
+  which in the status section.
+- **Other jobs share this working tree.** Commit only your own files by
+  name. If a file holds someone else's uncommitted changes too, leave it
+  uncommitted and say so.
+- **Never signal real jobs from a test or a check.** Mock
+  `read_process_table`, `read_roster`, `pause_tree`, `resume_tree` and
+  `_signal`, or use a temp jobs dir.
+- If a step finds the design cannot work as written, choose the nearest
+  thing that keeps the Goal and the Assumptions, record it in the status
+  section, and carry on.
+
+## Status
+
