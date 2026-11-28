@@ -721,7 +721,7 @@ class QueueAfterActionTests(DashBase):
         self.assertTrue(e["prompt"].startswith("Follow up"))
         self.assertNotIn("[FOO]", e["prompt"])
         self.assertEqual(d.rows[d.cursor]["id"], f"queued:{e['id']}")
-        self.assertEqual(d.rows[d.cursor - 1]["kind"], dash.ROW_QUEUE_HEADER)
+        self.assertEqual(d.rows[d.cursor - 2]["kind"], dash.ROW_QUEUE_HEADER)
         self.assertIn("Queued after", d.flash_msg)
         self.assertIn("[FOO] Follow up", d.flash_msg)
         ensure_watcher.assert_called()
@@ -833,10 +833,10 @@ class QueuedRowTests(unittest.TestCase):
             rows = self.rows(queue, group_mode=mode, expanded_chains=set())
             ids = [r["id"] for r in rows]
             at = ids.index("j1")
-            self.assertEqual(ids[at + 1], "queuehdr:j1", mode)
-            self.assertEqual(rows[at + 1]["kind"], dash.ROW_QUEUE_HEADER)
-            self.assertEqual(ids[at + 2], "queued:q1", mode)
-            queued = rows[at + 2]
+            self.assertEqual(ids[at - 1], "queuehdr:j1", mode)
+            self.assertEqual(rows[at - 1]["kind"], dash.ROW_QUEUE_HEADER)
+            self.assertEqual(ids[at + 1], "queued:q1", mode)
+            queued = rows[at + 1]
             self.assertEqual(queued["kind"], dash.ROW_QUEUED)
             self.assertEqual(queued["name"], "[FOO] name q1")
             self.assertEqual(queued["state"], "queued")
@@ -852,8 +852,8 @@ class QueuedRowTests(unittest.TestCase):
             expanded_chains={"Chain"},
         )
         ids = [r["id"] for r in expanded]
-        self.assertEqual(ids[ids.index("c1") + 1], "queuehdr:c1")
-        self.assertEqual(ids[ids.index("c1") + 2], "queued:q1")
+        self.assertEqual(ids[ids.index("c1") - 1], "queuehdr:c1")
+        self.assertEqual(ids[ids.index("c1") + 1], "queued:q1")
         self.assertEqual(expanded[ids.index("queued:q1")]["indent"], 2)
 
     def test_follows_expanded_pr_rows(self):
@@ -864,9 +864,9 @@ class QueuedRowTests(unittest.TestCase):
         )
         kinds = [r["kind"] for r in rows]
         at = [r["id"] for r in rows].index("j1")
+        self.assertEqual(kinds[at - 1], dash.ROW_QUEUE_HEADER)
         self.assertEqual(kinds[at + 1], dash.ROW_JOB_PR)
-        self.assertEqual(kinds[at + 2], dash.ROW_QUEUE_HEADER)
-        self.assertEqual(kinds[at + 3], dash.ROW_QUEUED)
+        self.assertEqual(kinds[at + 2], dash.ROW_QUEUED)
 
     def test_nested_entries_indent_and_order(self):
         queue = [
@@ -876,9 +876,9 @@ class QueuedRowTests(unittest.TestCase):
         rows = self.rows(queue)
         ids = [r["id"] for r in rows]
         at = ids.index("j1")
-        self.assertEqual(ids[at + 1], "queuehdr:j1")
-        self.assertEqual(ids[at + 2:at + 5], ["queued:q1", "queued:q2", "queued:q3"])
-        self.assertEqual([r["indent"] for r in rows[at + 2:at + 5]], [1, 1, 1])
+        self.assertEqual(ids[at - 1], "queuehdr:j1")
+        self.assertEqual(ids[at + 1:at + 4], ["queued:q1", "queued:q2", "queued:q3"])
+        self.assertEqual([r["indent"] for r in rows[at + 1:at + 4]], [1, 1, 1])
 
     def test_cycles_do_not_hang(self):
         rows = self.rows([entry("a", after="queued:b"), entry("b", after="queued:a")])
@@ -933,12 +933,12 @@ class QueuedRowTests(unittest.TestCase):
             env=env, capture_output=True, text=True, check=True,
         ).stdout.splitlines()
         at = next(i for i, l in enumerate(out) if "Parent job" in l)
-        self.assertIn("▾", out[at + 1])
+        self.assertIn("▾", out[at - 1])
+        self.assertIn("Later task", out[at - 1])
+        self.assertIn("1 queued", out[at - 1])
+        self.assertIn("↳", out[at + 1])
+        self.assertIn("queued", out[at + 1])
         self.assertIn("Later task", out[at + 1])
-        self.assertIn("1 queued", out[at + 1])
-        self.assertIn("↳", out[at + 2])
-        self.assertIn("queued", out[at + 2])
-        self.assertIn("Later task", out[at + 2])
 
 
 class QueuedRowActionTests(DashBase):
@@ -1070,12 +1070,12 @@ class QueuedRowActionTests(DashBase):
         self.assertEqual(self.d.rows[self.d.cursor]["kind"], dash.ROW_QUEUE_HEADER)
         self.assertEqual(self.d.rows[self.d.cursor]["parent_id"], "j2")
 
-    def test_left_on_queue_header_moves_to_parent(self):
+    def test_left_on_queue_header_stays_when_collapsed(self):
         self.d.goto(dash.ROW_QUEUE_HEADER, parent_id="j2")
         self.d._collapse_chain_at_cursor()  # first: collapse
         self.assertEqual(self.d.rows[self.d.cursor]["kind"], dash.ROW_QUEUE_HEADER)
-        self.d._collapse_chain_at_cursor()  # second: jump to parent
-        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
+        self.d._collapse_chain_at_cursor()  # second: parent is inside, stays on header
+        self.assertEqual(self.d.rows[self.d.cursor]["kind"], dash.ROW_QUEUE_HEADER)
 
     def test_rename_keeps_name_plain(self):
         d = self.d
@@ -1400,7 +1400,7 @@ class QueuedKeyTests(DashBase):
         row = d.rows[d.cursor]
         self.assertEqual(row["after_primary"], order[0])
         self.assertIn("also after 1 more", dash.format_row_plain(row))
-        self.assertEqual(d.rows[d.cursor - 1]["kind"], dash.ROW_QUEUE_HEADER)
+        self.assertEqual(d.rows[d.cursor - 2]["kind"], dash.ROW_QUEUE_HEADER)
 
     def test_p_toggles_paused(self):
         d = self.d
@@ -1671,11 +1671,11 @@ class QueueGroupSyncTests(DashBase):
         self.assertEqual(self.group_ids(), [gid, gid])
         kinds = [(r["kind"], r.get("indent")) for r in d.rows]
         at = next(i for i, r in enumerate(d.rows) if r["id"] == "j1")
-        self.assertEqual(d.rows[at + 1]["kind"], dash.ROW_QUEUE_HEADER)
-        self.assertEqual(d.rows[at + 2]["id"], "queued:q1")
-        self.assertEqual(d.rows[at + 3]["id"], "queued:q2")
+        self.assertEqual(d.rows[at - 1]["kind"], dash.ROW_QUEUE_HEADER)
+        self.assertEqual(d.rows[at + 1]["id"], "queued:q1")
+        self.assertEqual(d.rows[at + 2]["id"], "queued:q2")
         self.assertEqual(
-            [d.rows[at + 2].get("indent"), d.rows[at + 3].get("indent")], [2, 2],
+            [d.rows[at + 1].get("indent"), d.rows[at + 2].get("indent")], [2, 2],
             kinds,
         )
 

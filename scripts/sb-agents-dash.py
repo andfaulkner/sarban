@@ -3041,35 +3041,37 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
     seen = set()
     out = []
 
-    def emit_queue(root_parent, entries, orphan=False):
-        """Emit a queue header + queued entries under *root_parent*."""
-        parent_id = root_parent["id"] if root_parent else "orphan"
-        all_entries = _collect_queue_entries(parent_id, by_after, seen)
-        if not all_entries:
-            return
-        header = _queue_header_row(
-            parent_id, all_entries, root_parent,
-            collapsed_queues, queue_names,
-        )
-        out.append(header)
-        if header["expanded"]:
-            for entry in all_entries:
-                row = queued_row(entry, root_parent, orphan=orphan)
-                out.append(row)
-
     i = 0
     while i < len(rows):
         row = rows[i]
-        out.append(row)
         i += 1
         if row["kind"] not in JOB_ROW_KINDS:
+            out.append(row)
             continue
+        pr_rows = []
         while (i < len(rows) and rows[i]["kind"] == ROW_JOB_PR
                and rows[i].get("job_id") == row["id"]):
-            out.append(rows[i])
+            pr_rows.append(rows[i])
             i += 1
         if row["id"] in by_after:
-            emit_queue(row, by_after.get(row["id"], []))
+            all_entries = _collect_queue_entries(row["id"], by_after, seen)
+            if all_entries:
+                header = _queue_header_row(
+                    row["id"], all_entries, row,
+                    collapsed_queues, queue_names,
+                )
+                out.append(header)
+                if header["expanded"]:
+                    out.append(row)
+                    out.extend(pr_rows)
+                    for entry in all_entries:
+                        out.append(queued_row(entry, row))
+            else:
+                out.append(row)
+                out.extend(pr_rows)
+        else:
+            out.append(row)
+            out.extend(pr_rows)
     queued_ids = {e["id"] for e in queue}
     for entry in queue:
         after = entry["after"][0]
@@ -14971,6 +14973,8 @@ class Dashboard:
             self._set_job_prs_expanded(row["job_id"], False)
         elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
             self._set_job_prs_expanded(row["id"], False)
+        elif row["kind"] in JOB_ROW_KINDS and self.cursor > 0 and self.rows[self.cursor - 1]["kind"] == ROW_QUEUE_HEADER:
+            self._collapse_queue(self.rows[self.cursor - 1]["parent_id"])
         elif row["kind"] == ROW_GROUP_HEADER:
             if row.get("collapsible"):
                 self._collapse_section(row["group_id"])
