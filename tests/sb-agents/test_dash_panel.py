@@ -1174,7 +1174,7 @@ class StickyAndFooterPureTests(unittest.TestCase):
             (dash.ROW_PR_JOB, lambda r: dash.pr_job_row_parts(r, 120)[0]),
         ):
             r = {"kind": kind, "indent": 1, "state": "queued", "name": "n", "id": "q",
-                 "prompt": "p", "label": "l"}
+                 "prompt": "p", "label": "l", "after": ["j1"], "after_primary": "j1"}
             try:
                 pre = parts(r)
             except (KeyError, TypeError):

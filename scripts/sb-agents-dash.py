@@ -510,6 +510,8 @@ def icon_for_tag(tag):
 
 
 def icon_cell_for_row(row):
+    if row.get("kind") == ROW_QUEUED:
+        return ICON_CELL_BLANK + " "   # nothing left of a queued row's ↳
     return icon_cell(icon_for_tag(row.get("category"))) + " "
 
 
@@ -2970,17 +2972,21 @@ def queued_row(entry, parent=None, indent=0, orphan=False):
     after = _helper.entry_parents(entry)
     if parent is not None:
         indent = (parent.get("indent") or 0) + 1
+    created = entry.get("created") or ""
     return {
         "kind": ROW_QUEUED, "id": f"queued:{entry['id']}", "qid": entry["id"],
         "after": after, "after_primary": after[0], "paused": paused,
         "backend": entry.get("backend", "claude"),
         "category": cat, "name": name, "full_name": name,
+        "bare_name": entry.get("name", ""),
         "prompt": entry["prompt"], "error": error, "orphan": orphan,
         "model": entry.get("model") or "", "effort": entry.get("effort") or "",
         "selectable": True, "indent": indent,
         "state": "failed" if error else "paused" if paused else "queued",
-        "date_display": "",
-        "age": "", "run": "", "mem": "", "pinned": False, "current": False,
+        # Date/Time and Age count from when the entry was queued.
+        "date_display": _helper.format_date(created) if created else "",
+        "age": _helper.format_age(created) if created else "",
+        "run": "", "mem": "", "pinned": False, "current": False,
         "group_name": "", "prs": [],
     }
 
@@ -4264,7 +4270,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         count = row.get("queue_count", 0)
         return f"{indent}{arrow} {row.get('name', 'Queue')} ({count} queued)"
     if row["kind"] == ROW_QUEUED:
-        return "".join(queued_row_parts(row, 120)).rstrip()
+        return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
         name_x = display_width("".join(_plain_job_parts(row, hidden, show_group)))
         return "".join(job_pr_row_parts(row, 120, name_x)).rstrip()
@@ -4311,6 +4317,21 @@ def _plain_job_parts(row, hidden, show_group):
     if show_group and "group" not in hidden:
         parts.append(_group_cell(row))
     return parts
+
+
+def _plain_queued_row(row, hidden, show_group):
+    """--render line for a queued row: the plain job cells at the parent's
+    indent, with the ↳ under the parent's state (see _queued_shell)."""
+    parts = _plain_job_parts(_queued_shell(row), hidden, show_group)
+    # Cells left of State: done, icon, indent, id, pin (the hidden ones are absent).
+    n_lead = 1 + sum(col not in hidden for col in ("done", "icon", "id", "pin"))
+    has_state = "state" not in hidden
+    lead, glyph, state_text = _queued_under_state(
+        "".join(parts[:n_lead]), parts[n_lead] if has_state else "",
+    )
+    rest = "".join(parts[n_lead + has_state:])
+    label, tail = _queued_label_tail(row, hidden)
+    return (lead + glyph + state_text + rest + label + tail).rstrip()
 
 
 _shell_quote = _helper._shell_quote
@@ -7260,11 +7281,50 @@ def _queue_indent(indent):
     return "    " * parent_indent + " "
 
 
-def queued_row_parts(row, width):
-    """(prefix, state_text, label, tail) for a job queued behind another."""
-    prefix = _queue_indent(row.get("indent") or 0) + QUEUED_GLYPH + " "
-    state_text = f"{row['state']:8s} "
-    label = (DEVIN_GLYPH + " " if row.get("backend") == "devin" else "") + row["name"]
+QUEUED_STATE_CELLS = 6      # queued / paused / failed
+
+
+def queued_col_indent(row):
+    """Indent level a queued row is laid out at: its parent's (a queued row's
+    own `indent` is one deeper; an orphan has no parent and sits at 0)."""
+    return max(0, (row.get("indent") or 0) - 1)
+
+
+def _queued_shell(row):
+    """A queued row dressed as a job row at its parent's indent, so
+    job_row_parts() / _plain_job_parts() put its cells under the parent's
+    columns. The state cell carries the ↳: glyph + space + a 6-char state
+    fill the 8-cell State column exactly, so the ↳ lands under the first
+    cell of the parent's state and every later column stays aligned."""
+    return {
+        "kind": ROW_QUEUED, "id": " " * 8, "indent": queued_col_indent(row),
+        "state": f"{QUEUED_GLYPH} {row['state'][:QUEUED_STATE_CELLS]}",
+        "date_display": row.get("date_display") or "",
+        "age": row.get("age") or "", "run": " ", "mem": " ", "prs": [],
+        "category": row.get("category") or "", "group_name": "",
+        "pinned": False, "name": "",
+    }
+
+
+def _queued_under_state(lead, state_text):
+    """(lead, glyph, state) of a queued row from the cells left of the State
+    column and the shell's state cell. With State hidden the ↳ takes the
+    last two blank cells of the lead instead, so later columns do not shift."""
+    glyph = QUEUED_GLYPH + " "
+    if state_text:
+        return lead, glyph, state_text[len(glyph):]
+    return (lead[:-2] if lead.endswith("  ") else lead), glyph, ""
+
+
+def _queued_label_tail(row, hidden):
+    """(label, tail): the name and its dim note. The category has its own
+    column, so the name drops its [CAT] prefix unless that column is hidden."""
+    if "category" in hidden:
+        label = row["name"]
+    else:
+        label = row.get("bare_name") or row["name"]
+    if row.get("backend") == "devin":
+        label = DEVIN_GLYPH + " " + label
     if row.get("error"):
         tail = "  · " + row["error"]
     elif len(row["after"]) > 1:
@@ -7276,8 +7336,27 @@ def queued_row_parts(row, width):
     mtext = _queued_model_text(row)
     if mtext and not row.get("error"):
         tail = f"  [{mtext}]" + tail
-    used = display_width(prefix) + display_width(state_text) + display_width(label)
-    return prefix, state_text, label, fit_cells(tail, max(0, width - used))
+    return label, tail
+
+
+def queued_row_parts(row, width, hidden=None, show_group=False):
+    """(prefix, glyph, state_text, mid, cat_text, group_text, label, tail)
+    for a job queued behind another. The cells are a job row's at the parent's
+    indent, so the ↳ sits under the parent's state whatever the nesting
+    (group member, chain step) or the hidden columns."""
+    hidden = set() if hidden is None else hidden
+    prefix, state_text, mid, cat_text, group_text, _ = job_row_parts(
+        _queued_shell(row), width, hidden, show_group,
+    )
+    prefix, glyph, state_text = _queued_under_state(prefix, state_text)
+    label, tail = _queued_label_tail(row, hidden)
+    used = sum(
+        display_width(p)
+        for p in (prefix, glyph, state_text, mid, cat_text, group_text)
+    )
+    label = fit_cells(label, max(0, width - used))
+    tail = fit_cells(tail, max(0, width - used - display_width(label)))
+    return prefix, glyph, state_text, mid, cat_text, group_text, label, tail
 
 
 JOB_PR_MIN_CELLS = 24
@@ -8774,8 +8853,10 @@ def hollow_cursor_x(row, hidden):
     lead = (0 if "done" in hidden else 3) + (0 if "icon" in hidden else 3)
     if kind == ROW_PR_JOB:
         return 3                   # "     ├ " (never indented)
-    if kind in (ROW_QUEUED, ROW_JOB_PR):
-        return indent + 3          # inside the blank run before ├ / ↳
+    if kind == ROW_QUEUED:         # laid out as a job row at the parent's indent
+        return lead + 4 * queued_col_indent(row) + 2
+    if kind == ROW_JOB_PR:
+        return indent + 3          # inside the blank run before ├
     if kind == ROW_QUEUE_HEADER:
         return 0                   # leftmost cell
     if kind == ROW_GROUP_HEADER:
@@ -16679,12 +16760,20 @@ class Dashboard:
             return
 
         if kind == ROW_QUEUED:
-            prefix, state_text, label, tail = queued_row_parts(row, w)
+            (prefix, glyph, state_text, mid, cat_text, group_text,
+             label, tail) = queued_row_parts(
+                row, w, hidden, show_group=self._show_group_column(),
+            )
             base = curses.A_REVERSE if is_cursor else 0
+            cat_override = category_attr(row.get("category", ""))
             x = 0
             for text, attr in (
                 (prefix, base | curses.A_DIM),
+                (glyph, base | curses.A_DIM),
                 (state_text, base | curses.color_pair(STATE_COLORS[row["state"]])),
+                (mid, base | curses.A_DIM),
+                (cat_text, base if cat_override is None else base | cat_override),
+                (group_text, base),
                 (label, base),
                 (tail, base | curses.A_DIM),
             ):

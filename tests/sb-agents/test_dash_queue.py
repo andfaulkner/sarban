@@ -941,6 +941,217 @@ class QueuedRowTests(unittest.TestCase):
         self.assertIn("Later task", out[at + 1])
 
 
+class Grid:
+    """A cell grid filled from the dashboard's addnstr calls."""
+
+    def __init__(self, h, w):
+        self.h, self.w = h, w
+        self.text = [[" "] * w for _ in range(h)]
+
+    def getmaxyx(self):
+        return (self.h, self.w)
+
+    def addnstr(self, y, x, text, n, attr=0):
+        for ch in text:
+            cw = dash.char_width(ch)
+            if cw == 0 or x >= self.w:
+                continue
+            self.text[y][x] = ch
+            if cw == 2 and x + 1 < self.w:
+                self.text[y][x + 1] = ""
+            x += cw
+
+    def cell_x(self, y, needle):
+        """Screen column where `needle` starts on line y."""
+        line = self.text[y]
+        for x in range(self.w):
+            if "".join(line[x:]).startswith(needle):
+                return x
+        raise AssertionError(f"{needle!r} not on line {y}: {''.join(line)!r}")
+
+
+class QueuedRowLayoutTests(unittest.TestCase):
+    """The ↳ of a queued row sits under the first cell of its parent's
+    state, at every nesting depth, and the later columns stay aligned."""
+
+    JOBS = [
+        {"_id": "job1aaaa", "name": "One", "state": "working",
+         "createdAt": "2026-01-01T01:00:00Z", "updatedAt": "2026-01-01T01:00:00Z"},
+        {"_id": "job2bbbb", "name": "Two", "state": "working",
+         "createdAt": "2026-01-01T02:00:00Z", "updatedAt": "2026-01-01T02:00:00Z"},
+        {"_id": "chn1cccc", "name": "Chain [1/2] a", "state": "working",
+         "createdAt": "2026-01-01T06:00:00Z", "updatedAt": "2026-01-01T06:00:00Z"},
+        {"_id": "chn2dddd", "name": "Chain [2/2] b", "state": "working",
+         "createdAt": "2026-01-01T07:00:00Z", "updatedAt": "2026-01-01T07:00:00Z"},
+    ]
+    GROUPS = [{"id": "g1", "name": "G", "created": "t", "jobs": ["job2bbbb", "chn1cccc", "chn2dddd"]}]
+    QUEUE = [
+        entry("q1", after="job1aaaa", category="FOO"),
+        entry("q2", after="queued:q1", paused=True),
+        entry("q3", after="job2bbbb", error="boom"),
+        entry("q4", after="chn1cccc"),
+        entry("q5", after="queued:q4", model="claude-opus-4-8", effort="high"),
+    ]
+    HIDDEN_SETS = (
+        set(), {"id"}, {"pin"}, {"done", "icon"}, {"id", "pin", "done", "icon"},
+        {"datetime", "age", "run", "mem", "prs", "category"},
+    )
+
+    def rows(self, **kw):
+        kw.setdefault("group_mode", "none")
+        return dash.prepare_rows(
+            self.JOBS, {}, set(), sort_key="date", queue=self.QUEUE,
+            groups=self.GROUPS, expanded_groups={"g1"}, expanded_chains={"Chain"},
+            **kw,
+        )
+
+    def families(self, rows, depths=3):
+        """(parent row, queued row) for every queued row; the three parents
+        sit at three different depths (top level, group member, chain step
+        inside the group)."""
+        by_id = {r["id"]: r for r in rows}
+        root = {}
+        for e in self.QUEUE:
+            after = e["after"][0]
+            root[f"queued:{e['id']}"] = root.get(after, after)
+        pairs = [
+            (by_id[root[r["id"]]], r) for r in rows if r["kind"] == dash.ROW_QUEUED
+        ]
+        self.assertEqual(len(pairs), len(self.QUEUE))
+        if depths:
+            self.assertEqual(len({p.get("indent") or 0 for p, _ in pairs}), depths)
+        return pairs
+
+    @staticmethod
+    def width(parts):
+        return sum(dash.display_width(p) for p in parts)
+
+    def test_glyph_is_under_the_parent_state(self):
+        for mode in ("none", "category", "state", "date", "chain"):
+            for hidden in self.HIDDEN_SETS:
+                rows = self.rows(group_mode=mode)
+                # State grouping lists group members flat.
+                depths = None if mode == "state" else 3
+                for parent, queued in self.families(rows, depths):
+                    job = dash.job_row_parts(parent, 200, hidden)
+                    parts = dash.queued_row_parts(queued, 200, hidden)
+                    msg = (mode, sorted(hidden), queued["id"])
+                    self.assertEqual(parts[1], dash.QUEUED_GLYPH + " ", msg)
+                    self.assertEqual(self.width(parts[:1]), self.width(job[:1]), msg)
+                    self.assertEqual(parts[2], f"{queued['state']} ", msg)
+                    # Name column (and so every column between) lines up too.
+                    self.assertEqual(self.width(parts[:6]), self.width(job[:5]), msg)
+
+    def test_group_column_keeps_the_alignment(self):
+        rows = self.rows(cluster_groups=False)
+        for parent, queued in self.families(rows, depths=2):
+            job = dash.job_row_parts(parent, 200, set(), show_group=True)
+            parts = dash.queued_row_parts(queued, 200, set(), show_group=True)
+            self.assertEqual(self.width(parts[:1]), self.width(job[:1]))
+            self.assertEqual(self.width(parts[:6]), self.width(job[:5]))
+
+    def test_hidden_state_column_keeps_the_glyph_and_the_columns(self):
+        for parent, queued in self.families(self.rows()):
+            job = dash.job_row_parts(parent, 200, {"state"})
+            parts = dash.queued_row_parts(queued, 200, {"state"})
+            self.assertEqual(parts[1:3], (dash.QUEUED_GLYPH + " ", ""))
+            self.assertEqual(self.width(parts[:2]), self.width(job[:1]))
+            self.assertEqual(self.width(parts[:6]), self.width(job[:5]))
+
+    def test_category_moves_to_its_column(self):
+        queued = next(r for r in self.rows() if r["id"] == "queued:q1")
+        parts = dash.queued_row_parts(queued, 200, set())
+        self.assertEqual((parts[4].strip(), parts[6]), ("[FOO]", "name q1"))
+        parts = dash.queued_row_parts(queued, 200, {"category"})
+        self.assertEqual((parts[4], parts[6]), ("", "[FOO] name q1"))
+        self.assertEqual(queued["name"], "[FOO] name q1")
+
+    def test_row_shows_when_it_was_queued(self):
+        queued = next(r for r in self.rows() if r["id"] == "queued:q1")
+        self.assertEqual(
+            queued["date_display"], helper.format_date("2026-01-01T00:00:00.000Z")
+        )
+        self.assertIn(queued["date_display"], dash.queued_row_parts(queued, 200)[3])
+        bare = dash.queued_row({**entry("q9"), "created": ""}, orphan=True)
+        self.assertEqual((bare["date_display"], bare["age"]), ("", ""))
+        self.assertEqual(
+            self.width(dash.queued_row_parts(bare, 200)[:6]),
+            self.width(dash.queued_row_parts(queued, 200)[:6]),
+        )
+
+    def test_parts_never_pass_the_width(self):
+        queued = next(r for r in self.rows() if r["id"] == "queued:q5")
+        queued = {**queued, "bare_name": "n" * 300, "name": "n" * 300}
+        for width in (30, 60, 100, 140):
+            self.assertLessEqual(self.width(dash.queued_row_parts(queued, width)), max(
+                width, self.width(dash.queued_row_parts(queued, width)[:6]),
+            ))
+        parts = dash.queued_row_parts(queued, 140)
+        self.assertEqual(self.width(parts), 140)
+
+    def test_plain_render_puts_the_glyph_under_the_state(self):
+        for hidden in self.HIDDEN_SETS:
+            rows = self.rows()
+            lines = {r["id"]: dash.format_row_plain(r, hidden=hidden) for r in rows}
+            for parent, queued in self.families(rows):
+                at = lines[queued["id"]].index(dash.QUEUED_GLYPH)
+                self.assertEqual(
+                    at, lines[parent["id"]].index("working"), sorted(hidden)
+                )
+                self.assertTrue(
+                    lines[queued["id"]][at:].startswith(f"↳ {queued['state']} ")
+                )
+                self.assertEqual(lines[queued["id"]][:at].strip(), "")
+
+    def test_plain_render_with_state_hidden(self):
+        rows = self.rows()
+        hidden = {"state"}
+        for parent, queued in self.families(rows):
+            line = dash.format_row_plain(queued, hidden=hidden)
+            date_x = dash.format_row_plain(parent, hidden=hidden).index(
+                parent["date_display"]
+            )
+            self.assertEqual(line.index(dash.QUEUED_GLYPH), date_x - 2)
+            self.assertEqual(line[:date_x].strip(), dash.QUEUED_GLYPH)
+
+    def draw(self, rows, hidden=frozenset(), w=140):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = Grid(len(rows) + 1, w)
+        d.hidden_columns = set(hidden)
+        d.expanded_names = set()
+        d.show_full_name = False
+        d.sort_idx = d.group_idx = 0
+        d.zombie_mode = False
+        d.panel_hosted = False
+        d.panel_job = None
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            for y, row in enumerate(rows):
+                d._draw_row(y, w, row, False, False)
+        return d.scr
+
+    def test_drawn_glyph_is_under_the_drawn_state(self):
+        for hidden in (set(), {"id", "pin"}):
+            rows = self.rows()
+            grid = self.draw(rows, hidden)
+            ys = {r["id"]: y for y, r in enumerate(rows)}
+            for parent, queued in self.families(rows):
+                state_x = grid.cell_x(ys[parent["id"]], "working")
+                y = ys[queued["id"]]
+                self.assertEqual(grid.text[y][state_x], dash.QUEUED_GLYPH)
+                self.assertEqual("".join(grid.text[y][:state_x]).strip(), "")
+                self.assertEqual(
+                    grid.cell_x(y, queued["bare_name"]),
+                    grid.cell_x(ys[parent["id"]], parent["name"]),
+                )
+
+    def test_hollow_cursor_cell_is_blank(self):
+        for hidden in (set(), {"done", "icon", "id"}):
+            for _parent, queued in self.families(self.rows()):
+                prefix = dash.queued_row_parts(queued, 200, hidden)[0]
+                self.assertEqual(prefix.strip(), "")
+                self.assertLess(dash.hollow_cursor_x(queued, hidden), len(prefix))
+
+
 class QueuedRowActionTests(DashBase):
     def setUp(self):
         super().setUp()

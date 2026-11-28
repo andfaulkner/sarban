@@ -387,7 +387,7 @@
 <span class="sel">  ⭐       a81f2c3d     <span class="cy">working </span> 26-11-27 09:14   2m   11m  412M  1   <span class="b">AIW</span>       Write sb agents field guide</span>
   🔥       6c0e9b11     <span class="y">blocked </span> 26-11-27 08:40  36m    9m  388M  1   <span class="m">PR</span>        Review PR #482 (my-frontend)
   📌       dv-19f3  📌  <span class="cy">open    </span> 26-11-26 17:02  16h    1h    -  -   WCAG      Audit checkout flow
-   ↳       queued       <span class="dim">queued  </span>                                      <span class="o">FIX</span>       Fix lint after audit
+                        <span class="dim">↳ queued</span> <span class="dim">26-11-26 17:05  16h</span>                  <span class="o">FIX</span>       Fix lint after audit
 ✅ ▸       chain        <span class="g">done    </span> 26-11-26 14:30   3h   42m    -   2   PROJ-123  Search pagination (3 steps)
            33b7d0a2     <span class="r">failed  </span> 26-11-25 11:12   1d    4m    -   -   <span class="dim">C</span>         Flaky vitest on sb-agents
            e5a2c7f0     <span class="dim">stopped </span> 26-11-23 16:48   3d    1m    -   -             Scratch: compare lint configs</div>
@@ -397,7 +397,7 @@
       <table class="ref">
         <tr><th>Column</th><th>Meaning</th></tr>
         <tr><td><strong>✓</strong> (done)</td><td>A ✅ you set with <kbd>D</kbd> when you are finished with a job, whatever its state says.</td></tr>
-        <tr><td><strong>I</strong> (icon)</td><td>The row's priority or kind. ⭐ active, 🔥 current, 📌 pinned, ⛅ Devin session, ▸ collapsed chain, ↳ queued. Icons per category are set under <kbd>S</kbd>.</td></tr>
+        <tr><td><strong>I</strong> (icon)</td><td>The row's priority or kind. ⭐ active, 🔥 current, 📌 pinned, ⛅ Devin session, ▸ collapsed chain. Icons per category are set under <kbd>S</kbd>.</td></tr>
         <tr><td><strong>Sel</strong></td><td>The selection mark set with <kbd>Space</kbd>. Bulk actions apply to selected rows.</td></tr>
         <tr><td><strong>ID</strong></td><td>The first 8 characters of the Claude job id, or the Devin session id. You need it for the CLI commands.</td></tr>
         <tr><td><strong>Pin</strong></td><td>📌 when pinned.</td></tr>
@@ -536,7 +536,7 @@
       <p class="sub">Line up work to start when other work finishes.</p>
 
       <h3>Queue a job</h3>
-      <p>Press <kbd>A</kbd> on a job to queue a Claude job behind it, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd> for a Devin session. The queued row shows as ↳ under the job it waits for. With several jobs selected, it waits for all of them. A background watcher (<code>./sb agents-cli queue-watch</code>) checks every 5 seconds and launches rows whose parents have finished.</p>
+      <p>Press <kbd>A</kbd> on a job to queue a Claude job behind it, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd> for a Devin session. The queued row sits under the job it waits for, with its ↳ right below that job's state, also inside a group or a chain. With several jobs selected, it waits for all of them. A background watcher (<code>./sb agents-cli queue-watch</code>) checks every 5 seconds and launches rows whose parents have finished.</p>
       <p>"Finished" means done, stopped, final answer written, or idle and unchanged for 2 minutes. Blocked jobs are waited on. A parent that failed holds the row; <kbd>Enter</kbd> launches it anyway.</p>
       <table class="keys">
         <tr><td><kbd>A</kbd> on a queued row</td><td>Queue a sub-step behind it, so A → B → C runs in order.</td></tr>
