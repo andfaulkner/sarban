@@ -16930,13 +16930,23 @@ class Dashboard:
             count_text = f" ({count} queued)" if count else ""
             name = row.get("name", "Queue")
             px = display_width(prefix)
-            text = f"{arrow} {fit_cells(name, max(10, w - px - 2 - len(count_text)))}{count_text}"
+            name_text = f"{arrow} {fit_cells(name, max(10, w - px - 2 - len(count_text)))}"
             base = curses.A_REVERSE if is_cursor else 0
-            attr = base | curses.A_DIM
             if expanded:
                 attr = base | curses.color_pair(C_DIM)
-            self._safe_addstr(y, 0, prefix, attr)
-            self._safe_addstr(y, px, text[:max(0, w - px)], attr)
+                count_attr = attr
+            else:
+                # Collapsed: the name is all that is left to read, so make it
+                # stand out; only the count stays quiet.
+                attr = base | curses.color_pair(C_CYAN) | curses.A_BOLD
+                count_attr = base | curses.A_DIM
+            self._safe_addstr(y, 0, prefix, count_attr)
+            self._safe_addstr(y, px, name_text[:max(0, w - px)], attr)
+            self._safe_addstr(
+                y, px + display_width(name_text),
+                count_text[:max(0, w - px - display_width(name_text))],
+                count_attr,
+            )
             return
 
         if kind == ROW_QUEUED:
