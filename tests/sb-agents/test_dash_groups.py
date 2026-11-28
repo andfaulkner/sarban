@@ -1072,8 +1072,10 @@ class HeaderTierGlyphTests(unittest.TestCase):
         ).stdout.splitlines()
         cur = next(l for l in out if "Cur job" in l)
         other = next(l for l in out if "Other job" in l)
-        self.assertRegex(cur, r"- C  ")
-        self.assertNotRegex(other, r"- C  ")
+        # The pin mark sits just left of the state.
+        self.assertRegex(cur, r" C done ")
+        self.assertNotRegex(other, r" C done ")
+        self.assertRegex(other, r"   done ")
 
     def test_render_group_column_follows_clustering_pref(self):
         jobs_dir = Path(tempfile.mkdtemp())

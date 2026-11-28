@@ -575,12 +575,12 @@ HEADER_SEGMENTS = [
     ("  ", None, None),                  # left margin
     ("Sel ", None, None),                # space + 1-cell mark + 2 spaces in rows
     ("ID       ", None, "id"),           # 8-char id + space
+    ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces; always left of State
     ("State    ", "state", "state"),     # 8-char state + space
     ("Date/Time      ", "date", "datetime"),  # 14-char yy-mm-dd hh:mm + space
     (" Age ", "age", "age"),             # 4-char right-aligned age + space
     (" Run ", "run", "run"),             # 4-char right-aligned working time + space
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
-    ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces
     ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
     ("Category     ", "category", "category"), # 12-char category + space
     ("Name", "name", None),
@@ -600,12 +600,12 @@ HIDEABLE_COLUMNS = [
     ("done", "Done"),
     ("icon", "Icon"),
     ("id", "ID"),
+    ("pin", "Pin"),
     ("state", "State"),
     ("datetime", "Date/Time"),
     ("age", "Age"),
     ("run", "Run"),
     ("mem", "Mem"),
-    ("pin", "Pin"),
     ("prs", "PRs"),
     ("category", "Category"),
     ("group", "Group (state grouping / clustering off)"),
@@ -649,7 +649,8 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     """
     Build the six drawn parts of a job row - (prefix, state_text, mid,
     cat_text, group_text, name_text) - with field widths matching
-    HEADER_SEGMENTS so every column lines up under its header. Hidden
+    HEADER_SEGMENTS so every column lines up under its header. The Pin
+    cell closes the prefix, so it sits just left of the state. Hidden
     columns are omitted; group_text is empty unless show_group.
     """
     if hidden is None:
@@ -661,6 +662,8 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     prefix = done_cell(row, hidden) + icon_part + indent + " " + sel_mark + "  "
     if "id" not in hidden:
         prefix += f"{row['id'][:8]} "
+    if "pin" not in hidden:
+        prefix += tier_glyph(row) + "  "
 
     state_text = f"{row['state']:8s} " if "state" not in hidden else ""
 
@@ -674,8 +677,6 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     if "mem" not in hidden:
         mem = row.get("mem", "") or "-"
         mid += f"{mem:>5s} "
-    if "pin" not in hidden:
-        mid += tier_glyph(row) + "  "
     if "prs" not in hidden:
         prs = fit_cells(
             format_pr_count(len(row.get("prs", [])), row.get("prs_expanded", False)),
@@ -4280,6 +4281,9 @@ def _plain_job_parts(row, hidden, show_group):
     parts.append(row_indent(row))
     if "id" not in hidden:
         parts.append(f"{row['id'][:8]} ")
+    if "pin" not in hidden:
+        pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
+        parts.append(f"{pin} ")
     if "state" not in hidden:
         parts.append(f"{row['state']:8s} ")
     if "datetime" not in hidden:
@@ -4291,9 +4295,6 @@ def _plain_job_parts(row, hidden, show_group):
     if "mem" not in hidden:
         mem = row.get("mem", "") or "-"
         parts.append(f"{mem:>5s} ")
-    if "pin" not in hidden:
-        pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
-        parts.append(f"{pin} ")
     if "prs" not in hidden:
         count = format_pr_count(
             len(row.get("prs", [])), row.get("prs_expanded", False)

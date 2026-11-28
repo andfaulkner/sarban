@@ -2118,9 +2118,10 @@ hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
 print("HEADER=" + hdr)
 checks = [
     (0, None), (1, None), (13, None),  # Done / Icon / Sel / ID: not sortable
-    (22, "state"), (31, "date"),
-    (46, "age"), (51, "run"), (57, "mem"),  # Age, Run and Mem sortable
-    (62, None), (65, "prs"),       # Pin not sortable; PRs sorts by first PR
+    (22, None),                    # Pin (left of State) not sortable
+    (26, "state"), (35, "date"),
+    (50, "age"), (55, "run"), (61, "mem"),  # Age, Run and Mem sortable
+    (65, "prs"),                   # PRs sorts by first PR
     (74, "category"), (87, "name"),
     (200, "name"),                 # far right falls into Name
 ]
@@ -2128,7 +2129,7 @@ ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=✓  I    Sel ID       State    Date/Time       Age  Run   Mem Pin PRs      Category     Name",
+      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -2162,8 +2163,27 @@ ok = (
 )
 print("ROW_ALIGN=" + str(ok))
 print("ROW=" + full)
+PIN = "\\U0001F4CC"
+for hidden in (set(), {"id"}, {"done", "icon", "id"}):
+    hoffs, hpos = {}, 0
+    for label, _key, _col in mod.visible_segments(hidden):
+        hoffs[label.strip() or "margin"] = hpos
+        hpos += len(label)
+    pre, st, mid, *_ = mod.job_row_parts(dict(row, pinned=True), 120, hidden)
+    ok = (
+        hoffs["Pin"] < hoffs["State"]
+        and mod.display_width(pre[:pre.index(PIN)]) == hoffs["Pin"]
+        and mod.display_width(pre) == hoffs["State"]
+        and PIN not in st + mid
+    )
+    print("PIN_LEFT_OF_STATE=" + str(ok))
+plain = mod._plain_job_parts(dict(row, pinned=True), set(), False)
+print("PLAIN_PIN_LEFT=" + str(plain.index("P ") < plain.index("done     ")))
 `]);
     expect(stdout).toContain("ROW_ALIGN=True");
+    expect(stdout.match(/PIN_LEFT_OF_STATE=True/g)).toHaveLength(3);
+    expect(stdout).not.toContain("PIN_LEFT_OF_STATE=False");
+    expect(stdout).toContain("PLAIN_PIN_LEFT=True");
   });
 
   it("devin rows put the cloud glyph in the left margin without shifting columns", async () => {

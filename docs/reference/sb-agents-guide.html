@@ -383,14 +383,14 @@
     <section id="table">
       <h2>Reading the table</h2>
       <p class="sub">Columns, states, and the marks in the margins.</p>
-      <div class="screen" aria-label="Example of the dashboard table"><span class="hd">✓ I    Sel ID       State    Date/Time       Age   Run   Mem  Pin PRs Category  Name</span>
-<span class="sel">  ⭐       a81f2c3d <span class="cy">working </span> 26-11-27 09:14   2m   11m  412M      1   <span class="b">AIW</span>       Write sb agents field guide</span>
-  🔥       6c0e9b11 <span class="y">blocked </span> 26-11-27 08:40  36m    9m  388M      1   <span class="m">PR</span>        Review PR #482 (my-frontend)
-  📌       dv-19f3  <span class="cy">open    </span> 26-11-26 17:02  16h    1h    -   📌  -   WCAG      Audit checkout flow
-   ↳       queued   <span class="dim">queued  </span>                                          <span class="o">FIX</span>       Fix lint after audit
-✅ ▸       chain    <span class="g">done    </span> 26-11-26 14:30   3h   42m    -       2   PROJ-123  Search pagination (3 steps)
-           33b7d0a2 <span class="r">failed  </span> 26-11-25 11:12   1d    4m    -       -   <span class="dim">C</span>         Flaky vitest on sb-agents
-           e5a2c7f0 <span class="dim">stopped </span> 26-11-23 16:48   3d    1m    -       -             Scratch: compare lint configs</div>
+      <div class="screen" aria-label="Example of the dashboard table"><span class="hd">✓ I    Sel ID       Pin State    Date/Time       Age   Run   Mem  PRs Category  Name</span>
+<span class="sel">  ⭐       a81f2c3d     <span class="cy">working </span> 26-11-27 09:14   2m   11m  412M  1   <span class="b">AIW</span>       Write sb agents field guide</span>
+  🔥       6c0e9b11     <span class="y">blocked </span> 26-11-27 08:40  36m    9m  388M  1   <span class="m">PR</span>        Review PR #482 (my-frontend)
+  📌       dv-19f3  📌  <span class="cy">open    </span> 26-11-26 17:02  16h    1h    -  -   WCAG      Audit checkout flow
+   ↳       queued       <span class="dim">queued  </span>                                      <span class="o">FIX</span>       Fix lint after audit
+✅ ▸       chain        <span class="g">done    </span> 26-11-26 14:30   3h   42m    -   2   PROJ-123  Search pagination (3 steps)
+           33b7d0a2     <span class="r">failed  </span> 26-11-25 11:12   1d    4m    -   -   <span class="dim">C</span>         Flaky vitest on sb-agents
+           e5a2c7f0     <span class="dim">stopped </span> 26-11-23 16:48   3d    1m    -   -             Scratch: compare lint configs</div>
 
       <h3>Columns</h3>
       <div class="tablewrap">
@@ -400,12 +400,12 @@
         <tr><td><strong>I</strong> (icon)</td><td>The row's priority or kind. ⭐ active, 🔥 current, 📌 pinned, ⛅ Devin session, ▸ collapsed chain, ↳ queued. Icons per category are set under <kbd>S</kbd>.</td></tr>
         <tr><td><strong>Sel</strong></td><td>The selection mark set with <kbd>Space</kbd>. Bulk actions apply to selected rows.</td></tr>
         <tr><td><strong>ID</strong></td><td>The first 8 characters of the Claude job id, or the Devin session id. You need it for the CLI commands.</td></tr>
+        <tr><td><strong>Pin</strong></td><td>📌 when pinned.</td></tr>
         <tr><td><strong>State</strong></td><td>See the state list below.</td></tr>
         <tr><td><strong>Date/Time</strong></td><td>When the job was created.</td></tr>
         <tr><td><strong>Age</strong></td><td>Time since the job's last output.</td></tr>
         <tr><td><strong>Run</strong></td><td>Time the agent has actually spent working, summed over its turns. Time waiting on you does not count.</td></tr>
         <tr><td><strong>Mem</strong></td><td>Resident memory of the job's process tree. Blank once the process has exited.</td></tr>
-        <tr><td><strong>Pin</strong></td><td>📌 when pinned.</td></tr>
         <tr><td><strong>PRs</strong></td><td>How many pull requests are linked to the job. Press <kbd>e</kbd> to expand them under the row.</td></tr>
         <tr><td><strong>Category</strong></td><td>The tag from the name's <code>[CAT]</code> prefix or the sidecar. Jira keys count as categories.</td></tr>
         <tr><td><strong>Name</strong></td><td>The job name, or the first line of its prompt if you choose that in Settings. Chains and groups show as headers you can expand.</td></tr>
