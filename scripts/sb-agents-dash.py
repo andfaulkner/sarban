@@ -4537,6 +4537,19 @@ def _save_job_scope(scope):
     _save_dash_prefs(prefs)
 
 
+def _load_hide_done(prefs=None):
+    """Whether the Jobs tab hides finished jobs (the "hide done" button)."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    return prefs.get("hide_done") is True
+
+
+def _save_hide_done(on):
+    prefs = _load_dash_prefs()
+    prefs["hide_done"] = bool(on)
+    _save_dash_prefs(prefs)
+
+
 def _load_name_display(prefs=None):
     if prefs is None:
         prefs = _load_dash_prefs()
@@ -9192,6 +9205,7 @@ class Dashboard:
         self.open_new_jobs = _load_open_new_jobs()
         self.name_display = _load_name_display()
         self.job_scope = _load_job_scope()
+        self.hide_done = _load_hide_done()
         self.project_dir = os.getcwd()
         self.cursor = 0
         self.scroll = 0
@@ -13070,7 +13084,7 @@ class Dashboard:
                 )
         else:
             self.rows = prepare_rows(
-                self._scoped_jobs(), self.sidecar, self.pin_set,
+                self._without_done(self._scoped_jobs()), self.sidecar, self.pin_set,
                 sort_key=SORT_MODES[self.sort_idx],
                 group_mode=GROUP_MODES[self.group_idx],
                 filter_query=self.search,
@@ -13156,6 +13170,31 @@ class Dashboard:
             return self.jobs
         root = getattr(self, "project_dir", None) or os.getcwd()
         return [j for j in self.jobs if _helper.job_in_dir(j, root)]
+
+    def _without_done(self, jobs):
+        """Drop finished jobs (state done, or marked done with D) while the
+        "hide done" button is on. Display only: self.jobs stays complete."""
+        if not getattr(self, "hide_done", False):
+            return jobs
+        activity = getattr(self, "activity_map", None) or {}
+        sidecar = getattr(self, "sidecar", None) or {}
+        return [
+            j for j in jobs
+            if _helper.effective_state(j, activity.get(j["_id"])) != "done"
+            and not sidecar.get(j["_id"], {}).get("done")
+        ]
+
+    def _action_toggle_hide_done(self):
+        """Button beside group: hide finished jobs / show them again."""
+        keep = self._cursor_row_id()
+        self.hide_done = not self.hide_done
+        _save_hide_done(self.hide_done)
+        self._rebuild_rows()
+        if keep:
+            self._select_by_id(keep)
+        self.flash_msg = (
+            "Hiding done jobs" if self.hide_done else "Showing done jobs"
+        )
 
     def _scoped_queue(self):
         """Queued rows follow their parent: an entry waiting behind a job the
@@ -16094,15 +16133,22 @@ class Dashboard:
         rule = list("─" * min(w, 84))
         items = []
         x = 1
+        hide_on = getattr(self, "hide_done", False)
         for i, (prefix, value, action) in enumerate((
             ("sort: ", sort_name, "_action_pick_sort_mode"),
             ("group: ", group_name, "_action_pick_group_mode"),
+            ("", "hide done", "_action_toggle_hide_done"),
         )):
             inner = len(prefix) + len(value) + 2
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
             if self._view_focus == i:
+                self._safe_addstr(
+                    VIEW_Y, x + 1, f" {prefix}{value} ",
+                    curses.A_REVERSE | curses.A_BOLD,
+                )
+            elif hide_on and action == "_action_toggle_hide_done":
                 self._safe_addstr(
                     VIEW_Y, x + 1, f" {prefix}{value} ",
                     curses.A_REVERSE | curses.A_BOLD,
