@@ -269,9 +269,9 @@ class ParentStatusClaudeTests(TempDirCase):
         write_state(self.archive_dir, "p1", state="done")
         self.assertEqual(self.status({}, 0), "finished")
 
-    def test_missing_everywhere(self):
+    def test_missing_everywhere_treated_as_finished(self):
         with mock.patch.object(helper, "devin_session_by_id", return_value=None):
-            self.assertEqual(self.status({}, 0), "missing")
+            self.assertEqual(self.status({}, 0), "finished")
 
     def test_queued_parent_is_running(self):
         self.assertEqual(self.status({}, 0, after="queued:x"), "running")
@@ -393,12 +393,12 @@ class QueueTickTests(TempDirCase):
         launch.assert_not_called()
         self.assertEqual(self.queue(), [entry("a")])
 
-    def test_missing_parent_sets_error(self):
+    def test_missing_parent_treated_as_finished(self):
         helper.write_queue(self.jobs_dir, [entry("a")])
-        launch = mock.Mock()
+        launch = mock.Mock(return_value=("new1", ""))
         self.tick(launch, {"j1": "missing"})
-        launch.assert_not_called()
-        self.assertEqual(self.queue()[0]["error"], "parent job not found")
+        launch.assert_called_once()
+        self.assertEqual(self.queue(), [])
 
     def test_unidentified_devin_launch_errors_dependents(self):
         helper.write_queue(self.jobs_dir, [
@@ -412,12 +412,19 @@ class QueueTickTests(TempDirCase):
     def test_removed_or_failed_queued_parent_errors_child(self):
         helper.write_queue(self.jobs_dir, [
             entry("a", error="x"), entry("b", after="queued:a"),
-            entry("c", after="queued:gone"),
         ])
         self.tick(mock.Mock(), {})
         errors = {e["id"]: e.get("error") for e in self.queue()}
         self.assertIn("failed to launch", errors["b"])
-        self.assertEqual(errors["c"], "parent job not found")
+
+    def test_vanished_queued_parent_treated_as_finished(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("c", after="queued:gone"),
+        ])
+        launch = mock.Mock(return_value=("new1", ""))
+        self.tick(launch, {})
+        launch.assert_called_once()
+        self.assertEqual(self.queue(), [])
 
     def test_failed_parent_sets_error_via_tick(self):
         helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
@@ -1721,9 +1728,9 @@ class EntryVerdictTests(TempDirCase):
             ("error", "parent j2 failed"),
         )
 
-    def test_missing_parent_errors(self):
+    def test_missing_parent_treated_as_finished(self):
         self.assertEqual(
-            self.verdict(entry("a"), j1="missing"), ("error", "parent job not found")
+            self.verdict(entry("a"), j1="missing"), ("finished", "")
         )
 
     def test_queued_parents(self):
@@ -1733,7 +1740,10 @@ class EntryVerdictTests(TempDirCase):
             self.verdict(e, [entry("a", error="x")]),
             ("error", "parent queued job failed to launch"),
         )
-        self.assertEqual(self.verdict(e), ("error", "parent job not found"))
+
+    def test_vanished_queued_parent_treated_as_finished(self):
+        e = entry("b", after="queued:a")
+        self.assertEqual(self.verdict(e), ("finished", ""))
 
 
 class ChainTreeTests(unittest.TestCase):

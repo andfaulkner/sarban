@@ -3576,8 +3576,8 @@ def _unchanged_for_settle(marks, key, mark, now):
 
 def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
                   procs=None, children=None):
-    """"finished" | "running" | "failed" | "missing" for the job a queued
-    entry waits on. `stopped` counts as finished, like `done`."""
+    """"finished" | "running" | "failed" for the job a queued entry waits
+    on. A parent that no longer exists counts as finished."""
     if after.startswith(QUEUE_PREFIX):
         return "running"
     state_file = Path(jobs_dir) / after / "state.json"
@@ -3612,7 +3612,7 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
     try:
         sess = devin_session_by_id(after)
         if sess is None:
-            return "missing"
+            return "finished"
         pending, ignored = devin_session_signals()
         job = devin_session_to_job(sess, pending=pending, ignored=ignored)
         if job["state"] == "stopped":
@@ -3809,12 +3809,15 @@ def entry_verdict(entry, by_id, status_fn, gone=None, now=None):
                 and now - rec["at"] < QUEUE_LAUNCH_GRACE_SECS):
             launching = True
             continue
+        if not rec:
+            continue
         return "error", "parent job not found"
     if any(p.get("error") for p in queued_parents):
         return "error", "parent queued job failed to launch"
     verdicts = {pid: status_fn(pid) for pid in job_parents}
-    if "missing" in verdicts.values():
-        return "error", "parent job not found"
+    for pid in list(verdicts):
+        if verdicts[pid] == "missing":
+            verdicts[pid] = "finished"
     for pid, verdict in verdicts.items():
         if verdict == "failed":
             return "error", f"parent {pid[:8]} failed"
