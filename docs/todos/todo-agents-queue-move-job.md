@@ -480,3 +480,69 @@ should expect them.
 
 For step 2: `helper.held_job_ids(queue)` gives `{job_id: entry}`; `STATE_HELD` is the
 state string.
+
+### Step 2 — Dashboard: held rows and guards (2026-11-28)
+
+Changed `scripts/sb-agents-dash.py`. New test file `tests/sb-agents/test_dash_queue_hold.py`
+(42 tests, reuses `test_dash_queue.py`'s `RealDash` / `DashBase`), registered in
+`tests/sb-agents/unit.test.ts` as `DASH_QUEUE_HOLD_TESTS`. No "Move to a queue…" action yet.
+
+Rows:
+
+- `prepare_rows` (what the plan calls `build_rows`; both the Dashboard and `--render` /
+  `--render-json` go through it) drops held jobs before `sorted_enriched_jobs`, so they get
+  no row in any grouping mode, chain or job group. `known_ids` still has every job. New
+  `held_pool` param: where held jobs' fields are looked up. The Dashboard passes
+  `self.jobs`, so a held job that the project scope hides still shows its fields.
+- `queued_row(..., job=None)`: held entry → `held: True`, `job_id`, state `held` (`failed`
+  with an error), `paused` false, plus `session_id`, `cwd`, `pid`, `backend`, `alive`,
+  `intent` from the job (`_copy_held_job_fields`, enriched or raw job). Unknown job →
+  still renders from the entry. `attach_queued_rows(..., held_jobs=)` passes the job down.
+- `chain_tree_nodes`: `held` state, `held` flag and `job_id` on the node.
+- `STATE_COLORS["held"] = C_BLUE`. The plain modes show `held` with no further change.
+- `reload`: `total_jobs` leaves out held jobs.
+
+Guards (constants `HELD_ROW_MSG`, `HELD_EDIT_MSG`, `HELD_PAUSE_MSG`, `HELD_STOP_MSG`;
+methods `_held_qids`, `_held_entry_for_job`, `_refuse_held_edit`):
+
+- Enter: `_action_launch_queued_now` asks the resume question and flashes `Resumed: …`.
+  Same claim / `launch_queued` / settle path.
+- `x`: `_remove_queued` asks the take-out question, then selects the job's normal row.
+  The queue editor's `_queued_stub` now carries `held` / `job_id`, so `x` there works too.
+  `_remove_queues` adds `N held job(s) stay paused` to the confirm items.
+- `Z`: `_action_pause` flashes `HELD_ROW_MSG`. `K`: `_action_stop` flashes `HELD_STOP_MSG`.
+- `p`: `_pause_queued_rows` skips held rows and refuses when only held rows are left.
+  Queue editor `p` refuses.
+- Edits refused: `_action_rename` (Ctrl-R), `_action_queued_backend` (B),
+  `_action_queued_model_effort` (Ctrl-O), queue editor `r` / `e` / `i` / `b`.
+  `_queued_edit_prompt` and `_queued_toggle_backend` also refuse a held entry.
+- `v`: `_peek_job` opens `_view_thread` on the held row (its job's transcript).
+  `i`: `_action_view_prompt` shows the original prompt read-only.
+- `_open_in_claude`: refuses a held row or a held job id before any resume. This covers
+  `--open` in the panel host. In `main`, `--open <held id>` outside the host no longer
+  hands off: the dashboard starts with the held row selected.
+- `job_action_entries`: a held row gets its own `.` menu (Resume now, Peek, View prompt,
+  `<` / `>`, `A`, Ctrl-Alt-A, Queue editor, Take out of the queue).
+- No change needed: `<` / `>`, `{` / `}`, Space, `A`, `d` (duplicates the prompt as a new
+  job), `n` on a queued row, ←. The job-row paths (`_resolve_ids`, stop, delete,
+  `_resume_rows`) only act on rows they find, and a held job has none.
+
+Assumptions:
+
+- `STATE_ORDER` does not list `held`: held rows never reach a sort, and adding it broke
+  `test_dash_activity.py::test_state_rank_order`. Reverted, no fixture changed.
+- Multi-select `x` (`_action_kill` over selected queued rows) also takes held rows out
+  (they stay paused). It uses the existing "Remove N queued job(s)" confirm text.
+- In the transcript peek, `i` / Enter on a held job is refused by `_open_in_claude`. The
+  flash only shows after you leave the peek.
+
+Checks: `py_compile` OK. `test_dash_queue.py` (232) OK. `test_dash_pause.py` (27) OK.
+`test_dash_queue_hold.py` (42) OK. `npx vitest run --project sb-agents` (outside the
+sandbox): 217 pass, 8 fail. These are the same 8 Step 1 listed (cursor navigation, four
+Jira-tab suites, three `_handle_key` / `_action_new_job` cases). Each fails the same way on
+a `git archive HEAD` copy, with identical failing test names in `test_dash_nav.py` and the
+Jira suites.
+
+For step 3: use `HELD_*` messages and `_held_entry_for_job`. The held row's `.` menu is
+in `job_action_entries` (`kind == ROW_QUEUED and row.get("held")`). Add
+"Move to a queue…" to the job-row and multi-select menus, not to that one.
