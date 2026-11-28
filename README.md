@@ -205,6 +205,24 @@ Jobs commit their own work. A job started with `./sb bg`, `./sb chain` or the da
 
 The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
 
+## Chains From Any Repo
+
+`./sb chain` runs a markdown file of prompts as a sequence of background agents. To use it outside this workspace, run this once:
+
+```bash
+./sb chain-install        # --status to check, --uninstall to remove
+```
+
+It links `claude-chain` into `~/.local/bin` and the `/create-chain` skill into `~/.claude/skills`. Then, in any repository:
+
+```bash
+claude-chain docs/prompts/my-work-2026-11-27-prompt.md --stop-on-fail
+claude-chain --pick       # choose from the repo's docs/prompts/*-prompt.md
+claude-chain --where      # show the project root and state dir it resolved
+```
+
+and `/create-chain` writes a chain file for that repository. The project is the git repository you run the command from. Step state and logs go in its `tmp/chain-runs/`, which the runner keeps out of `git status`. Every step is told to commit its own work, naming its files, the way background jobs do here. Both links point into this checkout, so `git pull` here updates them.
+
 ## Configuration
 
 `.env` holds your settings. `.env.example` lists every key with a comment. The ones most people set:
