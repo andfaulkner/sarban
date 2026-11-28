@@ -610,3 +610,76 @@ the same 8 that Steps 1 and 2 listed. All 8 also fail on a `git archive HEAD` co
 including the three `_handle_key` / `_action_new_job` cases.
 
 For step 4: the code map and the work-history line still need the `Q` key.
+
+### Step 4 — final status (2026-11-28)
+
+**Result: the feature works as designed. No code changed in this step.** One unrelated
+problem remains: 8 `npx vitest run` failures that were already there before the feature.
+
+Changed in this step: `docs/reference/sb-agents-code-map.md` (the `queue.json` sentence now
+covers held entries, `job_id`, the `held` state, `Q`, resume, re-freeze and the guards) and
+`docs/todos/todo-agents-dashboard.md` (a `- [x]` line under "Queue and pause", with the
+long-freeze note). `README.md` and `CLAUDE.md` do not describe queue behaviour (the only
+hits are a README link and an unrelated CLAUDE.md sentence), so they are unchanged.
+
+Checks (all run in `/Users/andfaulkner/projects/ai-tools/sarban`):
+
+| Command | Result |
+|---------|--------|
+| `python3 -m py_compile scripts/sb-agents-helper.py scripts/sb-agents-dash.py` | OK |
+| `python3 tests/sb-agents/test_dash_queue.py` | 232 OK |
+| `python3 tests/sb-agents/test_dash_pause.py` | 27 OK |
+| `python3 tests/sb-agents/test_dash_queue_hold.py` | 42 OK |
+| `python3 tests/sb-agents/test_dash_queue_move.py` | 36 OK |
+| `npx vitest run` (whole workspace, sandbox off) | 582 pass, 8 fail, 1 skipped (23 files) |
+
+The 8 failures are the ones Steps 1–3 listed: cursor navigation, the four Jira-tab suites,
+`_action_new_job` (single prompt step; `[CAT]`), `_handle_key` Ctrl-R and `_handle_key`
+Shift-N. I ran `npx vitest run --project sb-agents` on a `git archive 685b926` copy (the
+commit before the feature). All 8 fail there too. That copy failed 13 tests: the 8 plus 5
+others (Jira jobs/PRs bridge, job group, PR state, queued-after-job,
+`_launch_job` category). I did not look into those 5. The queued-after-job one is probably
+Step 1's `__main__` / fixture fix, but I did not check the others.
+
+Worked example (temp jobs dir under `$TMPDIR`, `SB_AGENTS_DASH_PREFS` at a temp file, no
+signals sent). Jobs 1 and 3 had `state.json` (working); `queue.json` had `q2` after job 1 and
+`q4` after job 3. Before: two queues (job 1 → job 2, job 3 → job 4). Then
+`hold_job_in_queue(jobs, job3, job1, …)` returned no error and wrote:
+
+```
+q2        after [job1]
+q4        after [queued:5d9d40aa]
+5d9d40aa  after [queued:q2]  job_id job3
+```
+
+`sb-agents-dash.py --render --color never --group none --jobs-dir …` showed one queue:
+job 1 (working), job 2 (queued), job 3 (`held`), job 4 (queued). `--render-json` has exactly
+one row for job 3 (`queued:5d9d40aa`, `held: true`, `job_id` set), no `ROW_JOB` row for it
+and no header for queue B. `sb-agents-helper.py … queue` printed `held` and `job aaaa0003`
+on the held line. `resume aaaa0003` printed `held in a queue (step 5d9d40aa) — … takes it
+out first`. The resume-at-the-end half (job 2 launches, then job 3 is resumed and
+`q4.after == [job 3]`) is covered by `test_dash_queue_move.py`'s two `queue_tick` calls with
+mocked process table and signals; I did not run a real watcher.
+
+Design comparison (helper, dashboard, guards table, action, wiring): everything in the plan
+is in the code (checked by reading the code and `grep` for each item and message text). The
+differences from the plan text, all recorded in Steps 1–3:
+
+- `build_rows` is `prepare_rows` in the code; it takes a `held_pool` argument.
+- `held` is not in `STATE_ORDER` (adding it broke `test_dash_activity.py::test_state_rank_order`,
+  and held rows never reach a sort).
+- `_doctor_queue` also keeps a held entry whose job is in the archive or is a Devin session,
+  as the plan says; it is not tested against a real archive.
+- The queue's header name for the merged queue is the first entry's name ("Job 2" above),
+  the existing rule when `queue_names` has no entry. Not a bug; it is not renamed.
+- `agents-cli list` shows `held` only while the job is paused. A held job whose process is
+  gone shows its usual state (`stale` in the example), and the queue step then fails with
+  `held job is no longer running` when reached.
+- `--open <held id>` outside the panel host starts the dashboard with the held row selected
+  instead of attaching (Step 2).
+
+Not tested against a real terminal or real jobs: the curses drawing and keys (`Q`, the
+picker, the pause modal), SIGSTOP / SIGCONT on a real Claude or Devin session, the real
+queue watcher launching a held job, `enforce_holds` against a job that something resumes,
+and a held job surviving a reboot or daemon restart. A long freeze can still kill an
+in-flight API request; the backend retries on resume (same as `Z`).
