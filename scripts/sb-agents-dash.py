@@ -4538,7 +4538,7 @@ def _save_job_scope(scope):
 
 
 def _load_hide_done(prefs=None):
-    """Whether the Jobs tab hides finished jobs (the "hide done" button)."""
+    """Whether the Jobs tab hides finished jobs (the "done jobs" button)."""
     if prefs is None:
         prefs = _load_dash_prefs()
     return prefs.get("hide_done") is True
@@ -13173,7 +13173,8 @@ class Dashboard:
 
     def _without_done(self, jobs):
         """Drop finished jobs (state done, or marked done with D) while the
-        "hide done" button is on. Display only: self.jobs stays complete."""
+        "done jobs" button reads "hidden". Display only: self.jobs stays
+        complete."""
         if not getattr(self, "hide_done", False):
             return jobs
         activity = getattr(self, "activity_map", None) or {}
@@ -13185,7 +13186,8 @@ class Dashboard:
         ]
 
     def _action_toggle_hide_done(self):
-        """Button beside group: hide finished jobs / show them again."""
+        """Button beside group ("done jobs: shown" / "done jobs: hidden"):
+        hide finished jobs / show them again."""
         keep = self._cursor_row_id()
         self.hide_done = not self.hide_done
         _save_hide_done(self.hide_done)
@@ -16137,7 +16139,9 @@ class Dashboard:
         for i, (prefix, value, hint, action) in enumerate((
             ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
             ("group: ", group_name, " g", "_action_pick_group_mode"),
-            ("", "hide done", "", "_action_toggle_hide_done"),
+            # Named like its neighbours: what it is about, then its state.
+            ("done jobs: ", "hidden" if hide_on else "shown", "",
+             "_action_toggle_hide_done"),
         )):
             inner = len(prefix) + len(value) + len(hint) + 2
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)

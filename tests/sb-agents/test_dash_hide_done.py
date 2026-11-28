@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Jobs tab "hide done" button in sb-agents-dash.
+"""Unit tests for the Jobs tab "done jobs: shown / hidden" button in sb-agents-dash.
 
 Run directly:  python3 tests/sb-agents/test_dash_hide_done.py
 """
@@ -62,6 +62,44 @@ class HideDoneTests(unittest.TestCase):
         self.assertTrue(dash._load_hide_done())
         dash._save_hide_done(False)
         self.assertFalse(dash._load_hide_done())
+
+
+class ButtonLabelTests(unittest.TestCase):
+    """The button says what it filters and the state it is in."""
+
+    def view_row(self, hide_done, focus=None):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.hide_done = hide_done
+        d._view_focus = focus
+        cells = []
+        d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, x, text, attr))
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_view_block(100, "date", "none")
+        row = [" "] * 100
+        for y, x, text, _ in cells:
+            if y == dash.VIEW_Y:
+                row[x:x + len(text)] = text
+        return "".join(row), cells, d
+
+    def test_label_names_the_state(self):
+        self.assertIn("│ done jobs: shown │", self.view_row(False)[0])
+        self.assertIn("│ done jobs: hidden │", self.view_row(True)[0])
+        self.assertNotIn("hide done", self.view_row(True)[0])
+
+    def test_highlighted_only_while_hiding(self):
+        on = dash.curses.A_REVERSE | dash.curses.A_BOLD
+        _, cells, _ = self.view_row(True)
+        self.assertIn((dash.VIEW_Y, " done jobs: hidden ", on),
+                      [(y, t, a) for y, _, t, a in cells])
+        _, cells, _ = self.view_row(False)
+        self.assertFalse([c for c in cells if c[0] == dash.VIEW_Y and c[3] == on])
+
+    def test_click_span_covers_the_whole_box(self):
+        row, _, d = self.view_row(True)
+        x0, x1, action = d._view_items[2]
+        self.assertEqual(action, "_action_toggle_hide_done")
+        self.assertEqual(row[x0:x1], "│ done jobs: hidden │")
+        self.assertLessEqual(x1, 80)
 
 
 if __name__ == "__main__":
