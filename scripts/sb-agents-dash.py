@@ -8587,6 +8587,7 @@ def job_action_entries(row, n_selected):
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
             ("View queued prompt", "v", "_peek_job", ()),
             ("Edit queued prompt…", "i", "_action_view_prompt", ()),
+            ("Model & effort…", "Ctrl-O", "_action_queued_model_effort", ()),
             ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
             ("Pause / resume", "p", "_action_pin", ()),
             ("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ()),
@@ -14397,6 +14398,8 @@ class Dashboard:
             self._action_toggle_full_name()
         elif ch == ord("i"):
             self._action_view_prompt()
+        elif ch == 15:  # Ctrl-O: model / effort of a queued job
+            self._action_queued_model_effort()
         elif ch == ord("I"):
             self._action_prompt_history()
         elif ch == ord("L"):
@@ -15376,6 +15379,30 @@ class Dashboard:
         _helper.update_queue_entry(self.jobs_dir, entry["id"], **fields)
         self.flash_msg = "Updated queued prompt (name unchanged — Ctrl-R renames)"
         return True
+
+    def _action_queued_model_effort(self):
+        """Ctrl-O on a queued row: open the model / effort picker straight
+        away (no prompt editor); Enter saves the pick on the queue entry."""
+        row = self.rows[self.cursor] if self.rows else None
+        if not row or row.get("kind") != ROW_QUEUED:
+            return
+        entry = self._queued_entry(row["qid"])
+        if entry is None:
+            return
+        self._job_backend = entry.get("backend") or "claude"
+        self._job_model_override = entry.get("model") or ""
+        self._job_effort_override = entry.get("effort") or ""
+        if self._job_backend == "devin":
+            m = self._action_pick_job_devin_model()
+            e = ""
+        else:
+            m, e = self._action_pick_job_model_effort()
+        if m is None:
+            return
+        _helper.update_queue_entry(self.jobs_dir, entry["id"], model=m, effort=e)
+        tag = _queued_model_text({"model": m, "effort": e})
+        self.flash_msg = "Queued job model → " + (tag or "default")
+        self._queued_reload_to(row["id"])
 
     def _queued_toggle_backend(self, entry):
         backend = "claude" if entry.get("backend") == "devin" else "devin"

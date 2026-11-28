@@ -198,5 +198,45 @@ class TestEditAndLaunchBackend(unittest.TestCase):
             self.assertEqual(d._job_backend, "claude")
 
 
+class TestQueuedCtrlO(unittest.TestCase):
+    """Ctrl-O on a queued row opens the picker without the prompt editor."""
+
+    def _dash(self, pick, backend="claude"):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.flash_msg = ""
+        d.jobs_dir = "jobs"
+        d.cursor = 0
+        d.rows = [{"kind": dash.ROW_QUEUED, "qid": "q1", "id": "queued:q1"}]
+        d._queued_entry = lambda qid: {"id": qid, "backend": backend,
+                                       "model": "", "effort": ""}
+        d._queued_reload_to = mock.Mock()
+        d._edit_text = mock.Mock()
+        d._action_pick_job_model_effort = mock.Mock(return_value=pick)
+        d._action_pick_job_devin_model = mock.Mock(return_value=pick[0])
+        return d
+
+    def test_enter_saves_pick_without_editing_prompt(self):
+        d = self._dash(("claude-sonnet-5-5", "high"))
+        with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+            d._action_queued_model_effort()
+        upd.assert_called_once_with(
+            "jobs", "q1", model="claude-sonnet-5-5", effort="high")
+        d._edit_text.assert_not_called()
+        d._queued_reload_to.assert_called_once_with("queued:q1")
+
+    def test_cancel_changes_nothing(self):
+        d = self._dash((None, None))
+        with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+            d._action_queued_model_effort()
+        upd.assert_not_called()
+
+    def test_devin_uses_devin_picker(self):
+        d = self._dash(("devin-model",), backend="devin")
+        with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+            d._action_queued_model_effort()
+        upd.assert_called_once_with("jobs", "q1", model="devin-model", effort="")
+        d._action_pick_job_model_effort.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
