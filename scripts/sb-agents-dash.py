@@ -16134,18 +16134,18 @@ class Dashboard:
         items = []
         x = 1
         hide_on = getattr(self, "hide_done", False)
-        for i, (prefix, value, action) in enumerate((
-            ("sort: ", sort_name, "_action_pick_sort_mode"),
-            ("group: ", group_name, "_action_pick_group_mode"),
-            ("", "hide done", "_action_toggle_hide_done"),
+        for i, (prefix, value, hint, action) in enumerate((
+            ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
+            ("group: ", group_name, " g", "_action_pick_group_mode"),
+            ("", "hide done", "", "_action_toggle_hide_done"),
         )):
-            inner = len(prefix) + len(value) + 2
+            inner = len(prefix) + len(value) + len(hint) + 2
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
             if self._view_focus == i:
                 self._safe_addstr(
-                    VIEW_Y, x + 1, f" {prefix}{value} ",
+                    VIEW_Y, x + 1, f" {prefix}{value}{hint} ",
                     curses.A_REVERSE | curses.A_BOLD,
                 )
             elif hide_on and action == "_action_toggle_hide_done":
@@ -16155,7 +16155,12 @@ class Dashboard:
                 )
             else:
                 self._safe_addstr(VIEW_Y, x + 1, " " + prefix, curses.color_pair(C_DIM) | curses.A_DIM)
-                self._safe_addstr(VIEW_Y, x + 1 + 1 + len(prefix), value + " ", 0)
+                vx = x + 1 + 1 + len(prefix)
+                self._safe_addstr(VIEW_Y, vx, value, 0)
+                if hint:
+                    self._safe_addstr(
+                        VIEW_Y, vx + len(value), hint, curses.A_BOLD | curses.A_DIM
+                    )
             if x + inner + 2 <= len(rule):
                 rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
             items.append((x, x + inner + 2, action))
