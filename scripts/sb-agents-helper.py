@@ -3092,6 +3092,14 @@ def cmd_pins(args):
 QUEUE_SETTLE_SECS = 120
 QUEUE_POLL_SECS = 5
 QUEUE_PREFIX = "queued:"
+# How long a claimed entry may stay "launching" before the steps behind it
+# give up. launch_queued's own limits are 92 s (Claude) and 90 s (Devin).
+QUEUE_LAUNCH_GRACE_SECS = 300
+QUEUE_GONE_KEEP = 200
+QUEUE_LOST_ERROR = (
+    "launched, but the new session could not be identified; "
+    "chained entries need a new parent"
+)
 
 
 def _queue_path(jobs_dir):
@@ -3138,6 +3146,103 @@ def read_queue(jobs_dir):
 def entry_parents(entry):
     after = entry.get("after")
     return [after] if isinstance(after, str) else list(after or [])
+
+
+# ── Queued ids that left the queue ──────────────────────────────────────────
+# A `queued:<id>` parent names a queue entry, and the entry goes away when it
+# launches or is removed. Anything written afterwards that still names it (a
+# prompt typed while the parent launched, a watcher tick in the middle of a
+# launch) would find no parent. queue-gone.json records what each departed id
+# became, so those references can follow it:
+#   {"<qid>": {"at": <epoch>, "to": [<parent id>, ...] | null, "lost": bool}}
+# `to` is the job it launched as, or the parents of a removed entry; null
+# means the launch is still in flight, `lost` that it gave no job id.
+# Written only under queue_lock.
+
+def _queue_gone_path(jobs_dir):
+    return Path(jobs_dir) / "queue-gone.json"
+
+
+def read_queue_gone(jobs_dir):
+    """queue-gone.json records; {} when missing/corrupt, bad items dropped."""
+    try:
+        data = json.loads(_queue_gone_path(jobs_dir).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    gone = {}
+    for qid, rec in data.items():
+        if not isinstance(rec, dict):
+            continue
+        to = rec.get("to")
+        if to is not None and not (
+            isinstance(to, list) and to
+            and all(isinstance(t, str) and t for t in to)
+        ):
+            continue
+        at = rec.get("at")
+        if isinstance(at, bool) or not isinstance(at, (int, float)):
+            at = 0
+        gone[qid] = {"at": at, "to": to, "lost": bool(rec.get("lost"))}
+    return gone
+
+
+def _write_queue_gone(jobs_dir, gone):
+    """Atomic replace of queue-gone.json, newest QUEUE_GONE_KEEP kept."""
+    newest = sorted(gone.items(), key=lambda kv: kv[1]["at"])[-QUEUE_GONE_KEEP:]
+    path = _queue_gone_path(jobs_dir)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(dict(newest), f, indent=2)
+    os.replace(tmp, path)
+
+
+def _note_gone(jobs_dir, qid, to=None, lost=False):
+    """Record what queued id `qid` became. The caller holds queue_lock."""
+    gone = read_queue_gone(jobs_dir)
+    gone[qid] = {"at": time.time(), "to": to, "lost": lost}
+    _write_queue_gone(jobs_dir, gone)
+
+
+def _forget_gone(jobs_dir, qid):
+    """`qid` is back in the queue. The caller holds queue_lock."""
+    gone = read_queue_gone(jobs_dir)
+    if gone.pop(qid, None) is not None:
+        _write_queue_gone(jobs_dir, gone)
+
+
+def _follow_gone(after, live, gone):
+    """`after` with each departed `queued:<id>` swapped for what it became,
+    followed through chains of departures. Order kept, duplicates dropped."""
+    out, todo, seen = [], list(after), set()
+    while todo:
+        ref = todo.pop(0)
+        if ref in seen:
+            continue
+        seen.add(ref)
+        qid = ref[len(QUEUE_PREFIX):] if ref.startswith(QUEUE_PREFIX) else ""
+        to = gone[qid]["to"] if qid in gone and qid not in live else None
+        if to:
+            todo = list(to) + todo
+        else:
+            out.append(ref)
+    return out or list(after)
+
+
+def resolve_gone_parents(entries, gone):
+    """Re-point, in place, every entry whose parent has left the queue at
+    what that parent became. Returns the ids of the entries changed."""
+    if not gone:
+        return []
+    live = {e["id"] for e in entries}
+    changed = []
+    for e in entries:
+        after = _follow_gone(e["after"], live, gone)
+        if after != e["after"]:
+            e["after"] = after
+            changed.append(e["id"])
+    return changed
 
 
 def queue_root_job(entry, by_id):
@@ -3215,16 +3320,29 @@ def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
 
 
 def enqueue(jobs_dir, entry):
+    """Append an entry and return it as stored. A parent that left the queue
+    while the entry was being written (it launched, or was removed) is
+    swapped for what it became."""
+    entry = {**entry, "after": entry_parents(entry)}
     with queue_lock(jobs_dir):
-        write_queue(jobs_dir, read_queue(jobs_dir) + [entry])
+        _forget_gone(jobs_dir, entry["id"])
+        entries = read_queue(jobs_dir) + [entry]
+        resolve_gone_parents(entries, read_queue_gone(jobs_dir))
+        write_queue(jobs_dir, entries)
+    return entry
 
 
 def remove_queue_entry(jobs_dir, qid):
+    """Drop an entry. Steps queued behind it now wait on what it waited on,
+    so taking one step out of a queue does not strand the rest."""
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
-        kept = [e for e in entries if e["id"] != qid]
-        if len(kept) == len(entries):
+        removed = next((e for e in entries if e["id"] == qid), None)
+        if removed is None:
             return False
+        kept = [e for e in entries if e["id"] != qid]
+        _note_gone(jobs_dir, qid, to=list(removed["after"]))
+        resolve_gone_parents(kept, read_queue_gone(jobs_dir))
         write_queue(jobs_dir, kept)
         return True
 
@@ -3242,12 +3360,15 @@ def set_queue_error(jobs_dir, qid, text):
 
 
 def claim_queue_entry(jobs_dir, qid):
-    """Pop and return the entry, or None when someone else already took it."""
+    """Pop and return the entry, or None when someone else already took it.
+    The id is noted as launching first, so steps queued behind it wait for
+    settle_queue_dependents instead of finding no parent."""
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
         claimed = next((e for e in entries if e["id"] == qid), None)
         if claimed is None:
             return None
+        _note_gone(jobs_dir, qid)
         write_queue(jobs_dir, [e for e in entries if e["id"] != qid])
         return claimed
 
@@ -3666,16 +3787,28 @@ def launch_queued(entry, jobs_dir, sidecar_path):
     return jid, err
 
 
-def entry_verdict(entry, by_id, status_fn):
+def entry_verdict(entry, by_id, status_fn, gone=None, now=None):
     """("finished" | "running" | "error", detail) over all of an entry's
-    parents; `status_fn(parent_id)` gives the verdict for a real job."""
-    queued_parents, job_parents = [], []
+    parents; `status_fn(parent_id)` gives the verdict for a real job. `gone`
+    (read_queue_gone) says what became of a queued parent that is no longer
+    in the queue: one still launching is waited on."""
+    now = time.time() if now is None else now
+    queued_parents, job_parents, launching = [], [], False
     for parent in entry_parents(entry):
-        if parent.startswith(QUEUE_PREFIX):
-            queued_parents.append(by_id.get(parent[len(QUEUE_PREFIX):]))
-        else:
+        if not parent.startswith(QUEUE_PREFIX):
             job_parents.append(parent)
-    if any(p is None for p in queued_parents):
+            continue
+        qid = parent[len(QUEUE_PREFIX):]
+        if qid in by_id:
+            queued_parents.append(by_id[qid])
+            continue
+        rec = (gone or {}).get(qid) or {}
+        if rec.get("lost"):
+            return "error", QUEUE_LOST_ERROR
+        if (rec and rec["to"] is None
+                and now - rec["at"] < QUEUE_LAUNCH_GRACE_SECS):
+            launching = True
+            continue
         return "error", "parent job not found"
     if any(p.get("error") for p in queued_parents):
         return "error", "parent queued job failed to launch"
@@ -3685,25 +3818,37 @@ def entry_verdict(entry, by_id, status_fn):
     for pid, verdict in verdicts.items():
         if verdict == "failed":
             return "error", f"parent {pid[:8]} failed"
-    if queued_parents or any(v != "finished" for v in verdicts.values()):
+    if (launching or queued_parents
+            or any(v != "finished" for v in verdicts.values())):
         return "running", ""
     return "finished", ""
 
 
 def settle_queue_dependents(jobs_dir, qid, jid):
     """Entries chained behind a launched one now wait on the real job; when
-    the launch could not be identified they get an error instead."""
+    the launch could not be identified they get an error instead. Either way
+    the outcome is noted, for entries that name `qid` later."""
     behind = f"{QUEUE_PREFIX}{qid}"
+    with queue_lock(jobs_dir):
+        _note_gone(jobs_dir, qid, to=[jid] if jid else None, lost=not jid)
     if jid:
         rewrite_queue_after(jobs_dir, behind, jid)
         return
     for dep in read_queue(jobs_dir):
         if behind in dep["after"]:
-            set_queue_error(
-                jobs_dir, dep["id"],
-                "launched, but the new session could not be identified; "
-                "chained entries need a new parent",
-            )
+            set_queue_error(jobs_dir, dep["id"], QUEUE_LOST_ERROR)
+
+
+def queue_snapshot(jobs_dir):
+    """(entries, gone, ids re-pointed): the queue and the gone records read
+    under one lock, with stale parents re-pointed and saved first."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        gone = read_queue_gone(jobs_dir)
+        moved = resolve_gone_parents(entries, gone)
+        if moved:
+            write_queue(jobs_dir, entries)
+    return entries, gone, moved
 
 
 def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
@@ -3712,20 +3857,21 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
     launch = launch or launch_queued
     status = status or parent_status
     now = time.time() if now is None else now
-    entries = read_queue(jobs_dir)
+    entries, gone, moved = queue_snapshot(jobs_dir)
+    by_id = {e["id"]: e for e in entries}
+    events = [(qid, "reparented", ",".join(by_id[qid]["after"])) for qid in moved]
     pending = queue_pending(entries)
     if not pending:
-        return []
-    by_id = {e["id"]: e for e in entries}
+        return events
     roster = read_roster()
     procs, children = read_process_table()
-    events = []
     for entry in pending:
         qid = entry["id"]
         verdict, detail = entry_verdict(
             entry, by_id,
             lambda pid: status(pid, jobs_dir, archive_dir, marks, now,
                                roster=roster, procs=procs, children=children),
+            gone=gone, now=now,
         )
         if verdict == "error":
             set_queue_error(jobs_dir, qid, detail)
@@ -3852,10 +3998,20 @@ def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
     if not entries:
         return []
     queued_ids = {e["id"] for e in entries}
+    left = read_queue_gone(jobs_dir)
     gone = []
+
+    def launching(qid):
+        rec = left.get(qid)
+        return bool(
+            rec and rec["to"] is None and not rec["lost"]
+            and time.time() - rec["at"] < QUEUE_LAUNCH_GRACE_SECS
+        )
+
     def parent_alive(after):
         if after.startswith(QUEUE_PREFIX):
-            return after[len(QUEUE_PREFIX):] in queued_ids
+            qid = after[len(QUEUE_PREFIX):]
+            return qid in queued_ids or launching(qid)
         return (
             after in known_ids
             or (Path(archive_dir) / after / "state.json").is_file()

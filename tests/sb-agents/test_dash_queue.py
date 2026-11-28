@@ -349,9 +349,9 @@ class QueueTickTests(TempDirCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def tick(self, launch, verdicts):
+    def tick(self, launch, verdicts, now=0):
         return helper.queue_tick(
-            self.jobs_dir, self.sidecar, self.archive_dir, {}, now=0,
+            self.jobs_dir, self.sidecar, self.archive_dir, {}, now=now,
             launch=launch,
             status=lambda after, *a, **k: verdicts.get(after, "running"),
         )
@@ -418,6 +418,7 @@ class QueueTickTests(TempDirCase):
         errors = {e["id"]: e.get("error") for e in self.queue()}
         self.assertIn("failed to launch", errors["b"])
         self.assertEqual(errors["c"], "parent job not found")
+
     def test_failed_parent_sets_error_via_tick(self):
         helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
         launch = mock.Mock()
@@ -441,6 +442,148 @@ class QueueTickTests(TempDirCase):
         launch.assert_not_called()
         self.tick(launch, {"j1": "finished", "j2": "finished"})
         launch.assert_called_once()
+
+
+class LeftTheQueueTests(QueueTickTests):
+    """A `queued:<id>` parent stops naming a queue entry once that entry
+    launches or is removed. Steps that still point at it must follow it, not
+    fail with "parent job not found"."""
+
+    def errors(self):
+        return {e["id"]: e.get("error") for e in self.queue()}
+
+    def afters(self):
+        return {e["id"]: e["after"] for e in self.queue()}
+
+    def launch_a(self, jid="new1"):
+        helper.write_queue(self.jobs_dir, [entry("a", after="j1")])
+        self.tick(mock.Mock(return_value=(jid, "")), {"j1": "finished"})
+        self.assertEqual(self.queue(), [])
+
+    def test_step_queued_behind_an_already_launched_step_waits_on_its_job(self):
+        # The prompt was typed while the parent step launched.
+        self.launch_a()
+        stored = helper.enqueue(self.jobs_dir, entry("b", after="queued:a"))
+        self.assertEqual(stored["after"], ["new1"])
+        self.assertEqual(self.afters(), {"b": ["new1"]})
+        launch = mock.Mock(return_value=("new2", ""))
+        self.assertEqual(self.tick(launch, {"new1": "running"}), [])
+        self.assertEqual(self.errors(), {"b": None})
+        events = self.tick(launch, {"new1": "finished"})
+        self.assertEqual(events, [("b", "launched", "new2")])
+
+    def test_tick_repairs_a_stale_parent_written_by_someone_else(self):
+        self.launch_a()
+        helper.write_queue(self.jobs_dir, [
+            entry("b", after=["queued:a", "j2"]),
+        ])
+        events = self.tick(mock.Mock(), {"new1": "running", "j2": "finished"})
+        self.assertEqual(self.afters(), {"b": ["new1", "j2"]})
+        self.assertEqual(self.errors(), {"b": None})
+        self.assertEqual(events, [("b", "reparented", "new1,j2")])
+
+    def test_dependent_waits_while_its_parent_is_launching(self):
+        # Enter on a queued row in the dash: the entry is claimed, and the
+        # watcher ticks before the launch has given a job id.
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1", paused=True), entry("b", after="queued:a"),
+        ])
+        helper.claim_queue_entry(self.jobs_dir, "a")
+        launch = mock.Mock()
+        self.assertEqual(self.tick(launch, {}), [])
+        launch.assert_not_called()
+        self.assertEqual(self.errors(), {"b": None})
+        helper.settle_queue_dependents(self.jobs_dir, "a", "new1")
+        self.assertEqual(self.afters(), {"b": ["new1"]})
+
+    def test_launch_that_never_reports_back_fails_the_dependent(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        helper.claim_queue_entry(self.jobs_dir, "a")
+        late = helper.time.time() + helper.QUEUE_LAUNCH_GRACE_SECS + 1
+        self.tick(mock.Mock(), {}, now=late)
+        self.assertEqual(self.errors(), {"b": "parent job not found"})
+
+    def test_failed_launch_puts_the_entry_back_for_its_dependents(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        self.tick(mock.Mock(return_value=("", "boom")), {"j1": "finished"})
+        self.assertNotIn("a", helper.read_queue_gone(self.jobs_dir))
+        self.tick(mock.Mock(), {"j1": "finished"})
+        errors = self.errors()
+        self.assertEqual(errors["a"], "boom")
+        self.assertIn("failed to launch", errors["b"])
+
+    def test_step_queued_behind_an_unidentified_launch_says_so(self):
+        helper.write_queue(self.jobs_dir, [entry("a", backend="devin")])
+        self.tick(mock.Mock(return_value=("", "")), {"j1": "finished"})
+        helper.enqueue(self.jobs_dir, entry("b", after="queued:a"))
+        self.tick(mock.Mock(), {})
+        self.assertIn("could not be identified", self.errors()["b"])
+
+    def test_removing_a_step_keeps_the_steps_behind_it(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+            entry("c", after="queued:b"),
+        ])
+        self.assertTrue(helper.remove_queue_entry(self.jobs_dir, "b"))
+        self.assertEqual(self.afters(), {"a": ["j1"], "c": ["queued:a"]})
+        self.assertTrue(helper.remove_queue_entry(self.jobs_dir, "a"))
+        self.assertEqual(self.afters(), {"c": ["j1"]})
+        self.tick(mock.Mock(), {"j1": "running"})
+        self.assertEqual(self.errors(), {"c": None})
+
+    def test_step_queued_behind_a_removed_step_takes_its_parent(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after="j1")])
+        helper.remove_queue_entry(self.jobs_dir, "a")
+        stored = helper.enqueue(self.jobs_dir, entry("b", after="queued:a"))
+        self.assertEqual(stored["after"], ["j1"])
+
+    def test_chain_of_departures_is_followed_to_a_live_parent(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        helper.remove_queue_entry(self.jobs_dir, "b")
+        self.tick(mock.Mock(return_value=("new1", "")), {"j1": "finished"})
+        stored = helper.enqueue(self.jobs_dir, entry("c", after="queued:b"))
+        self.assertEqual(stored["after"], ["new1"])
+
+    def test_requeued_id_is_no_longer_gone(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after="j1")])
+        claimed = helper.claim_queue_entry(self.jobs_dir, "a")
+        self.assertIn("a", helper.read_queue_gone(self.jobs_dir))
+        helper.enqueue(self.jobs_dir, {**claimed, "error": "boom"})
+        self.assertNotIn("a", helper.read_queue_gone(self.jobs_dir))
+
+    def test_gone_file_is_capped_and_survives_garbage(self):
+        helper.write_queue(self.jobs_dir, [
+            entry(f"q{i}", after="j1")
+            for i in range(helper.QUEUE_GONE_KEEP + 5)
+        ])
+        for i in range(helper.QUEUE_GONE_KEEP + 5):
+            helper.remove_queue_entry(self.jobs_dir, f"q{i}")
+        gone = helper.read_queue_gone(self.jobs_dir)
+        self.assertEqual(len(gone), helper.QUEUE_GONE_KEEP)
+        self.assertIn(f"q{helper.QUEUE_GONE_KEEP + 4}", gone)
+        (self.jobs_dir / "queue-gone.json").write_text("{not json")
+        self.assertEqual(helper.read_queue_gone(self.jobs_dir), {})
+        (self.jobs_dir / "queue-gone.json").write_text(json.dumps(
+            {"a": "x", "b": {"to": []}, "c": {"to": ["j9"], "at": "soon"}}
+        ))
+        self.assertEqual(
+            helper.read_queue_gone(self.jobs_dir),
+            {"c": {"at": 0, "to": ["j9"], "lost": False}},
+        )
+
+    def test_cycle_in_the_gone_file_leaves_the_parent_alone(self):
+        (self.jobs_dir / "queue-gone.json").write_text(json.dumps({
+            "a": {"at": 1, "to": ["queued:b"]},
+            "b": {"at": 1, "to": ["queued:a"]},
+        }))
+        stored = helper.enqueue(self.jobs_dir, entry("c", after="queued:a"))
+        self.assertEqual(stored["after"], ["queued:a"])
 
 
 class LaunchQueuedTests(TempDirCase):
@@ -617,6 +760,17 @@ class CliTests(TempDirCase):
         self.assertNotIn("queue child", out)
         self.run_cli("doctor", "--fix")
         self.assertEqual([e["id"] for e in self.queue()], ["ok", "child"])
+
+    def test_doctor_leaves_a_step_whose_parent_is_launching(self):
+        write_state(self.jobs_dir, "j1")
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        helper.claim_queue_entry(self.jobs_dir, "a")
+        self.assertNotIn("queue b", self.run_cli("doctor", "--no-fix").stdout)
+        self.run_cli("doctor", "--fix")
+        self.assertEqual([e["id"] for e in self.queue()], ["b"])
+
     def test_pause_resume_and_state_column(self):
         helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
         self.assertEqual(self.run_cli("queue", "--pause", "a").returncode, 0)
@@ -791,6 +945,35 @@ class QueueAfterActionTests(DashBase):
             rows[f"queued:{first['id']}"]["indent"],
         )
         self.assertEqual(d.ids()[d.cursor - 1], f"queued:{first['id']}")
+
+    def test_a_on_queued_row_that_launches_while_typing(self):
+        # What broke: the step under the cursor launched while the prompt for
+        # the next step was being typed, and the new step failed at once with
+        # "parent job not found".
+        d = self.d
+        self.queue_after(dash.ROW_JOB, id="j1")
+        first = self.queue()[0]
+        write_state(self.jobs_dir, "new1", name="Launched step", state="working")
+
+        def type_slowly(*a, **k):
+            claimed = helper.claim_queue_entry(self.jobs_dir, first["id"])
+            helper.settle_queue_dependents(self.jobs_dir, claimed["id"], "new1")
+            return "Second step"
+
+        d._edit_text = type_slowly
+        d._action_queue_after()
+        [second] = self.queue()
+        self.assertEqual(second["after"], ["new1"])
+        self.assertIn("Queued after Launched step", d.flash_msg)
+        with mock.patch.object(helper, "read_roster", return_value={}), \
+                mock.patch.object(helper, "read_process_table",
+                                  return_value=({}, {})):
+            events = helper.queue_tick(
+                self.jobs_dir, self.sidecar, self.archive_dir, {},
+                launch=mock.Mock(), status=lambda *a, **k: "running",
+            )
+        self.assertEqual(events, [])
+        self.assertIsNone(self.queue()[0].get("error"))
 
     def test_a_on_non_job_row_flashes(self):
         helper.write_groups(self.jobs_dir, [

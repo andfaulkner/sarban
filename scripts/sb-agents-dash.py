@@ -18581,7 +18581,9 @@ class Dashboard:
         if effort:
             entry["effort"] = effort
         try:
-            _helper.enqueue(self.jobs_dir, entry)
+            # The stored entry: a parent that launched or was removed while
+            # the prompt was being typed has been swapped for what it became.
+            entry = _helper.enqueue(self.jobs_dir, entry)
         except OSError as exc:
             self.flash_msg = f"Could not write queue.json: {exc}"
             return
@@ -18590,7 +18592,7 @@ class Dashboard:
             self.search = ""
         self.reload()
         self._select_by_id(f"queued:{entry['id']}")
-        parents = [after] if isinstance(after, str) else list(after)
+        parents = entry["after"]
         parent_short = (
             fit_cells(self._row_name(parents[0]), 30) if len(parents) == 1
             else f"{len(parents)} jobs"
