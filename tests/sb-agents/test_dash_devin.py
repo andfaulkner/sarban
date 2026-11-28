@@ -1379,7 +1379,7 @@ class TestPendingRows(unittest.TestCase):
 
     def test_destructive_keys_are_blocked_on_pending_row(self):
         for ch, attr in (
-            (ord("x"), "_action_kill"), (10, "_enter_job"),
+            (10, "_enter_job"),
             (ord(" "), "_toggle_select"), (ord("c"), "_action_current"),
             (ord("t"), "_action_pin"),
         ):
@@ -1389,6 +1389,14 @@ class TestPendingRows(unittest.TestCase):
             self.assertTrue(d._handle_key(ch))
             m.assert_not_called()
             self.assertEqual(d.flash_msg, dash.PENDING_ROW_MSG, attr)
+
+    def test_x_discards_pending_row_instead_of_deleting(self):
+        d = self._key_dash()
+        d._action_kill = mock.Mock()
+        d._discard_pending_launch = mock.Mock()
+        self.assertTrue(d._handle_key(ord("x")))
+        d._action_kill.assert_not_called()
+        d._discard_pending_launch.assert_called_once_with("pending:abc")
 
     def test_navigation_keys_still_dispatch_on_pending_row(self):
         d = self._key_dash()
