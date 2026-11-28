@@ -4538,7 +4538,7 @@ def _save_job_scope(scope):
 
 
 def _load_hide_done(prefs=None):
-    """Whether the Jobs tab hides finished jobs (the "done jobs" button)."""
+    """Whether the Jobs tab hides finished jobs (the "active" button)."""
     if prefs is None:
         prefs = _load_dash_prefs()
     return prefs.get("hide_done") is True
@@ -13173,8 +13173,7 @@ class Dashboard:
 
     def _without_done(self, jobs):
         """Drop finished jobs (state done, or marked done with D) while the
-        "done jobs" button reads "hidden". Display only: self.jobs stays
-        complete."""
+        "active" button is on. Display only: self.jobs stays complete."""
         if not getattr(self, "hide_done", False):
             return jobs
         activity = getattr(self, "activity_map", None) or {}
@@ -13186,8 +13185,8 @@ class Dashboard:
         ]
 
     def _action_toggle_hide_done(self):
-        """Button beside group ("done jobs: shown" / "done jobs: hidden"):
-        hide finished jobs / show them again."""
+        """The "active" button beside group: hide finished jobs / show
+        them again."""
         keep = self._cursor_row_id()
         self.hide_done = not self.hide_done
         _save_hide_done(self.hide_done)
@@ -13195,7 +13194,8 @@ class Dashboard:
         if keep:
             self._select_by_id(keep)
         self.flash_msg = (
-            "Hiding done jobs" if self.hide_done else "Showing done jobs"
+            "Active jobs only (done hidden)" if self.hide_done
+            else "All jobs (done shown)"
         )
 
     def _scoped_queue(self):
@@ -16139,9 +16139,8 @@ class Dashboard:
         for i, (prefix, value, hint, action) in enumerate((
             ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
             ("group: ", group_name, " g", "_action_pick_group_mode"),
-            # Named like its neighbours: what it is about, then its state.
-            ("done jobs: ", "hidden" if hide_on else "shown", "",
-             "_action_toggle_hide_done"),
+            # A filter chip, lit while on: only jobs that are not done.
+            ("", "active", "", "_action_toggle_hide_done"),
         )):
             inner = len(prefix) + len(value) + len(hint) + 2
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)

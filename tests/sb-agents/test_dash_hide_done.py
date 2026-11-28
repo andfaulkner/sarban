@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Jobs tab "done jobs: shown / hidden" button in sb-agents-dash.
+"""Unit tests for the Jobs tab "active" button (hides done jobs) in sb-agents-dash.
 
 Run directly:  python3 tests/sb-agents/test_dash_hide_done.py
 """
@@ -56,6 +56,16 @@ class HideDoneTests(unittest.TestCase):
         f.hide_done = True
         self.assertEqual([j["_id"] for j in f._without_done(self.jobs)], ["b"])
 
+    def test_toggle_flash_says_what_is_listed(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.hide_done = False
+        d._cursor_row_id = lambda: None
+        d._rebuild_rows = lambda: None
+        d._action_toggle_hide_done()
+        self.assertEqual(d.flash_msg, "Active jobs only (done hidden)")
+        d._action_toggle_hide_done()
+        self.assertEqual(d.flash_msg, "All jobs (done shown)")
+
     def test_pref_round_trip(self):
         self.assertFalse(dash._load_hide_done())
         dash._save_hide_done(True)
@@ -65,7 +75,7 @@ class HideDoneTests(unittest.TestCase):
 
 
 class ButtonLabelTests(unittest.TestCase):
-    """The button says what it filters and the state it is in."""
+    """A short chip, "active", lit while done jobs are hidden."""
 
     def view_row(self, hide_done, focus=None):
         d = dash.Dashboard.__new__(dash.Dashboard)
@@ -81,15 +91,16 @@ class ButtonLabelTests(unittest.TestCase):
                 row[x:x + len(text)] = text
         return "".join(row), cells, d
 
-    def test_label_names_the_state(self):
-        self.assertIn("│ done jobs: shown │", self.view_row(False)[0])
-        self.assertIn("│ done jobs: hidden │", self.view_row(True)[0])
-        self.assertNotIn("hide done", self.view_row(True)[0])
+    def test_label_is_short_and_fixed(self):
+        for hide_done in (False, True):
+            row = self.view_row(hide_done)[0]
+            self.assertIn("│ group: none g │ │ active │", row)
+            self.assertNotIn("done", row)
 
     def test_highlighted_only_while_hiding(self):
         on = dash.curses.A_REVERSE | dash.curses.A_BOLD
         _, cells, _ = self.view_row(True)
-        self.assertIn((dash.VIEW_Y, " done jobs: hidden ", on),
+        self.assertIn((dash.VIEW_Y, " active ", on),
                       [(y, t, a) for y, _, t, a in cells])
         _, cells, _ = self.view_row(False)
         self.assertFalse([c for c in cells if c[0] == dash.VIEW_Y and c[3] == on])
@@ -98,8 +109,7 @@ class ButtonLabelTests(unittest.TestCase):
         row, _, d = self.view_row(True)
         x0, x1, action = d._view_items[2]
         self.assertEqual(action, "_action_toggle_hide_done")
-        self.assertEqual(row[x0:x1], "│ done jobs: hidden │")
-        self.assertLessEqual(x1, 80)
+        self.assertEqual(row[x0:x1], "│ active │")
 
 
 if __name__ == "__main__":
