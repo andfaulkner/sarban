@@ -161,6 +161,7 @@ KEY_MOVE_UP = curses.KEY_MAX + 1
 KEY_MOVE_DOWN = curses.KEY_MAX + 2
 KEY_NEW_DEVIN = curses.KEY_MAX + 3
 KEY_QUEUE_DEVIN = curses.KEY_MAX + 4
+KEY_TOOLTIP = curses.KEY_MAX + 5
 BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 PR_DIFF_GLYPH = "±"
 
@@ -13917,6 +13918,53 @@ class Dashboard:
         return _BARE_KEY_SEQS.get(seq)
 
     @staticmethod
+    def decode_tooltip_key(seq):
+        """KEY_TOOLTIP for Ctrl-Shift-? (also Ctrl-/ and Ctrl-?) sent as
+        CSI-u "[63;6u" / "[47;5u" or modifyOtherKeys "[27;6;63~", else None."""
+        m = re.match(r"\[(\d+)(?::\d*)*;(\d+)(?::\d+)?u$", seq)
+        if m:
+            codepoint, mods = int(m.group(1)), int(m.group(2))
+        else:
+            m = re.match(r"\[27;(\d+);(\d+)~$", seq)
+            if not m:
+                return None
+            mods, codepoint = int(m.group(1)), int(m.group(2))
+        if codepoint in (47, 63) and (mods - 1) & 4:
+            return KEY_TOOLTIP
+        return None
+
+    def _tooltip_text(self):
+        """Full text of whatever is focused: a tab, topbar / view button,
+        the keep-awake button, else the selected row."""
+        def button(items, idx):
+            x0, x1, action = items[idx]
+            try:
+                label = self.scr.instr(MODELS_Y, x0, x1 - x0).decode("utf-8", "replace").strip()
+            except curses.error:
+                label = ""
+            return f"{label or action.strip('_')} ({action.strip('_').replace('_', ' ')}) — Enter to use"
+        if self._tab_focus is not None:
+            return f"Tab: {TABS[self._tab_focus]} — Enter to open"
+        if getattr(self, "_awake_focus", False):
+            return "Stay Awake: keep this machine awake for a set time — Enter to choose"
+        if self._topbar_focus is not None and self._topbar_items:
+            return button(self._topbar_items, self._topbar_focus)
+        if self._view_focus is not None and self._view_items:
+            return button(self._view_items, self._view_focus)
+        rows = getattr(self, "rows", None) or []
+        if 0 <= self.cursor < len(rows):
+            row = rows[self.cursor]
+            name = row.get("full_name") or row.get("name") or ""
+            state = row.get("state") or ""
+            return f"{name} [{state}]" if state else str(name)
+        return ""
+
+    def _show_tooltip(self):
+        text = " ".join(self._tooltip_text().split())
+        self.flash_msg = text or "Nothing focused"
+        return True
+
+    @staticmethod
     def decode_escape_key(seq):
         """Keycode for an Esc-prefixed sequence a menu can act on — a Ctrl /
         Shift-Space chord, a modified ↑/↓ or a bare cursor key terminfo
@@ -14089,6 +14137,8 @@ class Dashboard:
                 self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
                 self._paste_buf = None
                 return True
+            if self.decode_tooltip_key(seq) == KEY_TOOLTIP:
+                return self._show_tooltip()
             ctrl_alt = self.decode_ctrl_alt_key(seq)
             if ctrl_alt == 14:
                 ch = KEY_NEW_DEVIN
@@ -14103,6 +14153,8 @@ class Dashboard:
                     return True
                 ch = decoded  # dispatch as the control byte below
 
+        if ch == 31:  # Ctrl-/ , Ctrl-? and Ctrl-Shift-? on most terminals
+            return self._show_tooltip()
         ch = Dashboard.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("4"), ord("["), ord("]")):
             self._topbar_focus = None
