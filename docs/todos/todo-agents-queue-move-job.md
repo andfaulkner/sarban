@@ -422,3 +422,60 @@ Leaves committed: the docs, any small fixes, this doc's status section.
 
 ## Status
 
+
+### Step 1 — Helper: held-job entries, watcher, CLI (2026-11-28)
+
+Done in `a37cd53` (`scripts/sb-agents-helper.py`, `tests/sb-agents/test_dash_queue.py`,
+`tests/sb-agents/test_dash_pause.py`). `sb-agents-dash.py` not touched.
+
+Added (new section `# ── Held jobs` after `queue_root_job`):
+
+- `entry_is_held`, `held_job_ids`, `queue_tail_ref`, `hold_job_in_queue`,
+  `resume_held_job`, `enforce_holds`, and a private `_held_job_pid(job_id, roster)`
+  → `(backend, pid)` (roster first, else `devin_lock_pid`), shared by the last two.
+- `STATE_HELD = "held"`, a blue `held` in `state_color`, and `listed_state(job,
+  activity, held)` (effective state, `paused` → `held` for a held job).
+
+Changed:
+
+- `launch_queued`: a held entry returns `resume_held_job(...)` and nothing else.
+- `queue_tick`: reads roster and process table when anything is pending **or held**,
+  calls `enforce_holds`, adds `(qid, "re-held", job_id)` events.
+- `set_queue_paused` skips held entries.
+- `pause_resume_ids(ids, action, jobs_dir=None)`: on `resume` with a jobs dir, a held
+  id prints the refusal and counts as a failure. `cmd_pause_resume` passes
+  `resolve_paths(args)[0]`.
+- `cmd_queue`: `held` state and a trailing `job <id8>`. `cmd_list` / `_print_job_row`
+  use `listed_state`. `_doctor_queue` flags `queue <qid>: held job <id> not found`
+  and removes the entry with the existing fix.
+
+Assumptions:
+
+- `hold_job_in_queue` resolves gone parents before computing the tail, so a tail
+  that just launched is followed to its job.
+- `resume_held_job` also treats a pid missing from the process table as "no longer
+  running".
+- `enforce_holds` reports a job only when `pause_tree` signalled something, so a
+  job with no pause targets is not logged as re-held every tick.
+- `pause_resume_ids` checks holds only when given a jobs dir (the old two-arg calls
+  behave as before). `pause` is never refused.
+- A held step whose resume fails gets an `error`; the steps behind it then show
+  "parent queued job failed to launch" (the existing rule for a failed launch).
+  Nothing is relaunched.
+
+Test-file fixes outside the plan:
+
+- `test_dash_queue.py` had `if __name__ == "__main__"` above `QueueHeaderDeleteTests`,
+  so that class never ran when the file was run directly. Moved the block to the end;
+  those tests pass.
+- `ActionEntriesAndHelpTests.test_queued_row_entries` was already failing at HEAD
+  (fixture missing the Ctrl-O "Model & effort…" entry from `04a1f6a`). Updated it.
+
+Checks: `py_compile`, `test_dash_queue.py` (237 OK), `test_dash_pause.py` (27 OK).
+`npx vitest run --project sb-agents` outside the sandbox: 8 failures, all also failing
+with the HEAD helper (`test_dash_nav.py` CSI arrows, `test_dash_jira.py` settings /
+view boxes, three `_handle_key` / `_action_new_job` cases). Not from this step;
+step 2 should expect them.
+
+For step 2: `helper.held_job_ids(queue)` gives `{job_id: entry}`; `STATE_HELD` is the
+state string.
