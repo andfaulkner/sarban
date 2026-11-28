@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# chain-install — make chains usable from any repository on this machine.
+#
+# Usage:
+#   ./sb chain-install [options]
+#
+# Creates two symlinks into this checkout, so both stay current with it:
+#   <bin-dir>/claude-chain         -> scripts/claude-chain   (the runner)
+#   <skills-dir>/create-chain      -> .claude/skills/create-chain  (the skill)
+#
+# After that, `claude-chain <file>` runs a chain from any repo, and
+# /create-chain is available in every Claude Code session.
+#
+# Options:
+#   --status          Show what is linked and stop
+#   --uninstall       Remove the links (only ones that point into this checkout)
+#   --force           Replace a link that points elsewhere; move a real file or
+#                     directory aside as <name>.bak-<timestamp>
+#   --bin-dir DIR     Where the command goes (default: ~/.local/bin, or
+#                     $CHAIN_INSTALL_BIN_DIR)
+#   --skills-dir DIR  Where the skill goes (default: ~/.claude/skills, under
+#                     $CLAUDE_CONFIG_DIR when that is set)
+#   -h, --help        Show this help
+
+set -euo pipefail
+
+SELF_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SELF_DIR/.." && pwd)"
+
+BIN_DIR="${CHAIN_INSTALL_BIN_DIR:-$HOME/.local/bin}"
+SKILLS_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
+MODE=install
+FORCE=false
+
+usage() {
+  sed -nE '2,/^$/s/^# ?//p' "$0"
+  exit "${1:-0}"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --status)     MODE=status; shift ;;
+    --uninstall)  MODE=uninstall; shift ;;
+    --force)      FORCE=true; shift ;;
+    --bin-dir)    BIN_DIR="${2:?--bin-dir needs a directory}"; shift 2 ;;
+    --skills-dir) SKILLS_DIR="${2:?--skills-dir needs a directory}"; shift 2 ;;
+    -h|--help)    usage 0 ;;
+    *)            echo "Unknown option: $1" >&2; usage 1 ;;
+  esac
+done
+
+# link<TAB>target pairs
+LINKS=(
+  "$BIN_DIR/claude-chain	$ROOT/scripts/claude-chain"
+  "$SKILLS_DIR/create-chain	$ROOT/.claude/skills/create-chain"
+)
+
+# Print one of: linked | missing | other-link | not-a-link
+link_state() {
+  local link="$1" target="$2"
+  if [[ -L "$link" ]]; then
+    if [[ "$(readlink "$link")" == "$target" ]]; then echo linked; else echo other-link; fi
+  elif [[ -e "$link" ]]; then
+    echo not-a-link
+  else
+    echo missing
+  fi
+}
+
+describe() {
+  local link="$1" target="$2"
+  case "$(link_state "$link" "$target")" in
+    linked)     echo "  ok       $link -> $target" ;;
+    missing)    echo "  missing  $link" ;;
+    other-link) echo "  other    $link -> $(readlink "$link") (not this checkout)" ;;
+    not-a-link) echo "  other    $link is a real file or directory, not a link" ;;
+  esac
+}
+
+path_note() {
+  case ":$PATH:" in
+    *":$BIN_DIR:"*) ;;
+    *)
+      echo ""
+      echo "Note: $BIN_DIR is not on your PATH. Add this to your shell profile:"
+      echo "  export PATH=\"$BIN_DIR:\$PATH\""
+      ;;
+  esac
+}
+
+failed=0
+
+for pair in "${LINKS[@]}"; do
+  link="${pair%%	*}"
+  target="${pair#*	}"
+  state="$(link_state "$link" "$target")"
+
+  case "$MODE" in
+    status)
+      describe "$link" "$target"
+      [[ "$state" == linked ]] || failed=1
+      ;;
+
+    uninstall)
+      if [[ "$state" == linked ]]; then
+        rm "$link"
+        echo "  removed  $link"
+      else
+        echo "  skipped  $link (not a link into this checkout)"
+      fi
+      ;;
+
+    install)
+      if [[ ! -e "$target" ]]; then
+        echo "  error    $target does not exist" >&2
+        failed=1
+        continue
+      fi
+      case "$state" in
+        linked)
+          echo "  ok       $link (already linked)"
+          continue ;;
+        other-link)
+          if ! $FORCE; then
+            echo "  skipped  $link points to $(readlink "$link"); pass --force to replace it" >&2
+            failed=1
+            continue
+          fi
+          rm "$link" ;;
+        not-a-link)
+          if ! $FORCE; then
+            echo "  skipped  $link exists and is not a link; pass --force to move it aside" >&2
+            failed=1
+            continue
+          fi
+          backup="$link.bak-$(date +%Y%m%d-%H%M%S)"
+          mv "$link" "$backup"
+          echo "  moved    $link -> $backup" ;;
+      esac
+      mkdir -p "$(dirname "$link")"
+      ln -s "$target" "$link"
+      echo "  linked   $link -> $target"
+      ;;
+  esac
+done
+
+case "$MODE" in
+  install)
+    path_note
+    if [[ "$failed" -eq 0 ]]; then
+      echo ""
+      echo "Done. From any repo: claude-chain <chain-file>, and /create-chain in Claude Code."
+    fi
+    ;;
+  status)
+    path_note
+    ;;
+esac
+
+exit "$failed"

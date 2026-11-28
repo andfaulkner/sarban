@@ -179,7 +179,10 @@ def cmd_start(args):
     # The wrapper records the runner's exit code, so a later `wait` (which may
     # be sandboxed and unable to see this process) knows it ended and how.
     wrapper = 'rc=0; "$@" || rc=$?; printf "%s\\n" "$rc" > "$SB_CHAIN_WATCH_EXIT_FILE"'
-    env = dict(os.environ, SB_CHAIN_WATCH_EXIT_FILE=str(exit_file))
+    # CHAIN_ROOT pins the runner to this workspace, so its state file is the
+    # one chain_paths() names whatever directory this was started from.
+    env = dict(os.environ, SB_CHAIN_WATCH_EXIT_FILE=str(exit_file),
+               CHAIN_ROOT=str(repo_root()))
     with open(log, "ab") as log_handle:
         proc = subprocess.Popen(
             ["bash", "-c", wrapper, "chain-watch"] + cmd,

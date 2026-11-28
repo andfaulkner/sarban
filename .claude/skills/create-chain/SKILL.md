@@ -1,29 +1,46 @@
 ---
 name: create-chain
 description: >
-  Create a ./sb chain prompt file - a multi-step sequential pipeline of
-  background agents. Produces a properly formatted markdown file under
-  docs/prompts/ that ./sb chain can parse and execute.
+  Create a chain prompt file - a multi-step sequential pipeline of background
+  agents - in any repository. Produces a properly formatted markdown file
+  under the project's docs/prompts/ that `claude-chain` (or `./sb chain` in a
+  Sarban workspace) can parse and execute.
   TRIGGER when: user wants to create a chain, build a prompt chain, write a
   multi-step agent pipeline, or plan sequential background work.
 when_to_use: >
   create a chain, new chain, write a chain, prompt chain, chain file,
-  sb chain, multi-step pipeline, sequential agents, background agent chain
+  claude-chain, sb chain, multi-step pipeline, sequential agents,
+  background agent chain
 argument-hint: "[ticket-id] [short description]"
 ---
 
 # Create Chain Prompt File
 
-Generate a `./sb chain` prompt file: a markdown document that defines a
-sequential pipeline of background agents, each running as its own Claude (or Devin)
+Generate a chain prompt file: a markdown document that defines a sequential
+pipeline of background agents, each running as its own Claude (or Devin)
 session.
+
+This skill works in any repository. The runner is `claude-chain`, a command on
+`PATH`. Inside a Sarban workspace `./sb chain` runs the same script, and
+`scripts/claude-chain` is the file itself.
+
+**Find the runner first.** Run `command -v claude-chain`. If it is missing:
+
+- In a Sarban workspace (the directory has `./sb` and `scripts/claude-chain`),
+  use `scripts/claude-chain` wherever this skill says `claude-chain`.
+- Anywhere else, stop and tell the user to run `./sb chain-install` once from
+  their Sarban checkout. It links the command and this skill globally.
+
+**The project** is the git repository you are in. `claude-chain --where` prints
+the project root, the prompts dir and the state dir it resolved. Every path in
+this skill is relative to that root.
 
 ## 0. Chain vs standalone prompt
 
 `docs/prompts/` contains two kinds of files:
 
 - **Chain files** - multi-step pipelines with `-----[NEXT_PROMPT]-----`
-  delimiters, run via `./sb chain <file>`.
+  delimiters, run via `claude-chain <file>`.
 - **Standalone prompts** - single-prompt files for `claude --bg`, no
   delimiters.
 
@@ -40,18 +57,22 @@ From the user's request (and `$ARGUMENTS` if provided), determine:
 - **How many steps** - break the work into the fewest steps that make sense
   given that each step is a fresh agent with no shared context (they
   communicate only through files on disk)
-- **Which repos are involved** - read `.claude/selected-repos.txt` and
+- **What the project's rules are** - read its `CLAUDE.md` (and `AGENTS.md`,
+  `CONTRIBUTING.md` if present) for the base branch, branch naming, commit
+  format and the commands that check the work (lint, typecheck, tests)
+- **Which repos are involved** - usually just this one. In a Sarban workspace
+  (it has `.claude/selected-repos.txt`), read that file and
   `.claude/base-branches.txt` if the work touches child repos
 - **Whether a plan/ticket doc exists** - check `docs/tickets/` and
-  `docs/investigations/` for relevant context the chain should reference
+  `docs/investigations/` (when the project has them) for context the chain
+  should reference
 
 If the task is unclear, ask the user before generating. Once you have enough
 to proceed, build the chain file.
 
 ## 2. Chain file format
 
-The file is parsed by `scripts/claude-chain` (a bash script). The format is
-strict:
+The file is parsed by `claude-chain` (a bash script). The format is strict:
 
 ```
 # Chain Title
@@ -61,7 +82,7 @@ permissions: auto
 effort: medium
 
 Ticket: PROJ-123. Plan doc: `docs/tickets/proj/proj-123-description.md`.
-Run with `./sb chain docs/prompts/proj-123-2026-09-08-prompt.md --stop-on-fail`.
+Run with `claude-chain docs/prompts/proj-123-2026-09-08-prompt.md --stop-on-fail`.
 
 Rules that apply to every step:
 - ...
@@ -116,7 +137,7 @@ Any non-metadata text between the H1 metadata block and the first H2 is
 human-readable context only:
 
 - Ticket reference and plan doc path
-- Recommended invocation (e.g. `./sb chain <file> --stop-on-fail`)
+- Recommended invocation (e.g. `claude-chain <file> --stop-on-fail`)
 - A "Rules that apply to every step" summary for human readers
 
 Anything an agent needs to follow must go in each step's prompt body or in a
@@ -125,11 +146,22 @@ referenced doc on disk - never only in this zone.
 ### Chain-step preamble
 
 Every step's prompt body MUST start with the standard preamble, copied
-**verbatim** from the marked block in `docs/prompts/chain-step-preamble.md`.
-Read that file and copy the content between the `<!-- BEGIN CHAIN-STEP-PREAMBLE -->`
-and `<!-- END CHAIN-STEP-PREAMBLE -->` markers, **including the markers
-themselves**. Place it after the step's metadata lines (and any blank lines)
-and before the step's task text.
+**verbatim** from the output of:
+
+```bash
+claude-chain --preamble
+```
+
+That prints the block from `<!-- BEGIN CHAIN-STEP-PREAMBLE -->` to
+`<!-- END CHAIN-STEP-PREAMBLE -->`, **markers included**. It reads the
+project's own `docs/prompts/chain-step-preamble.md` when there is one, else
+the copy that ships with the runner. Place the block after the step's metadata
+lines (and any blank lines) and before the step's task text. Do not
+paraphrase, trim or renumber it.
+
+The preamble already tells every step to commit its own work (see
+"Committing" below) and to end with a `result:` line. Do not repeat those in
+the step text; add only what is specific to the step.
 
 ## 3. Model selection
 
@@ -150,8 +182,8 @@ override only on steps that need something different.
 ## 4. Writing good step prompts
 
 Each step runs as a **fresh agent with no conversation context**. It knows
-only what is in the CLAUDE.md files, the chain-step preamble, and the prompt
-you write. So:
+only what is in the project's CLAUDE.md files, the chain-step preamble, and
+the prompt you write. So:
 
 - **Be explicit.** Name file paths, repo names, branch conventions, and
   commands. Do not say "the file we discussed" - there was no discussion.
@@ -165,22 +197,47 @@ you write. So:
   investigation doc created by Step 1 at `docs/investigations/foo.md`"
   rather than summarizing what Step 1 was supposed to do.
 
-### Restate workspace rules that agents need
+### Committing
 
-Chain steps are background agents without conversation context. They follow
-CLAUDE.md rules but cannot read the chain-level prose. If a rule is critical
-to the task, restate it in each step's prompt. Common ones:
+Every step commits its own work. The preamble's "Commit your own work"
+constraint is the same rule a Sarban workspace gives its background jobs:
+commit each finished and checked piece, name the files on both `git add --`
+and `git commit -m … --`, never `git add -A` or a bare `git commit`, never on
+the base branch of a repo that works on feature branches, no push or PR unless
+the task says so.
 
-- **Commit conventions**: conventional commits, lines under 100 chars.
-  No AI attribution trailers. Never use `--no-verify`.
+The preamble cannot know the project's specifics, so each step that changes
+files must state them:
+
+- **Branch**: the exact branch to commit on, and the base branch to create it
+  from if it does not exist yet (`.claude/base-branches.txt` in a Sarban
+  workspace; the project's default branch otherwise). The first step that
+  changes code creates the branch; later steps check it out.
+- **Commit message format**: the project's own (from its CLAUDE.md or recent
+  `git log`). If it has none, use `type(scope): description`, lines under 100
+  characters.
+- **No attribution trailers** if the project forbids them. Never `--no-verify`.
+- **What must not be committed**: the chain file itself and anything under
+  `tmp/` stay uncommitted unless the user asked otherwise.
+- **Push / PR**: only in the step whose job that is.
+
+If the user wants a chain that leaves everything uncommitted, say so in every
+step: the preamble lets a step skip the commit when the task says to.
+
+### Restate other project rules that agents need
+
+Chain steps follow CLAUDE.md rules but cannot read the chain-level prose. If a
+rule is critical to the task, restate it in each step's prompt. Common ones:
+
 - **Worktree policy**: if the main checkout may be dirty, tell the step to
-  use a worktree in the child repo. Never worktree the top-level
-  Sarban workspace.
+  use a git worktree. In a Sarban workspace, worktrees are for child repos
+  only: never worktree the top-level workspace.
 - **Sandbox**: `npm install`, `gh`, `git push`, and anything reading
   `~/.npmrc` or `~/.config/gh` must run with the Bash sandbox disabled.
   State this explicitly in steps that use those commands.
-- **PR/Jira rules**: use `/create-pr` for PRs. Never merge. Never
-  transition Jira tickets automatically.
+- **PR/Jira rules**: use the project's PR skill if it has one (`/create-pr`
+  in a Sarban workspace). Never merge. Never transition Jira tickets
+  automatically.
 
 ### Common step patterns
 
@@ -193,13 +250,13 @@ to the task, restate it in each step's prompt. Common ones:
 **Implementation step:**
 - Read the plan/investigation doc first
 - If the repo checkout may be dirty, create a git worktree off the correct
-  base branch (`git worktree add`). Check `.claude/base-branches.txt`.
+  base branch (`git worktree add`)
 - Make code changes
 - Run the repo's gates (lint, typecheck, tests) before finishing
 - Commit on the specified branch
 
 **PR step:**
-- Open the PR using the `/create-pr` skill
+- Open the PR (with the project's PR skill if it has one)
 - Watch CI checks, fix failures
 - Do NOT merge (human gate)
 - Update the plan doc with the PR URL
@@ -211,7 +268,9 @@ to the task, restate it in each step's prompt. Common ones:
 
 ## 5. File naming and location
 
-Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
+Chain files go in `docs/prompts/` under the project root, with the suffix
+`-prompt.md`. Create the directory if the project does not have it. That is
+where `claude-chain --pick` looks.
 
 - With a ticket: `{ticket-id}-{yyyy-mm-dd}-prompt.md`
   (e.g. `proj-123-2026-07-02-prompt.md`)
@@ -219,6 +278,10 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
   (e.g. `ci-matrix-cleanup-2026-07-02-prompt.md`)
 - Ticket ID is lowercase, date is today's date.
 - Do NOT name it `chain-step-preamble.md` (that name is reserved).
+
+The chain file is a working file. Do not commit it unless the user asks. In a
+Sarban workspace `docs/prompts/` is gitignored already; elsewhere the file
+shows as untracked, so tell the user it is there.
 
 ## 6. Permissions and preflight
 
@@ -231,14 +294,17 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 
 ## 7. Working directory
 
-- If the chain works in a single child repo, set `cwd: repos/<name>` at chain
-  level so every step starts there.
-- If steps span multiple repos or work at the workspace root, omit `cwd`
-  (defaults to the workspace root).
+Steps start in the directory `claude-chain` is run from, normally the project
+root.
+
+- `cwd:` at chain level adds another directory to every step. A relative value
+  is taken from the project root. In a Sarban workspace, a chain that works in
+  one child repo sets `cwd: repos/<name>`.
+- If the steps work in the project root, omit `cwd`.
 
 ## Devin backend
 
-- `backend: devin` (chain level or per step) or `./sb chain <file> --devin`
+- `backend: devin` (chain level or per step) or `claude-chain <file> --devin`
   runs steps as detached `devin -p` sessions in bypass mode.
 - `model`, `effort` and `permissions` are ignored for Devin steps. Use
   `devin_model:` with an id from `devin models list`.
@@ -250,15 +316,17 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 ## 8. Generate the file
 
 Write the chain file to `docs/prompts/` following the naming convention above.
-Read `docs/prompts/chain-step-preamble.md` to get the exact preamble text, and
-paste it verbatim (including the `<!-- BEGIN/END -->` comment markers) into
-every step.
+Run `claude-chain --preamble` to get the exact preamble text, and paste it
+verbatim (including the `<!-- BEGIN/END -->` comment markers) into every step.
 
 After writing the file, validate it:
 - Confirm the H1, category, and chain-level metadata are present
-- Confirm every step has the preamble (grep for `CHAIN-STEP-PREAMBLE`)
+- Confirm every step has the preamble (grep for `CHAIN-STEP-PREAMBLE`: the
+  count of BEGIN markers must equal the step count)
 - Confirm delimiters are exactly `-----[NEXT_PROMPT]-----`
-- Run `scripts/claude-chain <file> --dry-run` to verify parsing
+- Confirm every step that changes files names its branch
+- Run `claude-chain <file> --dry-run` to verify parsing
 
 Report the file path and step count. The user launches the chain themselves
-with `./sb chain <file>` - do not run it.
+with `claude-chain <file>` (or `./sb chain <file>` in a Sarban workspace), run
+from the project root - do not run it.

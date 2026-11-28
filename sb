@@ -152,10 +152,13 @@ run_command() {
       exec node "$SCRIPTS_DIR/post-pr-to-channel.mjs" "$@"
       ;;
     chain)
-      exec "$SCRIPTS_DIR/claude-chain" "$@"
+      CHAIN_ROOT="$SCRIPT_DIR" CHAIN_CMD="./sb chain" exec "$SCRIPTS_DIR/claude-chain" "$@"
       ;;
     chain-pick)
-      exec "$SCRIPTS_DIR/claude-chain" --pick "$@"
+      CHAIN_ROOT="$SCRIPT_DIR" CHAIN_CMD="./sb chain" exec "$SCRIPTS_DIR/claude-chain" --pick "$@"
+      ;;
+    chain-install)
+      exec "$SCRIPTS_DIR/chain-install.sh" "$@"
       ;;
     chain-watch)
       exec "$SCRIPTS_DIR/chain-watch.py" "$@"
@@ -250,6 +253,7 @@ show_help() {
   _row briefing      "Morning standup briefing (--install to set up 8:15 AM daemon)"
   _row post-pr       "Post a PR to Slack with tagged reviewers"
   _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
+  _row chain-install "Link claude-chain and the /create-chain skill for use from any repo (--status, --uninstall)"
   _row chain-watch   "Launch a chain detached and watch it: start, status, wait (used by /feature-chain)"
   echo ""
   echo -e "  ${BOLD}Docs${RESET}"
@@ -696,7 +700,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "chain-watch" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "chain-pick" && "$1" != "chain-install" && "$1" != "chain-watch" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
