@@ -4456,6 +4456,69 @@ def record_prompt_history(prompt, path=None):
     return history
 
 
+# ── Prompt templates ────────────────────────────────────────────────
+# Ctrl-T in the new-job editor inserts a saved template; Settings › General ›
+# "Manage prompt templates" edits them. Each is {name, text, replacement}:
+# `text` is inserted into the prompt, and when the prompt starts with it the
+# job name is derived with that text swapped for `replacement`.
+
+PROMPT_TEMPLATES_FILE = Path.home() / ".claude" / "aiw-agents-prompt-templates.json"
+
+
+def prompt_templates_path():
+    raw = os.environ.get("SB_AGENTS_PROMPT_TEMPLATES", "").strip()
+    return Path(raw) if raw else PROMPT_TEMPLATES_FILE
+
+
+def load_prompt_templates(path=None):
+    """Saved templates in stored order. [] when missing or corrupt."""
+    try:
+        data = json.loads((path or prompt_templates_path()).read_text())
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for t in data:
+        if (isinstance(t, dict) and isinstance(t.get("name"), str)
+                and isinstance(t.get("text"), str) and t["text"].strip()):
+            rep = t.get("replacement")
+            out.append({
+                "name": t["name"], "text": t["text"],
+                "replacement": rep if isinstance(rep, str) else "",
+            })
+    return out
+
+
+def save_prompt_templates(templates, path=None):
+    path = path or prompt_templates_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(templates, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def apply_template_name(prompt, templates):
+    """
+    The text to derive a job name from: `prompt` with a leading template's
+    text swapped for its replacement (an optional "[CAT] " prefix stays in
+    front). The longest matching template wins; templates with no
+    replacement are skipped. Returns `prompt` unchanged when none match.
+    """
+    m = re.match(r"^(\s*\[[A-Za-z][A-Za-z0-9-]*\]\s*)?(.*)$", prompt or "", re.S)
+    prefix, body = (m.group(1) or ""), m.group(2).lstrip()
+    best = None
+    for t in templates:
+        text = t["text"].strip()
+        if (t.get("replacement", "").strip() and body.startswith(text)
+                and (best is None or len(text) > len(best["text"].strip()))):
+            best = t
+    if best is None:
+        return prompt
+    rest = body[len(best["text"].strip()):]
+    return prefix + best["replacement"].strip() + rest
+
+
 def _load_expanded_chains(prefs=None):
     """Chain names that were expanded when the dashboard last exited."""
     if prefs is None:
@@ -17447,6 +17510,7 @@ class Dashboard:
         required=False, confirm_cancel=False, hint="", initial="",
         complete_slash=False, allow_images=False, history=None,
         cancel_title="Cancel this new job?", editor_mode=None, mask=False,
+        allow_templates=False,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -17479,6 +17543,8 @@ class Dashboard:
           (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
           submits once the word already is a listed name), Esc hides the
           popup until the word changes.
+        - allow_templates: Ctrl-T opens the prompt-template picker and
+          inserts the chosen template's text at the cursor.
         - Ctrl-S stashes the text (clears the box); on an empty box it
           restores the stash, like Claude Code. Kept for the dashboard's life.
         - Ctrl-Y copies the whole text to the clipboard. Mouse reporting
@@ -17806,6 +17872,18 @@ class Dashboard:
                     self._disable_mouse()
                     curses.nonl()
                     self._push_kitty_keys()
+                elif ch == 20 and allow_templates:  # Ctrl-T: insert a prompt template
+                    self._pop_kitty_keys()
+                    curses.nl()
+                    tpl = self._pick_prompt_template()
+                    curses.curs_set(1)
+                    self._disable_mouse()
+                    curses.nonl()
+                    self._push_kitty_keys()
+                    if tpl is not None:
+                        insert_at(tpl["text"])
+                        hist_idx = hist_text = None
+                        self.flash_msg = f"Inserted template: {tpl['name']}"
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
                 elif ch == 19 and mask:
@@ -18238,7 +18316,7 @@ class Dashboard:
         return None
 
     JOB_EDITOR_HINT = (
-        "Enter=launch · Shift-Enter=newline · Ctrl-O=model/effort · Ctrl-V=attach clipboard image · "
+        "Enter=launch · Shift-Enter=newline · Ctrl-T=template · Ctrl-O=model/effort · Ctrl-V=attach clipboard image · "
         "Ctrl-Y=copy prompt · ↑ (empty)=prior prompts · [CAT] prefix sets category · /skill autocompletes · "
         "Esc=cancel"
     )
@@ -18587,6 +18665,7 @@ class Dashboard:
                 label + override_tag, multiline=True, required=True,
                 confirm_cancel=True, complete_slash=True, allow_images=True,
                 initial=initial, hint=self.JOB_EDITOR_HINT, history=history,
+                allow_templates=True,
             )
             if prompt is None:
                 return
@@ -18600,7 +18679,9 @@ class Dashboard:
         record_prompt_history(prompt)
         job_model = getattr(self, "_job_model_override", "")
         job_effort = getattr(self, "_job_effort_override", "")
-        cat, derived = split_category(name_from_prompt(prompt))
+        cat, derived = split_category(name_from_prompt(
+            apply_template_name(prompt, load_prompt_templates())
+        ))
         name = name or derived
         stripped_prompt = prompt
         if cat:
@@ -22091,6 +22172,9 @@ class Dashboard:
                 ("Jobs shown: this project only / all projects (*)",
                  self._settings_job_scope, self._settings_job_scope_value),
                 *Dashboard._settings_panel_rows(self),
+                ("Manage prompt templates (Ctrl-T in the prompt editor)",
+                 self._settings_prompt_templates,
+                 self._settings_prompt_templates_value),
             ]),
             ("Model", [
                 ("Claude Code model", self._settings_claude_model,
@@ -23485,6 +23569,125 @@ class Dashboard:
             elif ch == ord("q"):
                 self._rebuild_rows()
                 return
+
+    def _pick_prompt_template(self):
+        """Ctrl-T in the prompt editor: modal list of saved templates.
+        Returns the chosen template dict, or None."""
+        templates = load_prompt_templates()
+        if not templates:
+            self.flash_msg = "No prompt templates — add some in Settings › General"
+            return None
+
+        def label(t):
+            first = t["text"].strip().splitlines()[0] if t["text"].strip() else ""
+            return f"{t['name']}  — {first}"
+
+        return self._fuzzy_pick(
+            "Prompt templates", templates, label,
+            lambda t: f"{t['name']} {t['text']}",
+            footer=" Type to filter  ↑/↓=move  Enter=insert  Esc=cancel",
+        )
+
+    def _template_wizard(self, template=None):
+        """Three-step wizard: name → text to insert → job-name replacement.
+        Esc goes back a step (cancels on the first). Returns the template
+        dict, or None when cancelled."""
+        t = template or {"name": "", "text": "", "replacement": ""}
+        vals = [t["name"], t["text"], t["replacement"]]
+        verb = "Edit" if template else "New"
+        step = 0
+        while step < 3:
+            title = f"{verb} prompt template ({step + 1}/3) — "
+            if step == 0:
+                v = self._edit_text(
+                    title + "name", allow_empty=False, initial=vals[0],
+                    editor_mode="normal",
+                )
+            elif step == 1:
+                v = self._edit_text(
+                    title + "text to insert", multiline=True, required=True,
+                    initial=vals[1],
+                    hint="Enter=next · Shift-Enter=newline · Esc=back",
+                )
+            else:
+                v = self._edit_text(
+                    title + "job-name replacement for that text "
+                    "(empty = keep it in the name)",
+                    allow_empty=True, initial=vals[2], editor_mode="normal",
+                )
+            if v is None:
+                if step == 0:
+                    return None
+                step -= 1
+                continue
+            vals[step] = v
+            step += 1
+        return {"name": vals[0], "text": vals[1], "replacement": vals[2]}
+
+    def _settings_prompt_templates(self):
+        sel = 0
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        while True:
+            templates = load_prompt_templates()
+            sel = max(0, min(sel, len(templates) - 1))
+            h, w, put = self._menu_frame()
+            put(0, 0, " Prompt templates", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
+            avail = max(1, h - 5)
+            scroll = max(0, sel - avail + 1)
+            if not templates:
+                put(3, 2, " No templates yet — press a to add one", dim)
+            for vi, t in enumerate(templates[scroll:scroll + avail]):
+                first = t["text"].strip().splitlines()[0] if t["text"].strip() else ""
+                rep = f" → {t['replacement']}" if t["replacement"] else ""
+                attr = curses.A_REVERSE if scroll + vi == sel else 0
+                put(3 + vi, 2, fit_cells(f" {t['name']}  {first}{rep} ", w - 6), attr)
+            put(
+                h - 1, 0,
+                " ↑/↓=navigate  a=add  Enter/e=edit  d=delete  Esc/q=back", dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_escape_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if (nav := menu_nav(ch, sel, len(templates), avail)) is not None:
+                sel = nav
+            elif ch in (ord("a"), ord("A")):
+                new = self._template_wizard()
+                if new is not None:
+                    self._save_templates(templates + [new])
+                    sel = len(templates)
+            elif ch in (10, curses.KEY_ENTER, ord("e")) and templates:
+                new = self._template_wizard(templates[sel])
+                if new is not None:
+                    edited = list(templates)
+                    edited[sel] = new
+                    self._save_templates(edited)
+            elif ch in (ord("d"), curses.KEY_DC) and templates:
+                if self._confirm(
+                    "Delete this template?", [templates[sel]["name"]]
+                ):
+                    self._save_templates(templates[:sel] + templates[sel + 1:])
+            elif ch == ord("q"):
+                return
+
+    def _save_templates(self, templates):
+        try:
+            save_prompt_templates(templates)
+        except OSError as exc:
+            self.flash_msg = f"Could not save templates: {exc}"
+
+    @staticmethod
+    def _settings_prompt_templates_value():
+        n = len(load_prompt_templates())
+        return f"{n} saved" if n else "none"
 
     def _settings_repo_abbrevs(self):
         repos = sorted(self.pr_abbrevs)

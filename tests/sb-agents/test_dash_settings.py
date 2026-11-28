@@ -71,6 +71,8 @@ def _run_settings(keys, size=(40, 100), esc=""):
     d._settings_jira_credentials_value = lambda: "unset"
     d._settings_job_scope = lambda: calls.append("job_scope")
     d._settings_job_scope_value = lambda: "this project"
+    d._settings_prompt_templates = lambda: calls.append("templates")
+    d._settings_prompt_templates_value = lambda: "none"
 
     with mock.patch.object(dash.curses, "color_pair", return_value=0):
         d._action_settings()
@@ -198,7 +200,7 @@ class SettingsMenuTests(unittest.TestCase):
     def test_short_terminal_scrolls_selected_item_into_view(self):
         # 20 rows: the menu is taller than the screen. Every highlighted row
         # must land above the footer, and the last item must be reachable.
-        downs = [curses.KEY_DOWN] * 29
+        downs = [curses.KEY_DOWN] * 30
         _run_settings(downs + [27], size=(20, 100))
         d = _run_settings.last
         highlighted = [
@@ -209,7 +211,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
         self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
         # scrolling back up brings the first item back on screen
-        _run_settings(downs + [curses.KEY_UP] * 29 + [27], size=(20, 100))
+        _run_settings(downs + [curses.KEY_UP] * 30 + [27], size=(20, 100))
         d = _run_settings.last
         last_hl = [
             c.args[2] for c in d.scr.addnstr.call_args_list
@@ -343,12 +345,12 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((21, "── PRs ──"), drawn)
-        self.assertIn((22, " Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env) "), drawn)
-        self.assertIn((23, " Slack review channels "), drawn)
-        self.assertIn((24, " Min PR link confidence "), drawn)
-        self.assertIn((27, "── Jira ──"), drawn)
-        self.assertIn((29, " Columns "), drawn)
+        self.assertIn((22, "── PRs ──"), drawn)
+        self.assertIn((23, " Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env) "), drawn)
+        self.assertIn((24, " Slack review channels "), drawn)
+        self.assertIn((25, " Min PR link confidence "), drawn)
+        self.assertIn((28, "── Jira ──"), drawn)
+        self.assertIn((30, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
