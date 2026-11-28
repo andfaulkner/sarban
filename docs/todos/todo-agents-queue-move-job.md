@@ -546,3 +546,67 @@ Jira suites.
 For step 3: use `HELD_*` messages and `_held_entry_for_job`. The held row's `.` menu is
 in `job_action_entries` (`kind == ROW_QUEUED and row.get("held")`). Add
 "Move to a queue…" to the job-row and multi-select menus, not to that one.
+
+### Step 3 — Dashboard: the "Move to a queue…" action (2026-11-28)
+
+Changed `scripts/sb-agents-dash.py`. New test file `tests/sb-agents/test_dash_queue_move.py`
+(36 tests, reuses `test_dash_queue.py`'s `DashBase`), registered in
+`tests/sb-agents/unit.test.ts` as `DASH_QUEUE_MOVE_TESTS`.
+
+Built:
+
+- `Dashboard._action_move_to_queue`, with `_move_to_queue_row` (the refusals),
+  `_move_targets` (one target per queue in `_scoped_queue()`, grouped by
+  `queue_root_job`; leaves out the job's own queue, unknown roots and held roots),
+  `_job_label`, `_move_prompt_for_row` and `_bare_job_name`. New constant
+  `MOVE_NOT_LIVE_MSG`.
+- Order: pick the queue (`_fuzzy_pick`, Esc changes nothing) → for a running job,
+  `_confirm("Pause this job and move it to the queue?", …)` (No changes nothing) →
+  `pause_tree`, read the process table again, `job_paused` (either one failing flashes
+  `Could not pause the job — not moved`) → `hold_job_in_queue`. On an error or `OSError`
+  after this action paused the job, `resume_tree` it and flash `Not moved: <error>`. An
+  already-paused job skips the modal and is never resumed on failure.
+- After the write: `queue_names[job_id]` dropped and saved, `job_id` and the target root
+  removed from `collapsed_queues` and saved, selection cleared, `reload(force_devin=True)`
+  (which calls `ensure_queue_watcher`), cursor on `queued:<held id>`, flash
+  `Moved to queue <name>: <job> (+N queued step(s))`.
+
+Wiring:
+
+- Key `Q` on the Jobs tab (`_handle_key`, next to `C`). It was unbound there.
+- `.` menu: `("Move to a queue…", "Q", "_action_move_to_queue", ())` right after
+  `Queue editor…` on job and job-group-member rows (not chain steps or chain headers),
+  and after `Pause / resume` in the multi-select menu (where more than one selected job
+  flashes `Move one job at a time`). Not in the held-row or queued-row menus.
+- `?` help: a `Q` line under Manage jobs, plus `Enter (on a held row)` and
+  `x (on a held row)` lines.
+- Footer: `Q=to queue` before `x=delete` in the Jobs-tab hint line.
+
+Tests cover every refusal, no targets, the target list, the picker lines, Esc, confirm No,
+Yes (paused before the entry is written), pause not confirmed by `ps`, pause signalled
+nothing, already paused, write error / `OSError` after a pause (resumed), write error on
+an already-paused job (not resumed), group id, prompt fallback, `[CAT]` not doubled, the
+worked example through the action, `build_rows` and two `queue_tick` calls (q2 launches,
+then j3 is resumed and `q4.after == ["j3"]`), `queue_names` / `collapsed_queues` cleanup,
+the `Q` key, the menus, help and footer.
+
+No existing fixture changed: `test_job_row_has_run_after_entries` checks the three entries
+before the new one, so it still passes.
+
+Assumptions:
+
+- A row with no `pid` counts as not live, because there is nothing to pause.
+- Selecting exactly one job with Space moves that job, not the cursor row.
+- A partly applied pause (signalled, but `ps` does not show it stopped) is not undone,
+  as the plan says ("flash and stop").
+- The held entry's `group_id` is the group the target root is in (`self.groups`);
+  `_sync_queue_groups` keeps it right afterwards.
+
+Checks: `py_compile` OK. `test_dash_queue.py` (232) OK. `test_dash_pause.py` (27) OK.
+`test_dash_queue_hold.py` (42) OK. `test_dash_queue_move.py` (36) OK.
+`test_dash_actions_menu.py` and `test_dash_help_search.py` OK.
+`npx vitest run --project sb-agents` (outside the sandbox): 218 pass, 8 fail. These are
+the same 8 that Steps 1 and 2 listed. All 8 also fail on a `git archive HEAD` copy,
+including the three `_handle_key` / `_action_new_job` cases.
+
+For step 4: the code map and the work-history line still need the `Q` key.

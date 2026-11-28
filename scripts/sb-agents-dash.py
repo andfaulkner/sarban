@@ -190,6 +190,7 @@ HELD_ROW_MSG = "Held in a queue — Enter resumes it now, x takes it out"
 HELD_EDIT_MSG = "A held job can't be edited — it is a running session"
 HELD_PAUSE_MSG = "A held job is already paused"
 HELD_STOP_MSG = "Held job — x takes it out of the queue first"
+MOVE_NOT_LIVE_MSG = "Only a running or paused job can be moved to a queue"
 
 
 def attention_rank(state):
@@ -8677,6 +8678,7 @@ def job_action_entries(row, n_selected):
             ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
             ("Stop", "K", "_action_stop", ()),
             ("Pause / resume", "Z", "_action_pause", ()),
+            ("Move to a queue…", "Q", "_action_move_to_queue", ()),
             ("Archive", "a", "_action_archive", ()),
             ("Delete", "x", "_action_kill", ()),
             ("Copy names", "y", "_action_copy", ()),
@@ -8834,6 +8836,8 @@ def job_action_entries(row, n_selected):
             "_action_queue_after_devin", (),
         ))
         entries.append(("Queue editor…", "C", "_action_queue_editor", ()))
+    if not is_chain and kind != ROW_CHAIN_STEP:
+        entries.append(("Move to a queue…", "Q", "_action_move_to_queue", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
     entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
@@ -14646,6 +14650,8 @@ class Dashboard:
             self._action_queue_after_devin()
         elif ch == ord("C"):
             self._action_queue_editor()
+        elif ch == ord("Q"):
+            self._action_move_to_queue()
         elif ch == ord("H"):
             self._action_run_chain()
         elif ch == ord("B"):
@@ -17065,7 +17071,7 @@ class Dashboard:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
                 "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
-                "x=delete  r=refresh  *=scope  ?=help  q=quit"
+                "Q=to queue  x=delete  r=refresh  *=scope  ?=help  q=quit"
             )
         if (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)
                 and not self.searching):
@@ -19007,6 +19013,199 @@ class Dashboard:
             self.flash_msg = "devin CLI not found"
             return
         self._action_queue_after("devin")
+
+    # ── Q: move a running or paused job onto a queue ─────────────────────
+    # Plan: docs/todos/todo-agents-queue-move-job.md (step 3).
+
+    def _move_to_queue_row(self):
+        """The job row Q acts on, or None (with flash_msg saying why)."""
+        if not self.rows:
+            self.flash_msg = MOVE_NOT_LIVE_MSG
+            return None
+        if self.selected:
+            picked = [r for r in self.rows if r["id"] in self.selected]
+            if len(self.selected) != 1 or len(picked) != 1:
+                self.flash_msg = "Move one job at a time"
+                return None
+            row = picked[0]
+        else:
+            row = self.rows[self.cursor]
+        kind = row.get("kind")
+        if kind == ROW_QUEUED:
+            self.flash_msg = (
+                "Already in a queue — x takes it out first" if row.get("held")
+                else "Queued job is not running yet"
+            )
+            return None
+        if kind in (ROW_CHAIN_STEP, ROW_CHAIN_HEADER):
+            self.flash_msg = "A chain step can't be moved to a queue"
+            return None
+        if kind not in (ROW_JOB, ROW_JOBGROUP_MEMBER) or is_pending_id(row["id"]):
+            self.flash_msg = MOVE_NOT_LIVE_MSG
+            return None
+        live = row.get("alive") or (row.get("backend") == "devin" and row.get("pid"))
+        if not live or not row.get("pid"):
+            self.flash_msg = MOVE_NOT_LIVE_MSG
+            return None
+        return row
+
+    def _job_label(self, jid):
+        """A job's shown name: its row, else its raw record, else the id."""
+        row = next((r for r in self.rows if r["id"] == jid), None)
+        if row:
+            return str(row.get("name") or jid[:8])
+        job = next((j for j in self.jobs if j.get("_id") == jid), None)
+        return str((job or {}).get("name") or jid[:8])
+
+    def _move_targets(self, job_id):
+        """Queues the job can join: [{root, name, root_name, steps}], one per
+        queue in scope, leaving out the job's own queue and any queue whose
+        root is not a known job."""
+        full = getattr(self, "queue", None) or []
+        by_id = {e["id"]: e for e in full}
+        known = {j["_id"] for j in self.jobs}
+        held = _helper.held_job_ids(full)
+        by_root = OrderedDict()
+        for e in self._scoped_queue():
+            root = _helper.queue_root_job(e, by_id)
+            if not root or root == job_id or root not in known or root in held:
+                continue
+            by_root.setdefault(root, []).append(e)
+        names = getattr(self, "queue_names", None) or {}
+        targets = []
+        for root, entries in by_root.items():
+            # The header's name: the queue's own name, else its first step's.
+            first = next(
+                (e for e in entries if (_helper.entry_parents(e) or [""])[0] == root),
+                entries[0],
+            )
+            targets.append({
+                "root": root,
+                "name": names.get(root) or first.get("name") or "Queue",
+                "root_name": self._job_label(root),
+                "steps": len(entries),
+            })
+        return targets
+
+    def _move_prompt_for_row(self, row):
+        """What the held entry stores as its prompt (never empty)."""
+        try:
+            prompt = self._original_prompt_for_row(row)
+        except (OSError, ValueError):
+            prompt = ""
+        return prompt or row.get("intent") or self._bare_job_name(row) or row["id"]
+
+    @staticmethod
+    def _bare_job_name(row):
+        """The job's name without the [CAT] prefix the queued row adds back."""
+        name = str(row.get("name") or "")
+        cat = row.get("category") or ""
+        prefix = f"[{cat}]"
+        if cat and name.startswith(prefix):
+            name = name[len(prefix):].lstrip()
+        return name
+
+    def _action_move_to_queue(self):
+        """Q: freeze a running (or paused) job and put it at the end of
+        another queue as a held step. Its own queued steps come along, order
+        kept, and its old queue goes away. Order: pick the queue, ask to
+        pause (running job only), pause and check, then write the entry; a
+        failed write resumes a job this action paused."""
+        row = self._move_to_queue_row()
+        if row is None:
+            return
+        job_id = row["id"]
+        targets = self._move_targets(job_id)
+        if not targets:
+            self.flash_msg = "No other queue to move it to"
+            return
+        name = self._job_label(job_id)
+
+        def label(t):
+            return (f"{fit_cells(t['name'], 40)}  —  after "
+                    f"{fit_cells(t['root_name'], 30)}  ({t['steps']} step"
+                    f"{'' if t['steps'] == 1 else 's'})")
+
+        target = self._fuzzy_pick(
+            f"Move {fit_cells(name, 40)} to the end of a queue",
+            targets, label, lambda t: f"{t['name']} {t['root_name']}",
+            footer=" Type to filter  ↑/↓=move  Enter=move here  Esc=cancel",
+        )
+        if target is None:
+            return
+
+        backend = row.get("backend") or "claude"
+        pid = row["pid"]
+        was_paused = row.get("state") == "paused" or bool(row.get("paused"))
+        paused_here = False
+        if not was_paused:
+            if not self._confirm(
+                "Pause this job and move it to the queue?",
+                [name, f"→ {target['name']}",
+                 "It stays paused until the queue reaches it."],
+            ):
+                return
+            procs, children = _helper.read_process_table()
+            signalled = _helper.pause_tree(backend, pid, procs, children)
+            procs, children = _helper.read_process_table()
+            if not signalled or not _helper.job_paused(backend, pid, procs, children):
+                self.flash_msg = "Could not pause the job — not moved"
+                return
+            paused_here = True
+
+        full = getattr(self, "queue", None) or []
+        by_id = {e["id"]: e for e in full}
+        brought = sum(
+            1 for e in full if _helper.queue_root_job(e, by_id) == job_id
+        )
+        root = target["root"]
+        group_id = next(
+            (g["id"] for g in (getattr(self, "groups", None) or [])
+             if root in g.get("jobs", [])),
+            "",
+        )
+        try:
+            entry, error = _helper.hold_job_in_queue(
+                self.jobs_dir, job_id, root,
+                backend=backend, name=self._bare_job_name(row),
+                category=row.get("category") or "",
+                prompt=self._move_prompt_for_row(row),
+                cwd=row.get("cwd") or os.getcwd(), group_id=group_id,
+            )
+        except OSError as exc:
+            entry, error = None, f"Could not write queue.json: {exc}"
+        if entry is None:
+            if paused_here:
+                procs, children = _helper.read_process_table()
+                _helper.resume_tree(backend, pid, procs, children)
+            self.flash_msg = f"Not moved: {error}"
+            return
+
+        # The job's old queue is merged in: forget its name and collapse
+        # state, and open the target queue so the moved row shows.
+        names = getattr(self, "queue_names", None)
+        if names is not None and names.pop(job_id, None) is not None:
+            try:
+                _save_queue_names(names)
+            except OSError:
+                pass
+        collapsed = getattr(self, "collapsed_queues", None)
+        if collapsed is not None and (job_id in collapsed or root in collapsed):
+            collapsed.discard(job_id)
+            collapsed.discard(root)
+            self._persist_collapsed_queues()
+
+        self.selected.clear()
+        if self.search:
+            self.search = ""
+        # reload() starts the queue watcher (ensure_queue_watcher).
+        self.reload(force_devin=True)
+        self._select_by_id(f"queued:{entry['id']}")
+        self.flash_msg = f"Moved to queue {target['name']}: {name}"
+        if brought:
+            self.flash_msg += (
+                f" (+{brought} queued step{'' if brought == 1 else 's'})"
+            )
 
     def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
                        n_images=0, model="", effort=""):
@@ -21328,6 +21527,9 @@ class Dashboard:
             ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Queue editor: tree of a job and everything queued behind it, with every queue edit in place"),
+            ("Q", "Move to a queue: freeze a running or paused job (asks before pausing a running one) "
+                  "and put it at the end of another queue as a held step; the steps queued behind it "
+                  "come along in order and its own queue goes away. The queue resumes it, same session"),
             ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./sb chain "
                   "--stop-on-fail on it, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
@@ -21339,6 +21541,8 @@ class Dashboard:
             ("v (on a queued row)", "Read-only view of the prompt and what it waits on"),
             ("B (on a queued row)", "Switch it between Claude and Devin"),
             ("Space (on a queued row)", "Select it for a bulk pause / remove"),
+            ("Enter (on a held row)", "A held row is a live job moved onto the queue with Q: Enter resumes it now, ahead of the queue (asks first)"),
+            ("x (on a held row)", "Take it out of the queue — it stays paused, Z resumes it"),
             ("", "Queued rows are flat and sequential: each runs after the one above it finishes, all at one level under their parent job"),
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `sb agents-cli queue-watch` process polls every 5s and skips paused entries; `sb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
