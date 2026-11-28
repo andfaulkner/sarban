@@ -16991,6 +16991,9 @@ class Dashboard:
 
     MENU_MAX_COLS = 78
     MENU_MAX_ROWS = 26
+    # The Settings modal is the biggest menu: it fills most of the terminal.
+    SETTINGS_MAX_COLS = 140
+    SETTINGS_MAX_ROWS = 50
 
     def _menu_frame(self, rows=None, cols=None):
         """Paint the live dashboard, then a blank framed box centred over
@@ -22069,7 +22072,9 @@ class Dashboard:
         query = ""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
-            h, w, put = self._menu_frame()
+            h, w, put = self._menu_frame(
+                rows=self.SETTINGS_MAX_ROWS, cols=self.SETTINGS_MAX_COLS
+            )
             entries = filter_settings_items(SECTIONS, query)
             sel = max(0, min(sel, len(entries) - 1))
             put(0, 0, " Settings", curses.A_BOLD)
