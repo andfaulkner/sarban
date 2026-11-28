@@ -2,10 +2,11 @@
 name: feature-chain
 description: >
   Plan a feature and build it with a chain: write the plan doc, turn it into a
-  ./sb chain file, launch the chain so every step is a normal chain job in
+  chain file, launch the chain so every step is a normal chain job in
   ./sb agents, then watch it to the end and report the outcome. The invoking
   job stays `working` until the last step finishes, and looks into a step that
-  blocks, goes quiet or fails, fixing what it safely can.
+  blocks, goes quiet or fails, fixing what it safely can. Works in any
+  repository.
   TRIGGER when: the user wants a feature planned AND built by a chain of
   background agents in one go, or says "plan this and run it as a chain".
   NOT for writing a chain file only (create-chain), or a Jira ticket taken to
@@ -19,11 +20,27 @@ argument-hint: "[TICKET-ID] <feature description> [--review]"
 
 # Feature Chain
 
-Plan a feature, write the plan to a doc, turn the plan into a `./sb chain`
-file, run the chain, and stay with it until the last step finishes. Then report
-what happened.
+Plan a feature, write the plan to a doc, turn the plan into a chain file, run
+the chain, and stay with it until the last step finishes. Then report what
+happened.
 
-The run is the same one `./sb chain <file> --stop-on-fail` gives: each step is
+This skill works in any repository. It uses two commands on `PATH`:
+`claude-chain` (the runner) and `chain-watch` (detached launch, status, wait).
+**Find them first** with `command -v chain-watch claude-chain`. If they are
+missing:
+
+- In a Sarban workspace (the directory has `./sb` and `scripts/chain-watch.py`),
+  use `scripts/chain-watch.py` and `scripts/claude-chain` wherever this skill
+  says `chain-watch` and `claude-chain`.
+- Anywhere else, stop and tell the user to run `./sb chain-install` once from
+  their Sarban checkout.
+
+**The project** is the git repository you are in (`claude-chain --where`
+prints its root). Paths in this skill are relative to that root. Run
+`chain-watch` from inside the project every time: it finds the run by the
+project and the chain file path.
+
+The run is the same one `claude-chain <file> --stop-on-fail` gives: each step is
 its own background job named `[C] <Chain> [n/N] <step>`, folded into one chain
 row in `./sb agents`.
 
@@ -37,10 +54,14 @@ row in `./sb agents`.
 
 1. If there is a ticket ID, fetch the ticket. If you cannot, ask the user to
    paste it.
-2. Look up unfamiliar terms with `/aiw:glossary-search`.
-3. Work out which repos change. Read `.claude/repo-details.md` first, then
-   `.claude/integration-map/` if it is still unclear. A feature of the workspace
-   itself (`scripts/`, skills, docs) changes this repo, not one under `repos/`.
+2. Read the project's `CLAUDE.md` for its base branch, branch naming, commit
+   format and the commands that check the work.
+3. Work out which repos change. Usually it is just this one. In a Sarban
+   workspace (it has `.claude/selected-repos.txt`): look up unfamiliar terms
+   with `/aiw:glossary-search`, read `.claude/repo-details.md` first, then
+   `.claude/integration-map/` if it is still unclear. A feature of the
+   workspace itself (`scripts/`, skills, docs) changes the workspace repo, not
+   one under `repos/`.
 4. Read the code you plan to change, and each affected repo's `CLAUDE.md`. Hand
    broad searches to a subagent.
 5. Ask the user only when you cannot plan without the answer, and ask
@@ -54,15 +75,20 @@ Path:
 - With a ticket: `docs/tickets/<project>/<project>-<number>-<short-description>.md`
 - Without: `docs/todos/todo-<feature-name>.md`
 
+Use the project's own place for plan docs if it has one. Create the directory
+if it is missing.
+
 Each chain step is a fresh agent that knows only this doc and its own prompt,
 so the plan must stand alone. Include:
 
 - **Goal**: what the feature does and for whom, in two or three sentences.
 - **Scope**: what is in, what is out.
 - **Assumptions**: every choice you made without asking.
-- **Repos and branches**: per repo, the base branch from
-  `.claude/base-branches.txt` and the feature branch name. For the workspace
-  repo, the current branch.
+- **Repos and branches**: per repo, the base branch and the feature branch
+  name. The base branch is the project's default branch, or the one in
+  `.claude/base-branches.txt` for a child repo of a Sarban workspace. The
+  Sarban workspace repo itself is worked on its current branch.
+- **Commit format**: the project's own, so every step uses the same one.
 - **Design**: the files to add or change, what changes in each and why. Name
   real paths, functions and commands.
 - **Steps**: numbered, one per chain step. For each: what it delivers, the
@@ -80,7 +106,9 @@ Sizing the steps:
   and what does not.
 - Add a PR step only if the user asked for PRs.
 
-Commit the plan doc unless git ignores it (`docs/tickets/` is local-only).
+Commit the plan doc unless git ignores it (in a Sarban workspace
+`docs/tickets/` is local-only) or the project would not want it in its
+history; then leave it uncommitted and say so in the report.
 
 ## 3. Write the chain file
 
@@ -93,10 +121,11 @@ Invoke `/create-chain` and follow it. On top of what it says:
   section, and carry on."
 - Tell each step to check what is already done before it starts, so a rerun of
   the step picks up where the last attempt stopped.
-- Tell each step to commit its own work as `CLAUDE.md` describes, and not to
-  push unless the plan says to.
+- The preamble already tells each step to commit its own work. Each step's
+  text adds the branch to commit on and the commit format, as `/create-chain`
+  says, and says not to push unless the plan says to.
 
-Check the file with `scripts/claude-chain <file> --dry-run`.
+Check the file with `claude-chain <file> --dry-run`.
 
 `/create-chain` ends by telling you not to run the chain. That is for chains
 the user will launch. This skill launches it.
@@ -110,16 +139,17 @@ continue.
 ## 5. Launch
 
 ```bash
-scripts/chain-watch.py start <chain-file>
+chain-watch start <chain-file>
 ```
 
 Run it **with the Bash sandbox disabled**. The runner calls `claude --bg`,
 which the sandbox blocks, and a runner started inside the sandbox stays in it.
 
-`start` runs `scripts/claude-chain <chain-file> --stop-on-fail` in its own
-session, so it outlives this Bash call. It prints the launch log path and
-writes a run record next to the runner's state file in `tmp/chain-runs/`.
-Do not run `./sb chain` in the foreground: a foreground command is cut off
+`start` runs `claude-chain <chain-file> --stop-on-fail` in its own session,
+started in the project root, so it outlives this Bash call. It prints the
+launch log path and writes a run record next to the runner's state file in
+the project's `tmp/chain-runs/`. Do not run `claude-chain` (or `./sb chain`)
+in the foreground: a foreground command is cut off
 after ten minutes.
 
 `start` refuses to launch while a run of the same chain file is still going.
@@ -131,7 +161,7 @@ Repeat until the chain is finished or you have given up on it:
 1. Run this with `run_in_background: true`:
 
    ```bash
-   scripts/chain-watch.py wait <chain-file>
+   chain-watch wait <chain-file>
    ```
 
 2. End your turn with one short line, for example
@@ -155,7 +185,7 @@ at least that often. It needs no sandbox override: it only reads files.
 
 If your context was summarised and you have lost the thread, the newest file
 in `docs/prompts/` is the chain file, and
-`scripts/chain-watch.py status <chain-file>` tells you where things stand.
+`chain-watch status <chain-file>` tells you where things stand.
 
 ## 7. When the chain needs attention
 
@@ -172,7 +202,7 @@ it ends. Before you touch a job, look for signs of life:
 Rerun the chain from step N with:
 
 ```bash
-scripts/chain-watch.py start <chain-file> -- --start-from N
+chain-watch start <chain-file> -- --start-from N
 ```
 
 Use this form every time. `--resume` reruns steps that an earlier
@@ -248,7 +278,7 @@ After every rerun, go back to step 6.
 
 Gather:
 
-- `scripts/chain-watch.py status <chain-file>`: each step's status and the
+- `chain-watch status <chain-file>`: each step's status and the
   `result:` line it closed with.
 - The plan doc's status sections.
 - `git log` in each repo the chain touched, for the commits the steps made.
@@ -279,14 +309,14 @@ still uncommitted before you write the report.
 - Never stop a step's job on the strength of `stale` or `quiet` alone.
 - Leave other jobs, and the ✅ done marks in the dashboard, alone.
 - Do not push or open PRs unless the user asked for them.
-- Never use a worktree for the workspace repo.
+- Never use a worktree for a Sarban workspace repo itself.
 
 ## Files
 
 | Path | What it is |
 |------|------------|
-| `scripts/chain-watch.py` | `start`, `status` and `wait` for a chain run |
-| `scripts/claude-chain` | The chain runner (`./sb chain`) |
+| `chain-watch` | `start`, `status` and `wait` for a chain run (`./sb chain-watch` in a Sarban workspace) |
+| `claude-chain` | The chain runner (`./sb chain` in a Sarban workspace) |
 | `tmp/chain-runs/<name>-<hash>.run.json` | Run record written by `start` |
 | `tmp/chain-runs/<name>-<hash>.state` | The runner's step statuses; removed when every step is done |
 | `tmp/chain-runs/logs/<name>-launch-<time>.log` | The runner's output for one launch |

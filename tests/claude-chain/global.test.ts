@@ -19,7 +19,10 @@ import { tmpdir } from "os";
 const REPO_ROOT = join(__dirname, "..", "..");
 const CHAIN = join(REPO_ROOT, "scripts", "claude-chain");
 const INSTALL = join(REPO_ROOT, "scripts", "chain-install.sh");
-const SKILL = join(REPO_ROOT, ".claude", "skills", "create-chain");
+const SKILLS = join(REPO_ROOT, ".claude", "skills");
+const SKILL = join(SKILLS, "create-chain");
+const WATCH = join(REPO_ROOT, "scripts", "chain-watch.py");
+const FAKE_RUNNER = join(REPO_ROOT, "tests", "chain-watch", "fake-runner.sh");
 const FAKE_DEVIN = join(__dirname, "fake-devin-p.py");
 
 function tmp(prefix: string): string {
@@ -235,8 +238,11 @@ describe("chain-install", () => {
     const first = await run(d);
     expect(first.exitCode).toBe(0);
     expect(readlinkSync(join(d.bin, "claude-chain"))).toBe(CHAIN);
+    expect(readlinkSync(join(d.bin, "chain-watch"))).toBe(WATCH);
     expect(readlinkSync(join(d.skills, "create-chain"))).toBe(SKILL);
+    expect(readlinkSync(join(d.skills, "feature-chain"))).toBe(join(SKILLS, "feature-chain"));
     expect(existsSync(join(d.skills, "create-chain", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(d.skills, "feature-chain", "SKILL.md"))).toBe(true);
     expect(first.stdout).toContain("is not on your PATH");
 
     const second = await run(d);
@@ -282,13 +288,57 @@ describe("chain-install", () => {
     mkdirSync(d.bin, { recursive: true });
     const r = await run(d, ["--uninstall"]);
     expect(r.exitCode).toBe(0);
-    expect(existsSync(join(d.bin, "claude-chain"))).toBe(false);
-    expect(existsSync(join(d.skills, "create-chain"))).toBe(false);
+    for (const gone of [
+      join(d.bin, "claude-chain"),
+      join(d.bin, "chain-watch"),
+      join(d.skills, "create-chain"),
+      join(d.skills, "feature-chain"),
+    ]) {
+      expect(existsSync(gone)).toBe(false);
+    }
 
     symlinkSync("/usr/bin/true", join(d.bin, "claude-chain"));
     const other = await run(d, ["--uninstall"]);
     expect(other.stdout).toContain("skipped");
     expect(readlinkSync(join(d.bin, "claude-chain"))).toBe("/usr/bin/true");
+  });
+});
+
+describe("chain-watch in another repo", () => {
+  it("launches in that repo's root and keeps the run record there", async () => {
+    const proj = await gitRepo();
+    mkdirSync(join(proj, "docs", "prompts"), { recursive: true });
+    mkdirSync(join(proj, "src"));
+    const chain = join(proj, "docs", "prompts", "demo-2026-01-01-prompt.md");
+    writeFileSync(chain, "# Test Chain\n\n## First\n\nDo it.\n");
+    const jobs = tmp("chain-jobs-");
+    const bin = tmp("chain-bin-");
+    const link = join(bin, "chain-watch");
+    symlinkSync(WATCH, link);
+    const env = { SB_CHAIN_WATCH_RUNNER: FAKE_RUNNER, SB_AGENTS_JOBS_DIR: jobs, FAKE_MODE: "ok" };
+
+    // Started from a subdirectory: the project is still the repo root.
+    const started = await sh(link, ["start", chain], join(proj, "src"), env);
+    expect(started.exitCode).toBe(0);
+    const waited = await sh(link, ["wait", chain, "--timeout", "30", "--poll", "1"], proj, env);
+    expect(waited.exitCode).toBe(0);
+
+    const state = join(proj, "tmp", "chain-runs");
+    expect(readFileSync(join(state, ".gitignore"), "utf8")).toBe("*\n");
+    const ls = await sh("ls", [state], proj);
+    expect(ls.stdout).toMatch(/demo-2026-01-01-prompt-[0-9a-f]{8}\.run\.json/);
+    const status = await sh("git", ["status", "--porcelain", "--untracked-files=all"], proj);
+    expect(status.stdout.trim()).toBe("?? docs/prompts/demo-2026-01-01-prompt.md");
+  }, 60_000);
+});
+
+describe("feature-chain skill", () => {
+  const skill = readFileSync(join(SKILLS, "feature-chain", "SKILL.md"), "utf8");
+
+  it("uses the commands on PATH, with the workspace scripts as the fallback", () => {
+    expect(skill).toContain("chain-watch start <chain-file>");
+    expect(skill).toContain("command -v chain-watch claude-chain");
+    expect(skill).toContain("./sb chain-install");
   });
 });
 

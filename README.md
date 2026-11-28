@@ -213,7 +213,7 @@ The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit 
 ./sb chain-install        # --status to check, --uninstall to remove
 ```
 
-It links `claude-chain` into `~/.local/bin` and the `/create-chain` skill into `~/.claude/skills`. Then, in any repository:
+It links `claude-chain` and `chain-watch` into `~/.local/bin`, and the `/create-chain` and `/feature-chain` skills into `~/.claude/skills`. Then, in any repository:
 
 ```bash
 claude-chain docs/prompts/my-work-2026-11-27-prompt.md --stop-on-fail
@@ -221,7 +221,7 @@ claude-chain --pick       # choose from the repo's docs/prompts/*-prompt.md
 claude-chain --where      # show the project root and state dir it resolved
 ```
 
-and `/create-chain` writes a chain file for that repository. The project is the git repository you run the command from. Step state and logs go in its `tmp/chain-runs/`, which the runner keeps out of `git status`. Every step is told to commit its own work, naming its files, the way background jobs do here. Both links point into this checkout, so `git pull` here updates them.
+and `/create-chain` writes a chain file for that repository. `/feature-chain` plans a feature there, runs it as a chain and watches it to the end (it drives `chain-watch start | status | wait`). The project is the git repository you run the command from. Step state and logs go in its `tmp/chain-runs/`, which the runner keeps out of `git status`. Every step is told to commit its own work, naming its files, the way background jobs do here. All four links point into this checkout, so `git pull` here updates them.
 
 ## Configuration
 
