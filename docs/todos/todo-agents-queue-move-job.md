@@ -472,10 +472,11 @@ Test-file fixes outside the plan:
   (fixture missing the Ctrl-O "Model & effort…" entry from `04a1f6a`). Updated it.
 
 Checks: `py_compile`, `test_dash_queue.py` (237 OK), `test_dash_pause.py` (27 OK).
-`npx vitest run --project sb-agents` outside the sandbox: 8 failures, all also failing
-with the HEAD helper (`test_dash_nav.py` CSI arrows, `test_dash_jira.py` settings /
-view boxes, three `_handle_key` / `_action_new_job` cases). Not from this step;
-step 2 should expect them.
+`npx vitest run --project sb-agents` outside the sandbox: 8 failures in cursor
+navigation, the four Jira-tab suites and three `_handle_key` / `_action_new_job` cases.
+None touch the queue or pause code. `test_dash_nav.py` and `test_dash_jira.py` fail the
+same way with the HEAD helper; the other six were not checked against HEAD. Step 2
+should expect them.
 
 For step 2: `helper.held_job_ids(queue)` gives `{job_id: entry}`; `STATE_HELD` is the
 state string.
