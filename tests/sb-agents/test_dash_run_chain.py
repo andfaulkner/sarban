@@ -203,31 +203,31 @@ class KeyWiringAndMenuTests(unittest.TestCase):
     def test_key_wired(self):
         source = inspect.getsource(dash.Dashboard._handle_key)
         self.assertIn('ord("H")', source)
-        self.assertIn("_action_run_chain", source)
+        self.assertIn("_action_chain_launcher", source)
 
     def test_plain_job_row_order(self):
         row = {"kind": dash.ROW_JOB, "id": "j1", "name": "My job", "state": "running"}
         labels = [e[0] for e in dash.job_action_entries(row, 0)]
         i = labels.index("New Claude job…")
-        self.assertEqual(labels[i + 1], "Run a chain file…")
+        self.assertEqual(labels[i + 1], "Chain launcher…")
 
     def test_jobgroup_header_order(self):
         row = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "g", "name": "g"}
         labels = [e[0] for e in dash.job_action_entries(row, 0)]
         i = labels.index("New Claude job in this group…")
-        self.assertEqual(labels[i + 1], "Run a chain file…")
+        self.assertEqual(labels[i + 1], "Chain launcher…")
 
     def test_jobgroup_header_pr_url_order(self):
         row = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "jobgroup:pr:u",
                "group_id": "pr:u", "pr_url": "u", "name": "MC#1"}
         labels = [e[0] for e in dash.job_action_entries(row, 0)]
         i = labels.index("New Claude job in this group…")
-        self.assertEqual(labels[i + 1], "Run a chain file…")
+        self.assertEqual(labels[i + 1], "Chain launcher…")
 
     def test_empty_table_entries(self):
         labels = [e[0] for e in dash.job_action_entries(None, 0)]
         self.assertEqual(
-            labels, ["New Claude job…", "Run a chain file…", "New Devin session…", "Prompt history…"]
+            labels, ["New Claude job…", "Chain launcher…", "New Devin session…", "Prompt history…"]
         )
 
 

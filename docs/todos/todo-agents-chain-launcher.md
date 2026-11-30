@@ -134,3 +134,26 @@ scripts/sb-agents-dash.py` OK. The new test is registered in `tests/sb-agents/un
 run --project sb-agents` outside the sandbox: 221 pass, the same 8 pre-existing failures step 1 listed
 (Jira tab, cursor navigation, `_handle_key`, `_action_new_job`). A 40x10 screen test checks every write
 stays on screen.
+
+## Status — 2026-11-29 — step 3: Entry points
+
+Delivered in `scripts/sb-agents-dash.py`:
+- `H` calls `_action_chain_launcher` directly (`_action_run_chain` stays as the alias).
+- All four menu entries (no row, job row, group header, group header with PR) are now
+  `("Chain launcher…", "H", "_action_chain_launcher", ())`. The `≡` menu and the empty-space
+  right-click menu get it through `job_action_entries(None, 0)`.
+- Models-row button ` ⛓ Chains ` (`CHAINS_LABEL`, `_chains_span`, reset in `draw`, topbar item
+  `_action_chain_launcher`), left of the flat-view button. It is dropped when the row is too narrow,
+  like its neighbours. Mouse click and keyboard focus + Enter both go through `_topbar_items`.
+- Help `H` row describes the launcher and the button.
+
+Tests: new `tests/sb-agents/test_dash_chain_entry.py` (19 tests: every menu, `≡` and right-click menus,
+button in `_topbar_items`, drawn, click, keyboard, narrow row, other tabs, `H`, alias, Help), registered in
+`unit.test.ts`. `test_dash_run_chain.py` and `test_dash_actions_menu.py` now expect `Chain launcher…`.
+
+Checks: the four related Python test files pass; `python3 -m py_compile scripts/sb-agents-dash.py` OK.
+`npx vitest run --project sb-agents` (outside the sandbox): 222 pass, 8 fail, the same pre-existing
+failures as steps 1 and 2 (Jira tab x4, cursor navigation, `_handle_key` x2, `_action_new_job`). "SGR mouse
+decoding" timed out once under load in the full run (32s) and passes alone.
+
+Assumption: the Models-row button is a plain button (no on/off look), same dim reverse style as `≡`.

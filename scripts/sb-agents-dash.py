@@ -8802,7 +8802,7 @@ def job_action_entries(row, n_selected):
     if row is None:
         return [
             ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
-            ("Run a chain file…", "H", "_action_run_chain", ()),
+            ("Chain launcher…", "H", "_action_chain_launcher", ()),
             ("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
             ("Prompt history…", "I", "_action_prompt_history", ()),
         ]
@@ -8909,7 +8909,7 @@ def job_action_entries(row, n_selected):
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
-            ("Run a chain file…", "H", "_action_run_chain", ()),
+            ("Chain launcher…", "H", "_action_chain_launcher", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
         ]
     if kind == ROW_JOBGROUP_HEADER:
@@ -8920,7 +8920,7 @@ def job_action_entries(row, n_selected):
             ("Nest under a group… / un-nest", "Ctrl-G", "_action_add_to_group", ()),
             *flags, *moves,
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
-            ("Run a chain file…", "H", "_action_run_chain", ()),
+            ("Chain launcher…", "H", "_action_chain_launcher", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
             ("Pause / resume members", "Z", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
@@ -8981,7 +8981,7 @@ def job_action_entries(row, n_selected):
     if not is_chain and kind != ROW_CHAIN_STEP:
         entries.append(("Move to a queue…", "Q", "_action_move_to_queue", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
-    entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
+    entries.append(("Chain launcher…", "H", "_action_chain_launcher", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
     entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
     entries.extend(flags + moves)
@@ -9424,6 +9424,8 @@ class Dashboard:
     PRIO_OFF_LABEL = " ⇅ plain sort "
     prioritize = True
     _prio_span = None  # priority toggle, left of the ≡ button
+    CHAINS_LABEL = " ⛓ Chains "
+    _chains_span = None  # chain launcher button, left of the flat-view button
     FLAT_ON_LABEL = " ≣ flat "
     FLAT_OFF_LABEL = " ≣ grouped "
     flat_view = False
@@ -14819,7 +14821,7 @@ class Dashboard:
         elif ch == ord("Q"):
             self._action_move_to_queue()
         elif ch == ord("H"):
-            self._action_run_chain()
+            self._action_chain_launcher()
         elif ch == ord("B"):
             self._action_queued_backend()
         elif ch == ord("c"):
@@ -16990,6 +16992,7 @@ class Dashboard:
         self._menu_span = None
         self._prio_span = None
         self._flat_span = None
+        self._chains_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -17100,6 +17103,20 @@ class Dashboard:
                         topbar.append(
                             (fx0, self._flat_span[1], "_toggle_flat_view")
                         )
+                        chains_label = self.CHAINS_LABEL
+                        cx0 = fx0 - 1 - display_width(chains_label)
+                        if cx0 > rx + 2:
+                            self._safe_addstr(
+                                MODELS_Y, cx0, chains_label,
+                                curses.color_pair(C_DIM) | curses.A_REVERSE
+                            )
+                            self._chains_span = (
+                                cx0, cx0 + display_width(chains_label)
+                            )
+                            topbar.append(
+                                (cx0, self._chains_span[1],
+                                 "_action_chain_launcher")
+                            )
 
             self._topbar_items = tuple(topbar)
 
@@ -22005,8 +22022,11 @@ class Dashboard:
             ("Q", "Move to a queue: freeze a running or paused job (asks before pausing a running one) "
                   "and put it at the end of another queue as a held step; the steps queued behind it "
                   "come along in order and its own queue goes away. The queue resumes it, same session"),
-            ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./sb chain "
-                  "--stop-on-fail on it, detached; its steps fold into one chain row"),
+            ("H", "Chain launcher (also the ⛓ Chains button on the Models row): lists every "
+                  "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
+                  "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "
+                  "a job; r runs again; o copies the path; / filters; e / ← / → expand. "
+                  "Starts ./sb chain --stop-on-fail, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
             ("p (on a queued row)", "Pause / resume it — the watcher skips paused rows and everything nested under them"),

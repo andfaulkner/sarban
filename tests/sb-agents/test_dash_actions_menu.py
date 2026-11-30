@@ -136,7 +136,7 @@ class JobEntriesTests(unittest.TestCase):
         row2 = {"kind": dash.ROW_GROUP_HEADER, "group_id": "gid"}
         self.assertEqual(dash.job_action_entries(row2, 0), [])
         labels = [e[0] for e in dash.job_action_entries(None, 0)]
-        self.assertEqual(labels, ["New Claude job…", "Run a chain file…", "New Devin session…", "Prompt history…"])
+        self.assertEqual(labels, ["New Claude job…", "Chain launcher…", "New Devin session…", "Prompt history…"])
 
 
 class PrEntriesTests(unittest.TestCase):
