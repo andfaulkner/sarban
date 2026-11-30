@@ -19553,6 +19553,8 @@ class Dashboard:
                 return row.get("step_ids", [])
             if row["kind"] == ROW_JOBGROUP_HEADER:
                 return row["member_ids"]
+            if row["kind"] == ROW_QUEUE_HEADER:
+                return [row["parent_id"]]
             return [row["id"]]
         return []
 
@@ -19576,6 +19578,9 @@ class Dashboard:
                     ):
                         result.extend(row["member_ids"])
                         break
+            elif rid.startswith("queuehdr:"):
+                # a queue is pinned / marked through the job it hangs off
+                result.append(rid[len("queuehdr:"):])
             else:
                 result.append(rid)
         return [
