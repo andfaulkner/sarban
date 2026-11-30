@@ -1,0 +1,74 @@
+# Chain launcher in `./sb agents`
+
+## Goal
+
+A chain launcher in the Jobs tab of `./sb agents`. It lists every chain file that can be run, says whether each has run (with the date), and shows "running" while one is running. Chains that have run or are running expand to show their jobs. It replaces the plain `H` "Run a chain file" picker, which shows no status.
+
+## Scope
+
+In:
+- A curses-free data layer that joins chain files to their run state and jobs.
+- A launcher modal in the dashboard (list, expand, launch, open a job).
+- Entry points: hotkey `H`, a button on the Models row, an item in the `.` menu, an item in the global menu (the `≡` button menu and the right-click on empty Jobs-tab space share one function, `global_action_entries`).
+- Tests, Help text, `docs/reference/sb-agents-code-map.md`, `CHANGELOG.md` if the repo keeps entries for dashboard features (check recent commits).
+
+Out: editing or creating chain files, stopping a chain, changes to `scripts/claude-chain` or `scripts/chain-watch.py`.
+
+## Assumptions
+
+- The hotkey is `H`. It is already "Run a chain file", so the launcher takes it over; no new key is used up. The existing launch flow (confirm, "already running" check, detached `claude-chain --stop-on-fail`, log in `tmp/chain-runs/logs/`) is kept and called from the launcher.
+- A chain file is a `docs/prompts/**/*-prompt.md`, as `list_chain_files` in `scripts/sb-agents-dash.py` already finds them (project root = `os.getcwd()`, as `_action_run_chain` does today).
+- A job belongs to a chain file when its name matches `[C] <title> [n/N] <step>` (`_helper.match_chain`, with the leading category tag stripped) and `<title>` equals the file's first `# ` heading (what `list_chain_files` calls `title`). Two files with the same title share their jobs; accept that.
+- "Has it run" comes from jobs, not from `tmp/chain-runs/*.state`: the state file is deleted when every step is done, so it cannot tell "ran" from "never ran". Sources, in order: matching jobs (Claude `state.json` / sidecar, Devin sessions as `_helper` already lists them), then `tmp/chain-runs/<slug>-<hash>.run.json` (`started_at`) when no job is left (jobs can be archived).
+- "Running" = the chain's runner is alive (`run.json` pid alive, or `.state` file exists with a pending step) or any matching job is non-terminal (`TERMINAL_STATES` in the dash). Pick one rule, put it in one function, test it.
+- "Run date" = the newest run's start: the creation time of its step 1 job, else `run.json` `started_at`. Show it as `YYYY-MM-DD HH:MM`.
+- A rerun gives a second set of jobs with the same title. Show the latest run's jobs only; the date is that run's. Detect a new run when step numbers repeat or restart (a job whose `[n/N]` has n <= the previous max starts a new run when sorted by creation time).
+- Enter on an unrun chain launches it; on a run chain it expands/collapses; `r` runs it again (same confirm); Enter on a job row jumps to that job in the Jobs tab (close the modal, move the cursor to it, or open it if the dash has an open-job helper for a given id; reuse what `_jump_*` actions do).
+
+## Repos and branches
+
+Only the Sarban workspace repo. Work in place on the current branch (`main`). No worktree. Do not push.
+
+## Commit format
+
+`type(scope): description`, lines under 100 characters, no trailers. Scope `agents`, e.g. `feat(agents): add chain launcher data layer`. Commit your own files by name (`git add -- <file>…`, `git commit -m "…" -- <file>…`); never `-A`, `.` or `-a`.
+
+## Design
+
+Existing code to reuse (all in `scripts/sb-agents-dash.py` unless noted):
+- `list_chain_files(repo_root)`, `chain_launch_cmd`, `chain_launch_log` (~line 8643).
+- `Dashboard._action_run_chain` (~18806): confirm, `pgrep` duplicate check, detached `Popen`. Split the launch part into `_launch_chain_file(item)` so both the launcher and any other caller use it.
+- `job_action_entries` (~8700-8890): four `("Run a chain file…", "H", "_action_run_chain", ())` entries: no row, group header with PR, group header, and a job row. `global_action_entries` / `_global_tab_entries` build the global menu from `job_action_entries(None, 0)`, so changing the no-row entry changes the `≡` menu and the empty-space right-click menu together.
+- Key dispatch: `elif ch == ord("H"): self._action_run_chain()` (~14723). (The `ord("H")` at ~13172 belongs to the Jira tab; leave it.)
+- Models row buttons (~16960-17010): `≡` (`MENU_LABEL`), prioritize, flat view. Each is a class label constant, a `_xxx_span`, and a `topbar.append((x0, x1, "method"))` entry; chain them left of the flat-view button the same way. Commits `54bca58` and `91a3be7` show every place such a button touches (label constants, span attributes in `__init__`/reset, the click path through `_topbar_items`).
+- Help text rows (~21656, the `("H", "Run a chain file: …")` row).
+- Modal drawing: `_menu_frame`, `_menu_mouse`, `_fuzzy_pick` (~17510-20100). The launcher needs expandable rows, so it is its own small loop built on `_menu_frame` / `_menu_mouse`, not `_fuzzy_pick`. Read `/curses-tui` and `/tui-design:tui-design` before writing it. Keep `SB_AGENTS_MODAL_MENUS=0` working if the neighbouring menus do.
+- Chain job naming: `scripts/claude-chain` names jobs `[C] <H1 title> [n/N] <step>`; `_helper.match_chain` in `scripts/sb-agents-helper.py` parses it. Run record and state paths: `scripts/chain-watch.py` `chain_paths()` (`tmp/chain-runs/<slug>-<sha256(abs path)[:8]>.{state,run.json}`).
+
+New file `scripts/sb-agents-chains.py` (curses-free, loaded in the dash like `sb-agents-docker.py` at ~line 94): 
+- `collect_chains(repo_root, jobs, now=None)` returns a list of dicts: `{path, rel, title, date, steps, status, last_run, jobs}`. `status` is one of `never`, `running`, `done`, `failed`, `partial`. `jobs` is the latest run's job list in step order, each `{id, step, total, name, state, backend}`.
+- Small helpers for the run-boundary rule, the running rule, and the date text.
+- A `--render` / `python3 scripts/sb-agents-chains.py` plain print for tests and debugging.
+
+Dashboard side:
+- `Dashboard._action_chain_launcher` opens the modal: one row per chain (`▸`/`▾`, status glyph, title, `N steps`, status text, last-run date); expanded rows list their jobs (state glyph, `n/N`, step name, state). Keys: ↑/↓ move, Enter (launch or expand, per the Assumptions), `e` / → / ← expand and collapse, `r` run again, `o` open the file path in the cursor (copy to flash), `/` filter by title, Esc closes. Mouse: click selects, double click acts, wheel scrolls. The list refreshes on the dash's poll while open so "running" updates.
+- Label constants `CHAINS_LABEL` (a short glyph + word such as ` ⛓ Chains `), `_chains_span`, wired as a top-bar item calling `_action_chain_launcher`.
+- Menu entries become `("Chain launcher…", "H", "_action_chain_launcher", ())` in all four places. Keep `_action_run_chain` as a thin alias that opens the launcher so old callers and tests keep working, or update those tests.
+
+## Steps
+
+1. **Data layer.** Create `scripts/sb-agents-chains.py` with `collect_chains` and helpers, load it in the dash. Add `tests/sb-agents/test_chains.py` (temp repo with a few `*-prompt.md` files, fake job dicts, fake `run.json`): never-run, running, done, failed, rerun (latest run only), archived jobs with `run.json` only, title shared by two files. Register the file in `tests/sb-agents/unit.test.ts` the way its neighbours are. Checks: `python3 tests/sb-agents/test_chains.py`, `npx vitest run --project sb-agents`. Leave committed: the module, the test, the vitest registration.
+2. **Launcher modal.** Add `_launch_chain_file`, `_action_chain_launcher` and the modal loop to the dash, fed by `collect_chains` over `self.jobs` (unfiltered) and the project root. Add `tests/sb-agents/test_dash_chain_launcher.py` with a fake screen (follow how `test_dash_run_chain.py` and `test_dash_modal_menus.py` drive menus): rows render with status and date, Enter expands a run chain, Enter launches an unrun one after confirm, `r` reruns, filter, Esc. Update `test_dash_run_chain.py` for the split launch function. Checks: both test files, `python3 -m py_compile scripts/sb-agents-dash.py`. Leave committed: dash changes and tests.
+3. **Entry points.** Switch `H` and the four menu entries to the launcher, add the Models-row button and its click path, update Help. Tests: key `H` opens the launcher; every menu from `job_action_entries(None, 0)`, `global_action_entries("jobs", …)` and a job row's `.` menu contains `Chain launcher…`; the button is in `_topbar_items` and a click on it opens the launcher; the `≡` menu and the empty-space right-click menu both list it. Checks: `npx vitest run --project sb-agents`. Leave committed: dash changes and tests.
+4. **Docs and final check.** Update `docs/reference/sb-agents-code-map.md` (new file row, `H` description, button) and the `H` line in `CLAUDE.md` if it mentions the picker. Run the whole `sb-agents` project, `npm test` if quick, then `./sb agents --render --tab jobs` (or the repo's plain render mode) from the repo root to confirm nothing crashes, and drive the launcher once for real if a pty harness exists (`tests/sb-agents/ht_frames.py`). Compare to the plan, then write a final status listing what works and what does not. Leave committed: docs and any fixes.
+
+## Risks
+
+- `sb-agents-dash.py` is 27k lines; other jobs may edit it at the same time. Re-read a region right before editing it, and commit only your own files. If the dash file holds another job's uncommitted changes when you want to commit, leave it uncommitted and say so.
+- Matching jobs by title can mis-assign when two chain files share a title, or when a title was edited after a run. This is accepted; do not invent a fuzzy match.
+- `pgrep -f <path>` for the duplicate check can match the dash's own children; keep the existing behavior.
+- Curses code is easy to break at small terminal sizes: clip every line with the width helpers the neighbouring menus use, and test a 40x10 screen.
+
+## Status
+
+(Steps append here as they finish.)
