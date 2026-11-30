@@ -302,3 +302,62 @@ Leaves committed: any small fixes, and a "Final status" section in this doc that
 
 ## Status
 
+
+## Status — 2026-11-30 — step 1: dashboard code works from any folder
+
+Done. Commits `318dbfe` (code + the updated chain-runner test) and `7d8b678` (new tests).
+
+### What changed
+
+`scripts/sb-agents-helper.py` (next to the `WORKSPACE` block, plus `where`):
+
+| Name | Signature / value | Notes |
+|---|---|---|
+| `BUNDLE_MARKER` | `".sbagents-bundle.json"` | |
+| `bundle_info()` | `() -> dict \| None` | `functools.lru_cache`; `None` when the marker is missing, unreadable, not JSON or not an object |
+| `config_dir()` | `() -> Path` | `$SBAGENTS_CONFIG_DIR`, else `$XDG_CONFIG_HOME/sarban`, else `~/.config/sarban` |
+| `is_sarban_workspace(path)` | `(path) -> bool` | `path/sb` and `path/scripts/sb-agents` both files |
+| `bundle_source_root()` | `() -> Path \| None` | manifest `source_root` (new, not in the plan) |
+| `settings_root()` | `() -> Path \| None` | `WORKSPACE` in checkout mode; in bundle mode `source_root` while it is still a workspace, else `None` (new) |
+| `categories_file()` | `() -> Path` | the rule from the plan; `CATEGORIES_FILE = categories_file()` at import |
+| `workspace_env_path()` | `() -> Path` | `SB_AGENTS_ENV_FILE`; checkout: `WORKSPACE/.env`; bundle: `<source_root>/.env` if it is a file, else `config_dir()/.env` |
+| `project_tmp_dir(project_dir=None, create=False)` | `-> Path` | `<project>/tmp` in a workspace, else `<project>/.sarban`. `create=True` makes it; `.sarban/.gitignore` (`*\n`) is written when missing, never rewritten |
+| `job_scope_root(cwd=None)` | `-> str` | `WORKSPACE_STR` when cwd is inside it, else cwd (new) |
+| `is_workspace_job(job)` | `-> bool` | `job_in_dir(job, job_scope_root())` |
+| `watcher_should_restart` | unchanged signature | returns False in bundle mode right after the reload-switch check, before mtime / compile / git |
+| `where_info(cwd=None)` | `-> dict` | data behind `where` |
+| `cmd_where(args)` / `where [--json]` | | `./sb agents-cli where` works (the bash entry passes it through) |
+
+`where --json` keys, in order: `code_root`, `mode` (`"checkout"` / `"bundle"`), `bundle_version` (manifest `version` or `null`), `source_root` (manifest `source_root` or `null`), `env_file`, `categories_file`, `project` (`os.getcwd()`), `project_tmp_dir` (never created by `where`), `config_dir`. Plain `where` prints `key: value` lines, `-` for `null`.
+
+`scripts/sb-agents-dash.py`: `AGENT_IMAGES_DIR` replaced by `agent_images_dir(project_dir=None)`; `clipboard_image_to_file()` with no `dest_dir` calls `project_tmp_dir(os.getcwd(), create=True)` first. `discover_skills` / `discover_skill_hints` default to `os.getcwd()`. `chain_launch_cmd(repo_root, path, stop_on_fail=True)` keeps its signature and returns `[str(SCRIPT_DIR / "claude-chain"), path, ...]`. `_launch_chain_file` and `_action_chain_launcher` use `_chains.project_root()`. New `LOOP_FIX_MISSING_MSG` and `loop_fix_devin_skill_installed(project_dir=None)`. `scripts/sb-agents-chains.py`: `project_root(cwd=None) -> str`, used by its `__main__` too. `scripts/sb-agents-attach.py`: `capture_dir_from_env` uses `<code root>/../attach-debug` when the marker is in the code root.
+
+### Assumptions and departures
+
+- `project_root` only runs `git rev-parse` when a `.git` (folder or file) exists in the folder or above it. Outside any repo it returns the folder with no subprocess. This keeps `test_dash_chain_launcher.py` unchanged: it mocks `Popen` around the whole launcher and asserts nothing is started. `CHAIN_ROOT` is `abspath`'d. The fallback folder is not resolved, so a test that patches `os.getcwd` still sees its own path. `SB_CHAIN_WATCH_ROOT` is not read, because `claude-chain` does not read it either.
+- `_launch_chain_file` resolves the project after the two confirms, not before.
+- The fix-loop guard covers all three `U` paths, not only `_action_pr_fix_loop`: the Jira card (`_action_jira_fix_loop` area), the PR diff modal (`_pr_diff_fix_loop`) and the PR rows. All three had the same Devin fallback. It also applies when Devin is forced (`devin=True`). In the Sarban workspace `.devin/skills/fix-pr-loop/SKILL.md` exists, so nothing changes there.
+- `--render` lists every project's jobs, as before (it never applied `job_scope`). The real-run test checks that the seeded job shows. It does not check that other jobs are hidden.
+
+### Audit (`SCRIPT_DIR.parent`, `WORKSPACE`, `dirname(os.path.dirname(`, `"scripts"`, `"tmp"`, `"docs"`, `".claude"`, `".devin"` in `scripts/sb-agents*`)
+
+- Code-root relative and shipped, fine: `WORKSPACE`, `SCRIPT_DIR`, `HELPER_PATH`, the shipped categories copy, the panel / tmux confs, the stash editor, the Devin status line, the attach script path.
+- Project relative, already right: `sb-agents-chains.py` `docs/prompts` and `tmp/chain-runs` (built from `repo_root`), `chain_launch_log` and `list_chain_files` in the dash (same), `effort_settings_files` (uses `Path.cwd()`).
+- User level, fine: every `Path.home() / ".claude" / ...` constant in helper, dash, jira, views and awake.
+- Fixed beyond the plan: the Slack sign-in (`_slack_signin_claude`) ran `claude mcp login` with `cwd=_helper.WORKSPACE_STR`. In bundle mode that is the cache folder. It now uses `settings_root() or os.getcwd()`, which is still `WORKSPACE` in checkout mode.
+- Left as is: `ensure_queue_watcher` starts the watcher with `cwd=str(WORKSPACE)`. That is the code root, which always exists, and queued jobs launch with their own recorded `cwd`. Fine in both modes.
+- Not changed: `scripts/sb-agents` (bash) has no `where` line in its header help. Step 3's docs can add one. `scripts/claude-chain` and `scripts/chain-watch.py` need nothing for this step.
+
+### Checks
+
+- `python3 -m py_compile` on the four scripts: OK.
+- `python3 tests/sb-agents/test_anywhere.py`: 44 tests, OK.
+- `npx vitest run --project sb-agents`: 228 passed, 8 failed, all in `tests/sb-agents/unit.test.ts`: cursor navigation (`decode_csi_arrow("[1;2C")`), four Jira tab suites, Shift-N CSI-u, Ctrl-R rename and `_action_new_job` (`SPLITS_CAT`, a source-text grep that no longer matches). The same 8 fail on a clean `git archive HEAD` copy, so they were broken before this step. A first run also had one flaky extra failure that did not repeat.
+- `npx vitest run --project claude-chain --project chain-watch`: 54 passed.
+- `~/.config/sarban` was not created. The tests left nothing in the checkout.
+
+### For step 2
+
+- The launcher must write the marker `.sbagents-bundle.json` into the unpacked root (`<cache>/v-<version>/`). Its JSON needs at least `version` and `source_root`. The helper reads nothing else from it.
+- `sbagents cli where --json` goes through `bash <root>/scripts/sb-agents where --json`. That already works from any folder.
+- The unpacked tree must contain `scripts/sb-agents-jira.py` (the helper loads it lazily) and `.claude/agent-categories.txt` (the shipped categories copy). Both are on the plan's bundle list.
