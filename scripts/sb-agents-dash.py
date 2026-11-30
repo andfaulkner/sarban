@@ -17980,8 +17980,9 @@ class Dashboard:
         )
         if every and not backing_off:
             opts += f"  auto:{every:g}s"
-        # Draw on the tabs row, after the tab labels
-        opts_x = x
+        # Draw on the tabs row, after the tab labels (and the view buttons
+        # on the Jobs tab, so the text does not overwrite them).
+        opts_x = bx + 1 if self.tab == TAB_JOBS and not self.zombie_mode else x
         if ram_seg:
             self._safe_addstr(TABS_Y, opts_x, ram_seg, dark_attr())
             opts_x += display_width(ram_seg)
