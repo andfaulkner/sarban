@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -350,8 +351,45 @@ def render(chains):
     return "\n".join(lines)
 
 
+def project_root(cwd=None):
+    """The chain project for the dashboard started in `cwd` (default: the
+    current folder), resolved as scripts/chain-watch.py's repo_root() does:
+    $CHAIN_ROOT, else the git top level, else the folder itself. Keeps the
+    launcher's list and logs in the project the runner will use. git is
+    asked only when a .git sits in the folder or above it, so a folder
+    outside any repo costs no subprocess."""
+    explicit = os.environ.get("CHAIN_ROOT", "").strip()
+    if explicit:
+        return os.path.abspath(explicit)
+    cwd = cwd or os.getcwd()
+    if not _inside_git(cwd):
+        return cwd
+    try:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], cwd=cwd,
+            capture_output=True, text=True, timeout=10,
+        )
+        if top.returncode == 0 and isinstance(top.stdout, str) and top.stdout.strip():
+            return top.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return cwd
+
+
+def _inside_git(path):
+    """True when `path` or a parent holds a .git (folder, or file for a worktree)."""
+    path = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(path, ".git")):
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+
+
 def _main(argv):
-    root = os.getcwd()
+    root = project_root()
     if "--root" in argv:
         root = argv[argv.index("--root") + 1]
     spec_path = Path(__file__).resolve().parent / "sb-agents-helper.py"

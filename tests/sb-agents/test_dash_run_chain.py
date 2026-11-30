@@ -72,21 +72,22 @@ class ListChainFilesTests(unittest.TestCase):
 
 
 class ChainLaunchCmdTests(unittest.TestCase):
+    # The runner is the claude-chain shipped beside the dashboard, not
+    # <repo>/scripts/claude-chain: other repos have no scripts/ of their own.
+    RUNNER = str(SCRIPTS_DIR / "claude-chain")
+
     def test_default_stop_on_fail(self):
         cmd = dash.chain_launch_cmd("/repo", "/repo/docs/prompts/x-prompt.md")
         self.assertEqual(
             cmd,
-            ["/repo/scripts/claude-chain", "/repo/docs/prompts/x-prompt.md",
-             "--stop-on-fail"],
+            [self.RUNNER, "/repo/docs/prompts/x-prompt.md", "--stop-on-fail"],
         )
 
     def test_no_stop_on_fail(self):
         cmd = dash.chain_launch_cmd(
             "/repo", "/repo/docs/prompts/x-prompt.md", stop_on_fail=False
         )
-        self.assertEqual(
-            cmd, ["/repo/scripts/claude-chain", "/repo/docs/prompts/x-prompt.md"]
-        )
+        self.assertEqual(cmd, [self.RUNNER, "/repo/docs/prompts/x-prompt.md"])
 
 
 class ChainLaunchLogTests(unittest.TestCase):

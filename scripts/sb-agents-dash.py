@@ -2320,9 +2320,10 @@ def discover_skills(project_dir=None, home_dir=None):
     Names usable after "/" in a prompt: project and user skills
     (.claude/skills/*/SKILL.md) and commands (.claude/commands/*.md), plus
     installed plugin skills/commands as "plugin:name". Sorted, de-duped;
-    unreadable locations are skipped.
+    unreadable locations are skipped. The project is the current folder:
+    `claude --bg` started there reads that folder's skills.
     """
-    project_dir = Path(project_dir or SCRIPT_DIR.parent)
+    project_dir = Path(project_dir or os.getcwd())
     home_dir = Path(home_dir or Path.home())
     names = set()
 
@@ -2356,7 +2357,7 @@ def discover_skills(project_dir=None, home_dir=None):
 
 def discover_skill_hints(project_dir=None, home_dir=None):
     """Like discover_skills but returns {name: (argument_hint, description)}."""
-    project_dir = Path(project_dir or SCRIPT_DIR.parent)
+    project_dir = Path(project_dir or os.getcwd())
     home_dir = Path(home_dir or Path.home())
     result = {}
 
@@ -4253,10 +4254,16 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
 # (Ctrl-V, see clipboard_image_to_file), shows an "[image: /path]" marker
 # in the text, and at launch the marker becomes an "[Image #N]" reference
 # plus a footer telling the job to view the file with its Read tool.
-# The files live in the workspace's gitignored tmp/, i.e. inside the
-# launched job's working directory.
+# The files live in the project's temp folder (agent_images_dir): the
+# gitignored tmp/ in a Sarban workspace, else <project>/.sarban/, which is
+# made on the first paste with a `*` .gitignore. Either way they sit inside
+# the launched job's working directory.
 
-AGENT_IMAGES_DIR = SCRIPT_DIR.parent / "tmp" / "agent-images"
+
+def agent_images_dir(project_dir=None):
+    """Where pasted images go for the project (default: the current folder)."""
+    return _helper.project_tmp_dir(project_dir or os.getcwd()) / "agent-images"
+
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
 _IMAGE_MARK_RE = re.compile(r"\[image: ([^\]\n]+)\]")
 
@@ -4373,7 +4380,7 @@ def _deliver_jira_notification(title, subtitle, url):
 def clipboard_image_to_file(dest_dir=None):
     """
     Save the macOS clipboard image as a PNG under dest_dir (default
-    AGENT_IMAGES_DIR) and return (path, ""), or (None, reason) when
+    agent_images_dir(), resolved now) and return (path, ""), or (None, reason) when
     there is nothing usable. A file copied in Finder (a furl on the
     clipboard) is referenced in place when it is an image. Picture data
     - a screenshot taken with Cmd-Ctrl-Shift-4, a copied selection from
@@ -4390,8 +4397,12 @@ def clipboard_image_to_file(dest_dir=None):
             if os.path.splitext(path)[1].lower() in IMAGE_EXTS:
                 return path, ""
             return None, f"Copied file isn't an image: {os.path.basename(path)}"
-    dest_dir = Path(dest_dir or AGENT_IMAGES_DIR)
     try:
+        if dest_dir is None:
+            # create=True writes .sarban/.gitignore outside a workspace.
+            _helper.project_tmp_dir(os.getcwd(), create=True)
+            dest_dir = agent_images_dir()
+        dest_dir = Path(dest_dir)
         dest_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         return None, f"Can't create {dest_dir}: {exc}"
@@ -8851,6 +8862,19 @@ def loop_fix_backend(skills):
     return "claude" if LOOP_FIX_SKILL in skills else "devin"
 
 
+LOOP_FIX_MISSING_MSG = (
+    f"{LOOP_FIX_SKILL} skill is not installed for this project (see the README: sbagents)"
+)
+
+
+def loop_fix_devin_skill_installed(project_dir=None):
+    """True when Devin can find /fix-pr-loop in the project (the current
+    folder): <project>/.devin/skills/fix-pr-loop/SKILL.md. Claude needs no
+    check: loop_fix_backend picks Claude only when the skill was found."""
+    project = Path(project_dir or os.getcwd())
+    return (project / ".devin" / "skills" / LOOP_FIX_SKILL / "SKILL.md").is_file()
+
+
 def loop_fix_job_name(pr):
     title = f": {pr['title']}" if pr["title"] else ""
     return f"Fix-loop {pr['repo_short']}#{pr['number']}{title}"[:60]
@@ -8932,8 +8956,11 @@ def list_chain_files(repo_root):
 
 
 def chain_launch_cmd(repo_root, path, stop_on_fail=True):
-    """argv for `scripts/claude-chain <path> [--stop-on-fail]`."""
-    cmd = [os.path.join(repo_root, "scripts", "claude-chain"), path]
+    """argv for `claude-chain <path> [--stop-on-fail]`. The runner is the one
+    shipped beside this code (other repos have no scripts/claude-chain); it
+    takes its project from the folder it is started in, so `repo_root` is
+    only the caller's cwd and does not pick the runner."""
+    cmd = [str(SCRIPT_DIR / "claude-chain"), path]
     if stop_on_fail:
         cmd.append("--stop-on-fail")
     return cmd
@@ -12103,6 +12130,9 @@ class Dashboard:
         backend = "devin" if devin else loop_fix_backend(self._skills())
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
+            return
+        if backend == "devin" and not loop_fix_devin_skill_installed():
+            self.flash_msg = LOOP_FIX_MISSING_MSG
             return
         cat = fix_job_category(_helper.load_categories())
         self._fix_loop_launch_one(pr, backend, cat, link_jira_key=key)
@@ -19494,7 +19524,6 @@ class Dashboard:
         via scripts/claude-chain, detached, so its steps fold into one chain
         accordion in the Jobs tab on the next poll. Asks first, and again
         when a process for the file already runs. True when launched."""
-        repo_root = os.getcwd()
         lines = [f"{item['steps']} steps, --stop-on-fail", item["rel"]]
         if item.get("last_run"):
             status = CHAIN_STATUS_TEXT.get(item.get("status"), item.get("status") or "")
@@ -19515,6 +19544,7 @@ class Dashboard:
                     return False
         except (OSError, subprocess.TimeoutExpired):
             pass
+        repo_root = _chains.project_root()
         log_path = chain_launch_log(repo_root, item["path"])
         cmd = chain_launch_cmd(repo_root, item["path"])
         try:
@@ -19640,7 +19670,7 @@ class Dashboard:
         run's jobs. Enter runs an unrun chain, expands a run one, or jumps
         to a job; r runs again; o copies the path; / filters; Esc closes.
         The list re-reads on the idle tick so "running" keeps up."""
-        repo_root = os.getcwd()
+        repo_root = _chains.project_root()
         chains = self._chain_launcher_collect(repo_root)
         if not chains:
             self.flash_msg = "No chain files under docs/prompts/"
@@ -25124,7 +25154,9 @@ class Dashboard:
             print(f"\nSigning in to Slack through Claude Code: {' '.join(cmd)}\n"
                   "Finish in the browser; Ctrl-C cancels.\n", flush=True)
             try:
-                proc = subprocess.run(cmd, cwd=_helper.WORKSPACE_STR)
+                proc = subprocess.run(
+                    cmd, cwd=str(_helper.settings_root() or os.getcwd()),
+                )
             except KeyboardInterrupt:
                 failure = "cancelled"
             except OSError as exc:
@@ -27072,6 +27104,9 @@ class Dashboard:
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
             return
+        if backend == "devin" and not loop_fix_devin_skill_installed():
+            self.flash_msg = LOOP_FIX_MISSING_MSG
+            return
         cat = fix_job_category(_helper.load_categories())
         pr = {
             "repo_short": st.repo, "number": st.number,
@@ -27462,6 +27497,9 @@ class Dashboard:
         backend = "devin" if devin else loop_fix_backend(self._skills())
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
+            return
+        if backend == "devin" and not loop_fix_devin_skill_installed():
+            self.flash_msg = LOOP_FIX_MISSING_MSG
             return
         cat = fix_job_category(_helper.load_categories())
         if len(targets) == 1:

@@ -29,11 +29,94 @@ from pathlib import Path
 
 # ── Paths ───────────────────────────────────────────────────────────────────
 
+# WORKSPACE is the code root: the folder that holds scripts/sb-agents. It is a
+# Sarban checkout (checkout mode, `./sb agents`) or a copy unpacked from the
+# `sbagents` bundle (bundle mode: BUNDLE_MARKER sits in its root). The mode
+# comes from the code's own location only, never from an env switch, because
+# detached watchers, tmux panes and launched jobs inherit the environment.
+# The project is the folder the command is started in (os.getcwd()).
 WORKSPACE = Path(__file__).resolve().parent.parent
 WORKSPACE_STR = str(WORKSPACE)
 SCRIPT_DIR = Path(__file__).resolve().parent
 HELPER_PATH = Path(__file__).resolve()
-CATEGORIES_FILE = WORKSPACE / ".claude" / "agent-categories.txt"
+BUNDLE_MARKER = ".sbagents-bundle.json"
+
+
+@functools.lru_cache(maxsize=1)
+def bundle_info():
+    """The bundle marker's JSON as a dict in bundle mode, else None."""
+    try:
+        data = json.loads((WORKSPACE / BUNDLE_MARKER).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def config_dir():
+    """User-level Sarban settings used when there is no checkout to read:
+    $SBAGENTS_CONFIG_DIR, else ${XDG_CONFIG_HOME:-~/.config}/sarban."""
+    raw = os.environ.get("SBAGENTS_CONFIG_DIR", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    return Path(xdg).expanduser() / "sarban" if xdg else Path.home() / ".config" / "sarban"
+
+
+def is_sarban_workspace(path):
+    """True when `path` is a Sarban checkout (has `sb` and scripts/sb-agents)."""
+    path = Path(path)
+    return (path / "sb").is_file() and (path / "scripts" / "sb-agents").is_file()
+
+
+def bundle_source_root():
+    """The checkout a bundle was built from, when the manifest names one; else None."""
+    raw = (bundle_info() or {}).get("source_root") or ""
+    return Path(raw) if isinstance(raw, str) and raw else None
+
+
+def settings_root():
+    """The Sarban checkout whose settings apply: WORKSPACE in checkout mode,
+    the bundle's source_root while it is still a checkout, else None."""
+    if bundle_info() is None:
+        return WORKSPACE
+    src = bundle_source_root()
+    return src if src is not None and is_sarban_workspace(src) else None
+
+
+def categories_file():
+    """Category registry. Checkout mode: <checkout>/.claude/agent-categories.txt.
+    Bundle mode: <config dir>/agent-categories.txt when it exists, else the
+    copy shipped in the bundle at the same place as in a checkout."""
+    shipped = WORKSPACE / ".claude" / "agent-categories.txt"
+    if bundle_info() is None:
+        return shipped
+    override = config_dir() / "agent-categories.txt"
+    return override if override.is_file() else shipped
+
+
+def project_tmp_dir(project_dir=None, create=False):
+    """Per-project temp folder of the dashboard: <project>/tmp in a Sarban
+    workspace (gitignored there), else <project>/.sarban. Nothing is made
+    unless create=True; then the folder is made, and a .sarban folder gets a
+    .gitignore holding `*` when it has none, so the host repo stays clean."""
+    project = Path(project_dir or os.getcwd())
+    if is_sarban_workspace(project):
+        return _ensure_dir(project / "tmp") if create else project / "tmp"
+    path = project / ".sarban"
+    if create:
+        _ensure_dir(path)
+        ignore = path / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("*\n")
+    return path
+
+
+def _ensure_dir(path):
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+CATEGORIES_FILE = categories_file()
 
 DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
 DEFAULT_SIDECAR = Path.home() / ".claude" / "aiw-agents-meta.json"
@@ -66,8 +149,18 @@ def read_env_file(path):
 
 
 def workspace_env_path():
+    """The .env with Jira / Slack / username settings: $SB_AGENTS_ENV_FILE,
+    else <checkout>/.env in checkout mode. Bundle mode: <source_root>/.env
+    when that file exists, else <config dir>/.env."""
     raw = os.environ.get("SB_AGENTS_ENV_FILE", "").strip()
-    return Path(raw) if raw else WORKSPACE / ".env"
+    if raw:
+        return Path(raw)
+    if bundle_info() is None:
+        return WORKSPACE / ".env"
+    src = bundle_source_root()
+    if src is not None and (src / ".env").is_file():
+        return src / ".env"
+    return config_dir() / ".env"
 
 
 def env_value(key):
@@ -1237,9 +1330,20 @@ def job_in_dir(job, root):
     return _dir_contains(_real_dir(root), _real_dir(cwd))
 
 
+def job_scope_root(cwd=None):
+    """Root of "this project" for CLI calls: the workspace when the current
+    folder is inside it (every `./sb agents-cli` call), else the current
+    folder, so `sbagents cli archive --older-than 30d` in another repo works
+    on that repo's jobs."""
+    cwd = cwd or os.getcwd()
+    if job_in_dir({"cwd": cwd}, WORKSPACE_STR):
+        return WORKSPACE_STR
+    return cwd
+
+
 def is_workspace_job(job):
-    """True if the job's cwd is inside this workspace (or has no cwd)."""
-    return job_in_dir(job, WORKSPACE_STR)
+    """True if the job's cwd is inside the current project (or has no cwd)."""
+    return job_in_dir(job, job_scope_root())
 
 
 def auto_categorize(name):
@@ -4289,6 +4393,9 @@ def watcher_should_restart(started_mtime_ns, path=None, run=None):
     file a job is still editing is never loaded). Any doubt means False."""
     if os.environ.get("SB_AGENTS_QUEUE_WATCH_RELOAD", "").strip() == "0":
         return False
+    if bundle_info() is not None:
+        # An unpacked bundle never changes in place and is not a git repo.
+        return False
     path = Path(path or HELPER_PATH)
     try:
         mtime = path.stat().st_mtime_ns
@@ -5234,6 +5341,35 @@ def cmd_pause_resume(args):
         sys.exit(1)
 
 
+def where_info(cwd=None):
+    """What this run resolved: code root, mode, env and categories files,
+    project and its temp folder, config dir. Keys are stable (sbagents --where)."""
+    info = bundle_info()
+    project = cwd or os.getcwd()
+    src = bundle_source_root()
+    return {
+        "code_root": WORKSPACE_STR,
+        "mode": "checkout" if info is None else "bundle",
+        "bundle_version": (info or {}).get("version") or None,
+        "source_root": str(src) if src is not None else None,
+        "env_file": str(workspace_env_path()),
+        "categories_file": str(CATEGORIES_FILE),
+        "project": project,
+        "project_tmp_dir": str(project_tmp_dir(project)),
+        "config_dir": str(config_dir()),
+    }
+
+
+def cmd_where(args):
+    info = where_info()
+    if args.json_output:
+        print(json.dumps(info, indent=2))
+        return
+    width = max(len(k) for k in info)
+    for key, value in info.items():
+        print(f"{key + ':':<{width + 1}} {'-' if value is None else value}")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sb-agents-helper",
@@ -5348,6 +5484,10 @@ def build_parser():
     p_dstate = sub.add_parser("devin-state")
     p_dstate.add_argument("session_id")
 
+    # where: what this run resolved (code root, mode, env file, project, ...)
+    p_where = sub.add_parser("where")
+    p_where.add_argument("--json", dest="json_output", action="store_true")
+
     return parser
 
 
@@ -5381,6 +5521,7 @@ def main():
         "wrap-prompt": cmd_wrap_prompt,
         "devin-sessions": cmd_devin_sessions,
         "devin-state": cmd_devin_state,
+        "where": cmd_where,
     }
 
     fn = dispatch.get(args.command)

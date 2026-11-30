@@ -424,17 +424,20 @@ class StartupCapture:
 def capture_dir_from_env(env=None):
     """Capture directory from SB_AGENTS_ATTACH_CAPTURE_DIR, the default
     tmp/attach-debug next to the workspace scripts, or "" when
-    SB_AGENTS_ATTACH_CAPTURE=0 turns capturing off."""
+    SB_AGENTS_ATTACH_CAPTURE=0 turns capturing off. In an unpacked sbagents
+    bundle (marker file in the code root) the default is attach-debug beside
+    the version folders, so captures outlive old versions."""
     env = os.environ if env is None else env
     if env.get("SB_AGENTS_ATTACH_CAPTURE", "1") == "0":
         return ""
     explicit = env.get("SB_AGENTS_ATTACH_CAPTURE_DIR", "")
     if explicit:
         return explicit
-    return os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "tmp", "attach-debug",
-    )
+    code_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # Same name as BUNDLE_MARKER in sb-agents-helper.py.
+    if os.path.isfile(os.path.join(code_root, ".sbagents-bundle.json")):
+        return os.path.join(os.path.dirname(code_root), "attach-debug")
+    return os.path.join(code_root, "tmp", "attach-debug")
 
 
 def capture_input_from_env(env=None):
