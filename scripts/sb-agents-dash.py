@@ -9629,6 +9629,7 @@ class Dashboard:
     _flat_span = None  # flat-view toggle, left of the ⛓ Chains button
     _awake_focus = False
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
+    _tooltip_sticky = False  # when True, tooltip stays visible across navigation
     _cursor_y = None  # screen row of the selected table row, set by draw
     _awake_cache = None
     _awake_first = None
@@ -10461,6 +10462,8 @@ class Dashboard:
     def _switch_tab(self, name):
         if name == self.tab or name not in TABS:
             return
+        self._tooltip_sticky = False
+        self._tooltip = None
         self._tab_state[self.tab] = (
             self.cursor, self.scroll, set(self.selected), self.search,
             (self._jira_cursor_key(), self.jira_scroll),
@@ -14732,10 +14735,15 @@ class Dashboard:
         return None
 
     def _show_tooltip(self):
+        if self._tooltip_sticky:
+            self._tooltip_sticky = False
+            self._tooltip = None
+            return True
         text = " ".join(self._tooltip_text().split())
         anchor = self._tooltip_anchor()
         if text and anchor:
             self._tooltip = (text, *anchor)
+            self._tooltip_sticky = True
             self.flash_msg = ""
         else:
             self._tooltip = None
@@ -14765,6 +14773,13 @@ class Dashboard:
         return max(0, ay - bh), x, lines, bw
 
     def _draw_tooltip(self, h, w):
+        if self._tooltip_sticky:
+            text = " ".join(self._tooltip_text().split())
+            anchor = self._tooltip_anchor()
+            if text and anchor:
+                self._tooltip = (text, *anchor)
+            else:
+                self._tooltip = None
         if not self._tooltip:
             return
         text, ay, x0, x1 = self._tooltip
@@ -14918,7 +14933,8 @@ class Dashboard:
     })
 
     def _handle_key(self, ch):
-        self._tooltip = None  # any key closes the tooltip modal
+        if not getattr(self, "_tooltip_sticky", False):
+            self._tooltip = None
         # A bare Esc asks before quitting (so does q); an Esc-prefixed sequence is a modified key the
         # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
         # (so Ctrl-R reaches rename even when the terminal reports it as an
