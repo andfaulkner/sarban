@@ -39,7 +39,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
 | `./sb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `sb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
-| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
+| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, launched-by, doctor) |
 | `./sb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./sb list-repos` | List selected repos with descriptions |
 | `./sb migrate` | Migrate or symlink repos from another location |
@@ -58,7 +58,7 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 
 `scripts/claude-chain` and `scripts/chain-watch.py` are not tied to this workspace. Their project is the git repository it is run from (`CHAIN_ROOT` overrides; `./sb chain` and `./sb chain-watch` set it to this workspace). The project gives them `docs/prompts/` for `--pick`, `tmp/chain-runs/` for state (the runner writes a `.gitignore` there) and the base for a relative `cwd:`. `claude-chain --where` prints what it resolved; `claude-chain --preamble` prints the chain-step preamble (the project's own `docs/prompts/chain-step-preamble.md` if it has one, else this workspace's).
 
-`./sb chain-install` makes them global with four symlinks into this checkout: `claude-chain` and `chain-watch` in `~/.local/bin`, `create-chain` and `feature-chain` in `~/.claude/skills`. The skills in `.claude/skills/create-chain/` and `.claude/skills/feature-chain/` are therefore the ones every repo uses: keep them free of Sarban-only assumptions. The preamble tells each step to commit its own work, so chain steps in other repos follow the same commit rule as background jobs here. Tests: `npx vitest run --project claude-chain --project chain-watch` (outside the sandbox: the fake-Devin tests use `nohup`).
+`./sb chain-install` makes them global with four symlinks into this checkout: `claude-chain` and `chain-watch` in `~/.local/bin`, `create-chain` and `feature-chain` in `~/.claude/skills`. The skills in `.claude/skills/create-chain/` and `.claude/skills/feature-chain/` are therefore the ones every repo uses: keep them free of Sarban-only assumptions. The preamble tells each step to commit its own work, so chain steps in other repos follow the same commit rule as background jobs here. A chain started from inside a background job (`CLAUDE_JOB_DIR` set) is recorded in the dashboard sidecar as `launchedBy`, and the Jobs tab of `./sb agents` shows it nested under that job; `./sb agents-cli launched-by set|clear|show` edits the link by hand. Tests: `npx vitest run --project claude-chain --project chain-watch` (outside the sandbox: the fake-Devin tests use `nohup`).
 
 ## Dynamic Repository Context
 
