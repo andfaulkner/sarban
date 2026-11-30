@@ -739,3 +739,77 @@ which part and why. Do not report it as passed.
   and carry on.
 
 ## Status
+
+## Status — 2026-11-30 — step 1: helper (park, resume, wake, watcher restart, CLI)
+
+Done, committed in `eacbf21` (`scripts/sb-agents-helper.py`, `scripts/sb-agents`,
+`tests/sb-agents/test_dash_queue.py`, `test_dash_pause.py`, `test_dash_queue_move.py`).
+
+What is in the helper:
+
+- `STATE_PARKED = "parked"`, `state_color("parked")` magenta (the `held` key is
+  gone), `listed_state` gives `parked` for every job with a held entry.
+- `hold_job_in_queue(..., hold=None)` stores `hold` when given. Its refusals now
+  read `the job is already parked in a queue` / `that queue's root is a parked job`.
+- `job_mid_turn`, `park_job`, `QUEUE_WAKE_PROMPT` (one line, the plan's text),
+  `stop_parked_job` (`claude stop`, then up to `QUEUE_STOP_WAIT_SECS` = 15 s for
+  the job to leave the roster), `wake_parked_job`, and `resume_held_job` with the
+  rules table. `resume_held_job` never launches the entry's prompt. `_queue_stamp`
+  is the shared timestamp format (`created`, `hold.at`).
+- `queue_tick` gives `(qid, "resumed", jid)` for a held entry.
+- `watcher_should_restart` (all four guards), the check at the top of each pass in
+  `cmd_queue_watch`, `os.execv(sys.executable, [sys.executable, HELPER_PATH,
+  *sys.argv[1:]])`, `_queue_watcher_alive(..., ignore_pid=os.getpid())`, and
+  `SB_AGENTS_QUEUE_WATCH_RELOAD=0`. A failed `execv` logs `- restart-error` and
+  keeps watching the old code. Built with all three guards, so it is in.
+- `queue --park <id> --after <id>` (partial ids resolved like other commands),
+  usage text in `scripts/sb-agents`.
+- Wording: `cmd_queue` state column, `pause_resume_ids` refusal, `_doctor_queue`
+  issue, resume errors.
+
+Deviations and assumptions (step 2 needs the first one):
+
+1. **`STATE_HELD` is still `"held"`, not an alias of `STATE_PARKED`.** The dashboard
+   draws a queued row with `STATE_COLORS[row["state"]]` (in `_draw_row_body`,
+   indexed directly, no `.get`), and its `STATE_COLORS` has no `parked` key. With
+   the alias, the live dashboard would raise `KeyError` on every parked row
+   between this step and step 2. So the dashboard keeps showing `held` until step
+   2, which per the plan switches `queued_row` / `chain_tree_nodes` to
+   `_helper.STATE_PARKED` and adds `STATE_COLORS["parked"]`. Step 2 can then set
+   `STATE_HELD = STATE_PARKED` in the helper (or leave it; the dashboard no longer
+   reads it). Because of this, `test_dash_queue_hold.py` needed no change.
+2. **Devin.** A Devin session whose process is gone is always woken with `devin
+   --resume` (assumption 8), even though `park_job` records Devin as `mid_turn:
+   false`; read literally, the table would leave it be. A Devin session that is
+   alive with a different pid is only resumed (if paused), never stopped and
+   woken: the plan defines "stop it" for Claude only.
+3. `wake_parked_job` takes an extra keyword `why` (`process gone` / `session was
+   restarted`) for the log line. A copy writes a second line:
+   `<qid> wake of <jid> started a copy <new id>`.
+4. `hold.pid` is the roster pid only when that process is in the process table,
+   else `0`.
+5. `test_dash_queue_move.py`: the only change is the worked example's watcher
+   event, `launched` → `resumed` (a plan change, not `held` text).
+
+Checked:
+
+- `py_compile` OK; `test_dash_queue.py` 281 OK, `test_dash_pause.py` 30 OK,
+  `test_dash_queue_hold.py` 42 OK, `test_dash_queue_move.py` 36 OK.
+- `npx vitest run --project sb-agents` (sandbox off): 224 pass, 10 fail. The
+  baseline 8, plus `job group unit tests pass` (`test_dash_groups.py`,
+  `test_render_group_column_follows_clustering_pref`) and `chain launcher entry
+  points` (`test_dash_chain_entry.py`, `test_button_dropped_on_a_narrow_row`).
+  Those two fail the same way on a clean `git archive HEAD` copy without this
+  change, so they are not caused by it (they look like environment or date
+  effects that came after the baseline was measured). Not fixed.
+- Every `_helper.<name>` the dashboard uses (115 names) still exists.
+- By hand, in a temp jobs dir with `aaaa1111` (`working`) and `bbbb2222`
+  (`stopped`): `queue --park bbbb2222 --after aaaa1111` printed `Parked bbbb2222
+  behind aaaa1111 (step 6e540d1e)` and wrote an entry with `job_id` and `hold:
+  {"pid": 0, "mid_turn": true, "at": …}`; `queue` listed it as `parked`; `list`
+  showed `bbbb2222 parked`; `queue --park` without `--after` exits 1;
+  `sb-agents-dash.py --render` ran (exit 0) and shows the row as `↳ held` (see
+  deviation 1). No signal was sent and nothing under `~/.claude/jobs/` was written.
+
+For step 2: the parked row's state must become `_helper.STATE_PARKED` together with
+`STATE_COLORS["parked"] = C_MAGENTA` in the same commit, or the draw raises `KeyError`.
