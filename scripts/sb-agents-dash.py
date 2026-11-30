@@ -2817,7 +2817,14 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
         ),
         "pr_sources": job_sources,
         "jira_keys": list((jira_keys or {}).get(jid, [])),
+        "launched_by": _launched_by(meta),
     }
+
+
+def _launched_by(meta):
+    """The sidecar's `launchedBy` for a job (the job that launched it), or ''."""
+    value = meta.get(_helper.LAUNCHED_BY_KEY) if isinstance(meta, dict) else None
+    return value if isinstance(value, str) and value else ""
 
 
 def sorted_enriched_jobs(
@@ -2925,6 +2932,13 @@ def prepare_rows(
         activity_map, pr_by_url, jira_keys, manual_order, cluster_groups,
         prioritize,
     )
+    # A chain launched from a job nests under it: the builders never see
+    # its steps, and the chain rows go in after the parent's row.
+    nested = {}
+    if group_mode in NESTED_CHAIN_GROUP_MODES:
+        enriched, nested = _split_nested_chains(
+            enriched, _nested_chain_parents(enriched, folded_groups)
+        )
 
     if group_mode == "chain":
         rows = _build_chain_rows(
@@ -2949,6 +2963,7 @@ def prepare_rows(
             enriched, expanded_chains, folded_groups, expanded_groups,
             hoist_attention=hoist,
         )
+    rows = _attach_nested_chains(rows, nested, expanded_chains)
     rows = attach_job_pr_rows(
         rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
     )
@@ -2994,15 +3009,16 @@ def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None, pr_by_url=None,
             continue
         row["prs_expanded"] = bool(row.get("prs")) and row["id"] in expanded_job_prs
         if row["prs_expanded"]:
-            out.extend(
-                job_pr_row(
+            for url in row["prs"]:
+                pr_row = job_pr_row(
                     row, url,
                     (pr_by_url.get(url) or {}).get("title")
                     or pr_titles.get(url, ""),
                     pr_by_url.get(url), abbrevs,
                 )
-                for url in row["prs"]
-            )
+                if row.get("nested_under"):
+                    pr_row["nested_under"] = row["nested_under"]
+                out.append(pr_row)
     return out
 
 
@@ -3158,6 +3174,12 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
                     out.extend(pr_rows)
                     for entry in all_entries:
                         out.append(qrow(entry, row))
+                else:
+                    # The job is folded into its queue header: so are the
+                    # chains nested under it (and their PR rows).
+                    while (i < len(rows)
+                           and rows[i].get("nested_under") == row["id"]):
+                        i += 1
             else:
                 out.append(row)
                 out.extend(pr_rows)
@@ -3636,15 +3658,12 @@ def _hoist_attention_members(members, subgroup_tier=None):
     )
 
 
-def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
-                    hoist_attention=True):
-    """
-    Return (ungrouped_enriched, header_at) where header_at maps the id of
-    each group's first (highest-sorted) member present in `enriched` to the
-    group's header row, with its member rows attached under "member_rows".
-    A job listed in several groups belongs to the first one only; a chain
-    belongs wholly to the first group holding any of its steps.
-    """
+def _jobgroup_ownership(enriched, groups):
+    """[(group, owned job ids)] in `groups` order: which group owns which
+    job. A job listed in several groups belongs to the first one only; a
+    chain (by the step names in `enriched`) belongs wholly to the first group
+    holding any of its steps. `_fold_jobgroups` and `_nested_chain_parents`
+    both use it, so they always agree."""
     chain_of = {}
     by_chain = {}
     for e in enriched:
@@ -3666,6 +3685,19 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
         ids -= claimed
         claimed |= ids
         owned.append((g, ids))
+    return owned
+
+
+def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
+                    hoist_attention=True):
+    """
+    Return (ungrouped_enriched, header_at) where header_at maps the id of
+    each group's first (highest-sorted) member present in `enriched` to the
+    group's header row, with its member rows attached under "member_rows".
+    A job listed in several groups belongs to the first one only; a chain
+    belongs wholly to the first group holding any of its steps.
+    """
+    owned = _jobgroup_ownership(enriched, groups)
 
     present = {e["id"] for e in enriched}
     group_ids = {g["id"] for g, _ in owned}
@@ -3778,6 +3810,103 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
                 ))
 
     return _insert_tier_separators(rows)
+
+
+# Grouping modes where a chain launched from a job shows under that job.
+NESTED_CHAIN_GROUP_MODES = ("none", "chain")
+
+
+def _nested_chain_parents(enriched, groups=None):
+    """{chain name: parent job id} for each chain in `enriched` that nests
+    under the job that launched it. The parent is the `launched_by` of the
+    newest linked step (ties: higher step number); it must be a job in
+    `enriched` that is not itself a chain step. With `groups` (folded job
+    groups), a chain owned by a group other than the parent's owning group
+    stays where it is: an explicit group wins."""
+    clusters, _ = _cluster_chains(enriched)
+    if not clusters:
+        return {}
+    by_id = {e["id"]: e for e in enriched}
+    owner = None
+    if groups is not None:
+        owner = {}
+        for g, ids in _jobgroup_ownership(enriched, groups):
+            for jid in ids:
+                owner.setdefault(jid, g["id"])
+    parents = {}
+    for cname, cl in clusters.items():
+        linked = [s for s in cl["steps"] if s.get("launched_by")]
+        if not linked:
+            continue
+        newest = max(
+            linked, key=lambda s: (s.get("created") or "", s["_step_num"])
+        )
+        pid = newest["launched_by"]
+        parent = by_id.get(pid)
+        if parent is None or _helper.match_chain(parent["name"]):
+            continue
+        if owner is not None:
+            parent_group = owner.get(pid)
+            if any(owner.get(s["id"]) not in (None, parent_group)
+                   for s in cl["steps"]):
+                continue
+        parents[cname] = pid
+    return parents
+
+
+def _split_nested_chains(enriched, parents):
+    """(remaining, nested): `enriched` without the steps of the chains in
+    `parents` (order kept), and {parent id: [chain cluster, ...]} in the
+    order the chains first appear in `enriched`."""
+    if not parents:
+        return enriched, {}
+    clusters, _ = _cluster_chains(enriched)
+    match_chain = _helper.match_chain
+    remaining = []
+    nested = {}
+    placed = set()
+    for e in enriched:
+        m = match_chain(e["name"])
+        cname = m.group(1).strip() if m else None
+        if cname is None or cname not in parents:
+            remaining.append(e)
+            continue
+        if cname not in placed:
+            placed.add(cname)
+            nested.setdefault(parents[cname], []).append(clusters[cname])
+    return remaining, nested
+
+
+def _attach_nested_chains(rows, nested, expanded_chains):
+    """Insert each nested chain right after its parent's row (the first
+    ROW_JOB / ROW_JOBGROUP_MEMBER row with that id): the header one level
+    deeper than the parent, its steps two deeper when the chain is expanded.
+    Every inserted row carries `nested_under` = the parent's id. A parent
+    that is not in `rows` (folded away) takes its chains with it."""
+    if not nested:
+        return rows
+    out = []
+    attached = set()
+    for row in rows:
+        out.append(row)
+        pid = row.get("id")
+        if (row["kind"] not in (ROW_JOB, ROW_JOBGROUP_MEMBER)
+                or pid not in nested or pid in attached):
+            continue
+        attached.add(pid)
+        base = row.get("indent") or 0
+        for cl in nested[pid]:
+            header = _chain_header_row(cl["name"], cl, expanded_chains)
+            header["indent"] = base + 1
+            header["nested_under"] = pid
+            out.append(header)
+            if not header["expanded"]:
+                continue
+            for step in cl["steps"]:
+                step_row = _make_job_row(step, kind=ROW_CHAIN_STEP, indent=base + 2)
+                step_row["nested_under"] = pid
+                out.append(step_row)
+    return out
 
 
 def find_transcript(session_id):
@@ -9122,12 +9251,15 @@ def reveal_ancestors(rows, jid):
             if r.get("collapsible") and r.get("group_id"):
                 gids.add(r["group_id"])
             break
-        if kind in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER) and r.get("indent", 0) < level:
+        # Any shallower row is the next level up, header or not: from a
+        # chain nested under a job, the job row ends the chain's level.
+        indent = r.get("indent", 0)
+        if indent < level:
             if kind == ROW_CHAIN_HEADER:
                 chains.add(r["name"])
-            elif r.get("group_id"):
+            elif kind == ROW_JOBGROUP_HEADER and r.get("group_id"):
                 gids.add(r["group_id"])
-            level = r.get("indent", 0)
+            level = indent
     return chains, gids
 
 

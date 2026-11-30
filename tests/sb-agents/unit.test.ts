@@ -12,6 +12,7 @@ const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
 const DASH_TAB_FOCUS_TESTS = join(__dirname, "test_dash_tab_focus.py");
 const DASH_MENU_NAV_TESTS = join(__dirname, "test_dash_menu_nav.py");
 const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
+const DASH_NESTED_CHAINS_TESTS = join(__dirname, "test_dash_nested_chains.py");
 const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
 const DASH_QUEUE_HOLD_TESTS = join(__dirname, "test_dash_queue_hold.py");
 const DASH_QUEUE_MOVE_TESTS = join(__dirname, "test_dash_queue_move.py");
@@ -1029,6 +1030,12 @@ describe("dash", () => {
   it("job group unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_GROUPS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("nested chain rows unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_NESTED_CHAINS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
