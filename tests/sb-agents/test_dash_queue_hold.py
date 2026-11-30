@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Unit tests for held jobs in the dashboard (scripts/sb-agents-dash.py): a
-live job frozen as a queue step (a queue.json entry with "job_id") shows only
-as its row inside the queue, and the keys that would resume, stop or edit it
-are refused. The helper side is in test_dash_queue.py.
+"""Unit tests for parked jobs in the dashboard (scripts/sb-agents-dash.py): a
+job parked as a queue step (a queue.json entry with "job_id"; the code calls
+it "held") shows only as its row inside the queue, with state `parked` and the
+job's own cells. Enter / → / v open its transcript, Z resumes it now, x takes
+it out, and the keys that would stop or edit it are refused. The helper side
+is in test_dash_queue.py.
 
-Plan: docs/todos/todo-agents-queue-move-job.md (step 2).
+Plans: docs/todos/todo-agents-queue-move-job.md (step 2) and
+docs/todos/todo-agents-queue-park.md (step 2).
 
 Run directly:  python3 tests/sb-agents/test_dash_queue_hold.py
 
@@ -138,7 +141,7 @@ class HeldRowsTests(HeldDashBase):
 
     def test_held_row_state_flag_and_job_fields(self):
         row = self.goto_held()
-        self.assertEqual(row["state"], "held")
+        self.assertEqual(row["state"], "parked")
         self.assertTrue(row["held"])
         self.assertEqual(row["job_id"], "j3")
         self.assertFalse(row["paused"])
@@ -179,9 +182,29 @@ class HeldRowsTests(HeldDashBase):
         self.assertEqual(self.d.total_jobs, 2)
 
     def test_state_colour(self):
-        # Held rows never reach a sort (the job is dropped before sorting and
-        # queued rows are not sorted), so STATE_ORDER does not list "held".
-        self.assertEqual(dash.STATE_COLORS["held"], dash.STATE_COLORS["paused"])
+        # Parked rows never reach a sort (the job is dropped before sorting
+        # and queued rows are not sorted), so STATE_ORDER does not list it.
+        self.assertEqual(helper.STATE_PARKED, "parked")
+        self.assertEqual(dash.STATE_COLORS["parked"], dash.C_MAGENTA)
+        self.assertNotIn("held", dash.STATE_COLORS)
+        others = {v for k, v in dash.STATE_COLORS.items() if k != "parked"}
+        self.assertNotIn(dash.C_MAGENTA, others)
+
+    def test_row_keeps_its_queue_id_kind_and_paused_flag(self):
+        row = self.goto_held()
+        self.assertEqual((row["id"], row["kind"], row["qid"]),
+                         ("queued:h3", dash.ROW_QUEUED, "h3"))
+        self.assertFalse(row["paused"])
+        self.assertIn("job_paused", row)
+
+    def test_row_has_the_jobs_own_fields(self):
+        row = self.goto_held()
+        self.assertEqual(row["created"], "2026-01-01T03:00:00Z")
+        self.assertEqual(row["date_display"],
+                         helper.format_date("2026-01-01T03:00:00Z"))
+        self.assertEqual((row["name"], row["bare_name"]), ("Job j3", "Job j3"))
+        self.assertEqual(row["raw_state"], "working")
+        self.assertTrue(row["job_known"])
 
 
 class HeldRowPureTests(unittest.TestCase):
@@ -215,9 +238,14 @@ class HeldRowPureTests(unittest.TestCase):
         )
         row = next(r for r in rows if r.get("kind") == dash.ROW_QUEUED)
         self.assertEqual((row["state"], row["held"], row["job_id"]),
-                         ("held", True, "gone"))
+                         ("parked", True, "gone"))
         self.assertEqual(row["bare_name"], "Lost job")
         self.assertNotIn("session_id", row)
+        self.assertNotIn("job_known", row)
+        # Drawn as a queued row: no job id, the entry's own date.
+        line = dash.format_row_plain(row)
+        self.assertNotIn("gone", line)
+        self.assertIn("↳ parked", line)
 
     def test_queued_row_from_raw_job(self):
         row = dash.queued_row(
@@ -227,27 +255,207 @@ class HeldRowPureTests(unittest.TestCase):
         self.assertEqual((row["session_id"], row["cwd"], row["pid"]),
                          ("s3", "/w", 7))
 
-    def test_plain_render_shows_held(self):
+    def test_plain_render_shows_parked(self):
         rows = dash.prepare_rows(
-            [self.raw_job("j1"), self.raw_job("j3")], {}, set(),
-            queue=[held("h3", after="j1", name="Held one")],
+            [self.raw_job("j1"), self.raw_job("j3", name="[FIX] Parked one")],
+            {}, set(), queue=[held("h3", after="j1", name="Entry name")],
         )
         row = next(r for r in rows if r.get("held"))
         line = dash.format_row_plain(row)
-        self.assertIn("held", line)
-        self.assertIn("Held one", line)
+        self.assertIn("↳ parked", line)
+        # The job's own name, not the entry's.
+        self.assertIn("Parked one", line)
+        self.assertNotIn("Entry name", line)
 
     def test_queue_editor_node(self):
         queue = [entry("q2", after="j1"), held("h3"), entry("q4", after="queued:h3")]
         nodes = dash.chain_tree_nodes("j1", "Job j1", "working", queue)
         node = next(n for n in nodes if n["qid"] == "h3")
         self.assertEqual((node["state"], node["held"], node["job_id"]),
-                         ("held", True, "j3"))
+                         ("parked", True, "j3"))
         self.assertFalse(node["paused"])
-        self.assertIn("held", dash.chain_node_line(node))
+        self.assertIn("parked", dash.chain_node_line(node))
         other = next(n for n in nodes if n["qid"] == "q4")
         self.assertFalse(other["held"])
         self.assertEqual(other["state"], "queued")
+
+
+class ParkedCellsTests(unittest.TestCase):
+    """The parked row is drawn with the job's own cells (queued_row_parts,
+    _plain_queued_row); a fresh queued row is drawn as before."""
+
+    PR1 = "https://github.com/o/r/pull/1"
+    PR2 = "https://github.com/o/r/pull/2"
+
+    def rows(self, hidden_job_fields=False):
+        jobs = [
+            {"_id": "j1aaaaaa", "name": "Root job", "state": "working",
+             "createdAt": "2026-01-01T01:00:00Z", "updatedAt": "2026-01-01T01:00:00Z"},
+            {"_id": "j3bbbbbbcc", "name": "[FIX] Parked job", "state": "working",
+             "sessionId": "s3", "cwd": "/w",
+             "createdAt": "2025-11-29T22:40:00Z", "updatedAt": "2025-11-29T23:00:00Z"},
+        ]
+        activity = {"j3bbbbbbcc": {
+            "last_output": None, "run_secs": 48 * 60, "level": "", "bg_active": 0,
+            "alive": True, "pid": 50, "paused": True,
+        }}
+        rows = dash.prepare_rows(
+            jobs, {"j3bbbbbbcc": {"done": True}}, {"j3bbbbbbcc"},
+            queue=[
+                held("h3", after="j1aaaaaa", job_id="j3bbbbbbcc", name="Entry name",
+                     created="2026-01-02T00:00:00Z"),
+                entry("q4", after="queued:h3", name="Fresh prompt",
+                      created="2026-01-02T00:20:00Z"),
+            ],
+            activity_map=activity,
+            mem_map={"j3bbbbbbcc": 430 * 1024},
+            pr_links={"j3bbbbbbcc": [self.PR1, self.PR2]},
+        )
+        by_id = {r["id"]: r for r in rows}
+        return by_id["queued:h3"], by_id["queued:q4"]
+
+    def test_parked_row_fields_from_the_enriched_job(self):
+        parked, _ = self.rows()
+        self.assertEqual((parked["id"], parked["kind"], parked["paused"]),
+                         ("queued:h3", dash.ROW_QUEUED, False))
+        self.assertTrue(parked["job_paused"])
+        self.assertEqual(parked["state"], "parked")
+        self.assertEqual(parked["date_display"],
+                         helper.format_date("2025-11-29T22:40:00Z"))
+        self.assertEqual(parked["run"], "48m")
+        self.assertEqual(parked["run_secs"], 48 * 60)
+        self.assertEqual(parked["mem_kb"], 430 * 1024)
+        self.assertEqual(parked["prs"], [self.PR1, self.PR2])
+        self.assertTrue(parked["pinned"])
+        self.assertTrue(parked["done"])
+        self.assertEqual(parked["category"], "FIX")
+        self.assertEqual(parked["name"], "[FIX] Parked job")
+        self.assertEqual(parked["bare_name"], "Parked job")
+        self.assertEqual(parked["created"], "2025-11-29T22:40:00Z")
+        self.assertEqual(parked["raw_state"], "working")
+
+    def test_plain_cells(self):
+        parked, fresh = self.rows()
+        line = dash.format_row_plain(parked)
+        self.assertIn("j3bbbbbb ", line)
+        self.assertIn("↳ parked", line)
+        self.assertIn(helper.format_date("2025-11-29T22:40:00Z"), line)
+        self.assertIn("48m", line)
+        self.assertIn(parked["mem"], line)
+        self.assertIn("▸ 2 PRs", line)
+        self.assertIn("[FIX]", line)
+        self.assertIn("Parked job", line)
+        self.assertTrue(line.startswith("D "), line)   # done mark
+        # The ↳ sits under the parent's State column, as for a fresh row.
+        self.assertEqual(line.index("↳"), dash.format_row_plain(fresh).index("↳"))
+
+    def test_curses_cells(self):
+        parked, fresh = self.rows()
+        (prefix, glyph, state_text, mid, cat_text, _group, label,
+         _tail) = dash.queued_row_parts(parked, 200)
+        self.assertIn("j3bbbbbb", prefix)
+        self.assertIn("📌", prefix)
+        self.assertIn(dash.DONE_GLYPH, prefix)
+        self.assertIn(dash.icon_cell(dash.icon_for_tag("FIX")), prefix)
+        self.assertEqual(glyph, dash.QUEUED_GLYPH + " ")
+        self.assertEqual(state_text.strip(), "parked")
+        self.assertIn(helper.format_date("2025-11-29T22:40:00Z"), mid)
+        self.assertIn("48m", mid)
+        self.assertIn(parked["mem"], mid)
+        self.assertIn("▸ 2 PRs", mid)
+        self.assertEqual(cat_text.strip(), "[FIX]")
+        self.assertEqual(label, "Parked job")
+        fparts = dash.queued_row_parts(fresh, 200)
+        # Same columns: the ↳ and the name start at the same cell.
+        self.assertEqual(dash.display_width(prefix), dash.display_width(fparts[0]))
+        self.assertEqual(
+            sum(dash.display_width(p) for p in (prefix, glyph, state_text, mid, cat_text)),
+            sum(dash.display_width(p) for p in fparts[:5]),
+        )
+
+    def test_fresh_queued_row_unchanged(self):
+        _, fresh = self.rows()
+        self.assertNotIn("job_known", fresh)
+        self.assertEqual(dash._queued_shell(fresh), {
+            "kind": dash.ROW_QUEUED, "id": " " * 8,
+            "indent": dash.queued_col_indent(fresh),
+            "state": f"{dash.QUEUED_GLYPH} queued",
+            "date_display": helper.format_date("2026-01-02T00:20:00Z"),
+            "age": fresh["age"], "run": " ", "mem": " ", "prs": [],
+            "category": "", "group_name": "", "pinned": False, "name": "",
+        })
+        prefix, glyph, state_text, mid, *_ = dash.queued_row_parts(fresh, 200)
+        self.assertEqual(prefix.strip(), "")
+        self.assertEqual(state_text.strip(), "queued")
+        self.assertNotIn("PR", mid)
+        self.assertNotIn("-", mid.replace(fresh["date_display"], ""))
+
+    def test_hidden_columns_keep_the_alignment(self):
+        parked, fresh = self.rows()
+        hidden = {"id", "pin", "mem"}
+        a = dash.queued_row_parts(parked, 200, hidden)
+        b = dash.queued_row_parts(fresh, 200, hidden)
+        self.assertNotIn("j3bbbbbb", a[0])
+        self.assertEqual(
+            sum(dash.display_width(p) for p in a[:5]),
+            sum(dash.display_width(p) for p in b[:5]),
+        )
+
+    def test_parked_row_from_a_raw_job(self):
+        row = dash.queued_row(
+            held("h3", after="j1", name="Entry name", created="2026-01-02T00:00:00Z"),
+            job={"_id": "j3", "name": "[OPS] Raw parked", "state": "stopped",
+                 "createdAt": "2025-11-29T22:40:00Z",
+                 "updatedAt": "2025-11-29T23:00:00Z", "sessionId": "s3"},
+        )
+        self.assertEqual((row["id"], row["kind"], row["paused"]),
+                         ("queued:h3", dash.ROW_QUEUED, False))
+        self.assertEqual(row["date_display"], helper.format_date("2025-11-29T22:40:00Z"))
+        self.assertEqual(row["created"], "2025-11-29T22:40:00Z")
+        self.assertEqual(row["raw_state"], "stopped")
+        self.assertEqual((row["name"], row["bare_name"], row["category"]),
+                         ("[OPS] Raw parked", "Raw parked", "OPS"))
+        # What a raw job does not have stays as queued_row set it.
+        self.assertEqual((row["run"], row["mem"], row["prs"]), ("", "", []))
+        self.assertNotIn("job_paused", row)
+        line = dash.format_row_plain(row)
+        self.assertIn("j3 ", line)
+        self.assertIn("↳ parked", line)
+
+    def test_paused_flag_is_the_entrys(self):
+        row = dash.queued_row(
+            held("h3", after="j1", paused=True),
+            job={"id": "j3", "name": "J", "paused": True, "session_id": "s"},
+        )
+        # A parked entry is never "paused" in the p sense.
+        self.assertFalse(row["paused"])
+        self.assertTrue(row["job_paused"])
+        self.assertEqual(row["state"], "parked")
+
+    def test_draw_colours_the_state_magenta(self):
+        parked, fresh = self.rows()
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.MagicMock()
+        d.scr.getmaxyx.return_value = (40, 200)
+        d._hidden_cols = lambda: set()
+        d._show_group_column = lambda: False
+        calls = []
+        d._safe_addstr = lambda y, x, text, attr=0: calls.append((text, attr))
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8), \
+                mock.patch.object(dash.Dashboard, "_hidden_cols", lambda self: set()):
+            d._draw_row_body(0, 200, parked, False, False)
+            parked_calls = list(calls)
+            calls.clear()
+            d._draw_row_body(0, 200, fresh, False, False)
+            fresh_calls = list(calls)
+        state_attr = next(a for t, a in parked_calls if t.strip() == "parked")
+        self.assertEqual(state_attr & (0xff << 8), dash.C_MAGENTA << 8)
+        # The job's middle cells draw like a job row (not dim); a fresh row's are dim.
+        mid = next(a for t, a in parked_calls if "48m" in t)
+        self.assertFalse(mid & dash.curses.A_DIM)
+        fmid = next(a for t, a in fresh_calls
+                    if fresh["date_display"] and fresh["date_display"] in t)
+        self.assertTrue(fmid & dash.curses.A_DIM)
 
 
 class RenderCliTests(unittest.TestCase):
@@ -257,8 +465,10 @@ class RenderCliTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.jobs_dir = self.tmp / "jobs"
         self.jobs_dir.mkdir()
-        for jid in ("j1", "j3"):
-            write_state(self.jobs_dir, jid, name=f"Job {jid}", state="working")
+        write_state(self.jobs_dir, "j1", name="Job j1", state="working")
+        write_state(self.jobs_dir, "j3", name="Job j3", state="stopped",
+                    createdAt="2025-06-01T08:00:00Z",
+                    updatedAt="2025-06-01T09:00:00Z")
         helper.write_queue(self.jobs_dir, [held("h3", after="j1", name="Job j3")])
         self.env = {
             **os.environ,
@@ -275,17 +485,22 @@ class RenderCliTests(unittest.TestCase):
             timeout=60,
         )
 
-    def test_render_shows_job_once_as_held(self):
+    def test_render_shows_job_once_as_parked(self):
         out = self.run_dash("--render").stdout
         lines = [l for l in out.splitlines() if "Job j3" in l and "▾" not in l]
         self.assertEqual(len(lines), 1, out)
-        self.assertIn("held", lines[0])
+        self.assertIn("↳ parked", lines[0])
+        # The job's id and its own date, not the entry's.
+        self.assertIn(" j3 ", lines[0])
+        self.assertIn(helper.format_date("2025-06-01T08:00:00Z"), lines[0])
 
-    def test_render_json_marks_held(self):
+    def test_render_json_marks_parked(self):
         rows = json.loads(self.run_dash("--render-json").stdout)
         self.assertNotIn("j3", [r["id"] for r in rows])
         [h] = [r for r in rows if r.get("held")]
-        self.assertEqual((h["job_id"], h["state"]), ("j3", "held"))
+        self.assertEqual((h["job_id"], h["state"], h["id"]),
+                         ("j3", "parked", "queued:h3"))
+        self.assertEqual(h["created"], "2025-06-01T08:00:00Z")
 
     def test_open_held_job_does_not_hand_off(self):
         resume = self.tmp / "resume"
@@ -311,36 +526,104 @@ class HeldGuardTests(HeldDashBase):
     def entry(self, qid):
         return next(e for e in self.queue() if e["id"] == qid)
 
-    def test_enter_resumes_ahead_of_the_queue(self):
+    def assert_opens_transcript(self, key_action):
         d = self.d
+        d._view_thread = mock.Mock()
+        d._view_queued_prompt = mock.Mock()
+        d._open_in_claude = mock.Mock()
+        with mock.patch.object(helper, "launch_queued") as launch, \
+                mock.patch.object(helper, "claim_queue_entry") as claim:
+            key_action()
+        launch.assert_not_called()
+        claim.assert_not_called()
+        d._open_in_claude.assert_not_called()
+        d._view_queued_prompt.assert_not_called()
+        self.assertEqual(self.asked, [])
+        row = d._view_thread.call_args[0][0]
+        self.assertEqual((row["id"], row["session_id"]), ("queued:h3", "sess-j3"))
+        self.assertIn("h3", [e["id"] for e in self.queue()])
+        self.pause_tree.assert_not_called()
+        self.resume_tree.assert_not_called()
+
+    def test_enter_opens_the_transcript_and_resumes_nothing(self):
+        self.assert_opens_transcript(self.d._enter_job)
+
+    def test_enter_and_right_arrow_keys_open_the_transcript(self):
+        for key in (10, dash.curses.KEY_RIGHT):
+            self.asked.clear()
+            self.goto_held()
+            self.assert_opens_transcript(lambda: self.d._handle_key(key))
+
+    def test_v_key_opens_the_transcript(self):
+        self.assert_opens_transcript(lambda: self.d._handle_key(ord("v")))
+
+    def test_z_resumes_ahead_of_the_queue(self):
+        d = self.d
+        d._show_working = mock.Mock()
         with mock.patch.object(helper, "launch_queued",
                                return_value=("j3", "")) as launch:
-            d._enter_job()
+            d._action_pause()
         self.assertEqual(self.asked[0][0],
-                         "Resume this held job now, ahead of the queue?")
+                         "Resume this parked job now, ahead of the queue?")
+        self.assertEqual(self.asked[0][1], ["Job j3"])
         self.assertEqual(launch.call_args[0][0]["job_id"], "j3")
         self.assertEqual(self.entry("q4")["after"], ["j3"])
         self.assertNotIn("h3", [e["id"] for e in self.queue()])
         self.assertEqual(d.rows[d.cursor]["id"], "j3")
         self.assertEqual(d.flash_msg, "Resumed: Job j3")
+        d._show_working.assert_called_once()
+        self.assertIn("Resuming", d._show_working.call_args[0][0])
+        self.pause_tree.assert_not_called()
 
-    def test_enter_resume_failure_marks_the_step_failed(self):
+    def test_z_resume_failure_marks_the_step_failed(self):
         d = self.d
         with mock.patch.object(helper, "launch_queued",
-                               return_value=("", "held job is no longer running")):
-            d._enter_job()
-        self.assertEqual(self.entry("h3")["error"], "held job is no longer running")
-        self.assertTrue(d.flash_msg.startswith("Launch failed"))
+                               return_value=("", "could not resume the parked job")):
+            d._action_pause()
+        self.assertEqual(self.entry("h3")["error"], "could not resume the parked job")
+        self.assertTrue(d.flash_msg.startswith("Resume failed"), d.flash_msg)
+        row = d.rows[d.cursor]
+        self.assertEqual((row["id"], row["state"]), ("queued:h3", "failed"))
 
-    def test_enter_declined_keeps_it_held(self):
+    def test_z_on_a_failed_parked_row_tries_again(self):
+        q = self.queue()
+        for e in q:
+            if e["id"] == "h3":
+                e["error"] = "could not resume the parked job"
+        helper.write_queue(self.jobs_dir, q)
+        d = self.d
+        d.reload()
+        self.goto_held()
+        self.assertEqual(d.rows[d.cursor]["state"], "failed")
+        with mock.patch.object(helper, "launch_queued",
+                               return_value=("j3", "")) as launch:
+            d._action_pause()
+        launch.assert_called_once()
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+        self.assertEqual(d.flash_msg, "Resumed: Job j3")
+
+    def test_z_declined_keeps_it_parked(self):
         self.d._confirm = lambda *a, **k: False
         with mock.patch.object(helper, "launch_queued") as launch:
-            self.d._enter_job()
+            self.d._action_pause()
         launch.assert_not_called()
         self.assertIn("h3", [e["id"] for e in self.queue()])
 
-    def test_x_takes_it_out_and_selects_the_job(self):
+    def test_z_with_a_selection_skips_parked_rows(self):
         d = self.d
+        d.selected = {"queued:h3"}
+        with mock.patch.object(helper, "launch_queued") as launch:
+            d._action_pause()
+        launch.assert_not_called()
+        self.assertEqual(self.asked, [])
+        self.pause_tree.assert_not_called()
+        self.resume_tree.assert_not_called()
+        self.assertEqual(d.flash_msg, "No running jobs to pause")
+        self.assertIn("h3", [e["id"] for e in self.queue()])
+
+    def test_x_takes_a_live_job_out_and_selects_it(self):
+        d = self.d
+        d.rows[d.cursor]["alive"] = True
         d._action_kill()
         self.assertEqual(
             self.asked[0][0],
@@ -350,13 +633,38 @@ class HeldGuardTests(HeldDashBase):
         # Steps behind it wait on what it waited on.
         self.assertEqual(self.entry("q4")["after"], ["queued:q2"])
         self.assertEqual(d.rows[d.cursor]["id"], "j3")
+        self.assertEqual(d.flash_msg, "Taken out of the queue (still paused): Job j3")
         self.resume_tree.assert_not_called()
 
+    def test_x_takes_a_dead_job_out(self):
+        d = self.d
+        d.rows[d.cursor]["alive"] = False
+        d._action_kill()
+        self.assertEqual(self.asked[0][0], "Take this job out of the queue?")
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+        self.assertEqual(d.rows[d.cursor]["id"], "j3")
+        self.assertEqual(d.flash_msg, "Taken out of the queue: Job j3")
+        self.resume_tree.assert_not_called()
+
+    def test_x_on_a_live_devin_session(self):
+        d = self.d
+        row = d.rows[d.cursor]
+        row.update(backend="devin", alive=None, pid=77)
+        self.assertTrue(d._held_row_alive(row))
+        row.update(pid=None)
+        self.assertFalse(d._held_row_alive(row))
+
     def test_x_in_queue_editor_takes_it_out(self):
+        d = self.d
+        d.rows[d.cursor]["alive"] = True
         node = next(n for n in dash.chain_tree_nodes(
             "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
-        self.d._queue_editor_key(ord("x"), node, node["id"])
-        self.assertIn("Take this job out", self.asked[0][0])
+        # The stub has no job fields: the table row says whether it is alive.
+        d._queue_editor_key(ord("x"), node, node["id"])
+        self.assertEqual(
+            self.asked[0][0],
+            "Take this job out of the queue? It stays paused — Z resumes it",
+        )
 
     def test_x_on_queue_header_mentions_held_jobs(self):
         d = self.d
@@ -364,7 +672,7 @@ class HeldGuardTests(HeldDashBase):
         d._action_kill()
         question, items = self.asked[0]
         self.assertIn("Delete 1 queue(s)", question)
-        self.assertIn("1 held job(s) stay paused", items)
+        self.assertIn("1 parked job(s) stay paused", items)
         self.assertEqual(self.queue(), [])
 
     def test_x_on_queue_header_without_held_jobs(self):
@@ -373,13 +681,7 @@ class HeldGuardTests(HeldDashBase):
         d.reload()
         d.goto(dash.ROW_QUEUE_HEADER, parent_id="j1")
         d._action_kill()
-        self.assertFalse(any("held" in i for i in self.asked[0][1]))
-
-    def test_z_refuses(self):
-        self.d._action_pause()
-        self.assertEqual(self.d.flash_msg, dash.HELD_ROW_MSG)
-        self.pause_tree.assert_not_called()
-        self.resume_tree.assert_not_called()
+        self.assertFalse(any("parked" in i for i in self.asked[0][1]))
 
     def test_p_refuses(self):
         self.d._action_pin()
@@ -447,7 +749,7 @@ class HeldGuardTests(HeldDashBase):
             "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
         with mock.patch.object(helper, "launch_queued", return_value=("j3", "")):
             self.d._queue_editor_key(10, node, node["id"])
-        self.assertIn("Resume this held job", self.asked[0][0])
+        self.assertIn("Resume this parked job", self.asked[0][0])
 
     def test_v_peeks_the_transcript(self):
         d = self.d
@@ -466,6 +768,7 @@ class HeldGuardTests(HeldDashBase):
         d._edit_text.assert_not_called()
         title, sections = d._show_text_modal.call_args[0][:2]
         self.assertIn("j3", title)
+        self.assertIn("(parked)", title)
         self.assertEqual(sections[0], ("Original prompt", "Do the j3 thing"))
 
     def test_move_keys_work_on_the_entry(self):
@@ -511,15 +814,110 @@ class HeldGuardTests(HeldDashBase):
 
     def test_menu_lists_only_what_works(self):
         row = self.d.rows[self.d.cursor]
-        methods = [m for _, _, m, _ in dash.job_action_entries(row, 0)]
+        entries = dash.job_action_entries(row, 0)
+        methods = [m for _, _, m, _ in entries]
         for refused in ("_action_queued_model_effort", "_action_rename",
                         "_action_pin", "_action_queued_backend"):
             self.assertNotIn(refused, methods)
-        for works in ("_enter_job", "_peek_job", "_action_view_prompt",
-                      "_action_kill", "_action_move", "_action_queue_editor"):
-            self.assertIn(works, methods)
-        labels = [l for l, *_ in dash.job_action_entries(row, 0)]
-        self.assertIn("Take out of the queue (stays paused)", labels)
+        self.assertEqual(
+            [(label, key, method) for label, key, method, _ in entries],
+            [
+                ("Open transcript (read-only)", "Enter", "_enter_job"),
+                ("Resume now (ahead of the queue)…", "Z", "_action_pause"),
+                ("View original prompt", "i", "_action_view_prompt"),
+                ("Move up among siblings", "<", "_action_move"),
+                ("Move down among siblings", ">", "_action_move"),
+                ("Queue a Claude job after this one…", "A", "_action_queue_after"),
+                ("Queue a Devin session after this one…", "Ctrl-Alt-A",
+                 "_action_queue_after_devin"),
+                ("Queue editor…", "C", "_action_queue_editor"),
+                ("Take out of the queue", "x", "_action_kill"),
+            ],
+        )
+        self.assertFalse(any("held" in label.lower() for label, *_ in entries))
+
+    def test_menu_resume_entry_resumes(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued", return_value=("j3", "")):
+            getattr(d, "_action_pause")()
+        self.assertEqual(d.flash_msg, "Resumed: Job j3")
+
+    def test_refusal_texts(self):
+        self.assertEqual(dash.HELD_ROW_MSG,
+                         "Parked in a queue — Z resumes it now, x takes it out")
+        self.assertEqual(dash.HELD_STOP_MSG,
+                         "Parked job — x takes it out of the queue first")
+        self.assertEqual(dash.HELD_PAUSE_MSG, "A parked job is already paused")
+        self.assertEqual(
+            dash.HELD_EDIT_MSG,
+            "A parked job can't be edited — take it out of the queue first",
+        )
+
+    def test_ctrl_r_b_ctrl_o_keys_refused(self):
+        d = self.d
+        d._input_prompt = mock.Mock()
+        d._edit_text = mock.Mock()
+        d._action_pick_job_model_effort = mock.Mock()
+        for key in (18, ord("B"), 15):
+            d.flash_msg = ""
+            self.goto_held()
+            d._handle_key(key)
+            self.assertEqual(d.flash_msg, dash.HELD_EDIT_MSG, key)
+        d._input_prompt.assert_not_called()
+        d._edit_text.assert_not_called()
+        d._action_pick_job_model_effort.assert_not_called()
+
+    def test_k_and_p_keys_refused(self):
+        d = self.d
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._handle_key(ord("K"))
+        run.assert_not_called()
+        self.assertEqual(d.flash_msg, dash.HELD_STOP_MSG)
+        d.flash_msg = ""
+        d._handle_key(ord("p"))
+        self.assertEqual(d.flash_msg, dash.HELD_PAUSE_MSG)
+        self.assertFalse(self.entry("h3").get("paused"))
+
+    def test_transcript_footer_says_parked(self):
+        d = self.d
+        d.scr = mock.MagicMock()
+        d.scr.getmaxyx.return_value = (24, 200)
+        written = []
+        d._safe_addstr = lambda y, x, text, attr=0: written.append(text)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_thread(d.rows[d.cursor], [], 0, 24, 200)
+        text = "\n".join(written)
+        self.assertIn("parked: Z on its row resumes it", text)
+        self.assertNotIn("i/Enter=open claude", text)
+        self.assertIn("[parked]", text)
+
+
+class ParkedHelpTests(unittest.TestCase):
+    def test_help_lines(self):
+        lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "parked row")
+        keys = [ln[1] for ln in lines if ln[0] == "key"]
+        self.assertEqual(
+            keys,
+            ["Enter / → / v (on a parked row)", "Z (on a parked row)",
+             "x (on a parked row)"],
+        )
+        every = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "")
+        self.assertFalse(
+            any("held" in " ".join(map(str, ln[1:])).lower() for ln in every
+                if ln[0] == "key"),
+            "no help line says held",
+        )
+
+    def test_legend(self):
+        states = dict(next(
+            entries for title, entries in dash.Dashboard._LEGEND_SECTIONS
+            if title.startswith("State")
+        ))
+        self.assertEqual(
+            states["parked"],
+            "Paused in a queue with its history kept — the queue resumes it",
+        )
+        self.assertNotIn("held", states)
 
 
 if __name__ == "__main__":

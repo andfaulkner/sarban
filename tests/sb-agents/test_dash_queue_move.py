@@ -372,7 +372,7 @@ class WorkedExampleTests(MoveBase):
             ids[start:start + 5],
             ["queuehdr:j1", "j1", "queued:q2", f"queued:{hid}", "queued:q4"],
         )
-        self.assertEqual(d.rows[start + 3]["state"], "held")
+        self.assertEqual(d.rows[start + 3]["state"], "parked")
         self.assertNotIn("j3", ids)
         self.assertNotIn("queuehdr:j3", ids)
         self.assertEqual(
@@ -489,10 +489,10 @@ class WiringTests(MoveBase):
     def test_help_lists_q(self):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "move to a queue")
         self.assertIn("Q", [ln[1] for ln in lines if ln[0] == "key"])
-        held = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "held row")
-        keys = [ln[1] for ln in held if ln[0] == "key"]
-        self.assertIn("Enter (on a held row)", keys)
-        self.assertIn("x (on a held row)", keys)
+        parked = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "parked row")
+        keys = [ln[1] for ln in parked if ln[0] == "key"]
+        self.assertIn("Enter / → / v (on a parked row)", keys)
+        self.assertIn("x (on a parked row)", keys)
 
     def test_footer_hint(self):
         d = self.d

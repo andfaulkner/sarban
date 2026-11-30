@@ -199,11 +199,12 @@ STATE_ORDER = ["starting", "blocked", "working", "idle", "open", "running",
 ATTENTION_ORDER = ["starting", "blocked", "working", "idle", "open"]
 PENDING_PREFIX = "pending:"
 PENDING_ROW_MSG = "Still starting — try again in a moment (x removes it)"
-# A held row: a live job frozen as a queue step (queue.json entry with job_id).
-HELD_ROW_MSG = "Held in a queue — Enter resumes it now, x takes it out"
-HELD_EDIT_MSG = "A held job can't be edited — it is a running session"
-HELD_PAUSE_MSG = "A held job is already paused"
-HELD_STOP_MSG = "Held job — x takes it out of the queue first"
+# A held row: a job parked as a queue step (queue.json entry with job_id),
+# shown with state `parked`. The code keeps the name "held".
+HELD_ROW_MSG = "Parked in a queue — Z resumes it now, x takes it out"
+HELD_EDIT_MSG = "A parked job can't be edited — take it out of the queue first"
+HELD_PAUSE_MSG = "A parked job is already paused"
+HELD_STOP_MSG = "Parked job — x takes it out of the queue first"
 MOVE_NOT_LIVE_MSG = "Only a running or paused job can be moved to a queue"
 
 
@@ -531,7 +532,7 @@ def icon_for_tag(tag):
 
 
 def icon_cell_for_row(row):
-    if row.get("kind") == ROW_QUEUED:
+    if row.get("kind") == ROW_QUEUED and not row.get("held"):
         return ICON_CELL_BLANK + " "   # nothing left of a queued row's ↳
     return icon_cell(icon_for_tag(row.get("category"))) + " "
 
@@ -3047,10 +3048,11 @@ def _queued_model_text(row):
 
 
 def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
-    """One ↳ row for a queue entry. A held entry (a live job frozen as a
-    queue step) gets state `held`, the `held` flag, its `job_id` and, from
-    `job` (an enriched row or a raw job) when known, what the read-only
-    views need: session_id, cwd, pid, backend, alive, intent."""
+    """One ↳ row for a queue entry. A held entry (a job parked as a queue
+    step) gets state `parked`, the `held` flag, its `job_id` and, from `job`
+    (an enriched row or a raw job) when known, the job's own fields: its
+    cells, its name and what the read-only views need (see
+    _copy_held_job_fields)."""
     cat = entry.get("category") or ""
     name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
     error = entry.get("error") or ""
@@ -3070,10 +3072,11 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
         "model": entry.get("model") or "", "effort": entry.get("effort") or "",
         "selectable": True, "indent": indent,
         "state": (
-            "failed" if error else _helper.STATE_HELD if held
+            "failed" if error else _helper.STATE_PARKED if held
             else "paused" if paused else "queued"
         ),
-        # Date/Time and Age count from when the entry was queued.
+        # Date/Time and Age count from when the entry was queued (a parked
+        # row with a known job shows the job's own instead).
         "date_display": _helper.format_date(created) if created else "",
         "age": _helper.format_age(created) if created else "",
         "run": "", "mem": "", "pinned": False, "current": False,
@@ -3086,9 +3089,22 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
     return row
 
 
+# What a parked row takes from an enriched job, as is: its cells and marks.
+HELD_JOB_FIELDS = (
+    "date_display", "age", "run", "run_secs", "mem", "mem_kb", "prs",
+    "prs_text", "pr_sources", "opened_at", "opened_display", "pinned",
+    "current", "active", "done", "tags", "jira_keys", "created", "updated",
+    "last_output", "raw_state",
+)
+
+
 def _copy_held_job_fields(row, job):
-    """Copy the job fields a held row's read-only views (v, i) need, from an
-    enriched row (`id`, `session_id`) or a raw job (`_id`, `sessionId`)."""
+    """Give a parked row its job's own fields, from an enriched row (`id`,
+    `session_id`) or a raw job (`_id`, `sessionId`): what the read-only
+    views (v, i) need, the cells the row is drawn with and the job's name.
+    `id`, `kind` and `paused` stay the queue row's (`paused` is the entry's
+    own flag); the process's pause state goes in `job_paused`. From a raw
+    job only what it has is copied."""
     raw = "_id" in job
     row["session_id"] = job.get("sessionId" if raw else "session_id") or ""
     row["cwd"] = job.get("cwd") or row.get("cwd") or ""
@@ -3096,6 +3112,33 @@ def _copy_held_job_fields(row, job):
     row["backend"] = job.get("backend") or row["backend"]
     row["alive"] = job.get("alive")
     row["intent"] = job.get("intent") or ""
+    row["job_known"] = True
+    if raw:
+        created = job.get("createdAt") or ""
+        if created:
+            row["created"] = created
+            row["date_display"] = _helper.format_date(created)
+        if job.get("updatedAt"):
+            row["updated"] = job["updatedAt"]
+            row["age"] = _helper.format_age(job["updatedAt"])
+        if job.get("state"):
+            row["raw_state"] = job["state"]
+        name = _helper.display_name(job, {})
+        category = _helper.job_category(job, {})
+    else:
+        for key in HELD_JOB_FIELDS:
+            if key in job:
+                row[key] = job[key]
+        row["job_paused"] = bool(job.get("paused"))
+        name = job.get("name") or ""
+        category = job.get("category") or ""
+    if name:
+        row["name"] = name
+        row["full_name"] = (job.get("full_name") if not raw else None) or name
+        row["category"] = category
+        row["bare_name"] = (
+            re.sub(r"^\[[A-Za-z][A-Za-z0-9-]*\]\s*", "", name, count=1) or name
+        )
 
 
 def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
@@ -5292,7 +5335,7 @@ STATE_COLORS = {
     "stale": C_DIM,
     "queued": C_DIM,
     "paused": C_BLUE,
-    "held": C_BLUE,      # a paused job waiting as a queue step
+    "parked": C_MAGENTA,  # a job paused in a queue; the queue resumes it
 }
 
 # Per-category colour for the Category column; categories not listed here
@@ -7623,7 +7666,7 @@ def chain_tree_nodes(root_id, root_label, root_state, queue):
             "kind": "queued", "id": f"queued:{entry['id']}",
             "qid": entry["id"], "depth": 1, "label": name,
             "state": (
-                "failed" if error else _helper.STATE_HELD if held
+                "failed" if error else _helper.STATE_PARKED if held
                 else "paused" if paused else "queued"
             ),
             "backend": entry.get("backend", "claude"),
@@ -7655,7 +7698,7 @@ def _queue_indent(indent):
     return "    " * parent_indent + " "
 
 
-QUEUED_STATE_CELLS = 6      # queued / paused / failed
+QUEUED_STATE_CELLS = 6      # queued / paused / parked / failed
 
 
 def queued_col_indent(row):
@@ -7669,8 +7712,10 @@ def _queued_shell(row):
     job_row_parts() / _plain_job_parts() put its cells under the parent's
     columns. The state cell carries the ↳: glyph + space + a 6-char state
     fill the 8-cell State column exactly, so the ↳ lands under the first
-    cell of the parent's state and every later column stays aligned."""
-    return {
+    cell of the parent's state and every later column stays aligned.
+    A parked row whose job is known gets the job's own cells (id, dates,
+    run, mem, PRs, marks, icon); a fresh queued row leaves them blank."""
+    shell = {
         "kind": ROW_QUEUED, "id": " " * 8, "indent": queued_col_indent(row),
         "state": f"{QUEUED_GLYPH} {row['state'][:QUEUED_STATE_CELLS]}",
         "date_display": row.get("date_display") or "",
@@ -7678,6 +7723,16 @@ def _queued_shell(row):
         "category": row.get("category") or "", "group_name": "",
         "pinned": False, "name": "",
     }
+    if row.get("held") and row.get("job_known"):
+        shell.update(
+            held=True, id=row.get("job_id") or shell["id"],
+            run=row.get("run") or "", mem=row.get("mem") or "",
+            prs=row.get("prs") or [],
+            opened_display=row.get("opened_display") or "",
+            pinned=bool(row.get("pinned")), current=bool(row.get("current")),
+            active=bool(row.get("active")), done=bool(row.get("done")),
+        )
+    return shell
 
 
 def _queued_under_state(lead, state_text):
@@ -9050,10 +9105,10 @@ def job_action_entries(row, n_selected):
              "_action_clear_failed_queues", ()),
         ]
     if kind == ROW_QUEUED and row.get("held"):
-        # Only what works on a frozen live job; the edits are refused.
+        # Only what works on a parked job; the edits are refused.
         return [
-            ("Resume now (skip the wait)…", "Enter", "_enter_job", ()),
-            ("Peek transcript", "v", "_peek_job", ()),
+            ("Open transcript (read-only)", "Enter", "_enter_job", ()),
+            ("Resume now (ahead of the queue)…", "Z", "_action_pause", ()),
             ("View original prompt", "i", "_action_view_prompt", ()),
             ("Move up among siblings", "<", "_action_move", (-1,)),
             ("Move down among siblings", ">", "_action_move", (1,)),
@@ -9062,7 +9117,7 @@ def job_action_entries(row, n_selected):
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",
              "_action_queue_after_devin", ()),
             ("Queue editor…", "C", "_action_queue_editor", ()),
-            ("Take out of the queue (stays paused)", "x", "_action_kill", ()),
+            ("Take out of the queue", "x", "_action_kill", ()),
         ]
     if kind == ROW_QUEUED:
         return [
@@ -13938,7 +13993,7 @@ class Dashboard:
             ("open", "Session is open (Devin)"),
             ("running", "Session is running (Devin)"),
             ("paused", "Job paused by user"),
-            ("held", "Paused job waiting as a queue step"),
+            ("parked", "Paused in a queue with its history kept — the queue resumes it"),
             ("stale", "No recent activity"),
             ("done", "Job finished successfully"),
             ("failed", "Job ended with an error"),
@@ -16040,7 +16095,9 @@ class Dashboard:
 
         Chain, group and section headers toggle expansion; job rows hand
         off to the sb-agents-attach supervisor (`claude attach` with
-        left-arrow bounce-back to this dashboard).
+        left-arrow bounce-back to this dashboard). A parked row opens the
+        job's transcript read-only (Z resumes it); a fresh queued row
+        launches now.
         """
         if not self.rows:
             return
@@ -16055,20 +16112,26 @@ class Dashboard:
             self._open_in_claude(row)
         elif row["kind"] == ROW_JOB_PR:
             self._open_job_pr(row)
+        elif row["kind"] == ROW_QUEUED and row.get("held"):
+            self._peek_job()  # the transcript, read-only, as v does
         elif row["kind"] == ROW_QUEUED:
             self._action_launch_queued_now(row)
 
     def _action_launch_queued_now(self, row):
         """Enter on a queued row: start it without waiting for its parent.
-        On a held row it resumes the held job (same claim / launch / settle
-        path: launch_queued sends SIGCONT instead of starting a job)."""
+        Z on a parked row resumes the parked job (same claim / launch /
+        settle path: launch_queued continues the same session, by SIGCONT
+        or by a wake, and never starts it again from its prompt). A wake
+        can take a minute or two, so the row says so while it runs."""
         held = bool(row.get("held"))
         question = (
-            "Resume this held job now, ahead of the queue?" if held
+            "Resume this parked job now, ahead of the queue?" if held
             else "Launch the queued job now, without waiting?"
         )
         if not self._confirm(question, [row["name"]]):
             return
+        if held:
+            self._show_working(f"Resuming {row['name'][:60]}…")
         qid = row["qid"]
         claimed = _helper.claim_queue_entry(self.jobs_dir, qid)
         if claimed is None:
@@ -16085,7 +16148,7 @@ class Dashboard:
             _helper.enqueue(self.jobs_dir, {**claimed, "error": err})
             self.reload()
             self._select_by_id(row["id"])
-            self.flash_msg = f"Launch failed: {err[:70]}"
+            self.flash_msg = f"{'Resume' if held else 'Launch'} failed: {err[:70]}"
             return
         _helper.settle_queue_dependents(self.jobs_dir, qid, jid)
         self.selected.clear()
@@ -16102,7 +16165,7 @@ class Dashboard:
         items = [h["name"][:60] for h in headers]
         held = self._held_qids() & set(qids)
         if held:
-            items.append(f"{len(held)} held job(s) stay paused")
+            items.append(f"{len(held)} parked job(s) stay paused")
         if ask and not self._confirm(
             f"Delete {len(headers)} queue(s) with {len(qids)} step(s)? "
             "(they will not run)",
@@ -16128,16 +16191,22 @@ class Dashboard:
 
     def _remove_queued(self, row):
         if row.get("held"):
-            # Taking a held job out leaves it a normal paused job.
-            if not self._confirm(
-                "Take this job out of the queue? It stays paused — Z resumes it",
-                [row["name"]],
-            ):
+            # Taking a parked job out leaves it a normal job: paused when its
+            # process is alive, else as it was (stopped / stale).
+            alive = self._held_row_alive(row)
+            question = (
+                "Take this job out of the queue? It stays paused — Z resumes it"
+                if alive else "Take this job out of the queue?"
+            )
+            if not self._confirm(question, [row["name"]]):
                 return
             _helper.remove_queue_entry(self.jobs_dir, row["qid"])
             self.reload()
             self._select_by_id(row["job_id"])
-            self.flash_msg = f"Taken out of the queue (still paused): {row['name']}"
+            self.flash_msg = (
+                f"Taken out of the queue (still paused): {row['name']}" if alive
+                else f"Taken out of the queue: {row['name']}"
+            )
             return
         if not self._confirm(
             "Remove the queued job? (it will not run)", [row["name"]]
@@ -16147,6 +16216,24 @@ class Dashboard:
         self.reload()
         self._select_by_id(row["after_primary"])
         self.flash_msg = f"Removed queued job: {row['name']}"
+
+    def _held_row_alive(self, row):
+        """Whether a parked row's job has a live process. A queue-editor stub
+        carries no job fields: the table's row for the same entry does."""
+        if "alive" not in row:
+            row = next((r for r in getattr(self, "rows", None) or []
+                        if r.get("id") == row.get("id")), row)
+        if row.get("backend") == "devin":
+            return bool(row.get("pid"))
+        return bool(row.get("alive"))
+
+    def _show_working(self, msg):
+        """Flash `msg` and draw it at once, before a call that blocks."""
+        self.flash_msg = msg
+        try:
+            self.draw()
+        except Exception:
+            pass
 
     def _held_qids(self):
         """Ids of the queue entries that hold a live job."""
@@ -16513,7 +16600,7 @@ class Dashboard:
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._view_thread(row)
         elif row["kind"] == ROW_QUEUED and row.get("held"):
-            # A held job is a real session: peek its transcript (read-only).
+            # A parked job is a real session: peek its transcript (read-only).
             self._view_thread(row)
         elif row["kind"] == ROW_QUEUED:
             self._view_queued_prompt(row)
@@ -16636,7 +16723,9 @@ class Dashboard:
                 "",
                 "The session hasn't written any turns to its transcript.",
                 "Working jobs stream in here as output lands (checked ~1s).",
-                "Press i to attach interactively, or ←/h/q to go back.",
+                ("Parked in a queue: Z on its row resumes it. ←/h/q to go back."
+                 if row.get("held")
+                 else "Press i to attach interactively, or ←/h/q to go back."),
             ]
             for i, text in enumerate(empty):
                 self._safe_addstr(
@@ -16652,7 +16741,8 @@ class Dashboard:
 
         foot = (
             " ←/h/q=back  j/k/wheel=scroll  PgUp/PgDn  g/G=top/end  "
-            "i/Enter=open claude"
+            + ("parked: Z on its row resumes it" if row.get("held")
+               else "i/Enter=open claude")
         )
         self._safe_addstr(
             h - 1, 0, foot[:w],
@@ -17849,12 +17939,16 @@ class Dashboard:
             )
             base = curses.A_REVERSE if is_cursor else 0
             cat_override = category_attr(row.get("category", ""))
+            # A parked row with a known job is a real job: its middle cells
+            # draw like a job row's (not dim); a fresh queued row's are dim.
+            cells = base if row.get("job_known") else base | curses.A_DIM
+            state_cp = STATE_COLORS.get(row["state"], C_DEFAULT)
             x = 0
             for text, attr in (
                 (prefix, base | curses.A_DIM),
                 (glyph, base | curses.A_DIM),
-                (state_text, base | curses.color_pair(STATE_COLORS[row["state"]])),
-                (mid, base | curses.A_DIM),
+                (state_text, base | curses.color_pair(state_cp)),
+                (mid, cells),
                 (cat_text, base if cat_override is None else base | cat_override),
                 (group_text, base),
                 (label, base),
@@ -22077,11 +22171,15 @@ class Dashboard:
     def _action_pause(self):
         if (self.rows and not self.selected
                 and self.rows[self.cursor]["kind"] == ROW_QUEUED):
-            self.flash_msg = (
-                HELD_ROW_MSG if self.rows[self.cursor].get("held")
-                else "Queued job is not running yet"
-            )
+            row = self.rows[self.cursor]
+            if row.get("held"):
+                # Z on a parked row resumes it now, ahead of the queue (and
+                # tries again when its resume failed).
+                self._action_launch_queued_now(row)
+            else:
+                self.flash_msg = "Queued job is not running yet"
             return
+        # Queued and parked rows in a selection are skipped (not job rows).
         ids = self._resolve_ids(self._get_action_ids())
         eligible = self._pause_eligible_rows(ids)
         paused = [r for r in eligible if r.get("state") == "paused"]
@@ -22482,7 +22580,7 @@ class Dashboard:
             ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Queue editor: tree of a job and everything queued behind it, with every queue edit in place"),
             ("Q", "Move to a queue: freeze a running or paused job (asks before pausing a running one) "
-                  "and put it at the end of another queue as a held step; the steps queued behind it "
+                  "and put it at the end of another queue as a parked step; the steps queued behind it "
                   "come along in order and its own queue goes away. The queue resumes it, same session"),
             ("H", "Chain launcher (also the ⛓ Chains button on the Models row): lists every "
                   "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
@@ -22498,8 +22596,9 @@ class Dashboard:
             ("v (on a queued row)", "Read-only view of the prompt and what it waits on"),
             ("B (on a queued row)", "Switch it between Claude and Devin"),
             ("Space (on a queued row)", "Select it for a bulk pause / remove"),
-            ("Enter (on a held row)", "A held row is a live job moved onto the queue with Q: Enter resumes it now, ahead of the queue (asks first)"),
-            ("x (on a held row)", "Take it out of the queue — it stays paused, Z resumes it"),
+            ("Enter / → / v (on a parked row)", "A parked row is a job moved onto the queue with Q, its history kept (state parked): open its transcript, read-only"),
+            ("Z (on a parked row)", "Resume it now, ahead of the queue (asks first) — the same session carries on; on a failed one, try again"),
+            ("x (on a parked row)", "Take it out of the queue — a live job stays paused, Z resumes it"),
             ("", "Queued rows are flat and sequential: each runs after the one above it finishes, all at one level under their parent job"),
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `sb agents-cli queue-watch` process polls every 5s and skips paused entries; `sb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
@@ -22713,11 +22812,11 @@ class Dashboard:
             return
         row = self.rows[self.cursor]
         if row.get("kind") == ROW_QUEUED and row.get("held"):
-            # A held job's prompt is a running session's: show it read-only.
+            # A parked job's prompt is its session's: show it read-only.
             prompt = (row.get("intent") or self._original_prompt_for_row(row)
                       or row.get("prompt") or "")
             self._show_text_modal(
-                f" Original prompt — {row['job_id'][:8]} (held)",
+                f" Original prompt — {row['job_id'][:8]} (parked)",
                 [("Original prompt", prompt), ("Name", row.get("bare_name") or "")],
                 copy_text=prompt,
             )
