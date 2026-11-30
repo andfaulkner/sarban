@@ -17324,7 +17324,7 @@ class Dashboard:
     # ── Drawing ────────────────────────────────────────────────────────
 
     def _draw_view_block(self, w, sort_name, group_name):
-        rule = list("─" * min(w, 100))
+        rule = list("─" * max(w - 1, 0))
         items = []
         x = 1
         hide_on = getattr(self, "hide_done", False)
@@ -17746,7 +17746,7 @@ class Dashboard:
 
             # Separator
             y = lay.sep_y
-            self._safe_addstr(y, 0, "─" * min(w, 100), curses.A_DIM)
+            self._safe_addstr(y, 0, "─" * max(w - 1, 0), curses.A_DIM)
 
             # Rows
             avail = h - lay.rows_y - 1
