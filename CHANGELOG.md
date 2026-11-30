@@ -4,6 +4,7 @@
 
 ### Features
 - **sb-agents**: open jobs in a side panel beside the dashboard (tmux host on socket `sb-agents-ui`): switch panes, go full screen and back, resize by key or by dragging the divider (remembered), ← closes it; a marker and a sticky line show the open job, and narrow panes hide columns. On by default when tmux 3.2 or newer is installed; `SB_AGENTS_PANEL=0` turns it off and jobs open full screen as before.
+- **sb-agents**: `sbagents`, one executable file that opens the agent dashboard from any folder (`./sb agents-install` puts it in `~/.local/bin`). It runs the live checkout while it exists, else its own bundled copy; `sbagents --where` shows which. Outside a Sarban workspace the dashboard's temp files go in a self-ignored `./.sarban/`.
 
 ## v0.1.0 — 2026-06-16
 

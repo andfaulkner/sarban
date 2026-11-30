@@ -35,6 +35,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `SB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
 | `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
 | `./sb chain-install` | Link `claude-chain` and `chain-watch` onto `PATH`, and `/create-chain` and `/feature-chain` into `~/.claude/skills`, so chains can be created, run and watched from any repo (`--status`, `--uninstall`, `--force`) |
+| `./sb agents-install` | Build `sbagents`, one executable file that opens the dashboard from any folder, and copy it to `~/.local/bin` (`--status`, `--uninstall`, `--build-only`, `--bin-dir`) |
 | `./sb chain-watch` | Launch a chain detached and watch it (`start`, `status`, `wait <chain-file>`); `wait` exits when the chain finishes, fails, or a step blocks or goes quiet. The `/feature-chain` skill drives it (tests: `npx vitest run --project chain-watch`) |
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
@@ -59,6 +60,10 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 `scripts/claude-chain` and `scripts/chain-watch.py` are not tied to this workspace. Their project is the git repository it is run from (`CHAIN_ROOT` overrides; `./sb chain` and `./sb chain-watch` set it to this workspace). The project gives them `docs/prompts/` for `--pick`, `tmp/chain-runs/` for state (the runner writes a `.gitignore` there) and the base for a relative `cwd:`. `claude-chain --where` prints what it resolved; `claude-chain --preamble` prints the chain-step preamble (the project's own `docs/prompts/chain-step-preamble.md` if it has one, else this workspace's).
 
 `./sb chain-install` makes them global with four symlinks into this checkout: `claude-chain` and `chain-watch` in `~/.local/bin`, `create-chain` and `feature-chain` in `~/.claude/skills`. The skills in `.claude/skills/create-chain/` and `.claude/skills/feature-chain/` are therefore the ones every repo uses: keep them free of Sarban-only assumptions. The preamble tells each step to commit its own work, so chain steps in other repos follow the same commit rule as background jobs here. A chain started from inside a background job (`CLAUDE_JOB_DIR` set) is recorded in the dashboard sidecar as `launchedBy`, and the Jobs tab of `./sb agents` shows it nested under that job; `./sb agents-cli launched-by set|clear|show` edits the link by hand. Tests: `npx vitest run --project claude-chain --project chain-watch` (outside the sandbox: the fake-Devin tests use `nohup`).
+
+### The dashboard from any folder
+
+`sbagents` (`scripts/sbagents.py`, packed by `scripts/sbagents-install.py` into one zipapp file) runs `./sb agents` from any folder; the project is the folder it starts in. It runs the live code of the checkout it was built from while that exists, else its own copy unpacked under `~/.cache/sarban/sbagents/`. `sbagents --where` (or `./sb agents-cli where`) prints which code and settings a run uses. Outside a Sarban workspace the dashboard's temp files go in `./.sarban/` (self-ignored). Never run the real install in a test or job: pass `--bin-dir <temp>` or `--build-only`. Details: `docs/reference/sb-agents-code-map.md`.
 
 ## Dynamic Repository Context
 
@@ -147,6 +152,8 @@ sarban/
 │   ├── sb-bg, claude-chain     # Background agents and chained prompts
 │   ├── chain-install.sh        # Links claude-chain, chain-watch and the chain skills for use from any repo (./sb chain-install)
 │   ├── chain-watch.py          # Detached chain launch + status / wait (./sb chain-watch)
+│   ├── sbagents.py             # sbagents launcher: the dashboard from any folder
+│   ├── sbagents-install.py     # Builds / installs the sbagents bundle (./sb agents-install)
 │   ├── sb-agents*, sb-agents-*.py   # ./sb agents dashboard (see the code map)
 │   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs (and the older .sh version)
 ├── .claude/
