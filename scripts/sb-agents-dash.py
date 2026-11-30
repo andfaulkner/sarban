@@ -13919,6 +13919,117 @@ class Dashboard:
         self._apply_view_settings(choice["settings"])
         self.flash_msg = f'Loaded view "{choice["name"]}"'
 
+    # ── Icon legend ─────────────────────────────────────────────────
+
+    _LEGEND_SECTIONS = [
+        ("Pin / priority", [
+            ("⭐", "Active — starred job (top tier)"),
+            ("🔥", "Current — job you are working on now"),
+            ("📌", "Pinned — kept visible"),
+        ]),
+        ("State (colour-coded in the State column)", [
+            ("working", "Agent is running a turn"),
+            ("idle", "Agent is between turns, waiting"),
+            ("blocked", "Agent is waiting on user input"),
+            ("starting", "Job is launching"),
+            ("open", "Session is open (Devin)"),
+            ("running", "Session is running (Devin)"),
+            ("paused", "Job paused by user"),
+            ("held", "Paused job waiting as a queue step"),
+            ("stale", "No recent activity"),
+            ("done", "Job finished successfully"),
+            ("failed", "Job ended with an error"),
+            ("stopped", "Job stopped by user"),
+        ]),
+        ("Row glyphs", [
+            ("✅", "Done — job marked complete (D)"),
+            ("⛓", "Chain header / chain step"),
+            ("▸ / ▾", "Collapsed / expanded section"),
+            ("▣", "Job group header"),
+            ("↳", "Queued step (waiting in a queue)"),
+            ("⛅", "Devin session (left margin)"),
+            ("±", "PR diff available"),
+        ]),
+        ("Default category icons", [
+            ("🧰", "AIW — workspace task"),
+            ("🔀", "PR — pull request work"),
+            ("🔍", "REVIEW — code review"),
+            ("🔗", "C — chain step"),
+            ("🎫", "JIRA — ticket work"),
+            ("💬", "SLACK — Slack-related"),
+            ("🤖", "CLAUDE — Claude task"),
+            ("📊", "INSIGHTS — analytics"),
+        ]),
+        ("Other", [
+            ("☕", "Stay Awake is on (top bar)"),
+            ("≡", "Actions menu (top bar)"),
+        ]),
+    ]
+
+    def _action_show_legend(self):
+        """? button in the view block: scrollable icon legend overlay."""
+        sections = self._LEGEND_SECTIONS
+        scroll = 0
+        top = 2
+        while True:
+            h, w, put = self._menu_frame()
+            visible = max(1, h - top - 1)
+            lines = []
+            for section, entries in sections:
+                lines.append(("section", section))
+                for icon, desc in entries:
+                    lines.append(("entry", icon, desc))
+                lines.append(("blank",))
+            if lines and lines[-1][0] == "blank":
+                lines.pop()
+            scroll = max(0, min(scroll, len(lines) - visible))
+            put(0, 0, " Icon legend", curses.A_BOLD)
+            if len(lines) > visible:
+                indicator = (
+                    f"{scroll + 1}-{min(scroll + visible, len(lines))}"
+                    f"/{len(lines)}"
+                )
+                put(0, w - len(indicator) - 1, indicator, curses.A_DIM)
+            icon_col = 10
+            for i, line in enumerate(lines[scroll:scroll + visible]):
+                y = top + i
+                if line[0] == "section":
+                    put(y, 1, line[1],
+                        curses.color_pair(C_CYAN) | curses.A_BOLD)
+                elif line[0] == "entry":
+                    icon = line[1]
+                    pad = " " * max(0, icon_col - display_width(icon))
+                    put(y, 3, icon, curses.A_BOLD)
+                    put(y, 3 + display_width(icon), pad + line[2])
+            footer = " ↑/↓ scroll · Esc/q close"
+            put(h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM)
+            self.scr.refresh()
+            ch = self._getch()
+            if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                continue
+            if ch == 27:
+                ch = self._escape_key()
+                if ch == -1:
+                    continue
+                if ch == 27:
+                    break
+            if ch == curses.KEY_DOWN or ch == ord("j"):
+                scroll += 1
+            elif ch == curses.KEY_UP or ch == ord("k"):
+                scroll -= 1
+            elif ch in (curses.KEY_NPAGE, ord(" ")):
+                scroll += visible
+            elif ch in (curses.KEY_PPAGE,):
+                scroll -= visible
+            elif ch == curses.KEY_HOME or ch == ord("g"):
+                scroll = 0
+            elif ch == curses.KEY_END or ch == ord("G"):
+                scroll = len(lines)
+            elif ch in (ord("q"), ord("Q")):
+                break
+            else:
+                break
+
     def _scoped_queue(self):
         """Queued rows follow their parent: an entry waiting behind a job the
         scope hides (or behind such an entry) is hidden too, so it never
@@ -17122,6 +17233,8 @@ class Dashboard:
             # Saved views (docs/todos/todo-agents-saved-views.md).
             ("", "save", "", "_action_save_view"),
             ("", "load", "", "_action_load_view"),
+            # Icon legend.
+            ("", "?", "", "_action_show_legend"),
         )):
             inner = len(prefix) + len(value) + len(hint) + 2
             if x + inner + 2 > len(rule):

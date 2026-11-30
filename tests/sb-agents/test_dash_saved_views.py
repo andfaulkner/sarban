@@ -23,6 +23,7 @@ _spec.loader.exec_module(dash)
 VIEW_ACTIONS = [
     "_action_pick_sort_mode", "_action_pick_group_mode", "_action_toggle_hide_done",
     "_toggle_prioritize", "_action_save_view", "_action_load_view",
+    "_action_show_legend",
 ]
 
 
@@ -367,12 +368,17 @@ class ViewBlockTests(TempFiles):
         d._handle_key(10)
         d._action_save_view.assert_called_once_with()
         d._handle_key(curses.KEY_RIGHT)
-        d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 5)  # clamped on the last box
+        self.assertEqual(d._view_focus, 5)
         d._action_load_view = mock.Mock()
         d._handle_key(10)
         d._action_load_view.assert_called_once_with()
-        self.assertEqual(d._view_focus, 5)
+        d._handle_key(curses.KEY_RIGHT)
+        d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._view_focus, 6)  # clamped on the last box (legend)
+        d._action_show_legend = mock.Mock()
+        d._handle_key(10)
+        d._action_show_legend.assert_called_once_with()
+        self.assertEqual(d._view_focus, 6)
 
 
 if __name__ == "__main__":
