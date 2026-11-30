@@ -4941,6 +4941,8 @@ def view_settings_summary(settings):
         f"group {s.get('group_mode') or '?'}",
         "active only" if s.get("hide_done") else "all jobs",
     ]
+    if s.get("prioritize") is False:
+        parts.append("not prioritized")
     if s.get("flat_view"):
         parts.append("flat")
     if s.get("group_clustering") is False:
@@ -9618,16 +9620,13 @@ class Dashboard:
     _awake_span = None
     MENU_LABEL = " ≡ "
     _menu_span = None  # ≡ button, right end of the Models row
-    PRIO_ON_LABEL = " ⇅ prioritized "
-    PRIO_OFF_LABEL = " ⇅ plain sort "
     prioritize = True
-    _prio_span = None  # priority toggle, left of the ≡ button
     CHAINS_LABEL = " ⛓ Chains "
     _chains_span = None  # chain launcher button, left of the flat-view button
     FLAT_ON_LABEL = " ≣ flat "
     FLAT_OFF_LABEL = " ≣ grouped "
     flat_view = False
-    _flat_span = None  # flat-view toggle, left of the ⇅ button
+    _flat_span = None  # flat-view toggle, left of the ⛓ Chains button
     _awake_focus = False
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _cursor_y = None  # screen row of the selected table row, set by draw
@@ -13807,6 +13806,7 @@ class Dashboard:
             "sort_mode": SORT_MODES[getattr(self, "sort_idx", 0)],
             "group_mode": GROUP_MODES[getattr(self, "group_idx", 0)],
             "hide_done": bool(getattr(self, "hide_done", False)),
+            "prioritize": bool(getattr(self, "prioritize", True)),
             "flat_view": bool(getattr(self, "flat_view", False)),
             "group_clustering": bool(getattr(self, "group_clustering", True)),
         }
@@ -13825,6 +13825,7 @@ class Dashboard:
         self.sort_idx = SORT_MODES.index(s["sort_mode"])
         self.group_idx = GROUP_MODES.index(s["group_mode"])
         self.hide_done = s["hide_done"]
+        self.prioritize = s.get("prioritize", True)
         self.flat_view = s["flat_view"]
         self.group_clustering = s["group_clustering"]
         if SORT_MODES[self.sort_idx] == "group" and not self._show_group_column():
@@ -17106,15 +17107,18 @@ class Dashboard:
     # ── Drawing ────────────────────────────────────────────────────────
 
     def _draw_view_block(self, w, sort_name, group_name):
-        rule = list("─" * min(w, 84))
+        rule = list("─" * min(w, 100))
         items = []
         x = 1
         hide_on = getattr(self, "hide_done", False)
+        prio_on = getattr(self, "prioritize", True)
         for i, (prefix, value, hint, action) in enumerate((
             ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
             ("group: ", group_name, " g", "_action_pick_group_mode"),
             # A filter chip, lit while on: only jobs that are not done.
             ("", "active", "", "_action_toggle_hide_done"),
+            # A toggle chip, lit while on: cluster by pinned / current / active tiers.
+            ("", "prioritized", "", "_toggle_prioritize"),
             # Saved views (docs/todos/todo-agents-saved-views.md).
             ("", "save", "", "_action_save_view"),
             ("", "load", "", "_action_load_view"),
@@ -17131,6 +17135,11 @@ class Dashboard:
                     curses.A_REVERSE | curses.A_BOLD,
                 )
             elif hide_on and action == "_action_toggle_hide_done":
+                self._safe_addstr(
+                    VIEW_Y, x + 1, f" {prefix}{value} ",
+                    curses.A_REVERSE | curses.A_BOLD,
+                )
+            elif prio_on and action == "_toggle_prioritize":
                 self._safe_addstr(
                     VIEW_Y, x + 1, f" {prefix}{value} ",
                     curses.A_REVERSE | curses.A_BOLD,
@@ -17320,7 +17329,6 @@ class Dashboard:
         self._effort_span = None
         self._devin_model_span = None
         self._menu_span = None
-        self._prio_span = None
         self._flat_span = None
         self._chains_span = None
         self._topbar_items = ()
@@ -17401,52 +17409,36 @@ class Dashboard:
                 )
                 self._menu_span = (mx0, mx0 + display_width(menu_label))
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
-                prio_label = (
-                    self.PRIO_ON_LABEL if getattr(self, "prioritize", True)
-                    else self.PRIO_OFF_LABEL
+                flat_label = (
+                    self.FLAT_ON_LABEL if getattr(self, "flat_view", False)
+                    else self.FLAT_OFF_LABEL
                 )
-                px0 = mx0 - 1 - display_width(prio_label)
-                if px0 > rx + 2:
-                    on = getattr(self, "prioritize", True)
+                fx0 = mx0 - 1 - display_width(flat_label)
+                if fx0 > rx + 2:
+                    flat_on = getattr(self, "flat_view", False)
                     self._safe_addstr(
-                        MODELS_Y, px0, prio_label,
-                        curses.color_pair(C_DIM if on else C_YELLOW)
+                        MODELS_Y, fx0, flat_label,
+                        curses.color_pair(C_YELLOW if flat_on else C_DIM)
                         | curses.A_REVERSE
                     )
-                    self._prio_span = (px0, px0 + display_width(prio_label))
+                    self._flat_span = (fx0, fx0 + display_width(flat_label))
                     topbar.append(
-                        (px0, self._prio_span[1], "_toggle_prioritize")
+                        (fx0, self._flat_span[1], "_toggle_flat_view")
                     )
-                    flat_label = (
-                        self.FLAT_ON_LABEL if getattr(self, "flat_view", False)
-                        else self.FLAT_OFF_LABEL
-                    )
-                    fx0 = px0 - 1 - display_width(flat_label)
-                    if fx0 > rx + 2:
-                        flat_on = getattr(self, "flat_view", False)
+                    chains_label = self.CHAINS_LABEL
+                    cx0 = fx0 - 1 - display_width(chains_label)
+                    if cx0 > rx + 2:
                         self._safe_addstr(
-                            MODELS_Y, fx0, flat_label,
-                            curses.color_pair(C_YELLOW if flat_on else C_DIM)
-                            | curses.A_REVERSE
+                            MODELS_Y, cx0, chains_label,
+                            curses.color_pair(C_DIM) | curses.A_REVERSE
                         )
-                        self._flat_span = (fx0, fx0 + display_width(flat_label))
+                        self._chains_span = (
+                            cx0, cx0 + display_width(chains_label)
+                        )
                         topbar.append(
-                            (fx0, self._flat_span[1], "_toggle_flat_view")
+                            (cx0, self._chains_span[1],
+                             "_action_chain_launcher")
                         )
-                        chains_label = self.CHAINS_LABEL
-                        cx0 = fx0 - 1 - display_width(chains_label)
-                        if cx0 > rx + 2:
-                            self._safe_addstr(
-                                MODELS_Y, cx0, chains_label,
-                                curses.color_pair(C_DIM) | curses.A_REVERSE
-                            )
-                            self._chains_span = (
-                                cx0, cx0 + display_width(chains_label)
-                            )
-                            topbar.append(
-                                (cx0, self._chains_span[1],
-                                 "_action_chain_launcher")
-                            )
 
             self._topbar_items = tuple(topbar)
 
@@ -17535,7 +17527,7 @@ class Dashboard:
 
             # Separator
             y = lay.sep_y
-            self._safe_addstr(y, 0, "─" * min(w, 84), curses.A_DIM)
+            self._safe_addstr(y, 0, "─" * min(w, 100), curses.A_DIM)
 
             # Rows
             avail = h - lay.rows_y - 1
@@ -22271,7 +22263,7 @@ class Dashboard:
             ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
-            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, flat view and clustering under a name (picking an existing view asks before overwriting); load applies one"),
+            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, flat view and clustering under a name (picking an existing view asks before overwriting); load applies one"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
             ("↑ / ↓", "Move cursor"),
@@ -22315,6 +22307,7 @@ class Dashboard:
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
             ("", "Flat view button (≣ on the Models row, or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
+            ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used"),
         ]),
         ("Section headers", [
             ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),

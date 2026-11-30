@@ -118,7 +118,7 @@ class ButtonTests(unittest.TestCase):
     def test_button_sits_left_of_flat_and_clear_of_it(self):
         d = draw_jobs()
         self.assertLess(d._chains_span[1], d._flat_span[0])
-        self.assertLess(d._flat_span[1], d._prio_span[0] + 1)
+        self.assertLess(d._flat_span[1], d._menu_span[0] + 1)
 
     def test_click_opens_the_launcher(self):
         d = draw_jobs()

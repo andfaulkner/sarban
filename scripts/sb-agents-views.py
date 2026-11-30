@@ -36,7 +36,7 @@ DEFAULT_GROUP_COLUMN_MODES = ("state",)
 
 SETTING_KEYS = (
     "hidden_columns", "sort_mode", "group_mode",
-    "hide_done", "flat_view", "group_clustering",
+    "hide_done", "prioritize", "flat_view", "group_clustering",
 )
 
 
@@ -66,6 +66,8 @@ def snapshot_settings(prefs):
         "sort_mode": prefs.get("sort_mode"),
         "group_mode": prefs.get("group_mode"),
         "hide_done": prefs.get("hide_done") is True,
+        "prioritize": prefs.get("prioritize")
+        if isinstance(prefs.get("prioritize"), bool) else True,
         "flat_view": prefs.get("flat_view") is True,
         "group_clustering": prefs.get("group_clustering")
         if isinstance(prefs.get("group_clustering"), bool) else True,
@@ -100,6 +102,7 @@ def sanitize_settings(settings, hideable_ids, sort_modes, group_modes,
         value = settings.get(key)
         return value if isinstance(value, bool) else default
 
+    prioritize = flag("prioritize", True)
     flat_view = flag("flat_view", False)
     clustering = flag("group_clustering", True)
     group_shown = (
@@ -112,6 +115,7 @@ def sanitize_settings(settings, hideable_ids, sort_modes, group_modes,
         "sort_mode": sort_mode,
         "group_mode": group_mode,
         "hide_done": flag("hide_done", False),
+        "prioritize": prioritize,
         "flat_view": flat_view,
         "group_clustering": clustering,
     }

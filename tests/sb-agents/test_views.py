@@ -32,7 +32,8 @@ T0 = datetime.datetime(2026, 11, 29, 12, 0, 0, tzinfo=datetime.timezone.utc)
 def settings(**over):
     base = {
         "hidden_columns": ["mem"], "sort_mode": "name", "group_mode": "chain",
-        "hide_done": True, "flat_view": False, "group_clustering": True,
+        "hide_done": True, "prioritize": True, "flat_view": False,
+        "group_clustering": True,
     }
     base.update(over)
     return base
@@ -151,7 +152,8 @@ class TestSettings(unittest.TestCase):
         })
         self.assertEqual(snap, {
             "hidden_columns": ["done", "mem"], "sort_mode": "age", "group_mode": "pr",
-            "hide_done": True, "flat_view": False, "group_clustering": True,
+            "hide_done": True, "prioritize": True, "flat_view": False,
+            "group_clustering": True,
         })
         self.assertEqual(set(snap), set(vw.SETTING_KEYS))
 
@@ -180,7 +182,8 @@ class TestSettings(unittest.TestCase):
                           "flat_view": 1, "group_clustering": None})
         self.assertEqual(out, {
             "hidden_columns": [], "sort_mode": "date", "group_mode": "none",
-            "hide_done": False, "flat_view": False, "group_clustering": True,
+            "hide_done": False, "prioritize": True, "flat_view": False,
+            "group_clustering": True,
         })
         self.assertEqual(self.clean(None)["sort_mode"], "date")
 

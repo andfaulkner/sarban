@@ -22,7 +22,7 @@ _spec.loader.exec_module(dash)
 
 VIEW_ACTIONS = [
     "_action_pick_sort_mode", "_action_pick_group_mode", "_action_toggle_hide_done",
-    "_action_save_view", "_action_load_view",
+    "_toggle_prioritize", "_action_save_view", "_action_load_view",
 ]
 
 
@@ -61,6 +61,7 @@ def make(**live):
     d.sort_idx = 0
     d.group_idx = 0
     d.hide_done = False
+    d.prioritize = True
     d.flat_view = False
     d.group_clustering = True
     d.rows = [{"id": "a"}, {"id": "b"}]
@@ -77,7 +78,7 @@ def make(**live):
 
 SETTINGS_A = {
     "hidden_columns": ["id", "mem"], "sort_mode": "name", "group_mode": "category",
-    "hide_done": True, "flat_view": True, "group_clustering": False,
+    "hide_done": True, "prioritize": True, "flat_view": True, "group_clustering": False,
 }
 
 
@@ -122,7 +123,7 @@ class ApplyTests(TempFiles):
         self.assertEqual(applied, {
             "hidden_columns": ["id"], "sort_mode": dash.SORT_MODES[0],
             "group_mode": dash.GROUP_MODES[0], "hide_done": False,
-            "flat_view": False, "group_clustering": True,
+            "prioritize": True, "flat_view": False, "group_clustering": True,
         })
         self.assertEqual(d.hidden_columns, {"id"})
         self.assertEqual(self.prefs()["sort_mode"], dash.SORT_MODES[0])
@@ -287,6 +288,8 @@ class HelperTests(unittest.TestCase):
             "sort name · group category · active only · flat · no clustering"
             " · hidden: id, mem",
         )
+        no_prio = dict(SETTINGS_A, prioritize=False)
+        self.assertIn("not prioritized", dash.view_settings_summary(no_prio))
 
     def test_saved_when(self):
         self.assertEqual(dash.view_saved_when(""), "unknown")
@@ -310,22 +313,25 @@ class ViewBlockTests(TempFiles):
     def test_lists_the_two_new_boxes_after_active(self):
         d, rows = self.draw(100)
         self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
-        self.assertIn("│ active │ │ save │ │ load │", rows[dash.VIEW_Y])
+        self.assertIn("│ active │", rows[dash.VIEW_Y])
+        self.assertIn("│ prioritized │", rows[dash.VIEW_Y])
+        self.assertIn("│ save │", rows[dash.VIEW_Y])
+        self.assertIn("│ load │", rows[dash.VIEW_Y])
         for x0, x1, action in d._view_items[3:]:
             self.assertEqual(rows[dash.VIEW_TOP_Y][x0], "╭")
             self.assertEqual(rows[dash.VIEW_TOP_Y][x1 - 1], "╮")
             self.assertEqual(rows[dash.TABLE_TOP_Y][x0], "┴")
 
-    def test_all_boxes_fit_at_80_columns(self):
-        # Widest names: every box still fits inside an 80-column rule.
-        d, rows = self.draw(80)
+    def test_all_boxes_fit_at_100_columns(self):
+        # Widest names: every box still fits inside a 100-column rule.
+        d, rows = self.draw(100)
         self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
-        self.assertLessEqual(d._view_items[-1][1], 80)
+        self.assertLessEqual(d._view_items[-1][1], 100)
         for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
-            self.assertEqual(rows[y][80:].strip(), "", y)
+            self.assertEqual(rows[y][100:].strip(), "", y)
 
     def test_box_that_does_not_fit_is_skipped(self):
-        d, rows = self.draw(50, focus=4)
+        d, rows = self.draw(50, focus=5)
         self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS[:2])
         self.assertLessEqual(d._view_items[-1][1], 50)
         for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
@@ -333,7 +339,7 @@ class ViewBlockTests(TempFiles):
         self.assertEqual(d._view_focus, 1)  # focus moved onto a drawn box
 
     def test_focused_save_box_is_reversed(self):
-        d = make(_view_focus=3)
+        d = make(_view_focus=4)
         cells = []
         d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, text, attr))
         d._draw_view_block(100, "date", "none")
@@ -354,19 +360,19 @@ class ViewBlockTests(TempFiles):
         d._topbar_focus = None
         d._topbar_items = ()
         d._view_focus = 0
-        for _ in range(3):
+        for _ in range(4):
             d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 3)
+        self.assertEqual(d._view_focus, 4)
         d._action_save_view = mock.Mock()
         d._handle_key(10)
         d._action_save_view.assert_called_once_with()
         d._handle_key(curses.KEY_RIGHT)
         d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 4)  # clamped on the last box
+        self.assertEqual(d._view_focus, 5)  # clamped on the last box
         d._action_load_view = mock.Mock()
         d._handle_key(10)
         d._action_load_view.assert_called_once_with()
-        self.assertEqual(d._view_focus, 4)
+        self.assertEqual(d._view_focus, 5)
 
 
 if __name__ == "__main__":
