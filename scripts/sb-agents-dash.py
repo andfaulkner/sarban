@@ -96,6 +96,13 @@ _docker_spec = importlib.util.spec_from_file_location(
 _docker = importlib.util.module_from_spec(_docker_spec)
 _docker_spec.loader.exec_module(_docker)
 
+# Chain launcher data (docs/todos/todo-agents-chain-launcher.md): curses-free.
+_chains_spec = importlib.util.spec_from_file_location(
+    "chains_data", SCRIPT_DIR / "sb-agents-chains.py"
+)
+_chains = importlib.util.module_from_spec(_chains_spec)
+_chains_spec.loader.exec_module(_chains)
+
 _awake_spec = importlib.util.spec_from_file_location(
     "awake", SCRIPT_DIR / "sb-agents-awake.py"
 )

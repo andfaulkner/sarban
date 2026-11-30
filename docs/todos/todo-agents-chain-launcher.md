@@ -72,3 +72,29 @@ Dashboard side:
 ## Status
 
 (Steps append here as they finish.)
+
+## Status — 2026-11-29 — step 1: Data layer
+
+Delivered `scripts/sb-agents-chains.py` (curses-free; loaded in the dash as `_chains`, like `_docker`),
+`tests/sb-agents/test_chains.py` (38 tests) and its registration in `tests/sb-agents/unit.test.ts`.
+`collect_chains(repo_root, jobs, now=None)` returns `{path, rel, title, date, steps, status, last_run,
+last_run_ts, jobs}`; each job is `{id, step, total, name, state, backend, created}`. `python3
+scripts/sb-agents-chains.py` prints the listing.
+
+Checks: `python3 tests/sb-agents/test_chains.py` OK. `npx vitest run --project sb-agents` (outside the
+sandbox): the chains test passes; 8 other tests fail (Jira tab, cursor navigation, `_handle_key`,
+`_action_new_job`). The same ones fail on a clean `HEAD` checkout, so they predate this step. Inside the
+sandbox more fail (socket bind, no ptys).
+
+Rules as built (step 2 should rely on these):
+- Running = a latest-run job is not terminal, OR the run record's pid is alive with no exit file, OR the
+  runner `.state` file has a pending step and was written in the last 300s (`STATE_FRESH_SECS`). One
+  function: `is_running`.
+- Status: `done` = all latest-run jobs done and the last step is the final one (a resumed run counts);
+  `failed` = a job failed, or no jobs and the exit file says non-zero; `partial` = stopped, cut short, or
+  a run record with no outcome; `never` = no jobs and no record.
+- A run record newer than the matched jobs (first job created more than 5s before `started_at`) means the
+  jobs are from an earlier run: `jobs` is empty, date is `started_at`.
+- Job-name matching also strips a leading date and up to two `[tag]`s, so archived names still match.
+- `list_chain_files` is duplicated in the module (it cannot import from the dash); step 2 may point the
+  dash at the module's copy.

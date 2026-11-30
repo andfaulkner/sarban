@@ -46,6 +46,7 @@ const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_DOCKER_TESTS = join(__dirname, "test_dash_docker.py");
 const DOCKER_DATA_TESTS = join(__dirname, "test_docker_data.py");
+const CHAINS_DATA_TESTS = join(__dirname, "test_chains.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
 const AWAKE_TESTS = join(__dirname, "test_awake.py");
 const DASH_AWAKE_TESTS = join(__dirname, "test_dash_awake.py");
@@ -1232,6 +1233,12 @@ describe("dash", () => {
   it("Docker data layer unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DOCKER_DATA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("chain launcher data layer unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [CHAINS_DATA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

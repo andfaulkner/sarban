@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+"""
+sb-agents-chains — curses-free data layer for the chain launcher in `./sb agents`.
+
+Joins every chain file (docs/prompts/**/*-prompt.md) to what is known about
+its runs: the jobs `scripts/claude-chain` named after it, the run record
+`scripts/chain-watch.py` writes, and the runner's own state file. The
+dashboard (scripts/sb-agents-dash.py) imports this file via importlib, the
+same way it imports sb-agents-docker.py; nothing here touches curses.
+
+How a chain file is matched to jobs, and what "ran" / "running" mean, is
+written down in docs/todos/todo-agents-chain-launcher.md (Assumptions).
+
+Plain print for debugging:  python3 scripts/sb-agents-chains.py [--root DIR]
+"""
+
+import datetime
+import glob
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+# ── Constants ───────────────────────────────────────────────────────────────
+
+# Same set as TERMINAL_STATES in sb-agents-dash.py.
+TERMINAL_STATES = {"done", "failed", "stopped"}
+
+STATUSES = ("never", "running", "done", "failed", "partial")
+
+STEP_SEPARATOR = "-----[NEXT_PROMPT]-----"
+
+# A job created before the run record's start (minus this slack, for the
+# whole-second rounding of `started_at`) belongs to an earlier run.
+RUN_START_SLACK_SECS = 5
+
+# A runner started without chain-watch leaves no run record. Its state file is
+# rewritten on every step change, so a pending step in a file touched this
+# recently means the runner is alive. Long steps are covered by their job
+# being non-terminal.
+STATE_FRESH_SECS = 300
+
+# Chain job names, as claude-chain writes them: `[C] <title> [n/N] <step>`.
+# The dash may also put a date in front, and archiving rewrites the prefix.
+_CHAIN_NAME_RE = re.compile(r"^(.+?) \[(\d+)/(\d+)\]\s*(.*)$")
+_PREFIX_RES = (
+    re.compile(r"^\d{2}-\d{2}-\d{2}\s+"),
+    re.compile(r"^\[?\d{4}-\d{2}-\d{2}\]?\s+"),
+    re.compile(r"^\[[\w-]+\]\s*"),
+)
+
+
+# ── Chain files ─────────────────────────────────────────────────────────────
+
+def list_chain_files(repo_root):
+    """Chain prompt files under docs/prompts/ (recursive): date descending,
+    then path; files without a date in the name last. Same result as
+    list_chain_files in sb-agents-dash.py."""
+    prompts_dir = os.path.join(repo_root, "docs", "prompts")
+    paths = glob.glob(os.path.join(prompts_dir, "**", "*-prompt.md"), recursive=True)
+    date_re = re.compile(r"(\d{4}-\d{2}-\d{2})-prompt\.md$")
+    items = []
+    for path in paths:
+        try:
+            text = Path(path).read_text()
+        except OSError:
+            text = ""
+        title = ""
+        for line in text.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
+        title = title or os.path.basename(path)
+        m = date_re.search(os.path.basename(path))
+        items.append({
+            "path": path,
+            "rel": os.path.relpath(path, repo_root),
+            "title": title,
+            "date": m.group(1) if m else "",
+            "steps": text.count(STEP_SEPARATOR) + 1,
+        })
+    items.sort(key=lambda it: it["rel"])
+    items.sort(key=lambda it: it["date"], reverse=True)
+    items.sort(key=lambda it: it["date"] == "")
+    return items
+
+
+def chain_run_paths(repo_root, chain_file):
+    """The runner's state file and chain-watch's run record for a chain file,
+    named the way scripts/chain-watch.py chain_paths() names them."""
+    abs_path = os.path.abspath(chain_file)
+    path_hash = hashlib.sha256(abs_path.encode()).hexdigest()[:8]
+    stem = os.path.basename(abs_path)
+    if stem.endswith(".md"):
+        stem = stem[:-3]
+    slug = re.sub(r"[^a-zA-Z0-9._-]", "-", stem)
+    override = os.environ.get("CHAIN_STATE_DIR")
+    sdir = Path(override) if override else Path(repo_root) / "tmp" / "chain-runs"
+    return {
+        "state_file": sdir / f"{slug}-{path_hash}.state",
+        "run_file": sdir / f"{slug}-{path_hash}.run.json",
+    }
+
+
+# ── Jobs ────────────────────────────────────────────────────────────────────
+
+def parse_chain_job_name(name):
+    """(title, step, total, step_name) for a chain job name, else None.
+
+    Leading date and category tags are dropped first, so
+    `[C] My chain [2/4] write tests` and `05-14-26 [C] My chain [2/4] ...`
+    both give title "My chain"."""
+    clean = name or ""
+    for _ in range(2):  # a date, then up to two tags: "[2026-05-14] [C] ..."
+        for rx in _PREFIX_RES:
+            clean = rx.sub("", clean, count=1)
+    m = _CHAIN_NAME_RE.match(clean)
+    if not m:
+        return None
+    return m.group(1).strip(), int(m.group(2)), int(m.group(3)), m.group(4).strip()
+
+
+def job_timestamp(job):
+    """Epoch seconds of a job's createdAt (ISO, `Z` or offset), or 0.0."""
+    value = job.get("createdAt") or ""
+    try:
+        dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.timestamp()
+
+
+def _chain_job(job, parsed):
+    title, step, total, step_name = parsed
+    return {
+        "id": job.get("_id", ""),
+        "step": step,
+        "total": total,
+        "name": step_name,
+        "state": job.get("state") or "unknown",
+        "backend": job.get("backend") or "claude",
+        "created": job_timestamp(job),
+    }
+
+
+def split_runs(chain_jobs):
+    """Group one chain's jobs into runs, oldest first.
+
+    Sorted by creation time (then step); a job whose step number is not above
+    the highest so far starts a new run. Each run is in step order."""
+    ordered = sorted(chain_jobs, key=lambda j: (j["created"], j["step"]))
+    runs, current, top = [], [], 0
+    for job in ordered:
+        if current and job["step"] <= top:
+            runs.append(current)
+            current, top = [], 0
+        current.append(job)
+        top = max(top, job["step"])
+    if current:
+        runs.append(current)
+    return [sorted(run, key=lambda j: j["step"]) for run in runs]
+
+
+# ── Run record, runner state ────────────────────────────────────────────────
+
+def _read_json(path):
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def pid_alive(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def read_run_record(paths):
+    """chain-watch's run record: {started_at, alive, exit_code} or None.
+
+    `alive` is true while its pid exists and the exit file the launch wrapper
+    writes is not there yet. `exit_code` is that file's number, else None."""
+    run = _read_json(paths["run_file"])
+    if not run:
+        return None
+    started = run.get("started_at")
+    started = float(started) if isinstance(started, (int, float)) else None
+    exit_code = None
+    exit_file = run.get("exit_file") or ""
+    exited = bool(exit_file) and os.path.exists(exit_file)
+    if exited:
+        try:
+            exit_code = int(Path(exit_file).read_text().strip())
+        except (OSError, ValueError):
+            exit_code = None
+    return {
+        "started_at": started,
+        "alive": (not exited) and pid_alive(run.get("pid")),
+        "exit_code": exit_code,
+    }
+
+
+def state_has_pending_step(state_file, now):
+    """True when the runner's state file has a step that is not done or failed
+    and the file was written within STATE_FRESH_SECS."""
+    try:
+        mtime = os.path.getmtime(state_file)
+        lines = Path(state_file).read_text().splitlines()
+    except OSError:
+        return False
+    if now - mtime > STATE_FRESH_SECS:
+        return False
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].isdigit():
+            if not (parts[1].startswith("done") or parts[1].startswith("failed")):
+                return True
+    return False
+
+
+# ── The rules ───────────────────────────────────────────────────────────────
+
+def is_running(run_jobs, record, state_file, now):
+    """The one "running" rule: a job of the latest run is not terminal, or
+    chain-watch's runner is alive, or the runner's state file has a pending
+    step and is fresh."""
+    if any(j["state"] not in TERMINAL_STATES for j in run_jobs):
+        return True
+    if record and record["alive"]:
+        return True
+    return state_has_pending_step(state_file, now)
+
+
+def run_status(run_jobs, record, running):
+    """never / running / done / failed / partial for the latest run.
+
+    done: every job done and the last step is the chain's final step.
+    failed: a job failed, or (no jobs left) the runner exited non-zero.
+    partial: anything else that ran, e.g. stopped, cut short, or no outcome
+    left to read."""
+    if running:
+        return "running"
+    if run_jobs:
+        if any(j["state"] == "failed" for j in run_jobs):
+            return "failed"
+        total = max(j["total"] for j in run_jobs)
+        if all(j["state"] == "done" for j in run_jobs) and run_jobs[-1]["step"] >= total:
+            return "done"
+        return "partial"
+    if record:
+        if record["exit_code"] == 0:
+            return "done"
+        if record["exit_code"] is not None:
+            return "failed"
+        return "partial"
+    return "never"
+
+
+def format_run_date(ts):
+    """`YYYY-MM-DD HH:MM` in local time, "" for no time."""
+    if not ts:
+        return ""
+    return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+
+
+# ── collect_chains ──────────────────────────────────────────────────────────
+
+def collect_chains(repo_root, jobs, now=None):
+    """One dict per chain file:
+
+        path, rel, title, date (from the file name), steps (in the file),
+        status   one of STATUSES,
+        last_run  "YYYY-MM-DD HH:MM" of the latest run, "" if never run,
+        last_run_ts  the same as epoch seconds (0.0 if never run),
+        jobs     the latest run's jobs in step order, each
+                 {id, step, total, name, state, backend, created}.
+
+    `jobs` is the dashboard's job list (Claude state.json dicts and Devin
+    sessions as the helper maps them). Jobs match a file when their chain
+    title equals the file's first `# ` heading; two files with one title
+    share their jobs."""
+    now = time.time() if now is None else now
+    by_title = {}
+    for job in jobs or []:
+        parsed = parse_chain_job_name(job.get("name", ""))
+        if parsed:
+            by_title.setdefault(parsed[0], []).append(_chain_job(job, parsed))
+
+    chains = []
+    for item in list_chain_files(repo_root):
+        paths = chain_run_paths(repo_root, item["path"])
+        record = read_run_record(paths)
+        runs = split_runs(by_title.get(item["title"], []))
+        run_jobs = runs[-1] if runs else []
+
+        started = record["started_at"] if record else None
+        if run_jobs and started is not None:
+            first = min(j["created"] for j in run_jobs)
+            if first < started - RUN_START_SLACK_SECS:
+                # The run record is newer: its jobs are not in the list (yet),
+                # and the ones listed belong to an earlier run.
+                run_jobs = []
+
+        running = is_running(run_jobs, record, paths["state_file"], now)
+        status = run_status(run_jobs, record, running)
+        if run_jobs:
+            first_step = next((j for j in run_jobs if j["step"] == 1), run_jobs[0])
+            run_ts = first_step["created"] or started or 0.0
+        else:
+            run_ts = started or 0.0
+        chains.append({
+            **item,
+            "status": status,
+            "last_run": format_run_date(run_ts),
+            "last_run_ts": run_ts,
+            "jobs": run_jobs,
+        })
+    return chains
+
+
+# ── Plain print ─────────────────────────────────────────────────────────────
+
+def render(chains):
+    """Plain-text listing, for debugging and tests."""
+    lines = []
+    for c in chains:
+        lines.append(f"{c['status']:<8} {c['last_run'] or '-':<16} "
+                     f"{c['steps']} steps  {c['title']}  ({c['rel']})")
+        for j in c["jobs"]:
+            lines.append(f"           {j['step']}/{j['total']} {j['state']:<8} {j['name']}")
+    return "\n".join(lines)
+
+
+def _main(argv):
+    root = os.getcwd()
+    if "--root" in argv:
+        root = argv[argv.index("--root") + 1]
+    spec_path = Path(__file__).resolve().parent / "sb-agents-helper.py"
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("helper", spec_path)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    jobs = helper.read_jobs(helper.DEFAULT_JOBS_DIR)
+    print(render(collect_chains(root, jobs)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))
