@@ -1,0 +1,80 @@
+# Saved views in `./sb agents`
+
+## Goal
+
+Let the user save the Jobs tab's view settings under a name and load them again later. Two new buttons, Save and Load, sit in the view block (the row with the `sort:`, `group:` and `active` boxes). Save lists the saved views, and picking one overwrites it after a warning. Load applies a saved view.
+
+## Scope
+
+In:
+- A curses-free data layer for saved views (a JSON file, load / save / delete, validation).
+- `Dashboard` methods to snapshot the current view and apply a saved one.
+- Save and Load buttons in the view block (mouse click and keyboard focus both work).
+- The Save picker, the overwrite warning, the Load picker.
+- Tests, Help text, `docs/reference/sb-agents-code-map.md`.
+
+Out: saved views for the PRs, Jira or Docker tabs, hotkeys for save / load, deleting or renaming views from the UI, sharing views between machines.
+
+## Assumptions
+
+- The user wrote `./cb agents`; this means `./sb agents`.
+- "All view settings" means the settings that shape the Jobs tab list. A view stores:
+  - `hidden_columns`: the hidden-column ids (dash pref `hidden_columns`, Settings › Hide/show columns)
+  - `sort_mode`: dash pref `sort_mode` (one of `SORT_MODES`)
+  - `group_mode`: dash pref `group_mode` (one of `GROUP_MODES`)
+  - `hide_done`: the "active" button (dash pref `hide_done`)
+  - `flat_view` and `group_clustering`: they change how grouping is drawn, so a view that omitted them would not reproduce the list.
+  Not stored: `job_scope`, `name_display`, `prioritize`, pinned modes, panel prefs. They are settings, not view modes.
+- Views are stored in `~/.claude/aiw-agents-views.json` (override: `SB_AGENTS_VIEWS`), as `{"version": 1, "views": [{"name": ..., "saved_at": ISO, "settings": {...}}]}`, oldest first. Names are unique, compared case-insensitively, trimmed, 1 to 40 characters.
+- The Save list shows a first row `＋ New view…` followed by the saved views (newest saved first). `＋ New view…` asks for a name with `_input_prompt`. Typing a name that already exists is treated like picking that view (same overwrite warning).
+- The overwrite warning is `Dashboard._confirm`, titled `Overwrite view "<name>"?`, listing the saved time and what will be replaced. The default is No; Esc cancels and nothing is written.
+- Load applies the view at once and flashes `Loaded view "<name>"`. Stale values in a saved view (a mode that no longer exists, an unknown column id) are dropped or replaced by the default; a `sort_mode` of `group` when no Group column would be drawn falls back to `SORT_MODES[0]`, the way `_load_view_mode` does.
+- When no views are saved, Load flashes `No saved views yet (use Save)` and opens nothing.
+- Button labels are `save` and `load` drawn like the other view-block boxes (`╭─╮` / `│ save │`), placed after `active`.
+
+## Repos and branches
+
+Only the Sarban workspace repo. Work in place on the current branch (`main`). No worktree. Do not push.
+
+## Commit format
+
+`type(scope): description`, lines under 100 characters, no trailers. Scope `agents`, e.g. `feat(agents): add saved views data layer`. Commit your own files by name (`git add -- <file>…`, `git commit -m "…" -- <file>…`); never `-A`, `.` or `-a`.
+
+## Design
+
+Existing code to reuse (`scripts/sb-agents-dash.py` unless noted; line numbers drift, grep for the names):
+- Prefs: `_load_dash_prefs` / `_save_dash_prefs`, `_load_view_mode`, `_save_view_mode`, `_load_hide_done` / `_save_hide_done`, `_load_flat_view`, `_load_group_clustering`, `HIDEABLE_COLUMNS`, `SORT_MODES`, `GROUP_MODES`, `group_column_shown`.
+- Live state on `Dashboard`: `sort_idx`, `group_idx`, `hidden_columns` (a set), `hide_done`, `flat_view`, `group_clustering`; `_persist_view_mode()`, `_rebuild_rows()`, `_show_group_column()`, `_set_group_mode`, `_toggle_flat_view`, `_action_toggle_hide_done`, `_settings_columns` (shows how hidden columns are written to prefs and how a hidden Group column resets a group sort).
+- View block: `_draw_view_block` builds `self._view_items` as `(x0, x1, action)`; the mouse path (`for x0, x1, action in self._view_items`) and keyboard focus (`_view_focus`, ←/→/Enter) are generic over that tuple, so adding items there gives click and keyboard for free. The `active` box is drawn specially (lit while on); save / load are plain boxes. `rule` is limited to `min(w, 84)` columns, so check the row still fits at 80 columns and that a box that does not fit is skipped, not drawn half.
+- Pickers and prompts: `_fuzzy_pick(title, items, label, haystack, ...)` returns the chosen entry or None; `_input_prompt(title, initial=...)` for the name; `_confirm(title, items)` for the warning.
+- Loading a sibling data-layer module: see how `sb-agents-chains.py` is loaded as `_chains` and how `tests/sb-agents/test_chains.py` is registered in `tests/sb-agents/unit.test.ts`.
+
+New file `scripts/sb-agents-views.py` (curses-free):
+- `views_path()` (env override, default `~/.claude/aiw-agents-views.json`).
+- `load_views(path=None)` returns the list of valid views; a missing, unreadable or malformed file gives `[]`, and a bad entry is skipped.
+- `save_view(name, settings, path=None, now=None)` adds or replaces by name (case-insensitive; keeps the stored spelling of the new name), writes atomically (temp file in the same directory, then `os.replace`), returns the saved entry.
+- `find_view(views, name)`, `clean_name(name)` (trim, collapse spaces, reject empty and over 40 characters), `delete_view(name, path=None)` (used by tests and future work).
+- `snapshot_settings(prefs)` builds the `settings` dict from a prefs dict; `sanitize_settings(settings, hideable_ids, sort_modes, group_modes)` returns settings with every field valid and defaulted.
+- A `python3 scripts/sb-agents-views.py` plain listing for debugging.
+
+Dashboard side:
+- `_current_view_settings()` reads the live attributes, not the prefs file.
+- `_apply_view_settings(settings)` sets the attributes, writes the same prefs the existing setters write (`hidden_columns`, `sort_mode`, `group_mode`, `hide_done`, `flat_view`, `group_clustering`) in one `_save_dash_prefs` call, clears `self.selected`, rebuilds rows, and keeps the cursor on the same row if it can (`_cursor_row_id` / `_select_by_id`, as `_action_toggle_hide_done` does).
+- `_action_save_view()` and `_action_load_view()` as described in Assumptions. Both are added to `_draw_view_block`'s item list after `active`.
+
+## Steps
+
+1. **Data layer.** Create `scripts/sb-agents-views.py` and load it in the dash as `_views` (the way `_chains` is loaded; do not call it yet). Add `tests/sb-agents/test_views.py`: empty / missing / corrupt file, save then load, overwrite keeps one entry, case-insensitive match, name rules, sanitize drops unknown columns and modes, atomic write leaves no temp file, and `SB_AGENTS_VIEWS` override. Register it in `tests/sb-agents/unit.test.ts` like its neighbours. Checks: `python3 tests/sb-agents/test_views.py`, `npx vitest run --project sb-agents`. Leave committed: the module, the test, the dash loader line, the vitest registration.
+2. **Dashboard buttons and pickers.** Add `_current_view_settings`, `_apply_view_settings`, `_action_save_view`, `_action_load_view` and the two view-block boxes to `scripts/sb-agents-dash.py`. Add `tests/sb-agents/test_dash_saved_views.py` (follow `test_dash_hide_done.py` and `test_dash_chain_launcher.py` for the fake screen and prefs patching): the snapshot reads live state; applying a view sets sort, group, columns, active, flat and clustering and writes prefs; a stale view is repaired; Save with `＋ New view…` writes a view; Save on an existing view asks for confirmation, and No leaves the file unchanged while Yes replaces it; typing an existing name takes the same path; Load with no views flashes the hint; Load applies the chosen view; `_draw_view_block` lists the two new items, a click inside each box calls its action, and ←/→ focus reaches them. Include a 80-column draw. Checks: both new test files, the neighbouring `test_dash_hide_done.py`, `test_dash_group_picker.py`, `test_dash_settings.py`, `python3 -m py_compile scripts/sb-agents-dash.py`. Leave committed: dash changes and tests.
+3. **Docs and final check.** Add a Help text row if the Help screen lists the view-block boxes. Update `docs/reference/sb-agents-code-map.md` (new file row, runtime-state entry for `aiw-agents-views.json` and `SB_AGENTS_VIEWS`, the buttons). Run the whole `sb-agents` project (`npx vitest run --project sb-agents`), then `./sb agents --render --tab jobs` to confirm nothing crashes, and drive the dash once with `tests/sb-agents/ht_frames.py` if that is practical (save a view, change sort, load it back). Compare with this plan and append a final status saying what works and what does not. Leave committed: docs and any fixes.
+
+## Risks
+
+- `sb-agents-dash.py` is 27k lines and other jobs may edit it at the same time. Re-read a region right before editing it and commit only your own files. If the dash file holds another job's uncommitted changes when you want to commit, leave it uncommitted and say so.
+- The view block is narrow. With five boxes the row may not fit a small terminal; skip boxes that do not fit and never draw outside the rule.
+- Applying a view can leave an invalid combination (sort by `group` with no Group column, a hidden column that auto-hide also drops). Reuse the repair rules in `_load_view_mode` and `_settings_columns`; do not invent new ones.
+- Prefs writes race with other dashes. Write all fields in one `_save_dash_prefs` call, and write the views file atomically.
+
+## Status
+
+(Steps append here as they finish.)
