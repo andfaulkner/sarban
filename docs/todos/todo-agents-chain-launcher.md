@@ -157,3 +157,33 @@ failures as steps 1 and 2 (Jira tab x4, cursor navigation, `_handle_key` x2, `_a
 decoding" timed out once under load in the full run (32s) and passes alone.
 
 Assumption: the Models-row button is a plain button (no on/off look), same dim reverse style as `≡`.
+
+## Status — 2026-11-29 — step 4: Docs and final check
+
+Docs: `docs/reference/sb-agents-code-map.md` has a row for `scripts/sb-agents-chains.py` and the `H`
+description now covers the launcher (menus, `⛓ Chains` button, status rules, `_launch_chain_file`, the
+alias). `CLAUDE.md` never mentioned the `H` picker, so it is unchanged. `CHANGELOG.md` has no entries for
+dashboard features, so no entry was added.
+
+Checks: the six related Python test files (chains, launcher, entry, run_chain, modal_menus,
+actions_menu) pass; `py_compile` OK. `./sb agents --render --tab jobs` runs clean (exit 0). `npm test`:
+586 pass, 8 fail, 1 skipped; `npx vitest run --project sb-agents`: 222 pass, 8 fail. The 8 failures are in
+`unit.test.ts` (Jira tab x4, cursor navigation, `_handle_key` x2, `_action_new_job`; "SGR mouse decoding"
+fails only under load and passes alone). Steps 1 to 3 recorded the same set on a clean `HEAD`, and none
+touch the chain launcher.
+
+Driven for real with `ht` in a pty (isolated jobs dir, this repo's chain files): `H` opens the launcher
+with six chains, status and date; the `⛓ Chains` button shows on the Models row; `e` expands a run chain;
+`/` filters; `o` copies the path. The scripted keys did not exercise arrows, Esc or Enter-to-launch (my
+`ht` key names were not recognised); those are covered by the unit tests.
+
+What works: everything in the plan's Goal and Scope: data layer, modal (list, expand, launch, rerun,
+filter, open job, copy path, live "running" refresh), `H`, the Models-row button, the `.`, `≡` and
+right-click menu entries, Help text, docs, tests.
+
+What does not / limits:
+- 8 unit tests fail, as above, not caused by this work.
+- Chains that share a title share jobs (accepted in the plan).
+- A run chain whose jobs were archived expands to one note row ("no jobs listed for this run").
+- Not driven through a pty: launching a chain from the modal (confirm, detached run) and Enter on a job
+  row. Both are unit-tested with a fake `Popen`.
