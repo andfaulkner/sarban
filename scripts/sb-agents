@@ -91,6 +91,7 @@ show_help() {
   _row "launched-by show [<id>...]" "Print <id><TAB><parent> links (all when no ids)"
   _row "queue [--rm ID]"           "Jobs queued to run after another job (queue.json)"
   _row "queue --park <id> --after <id>" "Park a job at the end of that job's queue (a running job is paused)"
+  _row "where [--json]"            "Code root, mode (checkout / bundle), env and categories files, project"
   echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"
   _row "--jobs-dir PATH"           "Use alternate jobs directory"
