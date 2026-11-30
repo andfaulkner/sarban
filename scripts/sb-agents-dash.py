@@ -17323,28 +17323,51 @@ class Dashboard:
 
     # ── Drawing ────────────────────────────────────────────────────────
 
+    # View-block boxes drawn against the right edge of the row; the rest pack
+    # from the left.
+    VIEW_RIGHT_ACTIONS = ("_action_save_view", "_action_load_view")
+
     def _draw_view_block(self, w, sort_name, group_name):
         rule = list("─" * max(w - 1, 0))
-        items = []
-        x = 1
         hide_on = getattr(self, "hide_done", False)
         prio_on = getattr(self, "prioritize", True)
-        for i, (prefix, value, hint, action) in enumerate((
+        # Listed by priority: when the row is too narrow, the first box that
+        # does not fit and every one after it are skipped, never drawn half.
+        left, right = [], []
+        used = 1
+        for prefix, value, hint, action in (
             ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
             ("group: ", group_name, " g", "_action_pick_group_mode"),
             # A filter chip, lit while on: only jobs that are not done.
             ("", "active", "", "_action_toggle_hide_done"),
             # A toggle chip, lit while on: cluster by pinned / current / active tiers.
             ("", "prioritized", "", "_toggle_prioritize"),
-            # Saved views (docs/todos/todo-agents-saved-views.md).
+            # Saved views (docs/todos/todo-agents-saved-views.md): right side.
             ("", "save", "", "_action_save_view"),
             ("", "load", "", "_action_load_view"),
-            # Icon legend.
+            # Icon legend: last of the left-hand boxes.
             ("", "?", "", "_action_show_legend"),
-        )):
+        ):
             inner = len(prefix) + len(value) + len(hint) + 2
-            if x + inner + 2 > len(rule):
-                break  # a box that does not fit is skipped, never drawn half
+            if used + inner + 2 > len(rule):
+                break
+            side = right if action in self.VIEW_RIGHT_ACTIONS else left
+            side.append((prefix, value, hint, action, inner))
+            used += inner + 3
+        # Screen order, which is also the ←/→ focus order: the left-hand boxes
+        # from column 1, then the right-hand ones ending where the rule ends
+        # (the same column as the ≡ button on the Models row).
+        placed = []
+        x = 1
+        for box in left:
+            placed.append((x, box))
+            x += box[4] + 3
+        x = len(rule) - sum(box[4] + 3 for box in right) + 1
+        for box in right:
+            placed.append((x, box))
+            x += box[4] + 3
+        items = []
+        for i, (x, (prefix, value, hint, action, inner)) in enumerate(placed):
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
@@ -17373,7 +17396,6 @@ class Dashboard:
                     )
             rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
             items.append((x, x + inner + 2, action))
-            x += inner + 3
         self._safe_addstr(TABLE_TOP_Y, 0, "".join(rule), curses.A_DIM)
         self._view_items = tuple(items)
         # A narrower redraw may drop boxes: keep keyboard focus on a real one.

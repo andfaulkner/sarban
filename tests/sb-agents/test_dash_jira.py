@@ -908,7 +908,8 @@ class ViewBlockDrawTests(unittest.TestCase):
         self.assertEqual(
             [a for _x0, _x1, a in d._view_items],
             ["_action_pick_sort_mode", "_action_pick_group_mode",
-             "_action_toggle_hide_done", "_action_save_view", "_action_load_view"],
+             "_action_toggle_hide_done", "_toggle_prioritize", "_action_show_legend",
+             "_action_save_view", "_action_load_view"],
         )
         tabs_row = row(dash.TABS_Y)
         self.assertNotIn("sort:", tabs_row)
