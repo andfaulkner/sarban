@@ -125,3 +125,20 @@ registered in `unit.test.ts`.
   exists takes the same warning and, on Yes, keeps one entry with the typed spelling.
 - For step 3: the Help screen and the code map are not updated yet. Not driven in a real
   terminal yet.
+
+## Status — 2026-11-29 — step 3: Docs and final check
+
+Done. Help (Jobs tab, "Find a job") has a `click save / load` row. The code map has a row for
+`scripts/sb-agents-views.py` and a runtime-state entry for `aiw-agents-views.json` / `SB_AGENTS_VIEWS`.
+
+- `npx vitest run --project sb-agents` (outside the sandbox): 224 passed, 8 failed. They are the same
+  8 as steps 1 and 2 (4 Jira Settings-menu tests, cursor navigation, three `dash mouse and new
+  actions` tests, and one more from the same group); none touch saved views.
+- `./sb agents --render --tab jobs`: runs, no crash (the render has no view block, so no boxes show).
+- Drove the dash in an isolated `ht` session (100x30, temp HOME, `SB_AGENTS_VIEWS`): the view row
+  draws `sort`, `group`, `active`, `save`, `load`, and Tab on the sort box opens the picker. I did not
+  drive a full save-then-load in the terminal; that path is covered by `test_dash_saved_views.py`
+  (24 tests).
+- Works: data layer, buttons, Save picker with overwrite warning, Load picker, repair of stale views,
+  80-column fit. Not done (out of scope): delete / rename from the UI, hotkeys, other tabs.
+- Does not work / open: the 8 pre-existing failing tests above.
