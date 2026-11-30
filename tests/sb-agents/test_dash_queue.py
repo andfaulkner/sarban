@@ -2205,6 +2205,9 @@ class HeldBasicsTests(unittest.TestCase):
         self.assertEqual(helper.state_color("parked"), helper.MAGENTA)
         self.assertEqual(helper.state_color("held"), "")
 
+    def test_state_held_is_the_old_name_of_parked(self):
+        self.assertEqual(helper.STATE_HELD, helper.STATE_PARKED)
+
 
 class QueueTailRefTests(unittest.TestCase):
     def test_empty_queue_is_the_root(self):

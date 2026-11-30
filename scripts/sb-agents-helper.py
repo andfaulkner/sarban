@@ -1584,10 +1584,9 @@ ACTIVITY_PAUSED = STATE_PAUSED = "paused"
 # A job moved onto a queue (a queue.json entry with job_id): paused, or its
 # process gone, and continued as the same session when the queue reaches it.
 STATE_PARKED = "parked"
-# The row state the dashboard still gives a parked queue row. It stays "held"
-# until the dashboard draws "parked" (its STATE_COLORS has no "parked" key
-# yet and indexes it directly); everything the helper shows uses STATE_PARKED.
-STATE_HELD = "held"
+# The old name of STATE_PARKED. Internal names still say "held"; nothing
+# shows "held" any more.
+STATE_HELD = STATE_PARKED
 TERMINAL_STATES = {"done", "failed", "stopped"}
 TRANSCRIPT_TAIL_BYTES = 64 * 1024
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
