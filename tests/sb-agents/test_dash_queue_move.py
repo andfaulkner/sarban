@@ -408,7 +408,7 @@ class WorkedExampleTests(MoveBase):
             self.resume.assert_not_called()
             self.assertEqual(
                 tick({"j1": "finished", "new-q2": "finished"}),
-                [(hid, "launched", "j3")],
+                [(hid, "resumed", "j3")],
             )
         self.resume.assert_called_once()
         self.assertEqual([(x["id"], x["after"]) for x in self.queue()],

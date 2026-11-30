@@ -263,6 +263,39 @@ class Wiring(unittest.TestCase):
         self.assertEqual((r["pid"], r["alive"], r["paused"]), (50, True, True))
 
 
+class ParkedState(unittest.TestCase):
+    """listed_state / job_mid_turn / state_color for jobs parked in a queue."""
+
+    def test_job_mid_turn(self):
+        settled = {"state": "idle", "tempo": "idle", "inFlight": {"tasks": 0},
+                   "fan": [{"doneAt": "2026-11-30T00:00:00Z"}]}
+        self.assertTrue(helper.job_mid_turn({**settled, "state": "working"}))
+        self.assertFalse(helper.job_mid_turn(settled))
+        self.assertTrue(helper.job_mid_turn(
+            {**settled, "fan": [{"doneAt": None, "name": "Bash"}]}))
+        self.assertTrue(helper.job_mid_turn({**settled, "inFlight": {"tasks": 1}}))
+
+    def test_listed_state_is_parked_whatever_the_process_does(self):
+        cases = (
+            ({"_id": "j3", "state": "working"}, {"level": helper.ACTIVITY_PAUSED}),
+            ({"_id": "j3", "state": "stopped"}, None),
+            ({"_id": "j3", "state": "working"}, {"level": helper.ACTIVITY_STALE}),
+        )
+        for job, act in cases:
+            self.assertEqual(helper.listed_state(job, act, {"j3"}), "parked")
+        self.assertEqual(
+            helper.listed_state(cases[0][0], cases[0][1], set()), "paused")
+        self.assertEqual(helper.listed_state(cases[1][0], None, ()), "stopped")
+        self.assertEqual(
+            helper.listed_state(cases[2][0], cases[2][1], {"other"}), "stale")
+
+    def test_parked_constant_and_colour(self):
+        self.assertEqual(helper.STATE_PARKED, "parked")
+        self.assertEqual(helper.state_color("parked"), helper.MAGENTA)
+        self.assertNotEqual(helper.state_color("parked"),
+                            helper.state_color("paused"))
+
+
 class PauseResumeIds(unittest.TestCase):
     def run_cmd(self, ids, action, roster, lock=None, count=2):
         out = io.StringIO()
@@ -317,7 +350,7 @@ class PauseResumeIds(unittest.TestCase):
                 ok = helper.pause_resume_ids(["abc", "other"], "resume", tmp)
                 paused_ok = helper.pause_resume_ids(["abc"], "pause", tmp)
         self.assertFalse(ok)
-        self.assertIn("abc: held in a queue (step h3) — "
+        self.assertIn("abc: parked in a queue (step h3) — "
                       "sb agents-cli queue --rm h3 takes it out first",
                       out.getvalue())
         self.assertIn("resumed other", out.getvalue())

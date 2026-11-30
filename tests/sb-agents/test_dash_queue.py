@@ -8,6 +8,7 @@ Run directly:  python3 tests/sb-agents/test_dash_queue.py
 
 import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -2191,17 +2192,18 @@ class HeldBasicsTests(unittest.TestCase):
         self.assertEqual(
             helper.held_job_ids([entry("a"), held()]), {"j3": held()})
 
-    def test_listed_state_shows_held_for_a_paused_held_job(self):
+    def test_listed_state_shows_parked_for_a_held_job(self):
         job = {"_id": "j3", "state": "running"}
         act = {"level": helper.ACTIVITY_PAUSED}
-        self.assertEqual(helper.listed_state(job, act, {"j3"}), "held")
+        self.assertEqual(helper.listed_state(job, act, {"j3"}), "parked")
         self.assertEqual(helper.listed_state(job, act, set()), "paused")
         self.assertEqual(
             helper.listed_state(job, {"level": helper.ACTIVITY_IDLE}, {"j3"}),
-            "idle")
+            "parked")
 
     def test_state_color(self):
-        self.assertEqual(helper.state_color("held"), helper.state_color("paused"))
+        self.assertEqual(helper.state_color("parked"), helper.MAGENTA)
+        self.assertEqual(helper.state_color("held"), "")
 
 
 class QueueTailRefTests(unittest.TestCase):
@@ -2300,7 +2302,8 @@ class HoldJobTests(TempDirCase):
 
 
 class HeldLaunchTests(TempDirCase):
-    def patches(self, roster=None, lock=None, procs=HELD_PROCS, resumed=2):
+    def patches(self, roster=None, lock=None, procs=HELD_PROCS, resumed=2,
+                paused=True):
         resume = mock.Mock(return_value=resumed)
         run = mock.Mock()
         stack = contextlib.ExitStack()
@@ -2310,6 +2313,8 @@ class HeldLaunchTests(TempDirCase):
             helper, "devin_lock_pid", side_effect=lambda i: (lock or {}).get(i)))
         stack.enter_context(mock.patch.object(
             helper, "read_process_table", return_value=procs))
+        stack.enter_context(mock.patch.object(
+            helper, "job_paused", return_value=paused))
         stack.enter_context(mock.patch.object(helper, "resume_tree", resume))
         stack.enter_context(mock.patch.object(helper.subprocess, "run", run))
         return stack, resume, run
@@ -2333,12 +2338,14 @@ class HeldLaunchTests(TempDirCase):
         self.assertEqual((jid, err), ("j3", ""))
         self.assertEqual(resume.call_args.args[:2], ("devin", 50))
 
-    def test_dead_process_is_an_error(self):
+    def test_gone_job_with_no_state_is_an_error_and_launches_nothing(self):
+        # An entry from before `hold` counts as mid-turn, so a gone process
+        # means a wake; with no state.json there is nothing to wake.
         for kw in ({}, {"roster": {"j3": 99}}):
             stack, resume, run = self.patches(**kw)
             with stack:
                 jid, err = helper.launch_queued(held(), self.jobs_dir, self.sidecar)
-            self.assertEqual((jid, err), ("", "held job is no longer running"))
+            self.assertEqual((jid, err), ("", "parked job not found"))
             resume.assert_not_called()
             run.assert_not_called()
 
@@ -2346,7 +2353,382 @@ class HeldLaunchTests(TempDirCase):
         stack, _, _ = self.patches(roster={"j3": 50}, resumed=0)
         with stack:
             jid, err = helper.launch_queued(held(), self.jobs_dir, self.sidecar)
-        self.assertEqual((jid, err), ("", "could not resume the held job"))
+        self.assertEqual((jid, err), ("", "could not resume the parked job"))
+
+
+def ok_run(stdout="", returncode=0, stderr=""):
+    return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
+
+
+class ResumeHeldRulesTests(TempDirCase):
+    """resume_held_job: one test per line of the plan's rules table."""
+
+    def setUp(self):
+        super().setUp()
+        write_state(self.jobs_dir, "j3", state="stopped", sessionId="sess-j3",
+                    cwd=str(self.base))
+        self.calls = mock.Mock()
+        self.roster = mock.Mock(return_value={"j3": 50})
+        self.paused = mock.Mock(return_value=True)
+        self.calls.attach_mock(mock.Mock(return_value=2), "resume_tree")
+        self.calls.attach_mock(
+            mock.Mock(side_effect=self.fake_run), "run")
+        self.run_results = {}
+        for target, value in (
+            ("read_roster", self.roster),
+            ("read_process_table", mock.Mock(return_value=HELD_PROCS)),
+            ("devin_lock_pid", mock.Mock(return_value=None)),
+            ("job_paused", self.paused),
+            ("resume_tree", self.calls.resume_tree),
+            ("QUEUE_STOP_WAIT_SECS", 0.2),
+        ):
+            p = mock.patch.object(helper, target, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(helper.subprocess, "run", self.calls.run)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(helper.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fake_run(self, argv, **kw):
+        if argv[:2] == ["claude", "stop"]:
+            self.roster.return_value = self.roster_after_stop
+            return ok_run()
+        return ok_run("note: woke session sess-j3\nbackgrounded · j3 · Job j3\n")
+
+    roster_after_stop = {}
+
+    def resume(self, **hold):
+        e = held("h3", after="j1")
+        if hold:
+            e["hold"] = hold
+        return helper.resume_held_job(e, self.jobs_dir)
+
+    def argvs(self):
+        return [c.args[0] for c in self.calls.run.call_args_list]
+
+    def log(self):
+        path = self.jobs_dir / "queue-watch.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_same_and_paused_sends_sigcont(self):
+        self.assertEqual(self.resume(pid=50, mid_turn=True), ("j3", ""))
+        self.calls.resume_tree.assert_called_once()
+        self.assertEqual(self.argvs(), [])
+
+    def test_same_and_paused_nothing_signalled(self):
+        self.calls.resume_tree.return_value = 0
+        self.assertEqual(self.resume(pid=50, mid_turn=True),
+                         ("", "could not resume the parked job"))
+
+    def test_same_and_not_paused_is_already_resumed(self):
+        self.paused.return_value = False
+        self.assertEqual(self.resume(pid=50, mid_turn=True), ("j3", ""))
+        self.calls.resume_tree.assert_not_called()
+        self.assertEqual(self.argvs(), [])
+
+    def test_entry_without_hold_counts_any_live_process(self):
+        self.assertEqual(self.resume(), ("j3", ""))
+        self.calls.resume_tree.assert_called_once()
+        self.assertEqual(self.argvs(), [])
+
+    def test_replaced_process_idle_when_parked_is_only_resumed(self):
+        self.assertEqual(self.resume(pid=40, mid_turn=False), ("j3", ""))
+        self.calls.resume_tree.assert_called_once()
+        self.assertEqual(self.argvs(), [])
+
+    def test_replaced_process_mid_turn_resume_stop_then_wake(self):
+        self.assertEqual(self.resume(pid=40, mid_turn=True), ("j3", ""))
+        names = [c[0] for c in self.calls.mock_calls]
+        self.assertEqual(names, ["resume_tree", "run", "run"])
+        stop, wake = self.argvs()
+        self.assertEqual(stop, ["claude", "stop", "j3"])
+        self.assertEqual(wake, ["claude", "--bg", "--resume", "sess-j3",
+                                helper.QUEUE_WAKE_PROMPT])
+        self.assertIn("h3 woke j3 (session was restarted)", self.log())
+
+    def test_a_stop_that_does_not_take_does_not_wake(self):
+        self.roster_after_stop = {"j3": 50}
+        self.assertEqual(
+            self.resume(pid=40, mid_turn=True),
+            ("", "could not stop the parked job before waking it"))
+        self.assertEqual(self.argvs(), [["claude", "stop", "j3"]])
+
+    def test_gone_mid_turn_is_woken(self):
+        self.roster.return_value = {}
+        self.assertEqual(self.resume(pid=50, mid_turn=True), ("j3", ""))
+        self.calls.resume_tree.assert_not_called()
+        self.assertEqual(self.argvs(), [["claude", "--bg", "--resume", "sess-j3",
+                                         helper.QUEUE_WAKE_PROMPT]])
+        self.assertIn("h3 woke j3 (process gone)", self.log())
+
+    def test_gone_with_a_dead_roster_pid_is_woken(self):
+        self.roster.return_value = {"j3": 99}  # not in the process table
+        self.assertEqual(self.resume(pid=0, mid_turn=True), ("j3", ""))
+        self.assertEqual(len(self.argvs()), 1)
+
+    def test_gone_idle_is_left_be(self):
+        self.roster.return_value = {}
+        self.assertEqual(self.resume(pid=50, mid_turn=False), ("j3", ""))
+        self.assertEqual(self.argvs(), [])
+        self.assertEqual(self.log(), "")
+
+    def test_gone_devin_session_is_resumed_without_a_prompt(self):
+        self.roster.return_value = {}
+        e = held("h3", after="j1", job_id="d1", backend="devin",
+                 cwd=str(self.base), hold={"pid": 77, "mid_turn": False})
+        self.assertEqual(helper.resume_held_job(e, self.jobs_dir), ("d1", ""))
+        [call] = self.calls.run.call_args_list
+        self.assertEqual(call.args[0], helper.devin_attach_cmd(
+            helper.devin_resume_argv("d1"), str(self.base), "d1", detached=True))
+        self.assertTrue(call.kwargs["shell"])
+        self.assertNotIn(helper.QUEUE_WAKE_PROMPT, call.args[0])
+
+
+class WakeParkedJobTests(TempDirCase):
+    def wake(self, run_result, entry_kw=None, prompt="go on"):
+        run = mock.Mock(return_value=run_result)
+        e = held("h3", after="j1", **(entry_kw or {}))
+        with mock.patch.object(helper.subprocess, "run", run):
+            out = helper.wake_parked_job(e, self.jobs_dir, prompt)
+        return out, run
+
+    def log(self):
+        path = self.jobs_dir / "queue-watch.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_command_line_and_cwd(self):
+        write_state(self.jobs_dir, "j3", state="stopped", sessionId="old",
+                    resumeSessionId="sess-1", cwd=str(self.base))
+        out, run = self.wake(ok_run("backgrounded · j3 · Job three\n"))
+        self.assertEqual(out, ("j3", ""))
+        self.assertEqual(run.call_args.args[0],
+                         ["claude", "--bg", "--resume", "sess-1", "go on"])
+        self.assertEqual(run.call_args.kwargs["cwd"], str(self.base))
+        self.assertEqual(run.call_args.kwargs["timeout"], 90)
+        self.assertIn("h3 woke j3 (process gone)", self.log())
+
+    def test_session_id_and_cwd_fallbacks(self):
+        write_state(self.jobs_dir, "j3", state="stopped", sessionId="sess-2",
+                    cwd="/no/such/dir")
+        out, run = self.wake(ok_run("no id line"),
+                             entry_kw={"cwd": str(self.archive_dir)})
+        self.assertEqual(out, ("j3", ""))
+        self.assertEqual(run.call_args.args[0][3], "sess-2")
+        self.assertEqual(run.call_args.kwargs["cwd"], str(self.archive_dir))
+
+    def test_non_zero_exit(self):
+        write_state(self.jobs_dir, "j3", sessionId="s")
+        out, _ = self.wake(ok_run("", 1, "error: no such session\nmore"))
+        self.assertEqual(out, ("", "error: no such session"))
+        self.assertEqual(self.log(), "")
+
+    def test_a_different_id_means_a_copy(self):
+        write_state(self.jobs_dir, "j3", sessionId="s")
+        out, _ = self.wake(ok_run("backgrounded · c0ffee12 · Job three\n"))
+        self.assertEqual(out, ("c0ffee12", ""))
+        self.assertIn("h3 wake of j3 started a copy c0ffee12", self.log())
+
+    def test_no_session_id_and_no_state(self):
+        out, run = self.wake(ok_run())
+        self.assertEqual(out, ("", "parked job not found"))
+        write_state(self.jobs_dir, "j3")
+        out, run = self.wake(ok_run())
+        self.assertEqual(out, ("", "parked job has no session id"))
+        run.assert_not_called()
+
+    def test_devin_command(self):
+        out, run = self.wake(ok_run(), entry_kw={
+            "job_id": "d1", "backend": "devin", "cwd": str(self.base)})
+        self.assertEqual(out, ("d1", ""))
+        self.assertEqual(run.call_args.args[0], helper.devin_attach_cmd(
+            helper.devin_resume_argv("d1"), str(self.base), "d1", detached=True))
+        kw = run.call_args.kwargs
+        self.assertTrue(kw["shell"])
+        self.assertEqual((kw["timeout"], kw["env"]["COLUMNS"], kw["env"]["LINES"]),
+                         (30, "200", "50"))
+        out, _ = self.wake(ok_run("", 2, "devin: boom"), entry_kw={
+            "job_id": "d1", "backend": "devin"})
+        self.assertEqual(out, ("", "devin: boom"))
+
+
+class ParkJobTests(TempDirCase):
+    STAMP = r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$"
+
+    def setUp(self):
+        super().setUp()
+        write_state(self.jobs_dir, "j1", state="working")
+        self.roster = mock.Mock(return_value={"j3": 50})
+        self.procs = mock.Mock(return_value=HELD_PROCS)
+        self.paused = mock.Mock(side_effect=[False, True])
+        self.pause = mock.Mock(return_value=2)
+        self.resume = mock.Mock(return_value=2)
+        self.devin = mock.Mock(return_value=None)
+        self.lock = mock.Mock(return_value=None)
+        for target, value in (
+            ("read_roster", self.roster), ("read_process_table", self.procs),
+            ("job_paused", self.paused), ("pause_tree", self.pause),
+            ("resume_tree", self.resume), ("devin_session_by_id", self.devin),
+            ("devin_lock_pid", self.lock),
+        ):
+            p = mock.patch.object(helper, target, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def park(self, job_id="j3", target="j1", **kw):
+        return helper.park_job(self.jobs_dir, job_id, target, **kw)
+
+    def test_running_job_is_paused_then_parked(self):
+        write_state(self.jobs_dir, "j3", name="Job three", state="working",
+                    intent="Do three", cwd="/tmp")
+        e, err = self.park()
+        self.assertEqual(err, "")
+        self.pause.assert_called_once()
+        self.assertEqual(self.pause.call_args.args[:2], ("claude", 50))
+        self.resume.assert_not_called()
+        self.assertEqual((e["job_id"], e["after"], e["backend"]),
+                         ("j3", ["j1"], "claude"))
+        self.assertEqual((e["hold"]["pid"], e["hold"]["mid_turn"]), (50, True))
+        self.assertRegex(e["hold"]["at"], self.STAMP)
+        self.assertEqual(self.queue(), [e])
+
+    def test_already_paused_job_gets_no_signal(self):
+        write_state(self.jobs_dir, "j3", state="idle", tempo="idle")
+        self.paused.side_effect = None
+        self.paused.return_value = True
+        e, err = self.park()
+        self.assertEqual(err, "")
+        self.pause.assert_not_called()
+        self.resume.assert_not_called()
+        self.assertEqual((e["hold"]["pid"], e["hold"]["mid_turn"]), (50, False))
+
+    def test_stopped_and_stale_jobs_are_parked_with_no_signal(self):
+        self.roster.return_value = {}
+        for jid, state in (("j3", "stopped"), ("j4", "working")):
+            write_state(self.jobs_dir, jid, state=state)
+            e, err = self.park(job_id=jid)
+            self.assertEqual(err, "")
+            self.assertEqual((e["hold"]["pid"], e["hold"]["mid_turn"]), (0, True))
+        self.pause.assert_not_called()
+        self.resume.assert_not_called()
+        self.paused.assert_not_called()
+
+    def test_finished_jobs_are_refused(self):
+        for state in ("done", "failed"):
+            write_state(self.jobs_dir, "j3", state=state)
+            self.assertEqual(self.park(), (None, "the job is finished"))
+        self.assertEqual(self.queue(), [])
+        self.pause.assert_not_called()
+
+    def test_unknown_job(self):
+        self.assertEqual(self.park(job_id="nope"), (None, "job not found"))
+        self.devin.assert_called_once_with("nope")
+        self.assertEqual(self.park(job_id="nope", backend="claude"),
+                         (None, "job not found"))
+        self.assertEqual(self.devin.call_count, 1)
+
+    def test_pause_not_confirmed_is_undone(self):
+        write_state(self.jobs_dir, "j3", state="working")
+        self.paused.side_effect = [False, False]
+        self.assertEqual(self.park(), (None, "could not pause the job"))
+        self.resume.assert_called_once()
+        self.assertEqual(self.queue(), [])
+
+    def test_nothing_signalled(self):
+        write_state(self.jobs_dir, "j3", state="working")
+        self.pause.return_value = 0
+        self.assertEqual(self.park(), (None, "could not pause the job"))
+        self.resume.assert_not_called()
+
+    def test_write_error_after_a_pause_resumes_again(self):
+        write_state(self.jobs_dir, "j3", state="working")
+        with mock.patch.object(helper, "hold_job_in_queue",
+                               side_effect=OSError("disk full")):
+            e, err = self.park()
+        self.assertIsNone(e)
+        self.assertIn("disk full", err)
+        self.resume.assert_called_once()
+        self.paused.side_effect = [False, True]
+        e, err = self.park(target="j3")  # refused by hold_job_in_queue
+        self.assertEqual((e, err), (None, "the job is the root of that queue"))
+        self.assertEqual(self.resume.call_count, 2)
+
+    def test_error_without_a_pause_sends_nothing(self):
+        write_state(self.jobs_dir, "j3", state="stopped")
+        self.roster.return_value = {}
+        self.assertEqual(self.park(target="j3"),
+                         (None, "the job is the root of that queue"))
+        self.resume.assert_not_called()
+
+    def test_fields_from_the_job_and_the_sidecar(self):
+        write_state(self.jobs_dir, "j3", name="[FOO] Job three", state="stopped",
+                    intent="Do three", cwd="/somewhere")
+        self.roster.return_value = {}
+        e, _ = self.park()
+        self.assertEqual((e["name"], e["category"], e["prompt"], e["cwd"]),
+                         ("Job three", "FOO", "Do three", "/somewhere"))
+        helper.remove_queue_entry(self.jobs_dir, e["id"])
+        self.sidecar.write_text(json.dumps({"j3": {"category": "BAR"}}))
+        e, _ = self.park(sidecar_path=self.sidecar, group_id="g1")
+        self.assertEqual((e["name"], e["category"], e["group_id"]),
+                         ("Job three", "BAR", "g1"))
+
+    def test_prompt_falls_back_to_name_then_id(self):
+        self.roster.return_value = {}
+        write_state(self.jobs_dir, "j3", name="Job three", state="stopped")
+        self.assertEqual(self.park()[0]["prompt"], "Job three")
+        write_state(self.jobs_dir, "j4", name="", state="stopped")
+        self.assertEqual(self.park(job_id="j4")[0]["prompt"], "j4")
+
+    def test_explicit_fields_win(self):
+        write_state(self.jobs_dir, "j3", name="[FOO] Job three", state="stopped",
+                    intent="Do three", cwd="/somewhere")
+        self.roster.return_value = {}
+        e, _ = self.park(name="N", category="CAT", prompt="P", cwd="/c")
+        self.assertEqual((e["name"], e["category"], e["prompt"], e["cwd"]),
+                         ("N", "CAT", "P", "/c"))
+
+    def test_devin_session_not_running_is_refused(self):
+        self.devin.return_value = {"id": "d1", "title": "Dev one",
+                                   "working_directory": "/w"}
+        self.assertEqual(self.park(job_id="d1"),
+                         (None, "the session is not running"))
+        self.lock.return_value = 99  # lock pid with no process
+        self.assertEqual(self.park(job_id="d1"),
+                         (None, "the session is not running"))
+        self.pause.assert_not_called()
+
+    def test_running_devin_session(self):
+        self.devin.return_value = {"id": "d1", "title": "Dev one",
+                                   "working_directory": "/w"}
+        self.lock.return_value = 50
+        e, err = self.park(job_id="d1")
+        self.assertEqual(err, "")
+        self.assertEqual(self.pause.call_args.args[:2], ("devin", 50))
+        self.assertEqual((e["backend"], e["name"], e["cwd"], e["hold"]["mid_turn"]),
+                         ("devin", "Dev one", "/w", False))
+
+
+class HoldFieldTests(TempDirCase):
+    def test_hold_is_stored_only_when_given(self):
+        kw = dict(backend="claude", name="n", category="", prompt="p", cwd="/tmp")
+        e, _ = helper.hold_job_in_queue(self.jobs_dir, "j3", "j1", **kw)
+        self.assertNotIn("hold", e)
+        h = {"pid": 5, "mid_turn": False, "at": "x"}
+        e2, _ = helper.hold_job_in_queue(self.jobs_dir, "j4", "j1", hold=h, **kw)
+        self.assertEqual(e2["hold"], h)
+        self.assertEqual(self.queue()[1]["hold"], h)
+        self.assertNotIn("hold", helper.QUEUE_EDITABLE_FIELDS)
+
+    def test_refusal_wording(self):
+        kw = dict(backend="claude", name="n", category="", prompt="p", cwd="/tmp")
+        helper.hold_job_in_queue(self.jobs_dir, "j3", "j1", **kw)
+        self.assertEqual(helper.hold_job_in_queue(self.jobs_dir, "j3", "j9", **kw),
+                         (None, "the job is already parked in a queue"))
+        self.assertEqual(helper.hold_job_in_queue(self.jobs_dir, "j5", "j3", **kw),
+                         (None, "that queue's root is a parked job"))
 
 
 class EnforceHoldsTests(TempDirCase):
@@ -2442,23 +2824,50 @@ class HeldQueueTickTests(TempDirCase):
         self.assertEqual(by_id["h3"]["after"], ["new-q2"])
         self.resume.assert_not_called()
         events = self.tick({"j1": "finished", "new-q2": "finished"})
-        self.assertEqual(events, [("h3", "launched", "j3")])
+        self.assertEqual(events, [("h3", "resumed", "j3")])
         self.resume.assert_called_once()
         self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
                          [("q4", ["j3"])])
         self.run.assert_not_called()
         self.pause.assert_not_called()
 
-    def test_dead_held_job_fails_the_step_without_relaunching(self):
+    def test_failed_wake_puts_the_entry_back_with_its_error(self):
         helper.read_roster.return_value = {}
+        write_state(self.jobs_dir, "j3", state="stopped", sessionId="s3")
+        self.run.return_value = ok_run("", 1, "error: session is gone")
         helper.write_queue(self.jobs_dir, [
             held("h3", after="j1"), entry("q4", after="queued:h3"),
         ])
         events = self.tick({"j1": "finished"})
-        self.assertEqual(events, [("h3", "error", "held job is no longer running")])
+        self.assertEqual(events, [("h3", "error", "error: session is gone")])
         by_id = {e["id"]: e for e in self.queue()}
-        self.assertEqual(by_id["h3"]["error"], "held job is no longer running")
+        self.assertEqual(by_id["h3"]["error"], "error: session is gone")
+        self.assertEqual(by_id["h3"]["job_id"], "j3")
         self.assertEqual(by_id["q4"]["after"], ["queued:h3"])
+        [call] = self.run.call_args_list
+        self.assertEqual(call.args[0][:3], ["claude", "--bg", "--resume"])
+
+    def test_woken_job_is_resumed_and_the_steps_follow_it(self):
+        helper.read_roster.return_value = {}
+        write_state(self.jobs_dir, "j3", state="stopped", sessionId="s3")
+        self.run.return_value = ok_run("backgrounded · j3 · Job three\n")
+        helper.write_queue(self.jobs_dir, [
+            held("h3", after="j1", hold={"pid": 50, "mid_turn": True}),
+            entry("q4", after="queued:h3"),
+        ])
+        self.assertEqual(self.tick({"j1": "finished"}), [("h3", "resumed", "j3")])
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("q4", ["j3"])])
+
+    def test_idle_job_whose_process_is_gone_lets_the_queue_move_on(self):
+        helper.read_roster.return_value = {}
+        helper.write_queue(self.jobs_dir, [
+            held("h3", after="j1", hold={"pid": 50, "mid_turn": False}),
+            entry("q4", after="queued:h3"),
+        ])
+        self.assertEqual(self.tick({"j1": "finished"}), [("h3", "resumed", "j3")])
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("q4", ["j3"])])
         self.run.assert_not_called()
 
     def test_refreezes_a_resumed_held_job_while_it_waits(self):
@@ -2481,10 +2890,10 @@ class HeldStorageTests(TempDirCase):
 class HeldCliTests(TempDirCase):
     run_cli = CliTests.run_cli
 
-    def test_queue_lists_held_state_and_job(self):
+    def test_queue_lists_parked_state_and_job(self):
         helper.write_queue(self.jobs_dir, [held("h3", after="j1", job_id="j3abcdefgh")])
         out = self.run_cli("queue").stdout
-        self.assertRegex(out, r"h3  held    claude  j1")
+        self.assertRegex(out, r"h3  parked  claude  j1")
         self.assertTrue(out.rstrip().endswith("job j3abcdef"))
 
     def test_doctor_flags_and_fixes_a_lost_held_job(self):
@@ -2495,10 +2904,195 @@ class HeldCliTests(TempDirCase):
             held("lost", after="j1", job_id="nojob99"),
         ])
         out = self.run_cli("doctor", "--no-fix").stdout
-        self.assertIn("queue lost: held job nojob99 not found", out)
+        self.assertIn("queue lost: parked job nojob99 not found", out)
         self.assertNotIn("queue ok", out)
         self.run_cli("doctor", "--fix")
         self.assertEqual([e["id"] for e in self.queue()], ["ok"])
+
+
+class WatcherRestartTests(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        self.file = self.base / "helper.py"
+        self.file.write_text("x = 1\n")
+        self.started = self.file.stat().st_mtime_ns - 1  # "changed"
+        p = mock.patch.dict(os.environ, {"SB_AGENTS_QUEUE_WATCH_RELOAD": ""})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def check(self, returncode=0, started=None, raises=None):
+        def run(argv, **kw):
+            self.argv = argv
+            if raises:
+                raise raises
+            return ok_run(returncode=returncode)
+        return helper.watcher_should_restart(
+            self.started if started is None else started, path=self.file, run=run)
+
+    def test_all_four_conditions_hold(self):
+        self.assertTrue(self.check())
+        self.assertEqual(self.argv, ["git", "-C", str(helper.WORKSPACE), "diff",
+                                     "--quiet", "HEAD", "--", str(self.file)])
+
+    def test_reload_switch_off(self):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_QUEUE_WATCH_RELOAD": "0"}):
+            self.assertFalse(self.check())
+
+    def test_unchanged_mtime(self):
+        self.assertFalse(self.check(started=self.file.stat().st_mtime_ns))
+
+    def test_does_not_compile(self):
+        self.file.write_text("def broken(:\n")
+        self.assertFalse(self.check())
+
+    def test_not_committed_or_git_trouble(self):
+        self.assertFalse(self.check(returncode=1))
+        self.assertFalse(self.check(returncode=128))
+        self.assertFalse(self.check(raises=FileNotFoundError("git")))
+        self.assertFalse(self.check(
+            raises=subprocess.TimeoutExpired(["git"], 10)))
+
+    def test_missing_file(self):
+        self.file.unlink()
+        self.assertFalse(self.check())
+
+
+class WatcherLoopTests(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {
+            "SB_AGENTS_JOBS_DIR": str(self.jobs_dir),
+            "SB_AGENTS_SIDECAR": str(self.sidecar),
+            "SB_AGENTS_ARCHIVE_DIR": str(self.archive_dir),
+        })
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(helper.signal, "signal")
+        p.start()
+        self.addCleanup(p.stop)
+        self.args = helper.build_parser().parse_args(["queue-watch", "--poll", "0"])
+
+    def log(self):
+        path = self.jobs_dir / "queue-watch.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_own_pid_in_the_pid_file_does_not_count(self):
+        pidfile = self.jobs_dir / "queue-watch.pid"
+        pidfile.write_text(str(os.getpid()))
+        self.assertTrue(helper._queue_watcher_alive(self.jobs_dir))
+        self.assertFalse(helper._queue_watcher_alive(
+            self.jobs_dir, ignore_pid=os.getpid()))
+        with mock.patch.object(helper, "watcher_should_restart", return_value=False), \
+                mock.patch.object(helper, "queue_tick", return_value=[]) as tick:
+            helper.cmd_queue_watch(self.args)
+        tick.assert_called_once()  # it ran instead of returning at once
+        self.assertFalse(pidfile.exists())
+
+    def test_another_live_watcher_still_counts(self):
+        (self.jobs_dir / "queue-watch.pid").write_text(str(os.getppid()))
+        with mock.patch.object(helper, "queue_tick") as tick:
+            helper.cmd_queue_watch(self.args)
+        tick.assert_not_called()
+
+    def test_restart_execs_at_the_top_of_a_pass(self):
+        class Exec(BaseException):
+            pass
+        execv = mock.Mock(side_effect=Exec)
+        with mock.patch.object(helper, "watcher_should_restart", return_value=True), \
+                mock.patch.object(helper.os, "execv", execv), \
+                mock.patch.object(helper, "queue_tick") as tick, \
+                mock.patch.object(helper.sys, "argv", ["x", "queue-watch"]):
+            with self.assertRaises(Exec):
+                helper.cmd_queue_watch(self.args)
+        tick.assert_not_called()
+        self.assertEqual(execv.call_args.args, (
+            helper.sys.executable,
+            [helper.sys.executable, str(helper.HELPER_PATH), "queue-watch"]))
+        self.assertIn("- restart new helper code", self.log())
+
+    def test_restart_waits_for_the_next_pass(self):
+        # restart is checked once per pass, before the tick
+        order = []
+        checks = iter([False, True])
+
+        def should(started):
+            order.append("check")
+            return next(checks)
+
+        def tick(*a, **k):
+            order.append("tick")
+            return []
+
+        class Exec(BaseException):
+            pass
+
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        with mock.patch.object(helper, "watcher_should_restart", side_effect=should), \
+                mock.patch.object(helper, "queue_tick", side_effect=tick), \
+                mock.patch.object(helper.os, "execv", side_effect=Exec), \
+                mock.patch.object(helper.time, "sleep"):
+            with self.assertRaises(Exec):
+                helper.cmd_queue_watch(self.args)
+        self.assertEqual(order, ["check", "tick", "check"])
+
+    def test_failed_execv_keeps_watching(self):
+        with mock.patch.object(helper, "watcher_should_restart", return_value=True), \
+                mock.patch.object(helper.os, "execv", side_effect=OSError("nope")), \
+                mock.patch.object(helper, "queue_tick", return_value=[]) as tick:
+            helper.cmd_queue_watch(self.args)
+        tick.assert_called_once()
+        self.assertIn("- restart-error nope", self.log())
+
+
+class QueueParkCliTests(TempDirCase):
+    def run_queue(self, *argv):
+        args = helper.build_parser().parse_args(
+            ["--jobs-dir", str(self.jobs_dir), "--sidecar", str(self.sidecar),
+             "queue", *argv])
+        out, err = io.StringIO(), io.StringIO()
+        code = 0
+        with mock.patch.dict(os.environ, {"SB_AGENTS_JOBS_DIR": "",
+                                          "SB_AGENTS_SIDECAR": ""}), \
+                mock.patch.object(helper, "read_roster", return_value={}), \
+                mock.patch.object(helper, "read_process_table",
+                                  return_value=({}, {})), \
+                mock.patch.object(helper, "pause_tree") as pause, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                helper.cmd_queue(args)
+            except SystemExit as exc:
+                code = exc.code
+        pause.assert_not_called()
+        return code, out.getvalue(), err.getvalue()
+
+    def test_park_a_stopped_job(self):
+        write_state(self.jobs_dir, "j1abcdef", state="working")
+        write_state(self.jobs_dir, "j3abcdef", name="Job three", state="stopped")
+        self.sidecar.write_text(json.dumps({"j3abcdef": {"category": "FOO"}}))
+        code, out, _ = self.run_queue("--park", "j3ab", "--after", "j1ab")
+        self.assertEqual(code, 0)
+        [e] = self.queue()
+        self.assertEqual((e["job_id"], e["after"], e["category"]),
+                         ("j3abcdef", ["j1abcdef"], "FOO"))
+        self.assertEqual(e["hold"]["pid"], 0)
+        self.assertEqual(out.strip(),
+                         f"Parked j3abcdef behind j1abcdef (step {e['id']})")
+        code, out, _ = self.run_queue()
+        self.assertRegex(out, rf"{e['id']}  parked  claude  j1abcdef")
+
+    def test_park_error(self):
+        write_state(self.jobs_dir, "j3", state="done")
+        code, out, err = self.run_queue("--park", "j3", "--after", "j1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("Not parked: the job is finished", err)
+        self.assertEqual(self.queue(), [])
+
+    def test_both_flags_are_needed(self):
+        for argv in (("--park", "j3"), ("--after", "j1")):
+            code, _, err = self.run_queue(*argv)
+            self.assertEqual(code, 1)
+            self.assertIn("--park and --after are needed together", err)
+        self.assertEqual(self.queue(), [])
 
 
 if __name__ == "__main__":

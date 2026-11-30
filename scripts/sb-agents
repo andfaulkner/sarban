@@ -23,6 +23,7 @@
 #   sb agents-cli launched-by clear <id>...         Remove that link
 #   sb agents-cli launched-by show [<id>...]        Print <id><TAB><parent> lines
 #   sb agents-cli queue [--rm ID]  List jobs queued to run after another job (--json)
+#   sb agents-cli queue --park <id> --after <id>  Park a job (paused) at the end of that job's queue
 #   sb agents-cli help             Show this help message
 
 set -euo pipefail
@@ -89,6 +90,7 @@ show_help() {
   _row "launched-by clear <id>..." "Remove that link"
   _row "launched-by show [<id>...]" "Print <id><TAB><parent> links (all when no ids)"
   _row "queue [--rm ID]"           "Jobs queued to run after another job (queue.json)"
+  _row "queue --park <id> --after <id>" "Park a job at the end of that job's queue (a running job is paused)"
   echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"
   _row "--jobs-dir PATH"           "Use alternate jobs directory"

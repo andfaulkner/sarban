@@ -1581,7 +1581,13 @@ ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
 ACTIVITY_BLOCKED = "blocked"
 STATE_IDLE, STATE_STALE = "idle", "stale"
 ACTIVITY_PAUSED = STATE_PAUSED = "paused"
-STATE_HELD = "held"  # paused and waiting as a step in a queue (queue.json job_id)
+# A job moved onto a queue (a queue.json entry with job_id): paused, or its
+# process gone, and continued as the same session when the queue reaches it.
+STATE_PARKED = "parked"
+# The row state the dashboard still gives a parked queue row. It stays "held"
+# until the dashboard draws "parked" (its STATE_COLORS has no "parked" key
+# yet and indexes it directly); everything the helper shows uses STATE_PARKED.
+STATE_HELD = "held"
 TERMINAL_STATES = {"done", "failed", "stopped"}
 TRANSCRIPT_TAIL_BYTES = 64 * 1024
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
@@ -1924,11 +1930,11 @@ def effective_state(job, activity=None):
 
 
 def listed_state(job, activity, held=()):
-    """effective_state, with a paused job that is held in a queue as `held`."""
-    state = effective_state(job, activity)
-    if state == STATE_PAUSED and job.get("_id") in held:
-        return STATE_HELD
-    return state
+    """effective_state, with every job parked in a queue (a held entry names
+    it) as `parked`, whatever its process is doing."""
+    if job.get("_id") in held:
+        return STATE_PARKED
+    return effective_state(job, activity)
 
 
 def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
@@ -2235,7 +2241,7 @@ def state_color(state):
         "stale": "\033[2m",      # dim
         "stopped": "\033[2m",    # dim
         "paused": "\033[34m",    # blue
-        "held": "\033[34m",      # blue
+        "parked": "\033[35m",    # magenta
     }
     return colors.get(state, "")
 
@@ -3275,11 +3281,16 @@ def queue_root_job(entry, by_id):
     return rid
 
 
-# ── Held jobs: a running session frozen as a queue step ─────────────────────
+# ── Held jobs: a session parked as a queue step ─────────────────────────────
 #
-# A held entry is a normal queue entry plus "job_id". The job is paused
-# (SIGSTOP) while it waits and resumed (SIGCONT) when the queue reaches it,
-# so it stays the same session with its transcript intact.
+# A held entry is a normal queue entry plus "job_id" (shown as `parked`; the
+# code still says held). A live job is paused (SIGSTOP) while it waits and
+# resumed (SIGCONT) when the queue reaches it, so it stays the same session
+# with its transcript intact. When its process is gone by then, or was
+# replaced, the same session is woken with `claude --bg --resume` instead.
+# The optional "hold" object records what the job was doing when parked:
+# {"pid": <process then, 0 = none>, "mid_turn": bool, "at": <stamp>}. An
+# entry without one counts as {"pid": 0, "mid_turn": true}.
 
 def entry_is_held(entry):
     return bool(entry.get("job_id"))
@@ -3309,9 +3320,10 @@ def queue_tail_ref(entries, root_id):
 
 
 def hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
-                      category, prompt, cwd, group_id=""):
-    """Put a live job at the end of target_root's queue as a held step, and
-    move the steps queued behind it along, order kept -> (entry, error)."""
+                      category, prompt, cwd, group_id="", hold=None):
+    """Put a job at the end of target_root's queue as a held (parked) step,
+    and move the steps queued behind it along, order kept -> (entry, error).
+    `hold`, when given, is stored on the entry as is."""
     if target_root == job_id:
         return None, "the job is the root of that queue"
     with queue_lock(jobs_dir):
@@ -3319,9 +3331,9 @@ def hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
         resolve_gone_parents(entries, read_queue_gone(jobs_dir))
         held = held_job_ids(entries)
         if job_id in held:
-            return None, "the job is already held in a queue"
+            return None, "the job is already parked in a queue"
         if target_root in held:
-            return None, "that queue's root is a held job"
+            return None, "that queue's root is a parked job"
         tail = queue_tail_ref(entries, target_root)
         by_id = {e["id"]: e for e in entries}
         if queue_root_job({"after": [tail]}, by_id) == job_id:
@@ -3331,6 +3343,8 @@ def hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
                               prompt or name or job_id, cwd, group_id),
             "job_id": job_id,
         }
+        if hold is not None:
+            entry["hold"] = dict(hold)
         ref = f"{QUEUE_PREFIX}{entry['id']}"
         for e in entries:
             if job_id in e["after"]:
@@ -3350,17 +3364,204 @@ def _held_job_pid(job_id, roster):
     return "devin", devin_lock_pid(job_id) or 0
 
 
-def resume_held_job(entry, jobs_dir):
-    """SIGCONT a held job's session -> (job_id, error). Never relaunches."""
-    backend, pid = _held_job_pid(entry["job_id"], read_roster())
-    if not pid:
-        return "", "held job is no longer running"
+def job_mid_turn(state):
+    """True when a Claude state.json shows work in flight: the job is working,
+    or something (a tool call, a background task) is not settled."""
+    return state.get("state") == "working" or not claude_state_settled(state)
+
+
+_CAT_PREFIX_RE = re.compile(r"^\[[A-Z0-9-]+\]\s*")
+
+
+def park_job(jobs_dir, job_id, target_root, *, sidecar_path=None, group_id="",
+             backend="", name="", category="", prompt="", cwd=""):
+    """Park a job at the end of target_root's queue -> (entry, error). A live
+    job that is not paused yet is paused first (and resumed again when the
+    entry cannot be written). A stopped or stale Claude job is parked with
+    no signal. The dashboard and `queue --park` both come through here."""
+    state = None
+    sess = None
+    if backend in ("", "claude"):
+        state = _read_state_file(Path(jobs_dir) / job_id / "state.json")
+    if state is None and backend in ("", "devin"):
+        sess = devin_session_by_id(job_id)
+    if state is None and sess is None:
+        return None, "job not found"
+    if state is not None:
+        backend = "claude"
+        if state.get("state") in ("done", "failed"):
+            return None, "the job is finished"
+        job = state
+    else:
+        backend = "devin"
+        job = {"name": sess.get("title") or "", "cwd": sess.get("working_directory") or ""}
+    meta = {}
+    if sidecar_path:
+        meta = load_sidecar(sidecar_path).get(job_id) or {}
+        meta = meta if isinstance(meta, dict) else {}
+    shown = display_name(job, meta) or ""
+    if not category:
+        category = job_category(job, meta) if shown else (meta.get("category") or "")
+    if not name:
+        name = _CAT_PREFIX_RE.sub("", shown, count=1) if shown else ""
+    if not prompt:
+        prompt = (job.get("intent") if backend == "claude" else "") or name or job_id
+    if not cwd:
+        cwd = job.get("cwd") or ""
+
+    roster = read_roster()
     procs, children = read_process_table()
-    if pid not in procs:
-        return "", "held job is no longer running"
-    if not resume_tree(backend, pid, procs, children):
-        return "", "could not resume the held job"
-    return entry["job_id"], ""
+    if backend == "claude":
+        pid = roster.get(job_id) or 0
+    else:
+        pid = devin_lock_pid(job_id) or 0
+    alive = bool(pid) and pid in procs
+    if backend == "devin":
+        if not alive:
+            return None, "the session is not running"
+        mid_turn = False
+    else:
+        mid_turn = job_mid_turn(state) if alive else True
+
+    froze = 0
+    if alive and not job_paused(backend, pid, procs, children):
+        froze = pause_tree(backend, pid, procs, children)
+        after_procs, after_children = read_process_table()
+        if not froze or not job_paused(backend, pid, after_procs, after_children):
+            if froze:
+                resume_tree(backend, pid, after_procs, after_children)
+            return None, "could not pause the job"
+
+    hold = {"pid": pid if alive else 0, "mid_turn": mid_turn, "at": _queue_stamp()}
+    try:
+        entry, error = hold_job_in_queue(
+            jobs_dir, job_id, target_root, backend=backend, name=name,
+            category=category, prompt=prompt, cwd=cwd, group_id=group_id,
+            hold=hold,
+        )
+    except OSError as exc:
+        entry, error = None, f"could not write queue.json: {exc}"
+    if entry is None:
+        if froze:
+            procs, children = read_process_table()
+            resume_tree(backend, pid, procs, children)
+        return None, error
+    return entry, ""
+
+
+QUEUE_WAKE_PROMPT = (
+    "This session was paused while it waited for its turn in a queue, and it "
+    "had to be restarted. Carry on with the task from where you left off. If a "
+    "command or a background task was running when you were paused, check what "
+    "it produced and run it again if you need to."
+)
+QUEUE_STOP_TIMEOUT_SECS = 30
+QUEUE_STOP_WAIT_SECS = 15
+QUEUE_WAKE_TIMEOUT_SECS = 90
+_BACKGROUNDED_RE = re.compile(r"backgrounded\s*·\s*(\S+)\s*·")
+
+
+def _quiet_queue_log(jobs_dir, line):
+    with contextlib.suppress(OSError):
+        _queue_log(jobs_dir, line)
+
+
+def stop_parked_job(job_id):
+    """`claude stop` a parked job and wait for it to leave the daemon roster,
+    so a wake cannot start a copy -> error text ("" once it is gone)."""
+    with contextlib.suppress(subprocess.SubprocessError, OSError):
+        subprocess.run(["claude", "stop", job_id], capture_output=True,
+                       text=True, timeout=QUEUE_STOP_TIMEOUT_SECS)
+    deadline = time.monotonic() + QUEUE_STOP_WAIT_SECS
+    while job_id in read_roster():
+        if time.monotonic() >= deadline:
+            return "could not stop the parked job before waking it"
+        time.sleep(0.5)
+    return ""
+
+
+def wake_parked_job(entry, jobs_dir, prompt, why="process gone"):
+    """Continue a parked job whose process is gone as the same session ->
+    (job_id, error). Claude: `claude --bg --resume <session> <prompt>`; a
+    different id in its output means Claude started a copy, and that id is
+    returned so the steps behind follow it. Devin: `devin --resume`, detached,
+    no prompt. Never launches the entry's own prompt."""
+    jid, qid = entry["job_id"], entry.get("id", "-")
+    entry_cwd = entry.get("cwd") or ""
+    if entry.get("backend") == "devin":
+        cwd = entry_cwd if os.path.isdir(entry_cwd) else os.getcwd()
+        try:
+            proc = subprocess.run(
+                devin_attach_cmd(devin_resume_argv(jid), cwd, jid, detached=True),
+                shell=True, capture_output=True, text=True, timeout=30,
+                env={**os.environ, "COLUMNS": "200", "LINES": "50"},
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            return "", str(exc)
+        if proc.returncode != 0:
+            return "", _first_line(proc.stderr or proc.stdout) or "devin resume failed"
+        _quiet_queue_log(jobs_dir, f"{qid} woke {jid} ({why})")
+        return jid, ""
+    state = _read_state_file(Path(jobs_dir) / jid / "state.json")
+    if state is None:
+        return "", "parked job not found"
+    session = state.get("resumeSessionId") or state.get("sessionId") or ""
+    if not session:
+        return "", "parked job has no session id"
+    cwd = next((d for d in (state.get("cwd") or "", entry_cwd)
+                if d and os.path.isdir(d)), os.getcwd())
+    try:
+        proc = subprocess.run(
+            ["claude", "--bg", "--resume", session, prompt],
+            cwd=cwd, capture_output=True, text=True,
+            timeout=QUEUE_WAKE_TIMEOUT_SECS,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        return "", str(exc)
+    if proc.returncode != 0:
+        return "", _first_line(proc.stderr or proc.stdout) or "claude resume failed"
+    _quiet_queue_log(jobs_dir, f"{qid} woke {jid} ({why})")
+    m = _BACKGROUNDED_RE.search(f"{proc.stdout or ''}\n{proc.stderr or ''}")
+    new_id = m.group(1) if m else jid
+    if new_id != jid:
+        _quiet_queue_log(jobs_dir, f"{qid} wake of {jid} started a copy {new_id}")
+    return new_id, ""
+
+
+def resume_held_job(entry, jobs_dir):
+    """Continue a parked job's session -> (job_id, error). Never relaunches
+    the entry's prompt. SIGCONT when the frozen process is still there; a
+    wake of the same session when its process is gone or was replaced while
+    it was in the middle of a turn; nothing when it was idle and nothing was
+    lost."""
+    jid = entry["job_id"]
+    hold = entry.get("hold") if isinstance(entry.get("hold"), dict) else {}
+    held_pid = _as_int(hold.get("pid"))
+    mid_turn = hold.get("mid_turn", True) is not False
+    backend, pid = _held_job_pid(jid, read_roster())
+    procs, children = read_process_table()
+    alive = bool(pid) and pid in procs
+    paused = alive and job_paused(backend, pid, procs, children)
+    if alive and held_pid in (0, pid):
+        if paused and not resume_tree(backend, pid, procs, children):
+            return "", "could not resume the parked job"
+        return jid, ""
+    if alive:
+        # A different process: the session was restarted while it was parked.
+        if paused:
+            resume_tree(backend, pid, procs, children)
+        if not mid_turn or backend == "devin":
+            return jid, ""
+        error = stop_parked_job(jid)
+        if error:
+            return "", error
+        return wake_parked_job(entry, jobs_dir, QUEUE_WAKE_PROMPT,
+                               why="session was restarted")
+    # A Devin session with no process is always resumed (no prompt is sent);
+    # an idle Claude job is left be and the queue moves on.
+    if not mid_turn and entry.get("backend") != "devin":
+        return jid, ""
+    return wake_parked_job(entry, jobs_dir, QUEUE_WAKE_PROMPT, why="process gone")
 
 
 def enforce_holds(jobs_dir, roster, procs, children):
@@ -3420,12 +3621,17 @@ def write_queue(jobs_dir, entries):
     os.replace(tmp, path)
 
 
-def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
-                    now=None):
+def _queue_stamp(now=None):
+    """UTC time as 2026-11-30T05:43:41.123Z (queue entries' "created")."""
     now = now or datetime.now(timezone.utc)
-    created = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
+    return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
         f"{now.microsecond // 1000:03d}Z"
     )
+
+
+def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
+                    now=None):
+    created = _queue_stamp(now)
     return {
         "id": uuid.uuid4().hex[:8],
         "after": [after] if isinstance(after, str) else list(after),
@@ -4027,7 +4233,8 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
             events.append((qid, "error", err))
             continue
         settle_queue_dependents(jobs_dir, qid, jid)
-        events.append((qid, "launched", jid or "session not identified"))
+        outcome = "resumed" if entry_is_held(claimed) else "launched"
+        events.append((qid, outcome, jid or "session not identified"))
     return events
 
 
@@ -4035,12 +4242,14 @@ def _queue_pidfile(jobs_dir):
     return Path(jobs_dir) / "queue-watch.pid"
 
 
-def _queue_watcher_alive(jobs_dir):
+def _queue_watcher_alive(jobs_dir, ignore_pid=0):
+    """True when the pid file names a live watcher other than `ignore_pid`
+    (a watcher that restarted itself with execv keeps its pid)."""
     try:
         pid = int(_queue_pidfile(jobs_dir).read_text().strip())
     except (OSError, ValueError):
         return False
-    return pid > 0 and _pid_alive(pid)
+    return pid > 0 and pid != ignore_pid and _pid_alive(pid)
 
 
 def ensure_queue_watcher(jobs_dir, sidecar_path, archive_dir,
@@ -4071,16 +4280,72 @@ def _queue_log(jobs_dir, line):
         f.write(f"{stamp} {line}\n")
 
 
+_compiled_mtimes = {}
+
+
+def watcher_should_restart(started_mtime_ns, path=None, run=None):
+    """True when the watcher should exec itself into new helper code: the
+    reload switch is on (SB_AGENTS_QUEUE_WATCH_RELOAD is not 0), the file
+    changed since the watcher started, it compiles, and it matches HEAD (a
+    file a job is still editing is never loaded). Any doubt means False."""
+    if os.environ.get("SB_AGENTS_QUEUE_WATCH_RELOAD", "").strip() == "0":
+        return False
+    path = Path(path or HELPER_PATH)
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        return False
+    if mtime == started_mtime_ns:
+        return False
+    key = (str(path), mtime)
+    if key not in _compiled_mtimes:
+        try:
+            compile(path.read_bytes(), str(path), "exec")
+            _compiled_mtimes[key] = True
+        except (OSError, SyntaxError, ValueError):
+            _compiled_mtimes[key] = False
+    if not _compiled_mtimes[key]:
+        return False
+    run = run or subprocess.run
+    try:
+        proc = run(
+            ["git", "-C", str(WORKSPACE), "diff", "--quiet", "HEAD", "--", str(path)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=10,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return proc.returncode == 0
+
+
+def _helper_mtime_ns():
+    try:
+        return HELPER_PATH.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
 def cmd_queue_watch(args):
     jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
-    if _queue_watcher_alive(jobs_dir):
+    if _queue_watcher_alive(jobs_dir, ignore_pid=os.getpid()):
         return
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     pidfile = _queue_pidfile(jobs_dir)
     pidfile.write_text(str(os.getpid()))
     marks = {}
+    started = _helper_mtime_ns()
     try:
         while True:
+            # Only here, between passes: never between a claim and its settle.
+            if started is not None and watcher_should_restart(started):
+                _queue_log(jobs_dir, "- restart new helper code")
+                try:
+                    # Same pid; the pid file stays (finally does not run).
+                    os.execv(sys.executable,
+                             [sys.executable, str(HELPER_PATH), *sys.argv[1:]])
+                except OSError as exc:
+                    _queue_log(jobs_dir, f"- restart-error {exc}")
+                    started = _helper_mtime_ns()
             try:
                 for qid, outcome, detail in queue_tick(
                     jobs_dir, sidecar_path, archive_dir, marks
@@ -4096,8 +4361,25 @@ def cmd_queue_watch(args):
             pidfile.unlink()
 
 
+def _park_from_cli(args, jobs_dir, sidecar_path):
+    if not (args.park and args.after):
+        print("queue: --park and --after are needed together "
+              "(queue --park <job id> --after <job id>)", file=sys.stderr)
+        sys.exit(1)
+    job_id = _resolve_job_id(args.park, jobs_dir) or args.park
+    after = _resolve_job_id(args.after, jobs_dir) or args.after
+    entry, error = park_job(jobs_dir, job_id, after, sidecar_path=sidecar_path)
+    if entry is None:
+        print(f"Not parked: {error}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Parked {job_id} behind {after} (step {entry['id']})")
+
+
 def cmd_queue(args):
-    jobs_dir, _, _, _ = resolve_paths(args)
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    if getattr(args, "park", "") or getattr(args, "after", ""):
+        _park_from_cli(args, jobs_dir, sidecar_path)
+        return
     if args.rm:
         if remove_queue_entry(jobs_dir, args.rm):
             print(f"Removed queued job {args.rm}")
@@ -4124,7 +4406,7 @@ def cmd_queue(args):
     for e in entries:
         label = f"[{e['category']}] {e.get('name', '')}" if e.get("category") else e.get("name", "")
         tail = f"  {c(RED, '(' + e['error'] + ')')}" if e.get("error") else ""
-        state = ("failed" if e.get("error") else STATE_HELD if entry_is_held(e)
+        state = ("failed" if e.get("error") else STATE_PARKED if entry_is_held(e)
                  else "paused" if e.get("paused") else "queued")
         after = ",".join(a[:8] for a in e["after"])
         job = f"  job {e['job_id'][:8]}" if entry_is_held(e) else ""
@@ -4168,7 +4450,7 @@ def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
         lost = next((a for a in e["after"] if not parent_alive(a)), None)
         if entry_is_held(e) and not held_job_alive(e["job_id"]):
             gone.append(e["id"])
-            issues.append(f"queue {e['id']}: held job {e['job_id'][:8]} not found")
+            issues.append(f"queue {e['id']}: parked job {e['job_id'][:8]} not found")
         elif lost is not None:
             gone.append(e["id"])
             issues.append(f"queue {e['id']}: parent {lost[:8]} not found")
@@ -4916,7 +5198,7 @@ def cmd_launched_by(args):
 
 def pause_resume_ids(ids, action, jobs_dir=None):
     """SIGSTOP / SIGCONT the sessions behind `ids`. Returns True when all
-    succeeded. With `jobs_dir`, a job held in a queue is never resumed."""
+    succeeded. With `jobs_dir`, a job parked in a queue is never resumed."""
     roster = read_roster()
     procs, children = read_process_table()
     act = pause_tree if action == "pause" else resume_tree
@@ -4926,7 +5208,7 @@ def pause_resume_ids(ids, action, jobs_dir=None):
     for jid in ids:
         if jid in held:
             qid = held[jid]["id"]
-            print(f"{jid}: held in a queue (step {qid}) — "
+            print(f"{jid}: parked in a queue (step {qid}) — "
                   f"sb agents-cli queue --rm {qid} takes it out first")
             ok = False
             continue
@@ -5045,6 +5327,10 @@ def build_parser():
     p_queue.add_argument("--pause", default="")
     p_queue.add_argument("--resume", default="")
     p_queue.add_argument("--json", dest="json_output", action="store_true")
+    p_queue.add_argument("--park", default="", metavar="JOB_ID",
+                         help="park this job at the end of --after's queue")
+    p_queue.add_argument("--after", default="", metavar="JOB_ID",
+                         help="the job whose queue --park adds to")
     p_qwatch = sub.add_parser("queue-watch")
     p_qwatch.add_argument("--poll", type=float, default=QUEUE_POLL_SECS)
 
