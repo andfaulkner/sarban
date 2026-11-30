@@ -20004,8 +20004,10 @@ class Dashboard:
                 self._paint_backdrop()
                 h, w = self.scr.getmaxyx()
                 cw = max(20, min(w - 4, 76))
-                ch_rows = min(h - 2, len(entries) + 6 + (1 if sort_modes else 0))
-                ch_rows = max(7, ch_rows)
+                # Chrome is 7 rows (borders, title, rule, query, blank, footer
+                # gap); `avail` below is ch_rows - 7, so every entry fits.
+                ch_rows = min(h - 2, len(entries) + 7 + (1 if sort_modes else 0))
+                ch_rows = max(8, ch_rows)
                 ox, oy = max(0, (w - cw) // 2), max(0, (h - ch_rows) // 2)
                 blank = " " * cw
                 for yy in range(ch_rows):

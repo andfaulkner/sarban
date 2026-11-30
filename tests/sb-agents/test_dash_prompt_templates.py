@@ -81,6 +81,22 @@ class TestTemplates(unittest.TestCase):
                                editor_mode="normal")
         self.assertEqual(out, TPL["text"] + "x")
 
+    def test_picker_shows_every_template(self):
+        dash.save_prompt_templates([TPL, dict(TPL, name="Fix", text="Fix: ")])
+        d = _editor([10])
+        d.MODAL_MENUS = True
+        d._paint_backdrop = lambda: None
+        d.scr = mock.MagicMock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._pick_fetch_thread = None
+        drawn = []
+        d._safe_addstr = lambda y, x, t, a=0: drawn.append(t)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            got = d._pick_prompt_template()
+        self.assertEqual(got["name"], "Review")
+        self.assertTrue(any("Review" in t for t in drawn))
+        self.assertTrue(any("Fix" in t for t in drawn))
+
     def test_wizard_back_and_finish(self):
         d = _editor([])
         answers = iter(["Review", None, "Review", "text", "Rep"])
