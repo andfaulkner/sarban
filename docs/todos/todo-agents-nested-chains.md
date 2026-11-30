@@ -441,12 +441,43 @@ Leaves committed: the docs, and any fix made here.
 - **The dashboard is in use while it is edited.** Keep
   `scripts/sb-agents-dash.py` importable at every commit
   (`python3 -m py_compile`).
-- **Sandbox.** `npx vitest run --project claude-chain --project chain-watch`
-  fails inside the Bash sandbox ("Operation not permitted"). Run it with the
-  sandbox off. That is expected, not a bug to fix.
-- **A check fails before you change anything.** Run the step's checks first.
-  If one already fails, note it in your status section and do not fix
-  unrelated failures; make sure you add no new ones.
+- **Sandbox.** All three Vitest projects (`sb-agents`, `claude-chain`,
+  `chain-watch`) need the Bash sandbox off: they use PTYs, tmux sockets and
+  `nohup`, and fail inside it ("Operation not permitted", "out of pty
+  devices"). Run them with the sandbox off. That is expected, not a bug to
+  fix. The single-file `python3 tests/sb-agents/test_*.py` runs named in the
+  checks work inside the sandbox.
+- **A check fails before you change anything.** See Baseline below. Do not
+  fix those failures; make sure you add no new ones. "Must pass" in a step's
+  checks means: no failure that is not in the baseline.
+
+## Baseline
+
+Measured on 2026-11-29 at commit `77998c8`, before any change, sandbox off.
+
+- `npx vitest run --project claude-chain --project chain-watch`: 46 passed,
+  0 failed.
+- `npx vitest run --project sb-agents`: 223 passed, 9 failed. The 9, all in
+  `tests/sb-agents/unit.test.ts` and none to do with this feature:
+  - `cursor navigation unit tests pass`: `test_dash_nav.py`, 1 failure
+    (`DecodeCsiArrowTest.test_left_right_are_not_decoded`)
+  - `SGR mouse decoding unit tests pass`: `test_dash_sgr_mouse.py`, 1 error
+    (an `ht send` call exits 3)
+  - `Jira tab unit tests pass`: `test_dash_jira.py`, 1 failure
+    (`SettingsAndHelpTests.test_settings_menu_lists_jira_columns`)
+  - `Jira tab edit/comments unit tests pass`: `test_dash_jira_edit.py`, 1 error
+  - `Jira tab transitions/assignee unit tests pass`: `test_dash_jira_change.py`,
+    1 error
+  - `Jira tab prioritise/board ergonomics unit tests pass`:
+    `test_dash_jira_board.py`, 1 error
+  - `_handle_key: Shift-N as CSI-u / modifyOtherKeys opens the new-job editor`
+  - `_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape`
+  - `_action_new_job: single prompt step; [CAT] prefix sets category; direct
+    claude --bg launch`
+
+A step is clean when the `sb-agents` project shows these same 9 failures and
+no others (so 223 passed plus the tests the step added), and the two chain
+projects show none.
 - **The plan is wrong about the code.** If a function named here does not
   exist or works differently, keep the behaviour this doc asks for, choose
   the smallest change that gives it, and record what you did under your
