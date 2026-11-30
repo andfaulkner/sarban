@@ -89,6 +89,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "sbagents",
+          include: ["tests/sbagents/*.test.ts"],
+          testTimeout: 60_000,
+        },
+      },
+      {
+        test: {
           name: "dispatch-comment-fix",
           include: ["tests/dispatch-comment-fix/*.test.ts"],
           testTimeout: 30_000,
