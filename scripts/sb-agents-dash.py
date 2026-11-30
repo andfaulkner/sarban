@@ -15259,6 +15259,17 @@ class Dashboard:
             return KEY_MOVE_DOWN
         return ch
 
+    def _tabs_row_step(self, step):
+        """Move the tabs-row focus one stop left (-1) or right (1), wrapping
+        at both ends. The stops are the tabs, then the Stay Awake button when
+        it is shown."""
+        on_awake = getattr(self, "_awake_focus", False)
+        has_awake = on_awake or bool(getattr(self, "_awake_span", None))
+        at = len(TABS) if on_awake else self._tab_focus
+        at = (at + step) % (len(TABS) + (1 if has_awake else 0))
+        self._awake_focus = at == len(TABS)
+        self._tab_focus = None if self._awake_focus else at
+
     def _handle_prs_key(self, ch):
         nrows = len(self.rows)
         if ch == ord("q"):
@@ -15437,15 +15448,10 @@ class Dashboard:
         # ── Tab strip focus mode ─────────────────────────────────────
         if self._tab_focus is not None and not getattr(self, "zombie_mode", False):
             if ch == curses.KEY_RIGHT:
-                if (self._tab_focus == len(TABS) - 1
-                        and getattr(self, "_awake_span", None)):
-                    self._tab_focus = None
-                    self._awake_focus = True
-                else:
-                    self._tab_focus = min(self._tab_focus + 1, len(TABS) - 1)
+                self._tabs_row_step(1)
                 return True
             elif ch == curses.KEY_LEFT:
-                self._tab_focus = max(self._tab_focus - 1, 0)
+                self._tabs_row_step(-1)
                 return True
             elif ch == curses.KEY_SLEFT:
                 self._tab_focus = 0
@@ -15479,8 +15485,10 @@ class Dashboard:
                 self._awake_menu()
                 return True
             elif ch == curses.KEY_LEFT:
-                self._awake_focus = False
-                self._tab_focus = len(TABS) - 1
+                self._tabs_row_step(-1)
+                return True
+            elif ch == curses.KEY_RIGHT:
+                self._tabs_row_step(1)
                 return True
             elif ch == curses.KEY_UP:
                 return True
@@ -15499,12 +15507,14 @@ class Dashboard:
         # ── Topbar focus mode ────────────────────────────────────────
         if self._topbar_focus is not None and self._topbar_items:
             if ch == curses.KEY_RIGHT:
-                self._topbar_focus = min(
-                    self._topbar_focus + 1, len(self._topbar_items) - 1
+                self._topbar_focus = (
+                    (self._topbar_focus + 1) % len(self._topbar_items)
                 )
                 return True
             elif ch == curses.KEY_LEFT:
-                self._topbar_focus = max(self._topbar_focus - 1, 0)
+                self._topbar_focus = (
+                    (self._topbar_focus - 1) % len(self._topbar_items)
+                )
                 return True
             elif ch == curses.KEY_SLEFT:
                 self._topbar_focus = 0
@@ -15535,10 +15545,10 @@ class Dashboard:
         # ── View block focus mode (sort / group boxes) ───────────────
         if self._view_focus is not None and self._view_items:
             if ch == curses.KEY_RIGHT:
-                self._view_focus = min(self._view_focus + 1, len(self._view_items) - 1)
+                self._view_focus = (self._view_focus + 1) % len(self._view_items)
                 return True
             elif ch == curses.KEY_LEFT:
-                self._view_focus = max(self._view_focus - 1, 0)
+                self._view_focus = (self._view_focus - 1) % len(self._view_items)
                 return True
             elif ch == curses.KEY_SLEFT:
                 self._view_focus = 0

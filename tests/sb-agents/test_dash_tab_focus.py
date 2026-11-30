@@ -95,17 +95,32 @@ class EntryTests(unittest.TestCase):
 
 
 class StripKeyTests(unittest.TestCase):
-    def test_left_right_clamped(self):
+    def test_left_right_wrap(self):
+        last = len(dash.TABS) - 1
         d = _make_dash()
         d._tab_focus = 0
         d._handle_key(curses.KEY_RIGHT)
         self.assertEqual(d._tab_focus, 1)
-        for _ in range(4):
-            d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._tab_focus, len(dash.TABS) - 1)
-        for _ in range(len(dash.TABS) + 1):
-            d._handle_key(curses.KEY_LEFT)
+        d._tab_focus = last
+        d._handle_key(curses.KEY_RIGHT)
         self.assertEqual(d._tab_focus, 0)
+        d._handle_key(curses.KEY_LEFT)
+        self.assertEqual(d._tab_focus, last)
+        d._handle_key(curses.KEY_LEFT)
+        self.assertEqual(d._tab_focus, last - 1)
+
+    def test_topbar_left_right_wrap(self):
+        d = _make_dash()
+        d._topbar_items = ((1, 8, "a"), (9, 16, "b"), (17, 24, "c"))
+        d._topbar_focus = 1
+        d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._topbar_focus, 2)
+        d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._topbar_focus, 0)
+        d._handle_key(curses.KEY_LEFT)
+        self.assertEqual(d._topbar_focus, 2)
+        d._handle_key(curses.KEY_LEFT)
+        self.assertEqual(d._topbar_focus, 1)
 
     def test_enter_and_space_switch_and_keep_focus(self):
         for key in (ENTER, SPACE):

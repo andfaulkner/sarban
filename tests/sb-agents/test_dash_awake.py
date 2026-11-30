@@ -238,13 +238,34 @@ class OpenMenuTests(Base):
         d._handle_key(ord(" "))
         self.menu.assert_called_once()
 
-    def test_right_without_a_button_stays_on_last_tab(self):
+    def test_right_without_a_button_wraps_to_first_tab(self):
         d = make_dash(60)
         draw_header(d)
         d._tab_focus = LAST_TAB
         d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._tab_focus, 0)
+        self.assertFalse(d._awake_focus)
+        d._handle_key(curses.KEY_LEFT)
         self.assertEqual(d._tab_focus, LAST_TAB)
         self.assertFalse(d._awake_focus)
+
+    def test_right_on_button_wraps_to_first_tab(self):
+        # It used to drop the header focus and open the job under the cursor.
+        d = make_dash(120)
+        draw_header(d)
+        d._enter_job = mock.Mock()
+        d._awake_focus = True
+        self.assertTrue(d._handle_key(curses.KEY_RIGHT))
+        self.assertEqual((d._awake_focus, d._tab_focus), (False, 0))
+        d._enter_job.assert_not_called()
+        self.menu.assert_not_called()
+
+    def test_left_on_first_tab_wraps_to_button(self):
+        d = make_dash(120)
+        draw_header(d)
+        d._tab_focus = 0
+        d._handle_key(curses.KEY_LEFT)
+        self.assertEqual((d._awake_focus, d._tab_focus), (True, None))
 
     def test_left_goes_back_and_esc_clears(self):
         d = make_dash(120)

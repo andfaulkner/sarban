@@ -56,14 +56,15 @@ class ViewFocusTests(unittest.TestCase):
         self.assertEqual(d._view_focus, 0)
         self.assertIsNone(d._topbar_focus)
 
-    def test_right_left_clamped(self):
+    def test_right_left_wrap(self):
         d = _make_dash()
         d._view_focus = 0
         d._handle_key(curses.KEY_RIGHT)
         self.assertEqual(d._view_focus, 1)
         d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 1)
+        self.assertEqual(d._view_focus, 0)
         d._handle_key(curses.KEY_LEFT)
+        self.assertEqual(d._view_focus, 1)
         d._handle_key(curses.KEY_LEFT)
         self.assertEqual(d._view_focus, 0)
 
