@@ -1012,3 +1012,157 @@ Seen, not changed:
 
 For step 4: the code map and `todo-agents-dashboard.md` still describe the old `Q` and
 the `.` → "Move to a queue…" label. Both are in step 4's "Docs".
+
+## Status — 2026-11-30 — step 4: real jobs, real TUI, docs (final)
+
+Steps 1 to 3 are all in (`eacbf21`, `fbda774`, `f4a3fba`). This step committed `6f763de`
+(docs) and `076131d` (fix: `STATE_HELD = STATE_PARKED`, plus a test).
+
+**The feature works.** It passed the real-jobs check below: a running job was frozen and
+then continued as the same session with no new user message. A job whose process was
+gone was woken under the same job id with the wake prompt. Nothing was launched fresh.
+
+### Checks
+
+| Command | Result |
+|---------|--------|
+| `py_compile` (helper, dash) | OK |
+| `test_dash_queue.py` | 282 OK (281 before the new alias test) |
+| `test_dash_pause.py` | 30 OK |
+| `test_dash_queue_hold.py` | 65 OK |
+| `test_dash_queue_move.py` | 52 OK |
+| `npx vitest run --project sb-agents` (sandbox off) | 226 pass, 8 fail: the baseline 8 |
+| `npx vitest run` (whole workspace, sandbox off) | 598 pass, 8 fail, 1 skipped: the same baseline 8, nothing else |
+
+After the alias fix, the `sb-agents` project once failed a ninth test, `SGR mouse decoding
+unit tests pass`: an `ht` timeout at 32 s while the test jobs were running. Run on its own
+it passed, both in Vitest and as `test_dash_sgr_mouse.py`. Step 3 saw the same flake.
+
+### Code against the Design section and the key tables
+
+Everything is there except what the earlier steps recorded as deviations: `STATE_HELD`
+(fixed here), the Devin wake rules (step 1, 2), the extra `why` keyword (step 1, 3),
+`_enter_job` going through `_peek_job` (step 2, 1), and the flash and footer text (step 3,
+2 and 5). Checked by reading: `park_job`, `resume_held_job` (every row of the rules table),
+`stop_parked_job`, `wake_parked_job`, `queue_tick` (`resumed`), `watcher_should_restart`
+and its pid-file check, `queue --park`, the helper wording, `_copy_held_job_fields`,
+`_queued_shell`, `STATE_COLORS`, the legend, the `HELD_*` text, the parked row's `.` menu,
+the `Z` / `x` / `K` / `p` / queue-editor refusals, `_open_in_claude`, the `?` lines, the
+`Q` picker and footer. Nothing else is missing.
+
+### The real-jobs check (Claude Code 2.1.332, `claude-haiku-5-5`)
+
+Run as the plan says, in `tmp/queue-park-e2e` with symlinks to the three jobs, and a
+private watcher. R = `ce6373f8` (2 runs), P = `642ad655` (4 runs), W = `51d97530` (4 runs).
+
+1. **Park.** At 06:45:44Z: `Parked 642ad655 behind ce6373f8 (step 284c9457)` and `Parked
+   51d97530 behind ce6373f8 (step 60d671fa)`. `hold` was `{"pid": 17151, "mid_turn": true}`
+   for P and `{"pid": 17495, "mid_turn": true}` for W. `queue` listed both as `parked`, and
+   W's entry waited on `queued:284c9457`. Their `bg-spare` children showed `TNs+` (stopped).
+   Beats over 25 s: R 5 → 10, P 3 → 3, W 3 → 3. `--render` showed:
+
+   ```
+              ▾ queue park P (safe to delete) (2 queued)
+          ce6373f8   working  26-11-30 01:45  <1d    -  312M          26-11-30 01:45 [TEST]       [TEST] queue park R (safe to delete)
+          642ad655   ↳ parked 26-11-30 01:45  <1d    -  151M          26-11-30 01:45 [TEST]       queue park P (safe to delete)
+          51d97530   ↳ parked 26-11-30 01:45  <1d    -  154M          26-11-30 01:45 [TEST]       queue park W (safe to delete)
+   ```
+
+2. **W loses its process.** `kill -CONT` on W's process tree (`17527 17814 18561 19225`),
+   then `claude stop 51d97530`: `state: stopped`, out of the roster, pid 17495 gone. W got
+   one more beat (3 → 4) in between.
+3. **R ends → P resumed.** R stopped at 40 beats and its state went to `done`.
+   `queue-watch.log`: `2026-11-30T06:49:00Z 284c9457 resumed 642ad655`. P's beats went on
+   from the 3rd: one 197 s gap (the freeze), then 5 s apart again. P ended with 80 beats and
+   `result: done`. Its job id and transcript file are unchanged. The transcript has **one**
+   user message, the original prompt.
+4. **P ends → W woken.** `06:55:38Z 60d671fa woke 51d97530 (process gone)` then `06:55:38Z
+   60d671fa resumed 51d97530`. W is back in the roster as `51d97530`, same `createdAt`
+   (06:45:30.035Z), same transcript file `51d97530-37cf-43af-97d8-d7c140aafd5c.jsonl`. Its
+   transcript now has **two** user messages: the original prompt and, at 06:55:38.382Z,
+   `This session was paused while it waited for its turn in a queue, and it had to be
+   restarted. …`. W checked `beat.log`, saw the cut-off run had only 4 lines, ran its 4
+   runs again, and ended with 84 beats, `state: done` and `result: done`.
+5. **End.** `queue` printed `No queued jobs.` The private watcher left by itself.
+   `queue-gone.json` mapped `284c9457 → 642ad655` and `60d671fa → 51d97530`. No other job
+   with these names was created: only the three ids exist (plus this step's own job, whose
+   prompt names them).
+
+Cleanup: `claude stop` and `claude rm` for all three (each printed `stopped` / `removed`;
+the job dirs are gone), the log monitor stopped, `tmp/queue-park-e2e` removed. Claude Code
+leaves the three transcripts under `~/.claude/projects/*queue-park-e2e-*`. The sandbox does
+not allow writes there, so they are still on disk.
+
+Live files: `~/.claude/jobs/queue.json` (01:11 local), `queue-gone.json` and
+`queue-watch.pid` were last written before this run. `~/.claude/aiw-agents-meta.json`
+changed at 06:55:01Z, during the run but before the wake. Every helper call here had
+`--sidecar` in the temp dir, and the private watcher was started with one there too, so
+the most likely writer is the user's open `./sb agents`, which saw the three new jobs. I
+cannot prove which process wrote it.
+
+**Found by the real run, not fixed (not a bug in this work):** a freeze longer than the
+time left on the job's running Bash call makes that call time out the moment the job
+resumes. Claude Code's 120 s timer counts wall time while the job is frozen. P's call came
+back as `Command did not complete within its 120s timeout and was moved to the
+background`. The command itself kept running, and the session checked `beat.log`, waited
+for it and carried on, so nothing was lost here. A job whose command must not go to the
+background could act differently. This is the same limit `Z` has. The 2026-11-30
+measurement in this plan said the in-flight call "returned", which holds only when the
+freeze is shorter than its timeout.
+
+### The real TUI under `ht` (170x40)
+
+Temp `HOME` / jobs dir / sidecar / prefs (`FrameEnv`), `CLAUDE_JOB_DIR` unset. Root
+`ab12cd34` (`working`, shown `stale`), parked `9f8e7d6c` (`stopped`, parked with
+`park_job`, a two-message transcript), fresh step `f32d3e37` behind it. The dashboard's
+own watcher for the temp dir was stopped at once and its pid file held by a `sleep`, so
+nothing could wake the parked job. Its log stayed empty.
+
+```
+✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Category     Name
+────────────────────────────────────────────────────────────────────────────────────────────────────
+           ▾ add columns for model and effort (2 queued)
+            ab12cd34     stale    26-11-30 00:12   1h    -     -          26-11-30 00:12 [JOBS]       [JOBS] move the save and load buttons
+            9f8e7d6c     ↳ parked 26-11-29 17:40   8h   8s     -          26-11-29 17:40 [JOBS]       add columns for model and effort
+                         ↳ queued 26-11-30 01:49  <1d                                    [JOBS]       allow marking queues as done
+                                                  ┌────────────────────────────────────────────────────────────────────┐
+                                                  │ Resume this parked job now, ahead of the queue?                    │
+                                                  │                                                                    │
+                                                  │  [JOBS] add columns for model and effort                           │
+                                                  │                                                                    │
+                                                  │ y = confirm, n = cancel                                            │
+                                                  └────────────────────────────────────────────────────────────────────┘
+```
+
+- The parked row has the job's own id, date, run time and category. The fresh row is
+  blank as before.
+- `.` listed the parked-row menu as the plan gives it.
+- Enter opened the transcript (`[JOBS] add columns for model and effort  [parked]`, both
+  messages, footer `parked: Z on its row resumes it`), and ← came back.
+- `Z` asked the question above. `n` cancelled.
+- `x` asked `Take this job out of the queue?` (the dead-job text: there is no process in
+  the temp `HOME`). `n` cancelled.
+- `queue.json` was unchanged afterwards.
+- The live-job `x` text (`… It stays paused — Z resumes it`) was not seen in the TUI.
+  Tests cover it.
+
+### What was not checked
+
+- Devin parking and waking against a real Devin (tests with a fake only, as planned).
+- The "session was restarted" path (the process is alive but is a new one) against a real
+  daemon restart. Tests cover it.
+- The watcher restarting itself into new code with a real watcher. Tests cover it. My
+  private watcher never saw a helper change: it had already exited when `076131d` landed.
+- A freeze of hours or across a laptop sleep.
+
+### What the user has to do
+
+- **Stop the queue watcher that is running now.** It was started on 2026-11-29 22:18,
+  before this change, and has no self-restart, so it still runs the old code: it would
+  fail a parked job whose process is gone and never wake it. Stop it with
+  `kill $(cat ~/.claude/jobs/queue-watch.pid)`; the next `./sb agents` reload starts a new
+  one while anything is queued. That one restarts itself on later committed helper changes.
+- **Restart any open `./sb agents`.** It keeps the old dashboard code until it is
+  restarted. Opening a job and coming back relaunches it too.
+
+I did not stop or restart either.
