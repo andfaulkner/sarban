@@ -98,3 +98,39 @@ Rules as built (step 2 should rely on these):
 - Job-name matching also strips a leading date and up to two `[tag]`s, so archived names still match.
 - `list_chain_files` is duplicated in the module (it cannot import from the dash); step 2 may point the
   dash at the module's copy.
+
+## Status — 2026-11-29 — step 2: Launcher modal
+
+Delivered in `scripts/sb-agents-dash.py`:
+- `_launch_chain_file(item)`: the old confirm, `pgrep` duplicate check and detached `claude-chain
+  --stop-on-fail` launch, split out of `_action_run_chain`. Returns True when launched. The confirm adds
+  a "Last run … (status)" line when the item has one.
+- `_action_chain_launcher` and its loop (`_draw_chain_launcher`, `_chain_launcher_*` helpers), built on
+  `_menu_frame` / `_menu_mouse`, fed by `_chains.collect_chains(os.getcwd(), self.jobs)`.
+- Pure row helpers next to `chain_launch_log`: `chain_launcher_rows`, `chain_launcher_line`,
+  `chain_can_expand`, plus glyph/text tables (`CHAIN_STATUS_*`, `CHAIN_JOB_GLYPHS`).
+- `_action_run_chain` is now a thin alias that opens the launcher, so `H` and the four menu entries
+  already open it. Step 3 still renames the menu labels, adds the button and switches `H` to
+  `_action_chain_launcher` by name.
+
+Behaviour: Enter runs an unrun chain, expands/collapses a run one, or jumps to a job (switches to the
+Jobs tab and calls `_reveal_job`); `e` / → / ← expand and collapse; `r` runs again (also from a job
+row); `o` copies the path (shown in the footer and the flash); `/` filters (letters are text while
+typing, Enter keeps the filter, Esc clears it); `q` / Esc close. Click selects, double click acts,
+wheel moves, a click outside the box closes. Each idle tick calls `_maybe_auto_refresh`; the chain list
+is re-collected after a reload or every 3s (`CHAIN_LAUNCHER_REFRESH_SECS`), so "running" updates.
+
+Assumptions:
+- The launcher stays open after a launch (expands that chain, shows the flash in its footer) so the
+  user sees it switch to running; Enter on a job closes it.
+- The box height is sized for all chains plus the longest job list (capped by `MENU_MAX_ROWS`), so
+  expanding a chain does not move the box.
+- A run chain whose jobs are all archived expands to one note row ("no jobs listed for this run").
+- The dash keeps its own `list_chain_files` (its tests cover it); not pointed at the module's copy.
+
+Checks: `python3 tests/sb-agents/test_dash_chain_launcher.py` (28 tests) OK, `python3
+tests/sb-agents/test_dash_run_chain.py` (17) OK, `test_dash_modal_menus.py` OK, `python3 -m py_compile
+scripts/sb-agents-dash.py` OK. The new test is registered in `tests/sb-agents/unit.test.ts`. `npx vitest
+run --project sb-agents` outside the sandbox: 221 pass, the same 8 pre-existing failures step 1 listed
+(Jira tab, cursor navigation, `_handle_key`, `_action_new_job`). A 40x10 screen test checks every write
+stays on screen.

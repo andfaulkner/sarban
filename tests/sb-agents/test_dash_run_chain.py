@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Unit tests for the `H` chain-file launcher in sb-agents-dash.
 
-Covers list_chain_files, chain_launch_cmd, chain_launch_log and the
-_action_run_chain method, plus the key wiring and menu ordering.
+Covers list_chain_files, chain_launch_cmd, chain_launch_log, the
+_launch_chain_file launch step and _action_run_chain (which now opens the
+chain launcher, tested in test_dash_chain_launcher.py), plus the key wiring
+and menu ordering.
 
 Run directly:  python3 tests/sb-agents/test_dash_run_chain.py
 """
@@ -101,7 +103,10 @@ class ChainLaunchLogTests(unittest.TestCase):
             self.assertTrue(Path(tmp, "tmp", "chain-runs", "logs").is_dir())
 
 
-class ActionRunChainTests(unittest.TestCase):
+class LaunchChainFileTests(unittest.TestCase):
+    """_launch_chain_file: the confirm + duplicate check + detached launch
+    that the chain launcher (and _action_run_chain through it) calls."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -109,22 +114,25 @@ class ActionRunChainTests(unittest.TestCase):
         prompts_dir = self.root / "docs" / "prompts"
         prompts_dir.mkdir(parents=True)
         (prompts_dir / "aaa-prompt.md").write_text("# Chain A\n")
+        self.item = dash.list_chain_files(str(self.root))[0]
+        p = mock.patch.object(dash.os, "getcwd", return_value=str(self.root))
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_happy_path(self):
-        items = dash.list_chain_files(str(self.root))
         d = make_dashboard()
-        d._fuzzy_pick = mock.Mock(return_value=items[0])
         d._confirm = mock.Mock(return_value=True)
         d.reload = mock.Mock()
         no_match = mock.Mock(returncode=1)
-        with mock.patch.object(dash.os, "getcwd", return_value=str(self.root)), \
-                mock.patch.object(dash.subprocess, "run", return_value=no_match), \
+        with mock.patch.object(dash.subprocess, "run", return_value=no_match), \
                 mock.patch.object(dash.subprocess, "Popen") as popen:
-            d._action_run_chain()
+            self.assertTrue(d._launch_chain_file(self.item))
 
+        d._confirm.assert_called_once()
+        self.assertEqual(d._confirm.call_args.args[0], "Run chain: Chain A")
         popen.assert_called_once()
         args, kwargs = popen.call_args
-        self.assertEqual(args[0], dash.chain_launch_cmd(str(self.root), items[0]["path"]))
+        self.assertEqual(args[0], dash.chain_launch_cmd(str(self.root), self.item["path"]))
         self.assertEqual(kwargs["cwd"], str(self.root))
         self.assertIs(kwargs["stdin"], dash.subprocess.DEVNULL)
         self.assertIs(kwargs["start_new_session"], True)
@@ -133,28 +141,48 @@ class ActionRunChainTests(unittest.TestCase):
         d.reload.assert_called_once_with()
         self.assertTrue(d.flash_msg.startswith("Chain started: Chain A"))
 
-    def test_esc_from_picker(self):
+    def test_confirm_shows_the_last_run(self):
         d = make_dashboard()
-        d._fuzzy_pick = mock.Mock(return_value=None)
-        d._confirm = mock.Mock()
-        with mock.patch.object(dash.os, "getcwd", return_value=str(self.root)), \
-                mock.patch.object(dash.subprocess, "Popen") as popen:
-            d._action_run_chain()
+        d._confirm = mock.Mock(return_value=False)
+        item = dict(self.item, last_run="2026-11-20 10:00", status="failed")
+        self.assertFalse(d._launch_chain_file(item))
+        self.assertIn("Last run 2026-11-20 10:00 (failed)", d._confirm.call_args.args[1])
 
-        d._confirm.assert_not_called()
+    def test_confirm_declined(self):
+        d = make_dashboard()
+        d._confirm = mock.Mock(return_value=False)
+        with mock.patch.object(dash.subprocess, "Popen") as popen:
+            self.assertFalse(d._launch_chain_file(self.item))
         popen.assert_not_called()
         self.assertEqual(d.flash_msg, "")
 
-    def test_confirm_declined(self):
-        items = dash.list_chain_files(str(self.root))
+    def test_already_running_declined(self):
         d = make_dashboard()
-        d._fuzzy_pick = mock.Mock(return_value=items[0])
-        d._confirm = mock.Mock(return_value=False)
-        with mock.patch.object(dash.os, "getcwd", return_value=str(self.root)), \
+        d._confirm = mock.Mock(side_effect=[True, False])
+        match = mock.Mock(returncode=0)
+        with mock.patch.object(dash.subprocess, "run", return_value=match), \
                 mock.patch.object(dash.subprocess, "Popen") as popen:
-            d._action_run_chain()
-
+            self.assertFalse(d._launch_chain_file(self.item))
+        self.assertEqual(d._confirm.call_args.args[0], "Chain already running")
         popen.assert_not_called()
+
+    def test_popen_failure_flashes(self):
+        d = make_dashboard()
+        d._confirm = mock.Mock(return_value=True)
+        d.reload = mock.Mock()
+        with mock.patch.object(dash.subprocess, "run", return_value=mock.Mock(returncode=1)), \
+                mock.patch.object(dash.subprocess, "Popen", side_effect=OSError("nope")):
+            self.assertFalse(d._launch_chain_file(self.item))
+        self.assertEqual(d.flash_msg, "Chain launch failed: nope")
+        d.reload.assert_not_called()
+
+
+class ActionRunChainTests(unittest.TestCase):
+    def test_opens_the_launcher(self):
+        d = make_dashboard()
+        d._action_chain_launcher = mock.Mock()
+        d._action_run_chain()
+        d._action_chain_launcher.assert_called_once_with()
 
     def test_no_chain_files(self):
         empty_tmp = tempfile.TemporaryDirectory()

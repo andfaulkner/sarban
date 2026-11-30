@@ -8697,6 +8697,97 @@ def chain_launch_log(repo_root, path, now=None):
     return str(logs_dir / f"{stem}-launch-{now.strftime('%Y%m%d-%H%M%S')}.log")
 
 
+# ── Chain launcher rows (H) ─────────────────────────────────────────────────
+# Pure helpers for the launcher modal (Dashboard._action_chain_launcher), fed
+# by _chains.collect_chains. Every glyph is 1 cell, text presentation.
+
+CHAIN_STATUS_GLYPHS = {
+    "never": "◦", "running": "⟳", "done": "✓", "failed": "✗", "partial": "~",
+}
+CHAIN_STATUS_TEXT = {
+    "never": "not run", "running": "running", "done": "done",
+    "failed": "failed", "partial": "partial",
+}
+# Chain status → a STATE_COLORS key, so colours stay in one table.
+CHAIN_STATUS_COLOR_KEY = {
+    "never": "stale", "running": "running", "done": "done",
+    "failed": "failed", "partial": "blocked",
+}
+CHAIN_JOB_GLYPHS = {
+    "done": "✓", "failed": "✗", "stopped": "-", "blocked": "!",
+    "working": "⟳", "running": "⟳", "starting": "⟳", "open": "⟳",
+}
+
+ROW_CL_CHAIN = "chain"
+ROW_CL_JOB = "job"
+ROW_CL_NOTE = "note"
+
+
+def _fit_pad(s, cells):
+    """`s` cut to `cells` columns (with … when cut), padded with spaces."""
+    if cells <= 0:
+        return ""
+    if display_width(s) > cells:
+        s = fit_cells(s, cells - 1) + "…"
+    return s + " " * (cells - display_width(s))
+
+
+def chain_launcher_rows(chains, expanded, query=""):
+    """Flatten chains into launcher rows: one per chain whose title or path
+    fuzzy-matches `query`; under each chain whose path is in `expanded`, one
+    row per job of its latest run (a note row when no job is left)."""
+    rows = []
+    for c in chains:
+        if query and not fuzzy_match(query, f"{c['title']} {c['rel']}"):
+            continue
+        rows.append({"kind": ROW_CL_CHAIN, "chain": c})
+        if c["path"] not in expanded:
+            continue
+        if c.get("jobs"):
+            rows.extend({"kind": ROW_CL_JOB, "chain": c, "job": j} for j in c["jobs"])
+        elif c.get("status") != "never":
+            rows.append({"kind": ROW_CL_NOTE, "chain": c,
+                         "text": "no jobs listed for this run (archived?)"})
+    return rows
+
+
+def chain_can_expand(chain):
+    """A chain row has something under it once it has run."""
+    return bool(chain.get("jobs")) or chain.get("status", "never") != "never"
+
+
+def chain_launcher_line(row, expanded, width):
+    """One launcher row as [(text, color_key)] segments filling `width`
+    cells; color_key is a STATE_COLORS key, "dim" or None. The title (or
+    step name) is cut first, then the date and the step count drop."""
+    if row["kind"] == ROW_CL_NOTE:
+        return [(_fit_pad(f"      {row['text']}", width), "dim")]
+    if row["kind"] == ROW_CL_JOB:
+        j = row["job"]
+        state = j.get("state") or "unknown"
+        head = f"    {CHAIN_JOB_GLYPHS.get(state, '◦')} {j['step']}/{j['total']}  "
+        tail = f"  {state} "
+        room = max(0, width - display_width(head) - display_width(tail))
+        return [(head, state), (_fit_pad(j.get("name") or "", room), None),
+                (tail, state)]
+    c = row["chain"]
+    status = c.get("status", "never")
+    arrow = ("▾" if c["path"] in expanded else "▸") if chain_can_expand(c) else " "
+    head = f" {arrow} {CHAIN_STATUS_GLYPHS.get(status, '◦')} "
+    status_text = f"{CHAIN_STATUS_TEXT.get(status, status):<7}"
+    steps = f"{c['steps']} step" + ("" if c["steps"] == 1 else "s")
+    date = c.get("last_run") or "—"
+    room = 0
+    for meta in (f"  {steps:>8}  {status_text}  {date:<16} ",
+                 f"  {steps:>8}  {status_text} ", f"  {status_text} "):
+        room = width - display_width(head) - display_width(meta)
+        if room >= 12:
+            break
+    key = CHAIN_STATUS_COLOR_KEY.get(status)
+    return [(head, key), (_fit_pad(c["title"], max(0, room)), None),
+            (meta, key if status in ("running", "failed") else "dim")]
+
+
 def job_scope_entry(all_projects):
     """Actions-menu entry for *: this project's jobs ↔ every project's."""
     return (
@@ -18811,43 +18902,37 @@ class Dashboard:
         return bool(row) and row.get("kind") == ROW_QUEUED
 
     def _action_run_chain(self):
-        """H: pick a docs/prompts/*-prompt.md chain and run it via
-        scripts/claude-chain, detached, so its steps fold into one chain
-        accordion in the Jobs tab on the next poll."""
+        """Old name for H: opens the chain launcher."""
+        self._action_chain_launcher()
+
+    def _launch_chain_file(self, item):
+        """Run chain file `item` (a list_chain_files / collect_chains dict)
+        via scripts/claude-chain, detached, so its steps fold into one chain
+        accordion in the Jobs tab on the next poll. Asks first, and again
+        when a process for the file already runs. True when launched."""
         repo_root = os.getcwd()
-        items = list_chain_files(repo_root)
-        if not items:
-            self.flash_msg = "No chain files under docs/prompts/"
-            return
-        choice = self._fuzzy_pick(
-            "Run a chain file", items,
-            lambda it: f"{it['date'] or '          '}  {it['title']}  "
-                       f"({it['steps']} steps)  {it['rel']}",
-            lambda it: f"{it['title']} {it['rel']}",
-        )
-        if choice is None:
-            return
-        if not self._confirm(
-            f"Run chain: {choice['title']}",
-            [f"{choice['steps']} steps, --stop-on-fail", choice["rel"]],
-        ):
-            return
+        lines = [f"{item['steps']} steps, --stop-on-fail", item["rel"]]
+        if item.get("last_run"):
+            status = CHAIN_STATUS_TEXT.get(item.get("status"), item.get("status") or "")
+            lines.append(f"Last run {item['last_run']} ({status})")
+        if not self._confirm(f"Run chain: {item['title']}", lines):
+            return False
         try:
             result = subprocess.run(
-                ["pgrep", "-f", choice["path"]],
+                ["pgrep", "-f", item["path"]],
                 capture_output=True, timeout=5,
             )
             if result.returncode == 0:
                 if not self._confirm(
                     "Chain already running",
-                    [f"A process matching {choice['rel']} is already running.",
+                    [f"A process matching {item['rel']} is already running.",
                      "Launch another? This risks corrupted chain state."],
                 ):
-                    return
+                    return False
         except (OSError, subprocess.TimeoutExpired):
             pass
-        log_path = chain_launch_log(repo_root, choice["path"])
-        cmd = chain_launch_cmd(repo_root, choice["path"])
+        log_path = chain_launch_log(repo_root, item["path"])
+        cmd = chain_launch_cmd(repo_root, item["path"])
         try:
             with open(log_path, "ab") as log_file:
                 subprocess.Popen(
@@ -18857,10 +18942,270 @@ class Dashboard:
                 )
         except OSError as exc:
             self.flash_msg = f"Chain launch failed: {exc}"
-            return
+            return False
         rel_log = os.path.relpath(log_path, repo_root)
-        self.flash_msg = f"Chain started: {choice['title']} → {rel_log}"
+        self.flash_msg = f"Chain started: {item['title']} → {rel_log}"
         self.reload()
+        return True
+
+    # ── Chain launcher (H) ─────────────────────────────────────────────
+    # One row per docs/prompts/*-prompt.md with its status and last run
+    # (sb-agents-chains.py); a run chain expands to its latest run's jobs.
+
+    CHAIN_LAUNCHER_COLS = 96
+    CHAIN_LAUNCHER_REFRESH_SECS = 3.0
+
+    def _chain_launcher_collect(self, repo_root):
+        """collect_chains over every listed job (not the table's filter)."""
+        try:
+            return _chains.collect_chains(repo_root, getattr(self, "jobs", None) or [])
+        except Exception:
+            return []
+
+    @staticmethod
+    def _chain_launcher_key(row):
+        job = row.get("job") or {}
+        return (row["kind"], row["chain"]["path"], job.get("id", ""))
+
+    @staticmethod
+    def _chain_launcher_attr(key):
+        if key == "dim":
+            return curses.color_pair(C_DIM) | curses.A_DIM
+        if key is None:
+            return 0
+        return curses.color_pair(STATE_COLORS.get(key, C_DEFAULT))
+
+    @staticmethod
+    def _chain_launcher_hint(row, typing):
+        if typing:
+            return " Type to filter  Enter=keep  Esc=clear"
+        if row is None:
+            lead = ""
+        elif row["kind"] == ROW_CL_JOB:
+            lead = "Enter=go to job  ←=collapse  r=run again  "
+        elif row["kind"] == ROW_CL_NOTE:
+            lead = "←=collapse  r=run again  "
+        elif chain_can_expand(row["chain"]):
+            lead = "Enter=expand  r=run again  "
+        else:
+            lead = "Enter=run  "
+        return f" {lead}o=copy path  /=filter  Esc=close"
+
+    def _chain_launcher_jump(self, jid):
+        """Put the Jobs-tab cursor on job `jid`, unfolding what hides it."""
+        if getattr(self, "tab", TAB_JOBS) != TAB_JOBS:
+            self._switch_tab(TAB_JOBS)
+        if self._reveal_job(jid):
+            return
+        if getattr(self, "search", ""):
+            self.flash_msg = f"That job is hidden by the filter {self.search!r}"
+        else:
+            self.flash_msg = "That job isn't in this list (* shows every project)"
+
+    def _draw_chain_launcher(self, chains, rows, expanded, cursor, scroll,
+                             query, typing, msg):
+        """Paint the launcher box and refresh once. Returns (scroll, avail)
+        with the scroll moved to keep the cursor in view."""
+        jobs_max = max((len(c.get("jobs") or ()) for c in chains), default=0)
+        # Sized for every chain plus the longest job list, so expanding a
+        # chain does not move the box.
+        want = len(chains) + max(1, jobs_max) + 5
+        ih, iw, put = self._menu_frame(
+            rows=min(self.MENU_MAX_ROWS, want), cols=self.CHAIN_LAUNCHER_COLS,
+        )
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        running = sum(1 for c in chains if c.get("status") == "running")
+        count = f"{len(chains)} chain{'' if len(chains) == 1 else 's'}"
+        if running:
+            count += f", {running} running"
+        put(0, 0, " Chain launcher", curses.A_BOLD)
+        put(0, max(16, iw - display_width(count) - 1), count, dim)
+        if typing or query:
+            bar = f" / {query}" + ("_" if typing else "")
+            put(1, 0, bar, curses.color_pair(C_GREEN))
+            matches = sum(1 for r in rows if r["kind"] == ROW_CL_CHAIN)
+            put(1, display_width(bar), f"  {matches} match(es)", dim)
+        else:
+            put(1, 0, "─" * iw, curses.A_DIM)
+        avail = max(1, ih - 3)
+        if cursor < scroll:
+            scroll = cursor
+        elif cursor >= scroll + avail:
+            scroll = cursor - avail + 1
+        scroll = max(0, min(scroll, max(0, len(rows) - avail)))
+        for i, row in enumerate(rows[scroll:scroll + avail]):
+            rev = curses.A_REVERSE if scroll + i == cursor else 0
+            x = 0
+            for text, key in chain_launcher_line(row, expanded, iw):
+                put(2 + i, x, text, self._chain_launcher_attr(key) | rev)
+                x += display_width(text)
+        if not rows:
+            put(2, 0, f" No chains match {query!r}" if query else " No chain files",
+                curses.A_DIM)
+        if msg:
+            put(ih - 1, 0, f" {msg}", curses.color_pair(C_YELLOW))
+        else:
+            row = rows[cursor] if rows else None
+            put(ih - 1, 0, self._chain_launcher_hint(row, typing), dim)
+        self.scr.refresh()
+        return scroll, avail
+
+    def _action_chain_launcher(self):
+        """H: the chain launcher. Lists every chain file with whether it has
+        run (and when) or is running; a run chain expands to its latest
+        run's jobs. Enter runs an unrun chain, expands a run one, or jumps
+        to a job; r runs again; o copies the path; / filters; Esc closes.
+        The list re-reads on the idle tick so "running" keeps up."""
+        repo_root = os.getcwd()
+        chains = self._chain_launcher_collect(repo_root)
+        if not chains:
+            self.flash_msg = "No chain files under docs/prompts/"
+            return
+        collected_at = time.monotonic()
+        expanded = set()
+        query, typing, msg = "", False, ""
+        cursor, scroll, avail = 0, 0, 1
+        sel = None  # key of the cursor row, held across refreshes
+
+        def recollect():
+            nonlocal chains, collected_at
+            chains = self._chain_launcher_collect(repo_root)
+            collected_at = time.monotonic()
+
+        def launch(chain):
+            nonlocal msg
+            if self._launch_chain_file(chain):
+                expanded.add(chain["path"])
+                recollect()
+            msg = self.flash_msg
+
+        while True:
+            rows = chain_launcher_rows(chains, expanded, query)
+            if sel is not None:
+                keys = [self._chain_launcher_key(r) for r in rows]
+                if sel in keys:
+                    cursor = keys.index(sel)
+                elif (ROW_CL_CHAIN, sel[1], "") in keys:
+                    # The job left the latest run: fall back to its chain.
+                    cursor = keys.index((ROW_CL_CHAIN, sel[1], ""))
+            cursor = max(0, min(cursor, len(rows) - 1))
+            row = rows[cursor] if rows else None
+            sel = self._chain_launcher_key(row) if row else None
+            scroll, avail = self._draw_chain_launcher(
+                chains, rows, expanded, cursor, scroll, query, typing, msg,
+            )
+
+            ch = self._getch()
+            if ch == -1:
+                reloaded = False
+                try:
+                    reloaded = bool(self._maybe_auto_refresh())
+                except Exception:
+                    pass
+                if (reloaded or time.monotonic() - collected_at
+                        >= self.CHAIN_LAUNCHER_REFRESH_SECS):
+                    recollect()
+                continue
+            msg = ""
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == _PASTE_SEQ:
+                    pasted = (self._paste_buf or "").strip().splitlines()
+                    self._paste_buf = None
+                    if typing and pasted:
+                        query, cursor, sel = query + pasted[0].strip(), 0, None
+                    continue
+                if seq == "":
+                    if not typing:
+                        return
+                    typing, query = False, ""
+                    continue
+                decoded = self.decode_escape_key(seq)
+                if decoded is None:
+                    continue
+                ch = decoded
+
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _, mx, my, _, bst = self._menu_mouse()
+                except curses.error:
+                    continue
+                sel, act = None, False
+                if bst & curses.BUTTON4_PRESSED:
+                    cursor = max(0, cursor - 3)
+                elif self._is_wheel_down(bst):
+                    cursor = min(len(rows) - 1, cursor + 3)
+                elif bst & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+                            | curses.BUTTON1_DOUBLE_CLICKED):
+                    box = getattr(self, "_modal_box", None)
+                    if box and not (-1 <= mx <= box[3] - 2 and -1 <= my <= box[2] - 2):
+                        return  # a click outside the box closes it
+                    idx = scroll + my - 2
+                    if 2 <= my < 2 + avail and 0 <= idx < len(rows):
+                        cursor = idx
+                        act = bool(bst & curses.BUTTON1_DOUBLE_CLICKED)
+                if not act:
+                    continue
+                row, ch, typing = rows[cursor], 10, False  # act as Enter does
+
+            if typing:
+                if ch in (10, 13, curses.KEY_ENTER):
+                    typing = False
+                    continue
+                if ch in (127, 8, curses.KEY_BACKSPACE):
+                    query, cursor, sel = query[:-1], 0, None
+                    continue
+                if ch == 21:  # Ctrl-U
+                    query, cursor, sel = "", 0, None
+                    continue
+                if 32 <= ch <= 126:
+                    query, cursor, sel = query + chr(ch), 0, None
+                    continue
+
+            if ch in (curses.KEY_DOWN, ord("j")):
+                cursor, sel = min(cursor + 1, len(rows) - 1), None
+            elif ch in (curses.KEY_UP, ord("k")):
+                cursor, sel = max(cursor - 1, 0), None
+            elif ch == curses.KEY_NPAGE:
+                cursor, sel = min(cursor + avail, len(rows) - 1), None
+            elif ch == curses.KEY_PPAGE:
+                cursor, sel = max(cursor - avail, 0), None
+            elif ch == curses.KEY_HOME:
+                cursor, sel = 0, None
+            elif ch == curses.KEY_END:
+                cursor, sel = max(0, len(rows) - 1), None
+            elif ch == ord("q"):
+                return
+            elif ch == ord("/"):
+                typing = True
+            elif row is None:
+                continue
+            elif ch in (10, 13, curses.KEY_ENTER):
+                chain = row["chain"]
+                if row["kind"] == ROW_CL_JOB:
+                    self._chain_launcher_jump(row["job"]["id"])
+                    return
+                if row["kind"] == ROW_CL_CHAIN:
+                    if chain_can_expand(chain):
+                        expanded ^= {chain["path"]}
+                    else:
+                        launch(chain)
+            elif ch in (ord("e"), curses.KEY_RIGHT, curses.KEY_LEFT):
+                chain = row["chain"]
+                if not chain_can_expand(chain):
+                    continue
+                if ch == curses.KEY_LEFT or (
+                        ch == ord("e") and chain["path"] in expanded):
+                    expanded.discard(chain["path"])
+                    sel = (ROW_CL_CHAIN, chain["path"], "")
+                else:
+                    expanded.add(chain["path"])
+            elif ch == ord("r"):
+                launch(row["chain"])
+            elif ch == ord("o"):
+                path = row["chain"]["path"]
+                copied = _copy_to_clipboard(path)
+                self.flash_msg = msg = f"Copied: {path}" if copied else path
 
     def _action_new_devin(self):
         """N / Ctrl-Alt-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
