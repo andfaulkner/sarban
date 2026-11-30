@@ -395,6 +395,68 @@ class TierTests(unittest.TestCase):
                                  ["p1", CHAIN, "s1", "s2"])
 
 
+class NoSideEffectTests(unittest.TestCase):
+    """A nested chain is part of its parent: outside its own block the rows
+    are exactly what the same list gives without the chain's steps."""
+
+    FLAGS = (
+        {},
+        {"pins": ["s1"]},
+        {"current_set": {"s2"}},
+        {"active_set": {"s1"}},
+        {"pins": ["s2"], "active_set": {"s2"}, "current_set": {"s1"}},
+    )
+
+    def outside(self, rows):
+        return [r for r in rows if not r.get("nested_under")]
+
+    def check(self, jobs, groups, expanded_groups=(), **kw):
+        rest = [j for j in jobs if j["_id"] not in ("s1", "s2")]
+        for mode in dash.NESTED_CHAIN_GROUP_MODES:
+            for sort_key in dash.SORT_MODES:
+                for flags in self.FLAGS:
+                    with self.subTest(mode=mode, sort=sort_key, flags=flags):
+                        opts = dict(group_mode=mode, sort_key=sort_key,
+                                    groups=groups, expanded_groups=expanded_groups,
+                                    expanded_chains={"Feat"}, **flags, **kw)
+                        rows = rows_for(jobs, LINKS, **opts)
+                        self.assertEqual(by_id(rows, CHAIN)["nested_under"], "p1")
+                        self.assertEqual(self.outside(rows),
+                                         rows_for(rest, None, **opts))
+
+    def test_top_level_parent(self):
+        self.check(JOBS, [])
+
+    def test_parent_in_group_chain_in_no_group(self):
+        m = job("m1", "Member", t(6))
+        self.check(JOBS + [m], [group("g1", "G", ["p1", "m1"])], {"g1"})
+
+    def test_chain_and_parent_in_the_same_group(self):
+        # The steps are members of the parent's group. Promoting or pinning
+        # them must not hoist the group, and they are not counted in it.
+        m = job("m1", "Member", t(6))
+        groups = [group("g1", "G", ["p1", "s1", "s2"]), group("g2", "H", ["m1"])]
+        self.check(JOBS + [m], groups, {"g1", "g2"})
+        rows = rows_for(JOBS + [m], LINKS, groups=groups,
+                        expanded_groups={"g1", "g2"}, active_set={"s1"})
+        header = by_id(rows, "jobgroup:g1")
+        self.assertEqual(header["member_ids"], ["p1"])
+        self.assertFalse(header["active"])
+        self.assertTrue(by_id(rows, CHAIN)["active"])
+
+    def test_collapsed_group_with_flagged_nested_chain(self):
+        groups = [group("g1", "G", ["p1", "s1", "s2"])]
+        self.check_collapsed(groups)
+
+    def check_collapsed(self, groups):
+        rest = [j for j in JOBS if j["_id"] not in ("s1", "s2")]
+        for flags in self.FLAGS:
+            with self.subTest(flags=flags):
+                rows = rows_for(JOBS, LINKS, groups=groups, **flags)
+                self.assertEqual(rows, rows_for(rest, None, groups=groups, **flags))
+                self.assertNotIn(CHAIN, ids(rows))
+
+
 class SortTests(unittest.TestCase):
     def test_every_sort_key_header_after_parent(self):
         for mode in dash.NESTED_CHAIN_GROUP_MODES:
@@ -445,10 +507,59 @@ class QueueTests(unittest.TestCase):
                         expanded_chains={"Feat"})
         got = ids(rows)
         i = got.index("queuehdr:p1")
+        # The chain stays right under the job (after its PR rows); the
+        # job's queued rows come after the chain.
         self.assertEqual(got[i:], [
-            "queuehdr:p1", "p1", f"jobpr:p1:{PR1}", "queued:q1",
-            CHAIN, "s1", "s2",
+            "queuehdr:p1", "p1", f"jobpr:p1:{PR1}",
+            CHAIN, "s1", "s2", "queued:q1",
         ])
+
+    def test_long_queue_on_parent_keeps_chain_next_to_it(self):
+        queue = [entry("q1", "p1")] + [
+            entry(f"q{n}", f"queued:q{n - 1}") for n in range(2, 15)
+        ]
+        for chains in ((), ("Feat",)):
+            with self.subTest(expanded=bool(chains)):
+                rows = rows_for(links=LINKS, queue=queue, expanded_chains=chains)
+                got = ids(rows)
+                i = got.index("p1")
+                self.assertEqual(got[i + 1], CHAIN)
+                steps = ["s1", "s2"] if chains else []
+                self.assertEqual(got[i + 2:i + 2 + len(steps)], steps)
+                self.assertEqual(
+                    got[i + 2 + len(steps):],
+                    [f"queued:q{n}" for n in range(1, 15)],
+                )
+
+    def test_queue_on_parent_and_on_nested_step(self):
+        rows = rows_for(links=LINKS, expanded_chains={"Feat"},
+                        queue=[entry("q1", "p1"), entry("q2", "s1")])
+        got = ids(rows)
+        i = got.index("queuehdr:p1")
+        self.assertEqual(got[i:], [
+            "queuehdr:p1", "p1", CHAIN, "queuehdr:s1", "s1", "queued:q2",
+            "s2", "queued:q1",
+        ])
+        self.assertEqual(by_id(rows, "queued:q1")["indent"], 1)
+        self.assertEqual(by_id(rows, "queued:q2")["indent"], 3)
+
+    def test_queue_rows_unchanged_without_links(self):
+        queue = [entry("q1", "p1"), entry("q2", "s1"), entry("q3", "gone")]
+        for mode in ("none", "chain"):
+            with self.subTest(mode=mode):
+                rows = rows_for(queue=queue, expanded_chains={"Feat"},
+                                group_mode=mode,
+                                pr_links={"p1": [PR1]}, expanded_job_prs={"p1"})
+                got = ids(rows)
+                i = got.index("queuehdr:p1")
+                self.assertEqual(
+                    got[i:i + 4],
+                    ["queuehdr:p1", "p1", f"jobpr:p1:{PR1}", "queued:q1"],
+                )
+                j = got.index("queuehdr:s1")
+                self.assertEqual(got[j:j + 3], ["queuehdr:s1", "s1", "queued:q2"])
+                # The entry whose parent is gone is still listed as an orphan.
+                self.assertIn("queued:q3", got)
 
     def test_queue_on_parent_collapsed_hides_nested_rows(self):
         rows = rows_for(links=LINKS, queue=[entry("q1", "p1")],

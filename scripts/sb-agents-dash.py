@@ -2926,18 +2926,32 @@ def prepare_rows(
         )
     }
 
-    enriched = sorted_enriched_jobs(
-        shown, sidecar, pin_set, sort_key, filter_query, current_set, active_set,
-        mem_map, groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
-        activity_map, pr_by_url, jira_keys, manual_order, cluster_groups,
-        prioritize,
-    )
+    def enriched_for(job_list):
+        return sorted_enriched_jobs(
+            job_list, sidecar, pin_set, sort_key, filter_query, current_set,
+            active_set, mem_map, groups, group_mode, pr_links, pr_abbrevs,
+            pr_sources, pr_min, activity_map, pr_by_url, jira_keys,
+            manual_order, cluster_groups, prioritize,
+        )
+
+    enriched = enriched_for(shown)
     # A chain launched from a job nests under it: the builders never see
     # its steps, and the chain rows go in after the parent's row.
     nested = {}
     if group_mode in NESTED_CHAIN_GROUP_MODES:
-        enriched, nested = _split_nested_chains(
+        _, nested = _split_nested_chains(
             enriched, _nested_chain_parents(enriched, folded_groups)
+        )
+    if nested:
+        # Everything else is built as if those steps were not there. A
+        # nested chain is part of its parent: its own pins and tiers must
+        # not hoist a job group it shares with the parent, and its steps
+        # are not counted in that group's header.
+        nested_ids = {
+            s["id"] for cls in nested.values() for cl in cls for s in cl["steps"]
+        }
+        enriched = enriched_for(
+            [j for j in shown if j["_id"] not in nested_ids]
         )
 
     if group_mode == "chain":
@@ -3128,8 +3142,9 @@ def _collect_queue_entries(parent_id, by_after, seen_collector):
 def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
                        queue_names=None, held_jobs=None):
     """Put each queued row under the job it waits on (after that job's PR
-    rows).  Queues are flat: every queued entry in a chain sits at the same
-    indent level (one deeper than the root job), rendered sequentially.
+    rows and any chain nested under the job).  Queues are flat: every
+    queued entry in a chain sits at the same indent level (one deeper than
+    the root job), rendered sequentially.
     A collapsible queue header sits above the queued rows; when collapsed
     the queued rows are hidden.
     Entries whose parent was never emitted are appended as orphans, unless
@@ -3147,45 +3162,51 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
     for entry in queue:
         by_after.setdefault(entry["after"][0], []).append(entry)
     seen = set()
-    out = []
 
-    i = 0
-    while i < len(rows):
-        row = rows[i]
-        i += 1
-        if row["kind"] not in JOB_ROW_KINDS:
-            out.append(row)
-            continue
-        pr_rows = []
-        while (i < len(rows) and rows[i]["kind"] == ROW_JOB_PR
-               and rows[i].get("job_id") == row["id"]):
-            pr_rows.append(rows[i])
+    def place(rows):
+        """`rows` with each job's queue attached. A job's block is its row,
+        its PR rows, the chains nested under it (their steps placed the same
+        way), then its queued rows, so a chain stays right under the job that
+        launched it however long that job's queue is."""
+        out = []
+        i = 0
+        while i < len(rows):
+            row = rows[i]
             i += 1
-        if row["id"] in by_after:
-            all_entries = _collect_queue_entries(row["id"], by_after, seen)
-            if all_entries:
+            if row["kind"] not in JOB_ROW_KINDS:
+                out.append(row)
+                continue
+            pr_rows = []
+            while (i < len(rows) and rows[i]["kind"] == ROW_JOB_PR
+                   and rows[i].get("job_id") == row["id"]):
+                pr_rows.append(rows[i])
+                i += 1
+            nested_rows = []
+            while (i < len(rows)
+                   and rows[i].get("nested_under") == row["id"]):
+                nested_rows.append(rows[i])
+                i += 1
+            entries = (
+                _collect_queue_entries(row["id"], by_after, seen)
+                if row["id"] in by_after else []
+            )
+            if entries:
                 header = _queue_header_row(
-                    row["id"], all_entries, row,
-                    collapsed_queues, queue_names,
+                    row["id"], entries, row, collapsed_queues, queue_names,
                 )
                 out.append(header)
-                if header["expanded"]:
-                    out.append(row)
-                    out.extend(pr_rows)
-                    for entry in all_entries:
-                        out.append(qrow(entry, row))
-                else:
+                if not header["expanded"]:
                     # The job is folded into its queue header: so are the
                     # chains nested under it (and their PR rows).
-                    while (i < len(rows)
-                           and rows[i].get("nested_under") == row["id"]):
-                        i += 1
-            else:
-                out.append(row)
-                out.extend(pr_rows)
-        else:
+                    continue
             out.append(row)
             out.extend(pr_rows)
+            out.extend(place(nested_rows))
+            for entry in entries:
+                out.append(qrow(entry, row))
+        return out
+
+    out = place(rows)
     queued_ids = {e["id"] for e in queue}
     for entry in queue:
         after = entry["after"][0]
@@ -9245,7 +9266,7 @@ def reveal_ancestors(rows, jid):
     if idx is None:
         return None, None
     chains, gids = set(), set()
-    level = rows[idx].get("indent", 0)
+    level = rows[idx].get("indent") or 0
     for r in reversed(rows[:idx]):
         kind = r.get("kind")
         if kind == ROW_GROUP_HEADER:
@@ -9255,7 +9276,7 @@ def reveal_ancestors(rows, jid):
             break
         # Any shallower row is the next level up, header or not: from a
         # chain nested under a job, the job row ends the chain's level.
-        indent = r.get("indent", 0)
+        indent = r.get("indent") or 0
         if indent < level:
             if kind == ROW_CHAIN_HEADER:
                 chains.add(r["name"])
