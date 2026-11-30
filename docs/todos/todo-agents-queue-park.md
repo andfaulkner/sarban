@@ -813,3 +813,75 @@ Checked:
 
 For step 2: the parked row's state must become `_helper.STATE_PARKED` together with
 `STATE_COLORS["parked"] = C_MAGENTA` in the same commit, or the draw raises `KeyError`.
+
+## Status — 2026-11-30 — step 2: dashboard rows and keys
+
+Done, committed in `fbda774` (`scripts/sb-agents-dash.py`,
+`tests/sb-agents/test_dash_queue_hold.py`, `tests/sb-agents/test_dash_queue_move.py`).
+No fixture changed. `_action_move_to_queue` and its helpers are untouched (step 3).
+
+What is in the dashboard:
+
+- `_copy_held_job_fields` copies the job's cells and marks (`HELD_JOB_FIELDS`: date,
+  age, run, mem, PRs, opened, pin / current / active / done, tags, Jira keys, created,
+  updated, last output, raw state) and its own `name`, `full_name`, `category`,
+  `bare_name`. It sets `job_known` and `job_paused`. `id`, `kind` and `paused` stay
+  the queue row's. From a raw job it copies only what is there (date, age, raw state,
+  name, category).
+- `_queued_shell` gives a `held` + `job_known` row the job's id, run, mem, PRs, opened
+  date and marks; `icon_cell_for_row` shows the category icon on such a row. A fresh
+  queued row's shell is the same dict as before (a test pins it). An entry whose job
+  is unknown renders as before.
+- State `parked` (`_helper.STATE_PARKED`) in `queued_row` and `chain_tree_nodes`;
+  `STATE_COLORS["parked"] = C_MAGENTA`, the `held` key removed; `_draw_row_body` now
+  uses `STATE_COLORS.get(...)` for a queued row and draws a parked row's middle
+  cells plain (like a job row), not dim. Legend entry as in the plan.
+- Keys: Enter / → go to `_peek_job` (so `v` and Enter share one path to
+  `_view_thread`). `Z` with nothing selected calls `_action_launch_queued_now`
+  (also on a `failed` parked row). A selection skips parked rows (they are not job
+  rows). `x` asks the live or the dead text (`_held_row_alive`: Claude `alive`,
+  Devin `pid`; a queue-editor stub is looked up in the table). Refusals use the new
+  `HELD_*` text. `_open_in_claude` still refuses a held row and a held job id.
+- Resuming shows `Resuming <name>…` at once (`_show_working`: flash + one draw)
+  before the blocking call, since a fresh queued row's launch has no such feedback
+  to copy. A failed resume flashes `Resume failed: …`.
+- `.` menu, `?` help (three parked-row lines; the `Q` line says "parked step"),
+  the `i` modal title `(parked)`, the queue-header delete item `N parked job(s) stay
+  paused`, the transcript view footer and empty-state text for a parked row.
+
+Assumptions:
+
+1. `_enter_job` reaches the transcript through `_peek_job`, not `_view_thread`
+   directly: `unit.test.ts` ("_enter_job opens jobs in Claude … not the peek
+   viewer") greps `_enter_job`'s source for `_view_thread`. Same behaviour.
+2. The icon cell shows the parked job's category icon (the plan lists "the icon
+   cell" among what the job's cells feed).
+3. `STATE_HELD` in the helper is left as `"held"`; the dashboard no longer reads it.
+
+Checked:
+
+- `py_compile` OK; `test_dash_queue.py` 281 OK, `test_dash_pause.py` 30 OK,
+  `test_dash_queue_hold.py` 65 OK (was 42), `test_dash_queue_move.py` 36 OK.
+- `npx vitest run --project sb-agents` (sandbox off): 226 pass, 8 fail — exactly
+  the baseline 8. (The two extra failures step 1 saw did not show up in this run.)
+- Real TUI under `ht` (170x40), temp `HOME` / jobs dir / sidecar / prefs, started
+  from the workspace dir: root `ab12cd34` (`working`, shown `stale`), parked
+  `9f8e7d6c` (`stopped`, `createdAt` 2026-11-20, two `prLinks` in its sidecar entry,
+  a transcript), fresh `q2fresh0`. Table frame:
+
+  ```
+  ✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Category     Name
+  ────────────────────────────────────────────────────────────────────────────────────────────────────
+             ▾ add columns for model and effort (2 queued)
+              ab12cd34     stale    26-11-29 19:12   5h    -     -          26-11-29 19:12 [JOBS]       [JOBS] move the save and load buttons
+              9f8e7d6c     ↳ parked 26-11-20 17:40   7h    -     - ▸ 2 PRs  26-11-20 17:40 [JOBS]       add columns for model and effort
+                           ↳ queued 26-11-29 19:20  <1d                                    [JOBS]       allow marking queues as done
+  ```
+
+  `.` on the parked row listed the plan's menu. Enter opened the transcript view
+  (title `[JOBS] add columns for model and effort  [parked]`, both messages, footer
+  `… parked: Z on its row resumes it`). ← came back; `Z` showed `Resume this parked
+  job now, ahead of the queue?`; Esc cancelled and `queue.json` was unchanged.
+  Nothing under `~/.claude/jobs/` was written and no signal was sent.
+- Seen, not changed: the title's `4/1 jobs` counts every row (`vis = len(self.rows)`,
+  so queue headers and queued rows too); that was so before this step.
