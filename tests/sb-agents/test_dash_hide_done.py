@@ -56,6 +56,18 @@ class HideDoneTests(unittest.TestCase):
         f.hide_done = True
         self.assertEqual([j["_id"] for j in f._without_done(self.jobs)], ["a", "b"])
 
+    def test_on_hides_parent_of_done_chain(self):
+        f = Fake()
+        f.hide_done = True
+        L = dash._helper.LAUNCHED_BY_KEY
+        f.sidecar = {"s1": {"done": True, L: "p"}, "s2": {"done": True, L: "p"}}
+        jobs = [job("p", "done"), {**job("s1", "done"), "name": "x Chain [1/2]"},
+                {**job("s2", "done"), "name": "x Chain [2/2]"}]
+        jobs[0]["name"] = "parent"
+        self.assertEqual(f._without_done(jobs), [])
+        f.sidecar["s2"] = {L: "p"}
+        self.assertEqual([j["_id"] for j in f._without_done(jobs)], ["p", "s2"])
+
     def test_toggle_flash_says_what_is_listed(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.hide_done = False

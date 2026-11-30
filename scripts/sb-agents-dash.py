@@ -13902,7 +13902,23 @@ class Dashboard:
         if not getattr(self, "hide_done", False):
             return jobs
         sidecar = getattr(self, "sidecar", None) or {}
-        return [j for j in jobs if not sidecar.get(j["_id"], {}).get("done")]
+        # A chain marked Done has all its steps marked; its parent job (the
+        # one that launched it) is not itself marked, so hide it with them.
+        kids = {}
+        for j in jobs:
+            if _helper.match_chain(j.get("name", "")):
+                lb = (sidecar.get(j["_id"]) or {}).get(_helper.LAUNCHED_BY_KEY, "")
+                if lb:
+                    kids.setdefault(lb, []).append(j["_id"])
+        done_parents = {
+            p for p, ids in kids.items()
+            if all(sidecar.get(i, {}).get("done") for i in ids)
+        }
+        return [
+            j for j in jobs
+            if not sidecar.get(j["_id"], {}).get("done")
+            and j["_id"] not in done_parents
+        ]
 
     def _only_chain_jobs(self, jobs):
         """Keep only jobs that are chain steps (name matches the chain
