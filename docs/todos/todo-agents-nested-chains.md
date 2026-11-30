@@ -678,3 +678,134 @@ Checks:
 For step 4: nothing in the dashboard code is left for the docs step to
 change. The code map could mention that `_save_sidecar` takes `launchedBy`
 from the file.
+
+## Status — 2026-11-29 — step 4: Docs and final check
+
+Docs done in `264798f` (`docs(agents): document chains nested under the job that launched them`).
+
+**Verdict: the feature works.** Every check in item 2 passed (the Vitest
+`sb-agents` count needs a note, below) and the real-data check shows the
+nesting.
+
+Docs:
+
+- `docs/reference/sb-agents-code-map.md`: a new "Chains nested under their job"
+  row (what writes `launchedBy`, the nesting rule, the dash functions, the CLI,
+  the tests, a pointer to this doc), and a clause on `launchedBy` in the
+  sidecar paragraph (written by `claude-chain`, never by the dash; `_save_sidecar`
+  takes it from the file).
+- `CLAUDE.md`: one sentence in "Chains from any repo", and `launched-by` in the
+  `./sb agents-cli` row.
+- `README.md` and `docs/tools/`: nothing describes chain rows in the Jobs tab
+  (README only links the field guide; `docs/tools/` holds one unrelated file),
+  so nothing changed there. Nothing under `.claude/skills/` was touched.
+
+Checks (sandbox off for the Vitest runs):
+
+- `bash -n scripts/claude-chain`: OK.
+- `python3 -m py_compile scripts/sb-agents-helper.py scripts/sb-agents-dash.py`: OK.
+- `python3 tests/sb-agents/test_launched_by.py`: 19 tests, OK.
+- `python3 tests/sb-agents/test_dash_nested_chains.py`: 79 tests, OK.
+- `npx vitest run --project claude-chain --project chain-watch`: 54 passed, 0 failed.
+- `env -u CLAUDE_JOB_DIR npx vitest run --project claude-chain --project chain-watch`:
+  54 passed, 0 failed.
+- `npx vitest run --project sb-agents`, run four times: 8 failed / 226 passed
+  (three times) and 9 failed / 225 passed (once). Both are the baseline set: the
+  8 are the baseline's 9 without `test_dash_sgr_mouse.py`, which is flaky (it
+  passed in 3 of 4 runs here and in steps 1 and 2). **The first run of this
+  step reported 10 failed / 224 passed.** I only kept the tail of that output,
+  so I cannot name the extra one or two; three later full runs showed none
+  outside the baseline. I treat it as load flakiness (another job was running
+  tests and `ht`/tmux at the time) but did not prove it.
+- By hand with `SB_AGENTS_SIDECAR` / `SB_AGENTS_JOBS_DIR` in a temp dir:
+  `./sb agents-cli launched-by set | show | clear` work through the wrapper, and
+  a self link is refused.
+
+Real data (a copy of the real sidecar in `tmp/handoffs/nested-chains-sidecar.json`;
+the four step jobs `1d849e3b 358a3e5f 146890ac a0ca95d9` were linked to
+`eaffbdea` in the copy only; the real `~/.claude/aiw-agents-meta.json` was
+never written by this step):
+
+- `eaffbdea` is listed. It sits in the job group SB_AGENTS › JOBS TAB, which is
+  **collapsed by default**: without `--expand-groups` the render shows only
+  `⭐ ▸ ▣ SB_AGENTS (4 jobs: 3 done, 1 working) — 4 hidden` and no chain row at
+  all. That is the planned rule (a folded parent takes its chain with it), but
+  the plan's command has no `--expand-groups`, so I added it.
+- With `--expand-groups`, `--group none` (JSON: queue header indent 2, `eaffbdea`
+  `jobgroup_member` indent 2, chain header indent 3 `nested_under: eaffbdea`,
+  steps indent 4):
+
+  ```
+        ⭐ ▾ ▣ SB_AGENTS (4 jobs: 3 done, 1 working)
+            ⭐ ▾ ▣ JOBS TAB (2 jobs: 1 done, 1 working)
+                     ▾ JOBS TAB: put view mode to stop clustering by priority in a… (14 queued)
+                 eaffbdea   working  26-11-29 22:44 …  /feature-chain In
+                            ↳ queued …   (14 queued rows)
+     🔗️                ▾ ⛓ [C] Agents Nested Chains (4/4 steps: 3 done, 1 working)
+    🔗️                   1d849e3b   done  …  [C] Agents Nested Chains [1/4] Record the launching job
+    🔗️                   358a3e5f   done  … ▸ 2 PRs … [2/4] Nest the rows
+    🔗️                   146890ac   done  …  [3/4] Dashboard behaviour
+    🔗️                   a0ca95d9   working …  [4/4] Docs and final check
+                 fea10ff2 C done … /feature-chain In …   (next, unrelated job)
+  ```
+
+- `--group chain` gives the same block (`eaffbdea` row, its queued rows, then
+  the `⛓ [C] Agents Nested Chains` header, then the four steps).
+- **The header is not the very next row after `eaffbdea`**: the job has a queue
+  of 14 queued rows, and the plan's Assumptions put them first ("queue header,
+  the job, its PR rows, its queued rows, then the nested chain"). So the header
+  comes after the last queued row. This matches the plan, not the shorter
+  wording of item 3 of this step.
+- `--group category`: not nested. The four steps are plain `job` rows at
+  indent 0 (JSON), at lines like
+  `🔗️ a0ca95d9 working … [C] Agents Nested Chains [4/4] Docs and final check`,
+  with no chain header.
+- The same real sidecar already holds `launchedBy` links written by the live
+  runner for other chains (`13a503eb` → Retinopathy paper fixes, `f51fc486` →
+  Mona MCCQE1 Plan Page). Those nest as the plan says, with the header as the
+  next row after the parent:
+
+  ```
+        13a503eb   working  …  retinopathy paper issu…
+     🔗️        ▾ ⛓ [C] Retinopathy paper fixes (2/6 steps: 1 done, 1 working)
+    🔗️           0788efb6   done …
+    🔗️           94fbd8d3   working …
+  ```
+
+  So recording works in a real chain started from a job, not just in tests.
+  This chain's own step jobs have no link in the real sidecar because the runner
+  snapshot started before the feature existed. The invoking job links them by
+  hand: `./sb agents-cli launched-by set eaffbdea 1d849e3b 358a3e5f 146890ac a0ca95d9`.
+
+Plan against code (all present and tested):
+
+- Scope: the runner records the launching job (`record_launcher`, 8 vitest
+  tests); the CLI (`launched-by set | clear | show`, also via `./sb agents-cli`);
+  nesting in `none` and `chain` only (`NESTED_CHAIN_GROUP_MODES`; the other
+  modes are tested identical with and without links); cursor, move, plain
+  render and sidecar save (`LeftKeyTests`, `MoveTests`, `SaveSidecarTests`,
+  `PlainRenderTests`, `RenderCliTests`); docs now.
+- Assumptions: every one has a test (no `CLAUDE_JOB_DIR` records nothing; latest
+  launch wins; parent missing, parent a chain step, folded parent, chain in
+  another group, collapsed by default, queue order).
+- Design 1: helper functions and CLI (`test_launched_by.py`), runner
+  (`launcher.test.ts`, including retries, `--dry-run`, a failing helper, Devin
+  and the `chain-watch` job-id check).
+- Design 2: `enrich_job`, `_jobgroup_ownership`, `_nested_chain_parents`,
+  `_split_nested_chains`, `_attach_nested_chains`, `prepare_rows`,
+  `attach_job_pr_rows`, `attach_queued_rows`, `reveal_ancestors`: each has tests.
+- Design 3: `_collapse_chain_at_cursor`, `_action_move` message,
+  `_save_sidecar` with `sync_launched_by`, plus Enter / `E` / tier keys /
+  rename / archive / done on a nested header.
+
+Not done, by design (the plan's Out list): other groupings, nesting under a
+chain step, `agents-cli list`, a setting to turn nesting off.
+
+Known limits, none new:
+
+- Archiving a *collapsed* chain header refuses with "No terminal-state jobs
+  selected" (nested or not); expand the chain first.
+- `test_dash_sgr_mouse.py` is flaky, and the other 8 baseline `sb-agents`
+  failures are unchanged and unrelated.
+- The first `sb-agents` Vitest run of this step showed 10 failures that I could
+  not itemise (see Checks).
