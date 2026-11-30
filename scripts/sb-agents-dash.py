@@ -619,7 +619,7 @@ HIDEABLE_COLUMNS = [
     ("prs", "PRs"),
     ("opened", "Opened"),
     ("category", "Category"),
-    ("group", "Group (state grouping / clustering off)"),
+    ("group", "Group (flat view / state grouping / clustering off)"),
 ]
 
 
@@ -4677,6 +4677,13 @@ def _load_prioritize(prefs=None):
     return stored if isinstance(stored, bool) else True
 
 
+def _load_flat_view(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("flat_view", False)
+    return stored if isinstance(stored, bool) else False
+
+
 def _load_action_menu_sort(prefs=None):
     if prefs is None:
         prefs = _load_dash_prefs()
@@ -4750,6 +4757,7 @@ def _load_view_mode(prefs=None):
     group_mode = group_mode if group_mode in GROUP_MODES else GROUP_MODES[0]
     if sort_key not in SORT_MODES or (
         sort_key == "group"
+        and not _load_flat_view(prefs)
         and not group_column_shown(group_mode, _load_group_clustering(prefs))
     ):
         sort_key = SORT_MODES[0]
@@ -9318,6 +9326,10 @@ class Dashboard:
     PRIO_OFF_LABEL = " ⇅ plain sort "
     prioritize = True
     _prio_span = None  # priority toggle, left of the ≡ button
+    FLAT_ON_LABEL = " ≣ flat "
+    FLAT_OFF_LABEL = " ≣ grouped "
+    flat_view = False
+    _flat_span = None  # flat-view toggle, left of the ⇅ button
     _awake_focus = False
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _cursor_y = None  # screen row of the selected table row, set by draw
@@ -9369,6 +9381,7 @@ class Dashboard:
     jira_card_lines = 1
     jira_hide_empty = True
     group_clustering = True
+    flat_view = False
     order = ()
     name_display = "name"
     jira_notify = True
@@ -9476,6 +9489,7 @@ class Dashboard:
         self.pinned_sort_modes = _load_pinned_sort_modes()
         self.group_clustering = _load_group_clustering()
         self.prioritize = _load_prioritize()
+        self.flat_view = _load_flat_view()
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
         self.name_display = _load_name_display()
@@ -13368,10 +13382,11 @@ class Dashboard:
                     self.cursor,
                 )
         else:
+            flat = getattr(self, "flat_view", False)
             self.rows = prepare_rows(
                 self._without_done(self._scoped_jobs()), self.sidecar, self.pin_set,
                 sort_key=SORT_MODES[self.sort_idx],
-                group_mode=GROUP_MODES[self.group_idx],
+                group_mode="none" if flat else GROUP_MODES[self.group_idx],
                 filter_query=self.search,
                 expanded_chains=self.expanded_chains,
                 current_set=self.current_set,
@@ -13390,7 +13405,7 @@ class Dashboard:
                 collapsed_sections=self.collapsed_sections,
                 pr_by_url=self.pr_by_url,
                 jira_keys=self.jira_keys_by_job,
-                cluster_groups=self.group_clustering,
+                cluster_groups=False if flat else self.group_clustering,
                 manual_order=self.order,
                 name_display=self.name_display,
                 queue=self._scoped_queue(),
@@ -13405,15 +13420,17 @@ class Dashboard:
     def _sorted_job_ids(self, sort_key):
         """Every job id in on-screen sort order; unfiltered so jobs a search
         hides keep their place."""
+        flat = getattr(self, "flat_view", False)
         return [
             e["id"] for e in sorted_enriched_jobs(
                 self.jobs, self.sidecar, self.pin_set, sort_key, "",
                 self.current_set, self.active_set, self.mem_map,
                 self._groups_for_rows(),
-                GROUP_MODES[self.group_idx], self.pr_links_by_job,
+                "none" if flat else GROUP_MODES[self.group_idx],
+                self.pr_links_by_job,
                 self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                 self.activity_map, self.pr_by_url, self.jira_keys_by_job,
-                self.order, self.group_clustering,
+                self.order, False if flat else self.group_clustering,
                 getattr(self, "prioritize", True),
             )
         ]
@@ -13575,10 +13592,11 @@ class Dashboard:
 
     def _group_column_wanted(self):
         return (
-            group_column_shown(
-                GROUP_MODES[getattr(self, "group_idx", 0)],
-                getattr(self, "group_clustering", True),
-            )
+            (getattr(self, "flat_view", False)
+             or group_column_shown(
+                 GROUP_MODES[getattr(self, "group_idx", 0)],
+                 getattr(self, "group_clustering", True),
+             ))
             and "group" not in getattr(self, "hidden_columns", set())
             and not getattr(self, "zombie_mode", False)
         )
@@ -16873,6 +16891,7 @@ class Dashboard:
         self._devin_model_span = None
         self._menu_span = None
         self._prio_span = None
+        self._flat_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -16967,6 +16986,22 @@ class Dashboard:
                     topbar.append(
                         (px0, self._prio_span[1], "_toggle_prioritize")
                     )
+                    flat_label = (
+                        self.FLAT_ON_LABEL if getattr(self, "flat_view", False)
+                        else self.FLAT_OFF_LABEL
+                    )
+                    fx0 = px0 - 1 - display_width(flat_label)
+                    if fx0 > rx + 2:
+                        flat_on = getattr(self, "flat_view", False)
+                        self._safe_addstr(
+                            MODELS_Y, fx0, flat_label,
+                            curses.color_pair(C_YELLOW if flat_on else C_DIM)
+                            | curses.A_REVERSE
+                        )
+                        self._flat_span = (fx0, fx0 + display_width(flat_label))
+                        topbar.append(
+                            (fx0, self._flat_span[1], "_toggle_flat_view")
+                        )
 
             self._topbar_items = tuple(topbar)
 
@@ -21571,6 +21606,7 @@ class Dashboard:
             ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
+            ("", "Flat view button (≣ on the Models row, or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
         ]),
         ("Section headers", [
             ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),
@@ -22748,6 +22784,8 @@ class Dashboard:
                  self._settings_group_cycle_value),
                 ("Cluster jobs by their group", self._settings_group_clustering,
                  self._settings_group_clustering_value),
+                ("Flat view: show all jobs in a plain list",
+                 self._settings_flat_view, self._settings_flat_view_value),
                 ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
                 ("Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)",
@@ -24725,6 +24763,25 @@ class Dashboard:
             if self.prioritize else
             "Prioritizing off: jobs sorted by the chosen sort only"
         )
+
+    def _toggle_flat_view(self):
+        self.flat_view = not self.flat_view
+        prefs = _load_dash_prefs()
+        prefs["flat_view"] = self.flat_view
+        _save_dash_prefs(prefs)
+        self.selected.clear()
+        self._rebuild_rows()
+        self.flash_msg = (
+            "Flat view: all jobs in a plain list with a Group column"
+            if self.flat_view else
+            "Grouped view restored"
+        )
+
+    def _settings_flat_view(self):
+        self._toggle_flat_view()
+
+    def _settings_flat_view_value(self):
+        return "on" if self.flat_view else "off"
 
     def _settings_name_display(self):
         self.name_display = "name" if self.name_display == "prompt" else "prompt"
@@ -26779,12 +26836,13 @@ def main():
         )
         min_conf = _load_dash_prefs().get("pr_link_min_confidence")
         cluster_groups = _load_group_clustering()
+        flat = _load_flat_view()
         rows = prepare_rows(
             jobs, sidecar, pin_set,
             current_set=set(read_current(jobs_dir)),
             active_set=set(read_active(jobs_dir)),
             sort_key=args.sort,
-            group_mode=args.group,
+            group_mode="none" if flat else args.group,
             filter_query=args.filter,
             manual_order=read_order(jobs_dir),
             prioritize=_load_prioritize(),
@@ -26803,7 +26861,7 @@ def main():
             collapsed_pr_groups=_load_collapsed_pr_groups(),
             collapsed_sections=_load_collapsed_sections(),
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
-            cluster_groups=cluster_groups,
+            cluster_groups=False if flat else cluster_groups,
             name_display=_load_name_display(),
             queue=_helper.read_queue(jobs_dir),
         )
@@ -26822,7 +26880,7 @@ def main():
             for r in rows:
                 print(format_row_plain(
                     r, hidden=hidden,
-                    show_group=group_column_shown(args.group, cluster_groups),
+                    show_group=flat or group_column_shown(args.group, cluster_groups),
                 ))
         return
 
