@@ -205,7 +205,7 @@ HELD_ROW_MSG = "Parked in a queue — Z resumes it now, x takes it out"
 HELD_EDIT_MSG = "A parked job can't be edited — take it out of the queue first"
 HELD_PAUSE_MSG = "A parked job is already paused"
 HELD_STOP_MSG = "Parked job — x takes it out of the queue first"
-MOVE_NOT_LIVE_MSG = "Only a running or paused job can be moved to a queue"
+MOVE_NOT_LIVE_MSG = "Only an unfinished job can be moved to a queue"
 
 
 def attention_rank(state):
@@ -9072,7 +9072,7 @@ def job_action_entries(row, n_selected):
             ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
             ("Stop", "K", "_action_stop", ()),
             ("Pause / resume", "Z", "_action_pause", ()),
-            ("Move to a queue…", "Q", "_action_move_to_queue", ()),
+            ("Park in a queue…", "Q", "_action_move_to_queue", ()),
             ("Archive", "a", "_action_archive", ()),
             ("Delete", "x", "_action_kill", ()),
             ("Copy names", "y", "_action_copy", ()),
@@ -9231,7 +9231,7 @@ def job_action_entries(row, n_selected):
         ))
         entries.append(("Queue editor…", "C", "_action_queue_editor", ()))
     if not is_chain and kind != ROW_CHAIN_STEP:
-        entries.append(("Move to a queue…", "Q", "_action_move_to_queue", ()))
+        entries.append(("Park in a queue…", "Q", "_action_move_to_queue", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
     entries.append(("Chain launcher…", "H", "_action_chain_launcher", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
@@ -17832,7 +17832,7 @@ class Dashboard:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
                 "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
-                "Q=to queue  x=delete  r=refresh  *=scope  ?=help  q=quit"
+                "Q=park in queue  x=delete  r=refresh  *=scope  ?=help  q=quit"
             )
         if (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)
                 and not self.searching):
@@ -20033,40 +20033,57 @@ class Dashboard:
             return
         self._action_queue_after("devin")
 
-    # ── Q: move a running or paused job onto a queue ─────────────────────
-    # Plan: docs/todos/todo-agents-queue-move-job.md (step 3).
+    # ── Q: park one job or many at the end of a queue ────────────────────
+    # Plans: docs/todos/todo-agents-queue-move-job.md (the first build) and
+    # docs/todos/todo-agents-queue-park.md (step 3: many jobs, any live job
+    # as the target, no modal, _helper.park_job does the pause and the write).
 
-    def _move_to_queue_row(self):
-        """The job row Q acts on, or None (with flash_msg saying why)."""
-        if not self.rows:
-            self.flash_msg = MOVE_NOT_LIVE_MSG
-            return None
-        if self.selected:
-            picked = [r for r in self.rows if r["id"] in self.selected]
-            if len(self.selected) != 1 or len(picked) != 1:
-                self.flash_msg = "Move one job at a time"
-                return None
-            row = picked[0]
-        else:
-            row = self.rows[self.cursor]
+    def _park_refusal(self, row):
+        """Why Q can't park this row ("" when it can)."""
         kind = row.get("kind")
         if kind == ROW_QUEUED:
-            self.flash_msg = (
-                "Already in a queue — x takes it out first" if row.get("held")
-                else "Queued job is not running yet"
-            )
-            return None
+            return ("Already in a queue — x takes it out first" if row.get("held")
+                    else "Queued job is not running yet")
         if kind in (ROW_CHAIN_STEP, ROW_CHAIN_HEADER):
-            self.flash_msg = "A chain step can't be moved to a queue"
-            return None
+            return "A chain step can't be moved to a queue"
         if kind not in (ROW_JOB, ROW_JOBGROUP_MEMBER) or is_pending_id(row["id"]):
+            return MOVE_NOT_LIVE_MSG
+        if _helper.match_chain(str(row.get("name") or "")):
+            return "A chain step can't be moved to a queue"
+        if row.get("backend") == "devin":
+            return "" if row.get("pid") else MOVE_NOT_LIVE_MSG
+        if row.get("alive") and row.get("pid"):
+            return ""
+        if row.get("state") in ("stopped", _helper.STATE_STALE) or (
+            row.get("raw_state") == "stopped"
+        ):
+            return ""
+        return MOVE_NOT_LIVE_MSG
+
+    def _move_to_queue_rows(self):
+        """The rows Q parks, in screen order -> (rows, skipped). The
+        selection when there is one (rows that can't be parked are skipped
+        and counted), else the cursor row. Empty rows: flash_msg says why."""
+        if not self.rows:
             self.flash_msg = MOVE_NOT_LIVE_MSG
-            return None
-        live = row.get("alive") or (row.get("backend") == "devin" and row.get("pid"))
-        if not live or not row.get("pid"):
-            self.flash_msg = MOVE_NOT_LIVE_MSG
-            return None
-        return row
+            return [], 0
+        if self.selected:
+            picked, seen = [], set()
+            for r in self.rows:
+                if r["id"] in self.selected and r["id"] not in seen:
+                    seen.add(r["id"])
+                    picked.append(r)
+            if not picked:
+                self.flash_msg = MOVE_NOT_LIVE_MSG
+                return [], 0
+        else:
+            picked = [self.rows[self.cursor]]
+        reasons = [(r, self._park_refusal(r)) for r in picked]
+        rows = [r for r, why in reasons if not why]
+        if not rows:
+            self.flash_msg = reasons[0][1]
+            return [], 0
+        return rows, len(picked) - len(rows)
 
     def _job_label(self, jid):
         """A job's shown name: its row, else its raw record, else the id."""
@@ -20076,10 +20093,28 @@ class Dashboard:
         job = next((j for j in self.jobs if j.get("_id") == jid), None)
         return str((job or {}).get("name") or jid[:8])
 
-    def _move_targets(self, job_id):
-        """Queues the job can join: [{root, name, root_name, steps}], one per
-        queue in scope, leaving out the job's own queue and any queue whose
-        root is not a known job."""
+    def _job_live(self, job, row=None):
+        """Whether a job has a live process: its row when it is on screen,
+        else the activity map (Claude) or its pid (Devin)."""
+        if row is not None:
+            return bool(row.get("alive") or (
+                row.get("backend") == "devin" and row.get("pid")
+            ))
+        activity = (getattr(self, "activity_map", None) or {}).get(job["_id"]) or {}
+        if job.get("backend") == "devin":
+            return bool(job.get("_pid") or activity.get("pid"))
+        return bool(activity.get("alive"))
+
+    def _move_targets(self, job_ids):
+        """Where Q can park the jobs in job_ids, in picker order: every
+        queue in scope ({root, name, root_name, steps, new: False}; not a
+        queue whose root is one of the jobs or is unknown or parked), then
+        every other live job in scope with no queue behind it ({..., new:
+        True}; not a job being moved, a parked job or a chain step). Live
+        jobs come in screen order, then the ones the screen doesn't show."""
+        if isinstance(job_ids, str):
+            job_ids = {job_ids}
+        moving = set(job_ids)
         full = getattr(self, "queue", None) or []
         by_id = {e["id"]: e for e in full}
         known = {j["_id"] for j in self.jobs}
@@ -20087,7 +20122,7 @@ class Dashboard:
         by_root = OrderedDict()
         for e in self._scoped_queue():
             root = _helper.queue_root_job(e, by_id)
-            if not root or root == job_id or root not in known or root in held:
+            if not root or root in moving or root not in known or root in held:
                 continue
             by_root.setdefault(root, []).append(e)
         names = getattr(self, "queue_names", None) or {}
@@ -20103,11 +20138,41 @@ class Dashboard:
                 "name": names.get(root) or first.get("name") or "Queue",
                 "root_name": self._job_label(root),
                 "steps": len(entries),
+                "new": False,
+            })
+
+        has_queue = {_helper.queue_root_job(e, by_id) for e in full}
+        rows_by_id = {}
+        for r in self.rows:
+            if r.get("kind") in (ROW_JOB, ROW_JOBGROUP_MEMBER):
+                rows_by_id.setdefault(r["id"], r)
+        on_screen = {jid: i for i, jid in enumerate(rows_by_id)}
+        sidecar = getattr(self, "sidecar", None) or {}
+        live = []
+        for job in self._scoped_jobs():
+            jid = job["_id"]
+            if (jid in moving or jid in held or jid in has_queue
+                    or is_pending_id(jid)):
+                continue
+            row = rows_by_id.get(jid)
+            if not self._job_live(job, row):
+                continue
+            shown = (row or {}).get("name") or _helper.display_name(
+                job, sidecar.get(jid) or {}) or ""
+            if _helper.match_chain(str(shown)):
+                continue
+            live.append(job)
+        live.sort(key=lambda j: on_screen.get(j["_id"], len(on_screen)))
+        for job in live:
+            label = self._job_label(job["_id"])
+            targets.append({
+                "root": job["_id"], "name": label, "root_name": label,
+                "steps": 0, "new": True,
             })
         return targets
 
     def _move_prompt_for_row(self, row):
-        """What the held entry stores as its prompt (never empty)."""
+        """What the parked entry stores as its prompt (never empty)."""
         try:
             prompt = self._original_prompt_for_row(row)
         except (OSError, ValueError):
@@ -20124,107 +20189,115 @@ class Dashboard:
             name = name[len(prefix):].lstrip()
         return name
 
+    @staticmethod
+    def _park_target_line(t):
+        if t.get("new"):
+            return f"after {fit_cells(t['root_name'], 50)}  (starts a queue)"
+        return (f"{fit_cells(t['name'], 40)}  —  after "
+                f"{fit_cells(t['root_name'], 30)}  ({t['steps']} step"
+                f"{'' if t['steps'] == 1 else 's'})")
+
     def _action_move_to_queue(self):
-        """Q: freeze a running (or paused) job and put it at the end of
-        another queue as a held step. Its own queued steps come along, order
-        kept, and its old queue goes away. Order: pick the queue, ask to
-        pause (running job only), pause and check, then write the entry; a
-        failed write resumes a job this action paused."""
-        row = self._move_to_queue_row()
-        if row is None:
+        """Q: park the cursor's job, or every selected job, at the end of a
+        queue, or behind a live job that has none (that starts a queue). The
+        picker is the only question: _helper.park_job pauses a running job,
+        writes the entry and undoes the pause if the write fails. The jobs
+        go in screen order, each to the tail, so the queue keeps that order.
+        A job's own queued steps come along and its old queue goes away."""
+        rows, skipped = self._move_to_queue_rows()
+        if not rows:
             return
-        job_id = row["id"]
-        targets = self._move_targets(job_id)
+        ids = [r["id"] for r in rows]
+        targets = self._move_targets(set(ids))
         if not targets:
-            self.flash_msg = "No other queue to move it to"
+            self.flash_msg = "No queue or running job to move it behind"
             return
-        name = self._job_label(job_id)
-
-        def label(t):
-            return (f"{fit_cells(t['name'], 40)}  —  after "
-                    f"{fit_cells(t['root_name'], 30)}  ({t['steps']} step"
-                    f"{'' if t['steps'] == 1 else 's'})")
-
+        name = self._job_label(ids[0])
+        title = (f"Park {fit_cells(name, 40)} at the end of a queue" if len(rows) == 1
+                 else f"Park {len(rows)} jobs at the end of a queue")
         target = self._fuzzy_pick(
-            f"Move {fit_cells(name, 40)} to the end of a queue",
-            targets, label, lambda t: f"{t['name']} {t['root_name']}",
-            footer=" Type to filter  ↑/↓=move  Enter=move here  Esc=cancel",
+            title, targets, self._park_target_line,
+            lambda t: f"{t['name']} {t['root_name']}",
+            # Fits the picker box (74 cells inside): the plan's footer text,
+            # plus "Type to filter" the other pickers start with.
+            footer=" Type to filter  Enter=park here (a running job is paused)  Esc=cancel",
         )
         if target is None:
             return
 
-        backend = row.get("backend") or "claude"
-        pid = row["pid"]
-        was_paused = row.get("state") == "paused" or bool(row.get("paused"))
-        paused_here = False
-        if not was_paused:
-            if not self._confirm(
-                "Pause this job and move it to the queue?",
-                [name, f"→ {target['name']}",
-                 "It stays paused until the queue reaches it."],
-            ):
-                return
-            procs, children = _helper.read_process_table()
-            signalled = _helper.pause_tree(backend, pid, procs, children)
-            procs, children = _helper.read_process_table()
-            if not signalled or not _helper.job_paused(backend, pid, procs, children):
-                self.flash_msg = "Could not pause the job — not moved"
-                return
-            paused_here = True
-
-        full = getattr(self, "queue", None) or []
-        by_id = {e["id"]: e for e in full}
-        brought = sum(
-            1 for e in full if _helper.queue_root_job(e, by_id) == job_id
-        )
         root = target["root"]
         group_id = next(
             (g["id"] for g in (getattr(self, "groups", None) or [])
              if root in g.get("jobs", [])),
             "",
         )
-        try:
-            entry, error = _helper.hold_job_in_queue(
-                self.jobs_dir, job_id, root,
-                backend=backend, name=self._bare_job_name(row),
-                category=row.get("category") or "",
-                prompt=self._move_prompt_for_row(row),
-                cwd=row.get("cwd") or os.getcwd(), group_id=group_id,
-            )
-        except OSError as exc:
-            entry, error = None, f"Could not write queue.json: {exc}"
-        if entry is None:
-            if paused_here:
-                procs, children = _helper.read_process_table()
-                _helper.resume_tree(backend, pid, procs, children)
-            self.flash_msg = f"Not moved: {error}"
-            return
-
-        # The job's old queue is merged in: forget its name and collapse
-        # state, and open the target queue so the moved row shows.
-        names = getattr(self, "queue_names", None)
-        if names is not None and names.pop(job_id, None) is not None:
+        full = getattr(self, "queue", None) or []
+        by_id = {e["id"]: e for e in full}
+        steps_of = {}
+        for e in full:
+            r = _helper.queue_root_job(e, by_id)
+            steps_of[r] = steps_of.get(r, 0) + 1
+        parked, errors, brought = [], [], 0
+        for row in rows:
+            job_id = row["id"]
             try:
-                _save_queue_names(names)
-            except OSError:
-                pass
+                entry, error = _helper.park_job(
+                    self.jobs_dir, job_id, root,
+                    sidecar_path=self.sidecar_path, group_id=group_id,
+                    backend=row.get("backend") or "claude",
+                    name=self._bare_job_name(row),
+                    category=row.get("category") or "",
+                    prompt=self._move_prompt_for_row(row),
+                    cwd=row.get("cwd") or os.getcwd(),
+                )
+            except OSError as exc:
+                entry, error = None, f"could not write queue.json: {exc}"
+            if entry is None:
+                errors.append(error or "unknown error")
+                continue
+            parked.append((job_id, entry, self._job_label(job_id)))
+            brought += steps_of.get(job_id, 0)
+
+        # Each moved job's old queue is merged in: forget its name and
+        # collapse state, and open the target queue so the parked rows show.
+        moved = [p[0] for p in parked]
+        names = getattr(self, "queue_names", None)
+        if names is not None and moved:
+            dropped = [names.pop(jid) for jid in moved if jid in names]
+            if dropped:
+                try:
+                    _save_queue_names(names)
+                except OSError:
+                    pass
         collapsed = getattr(self, "collapsed_queues", None)
-        if collapsed is not None and (job_id in collapsed or root in collapsed):
-            collapsed.discard(job_id)
-            collapsed.discard(root)
-            self._persist_collapsed_queues()
+        if collapsed is not None and moved:
+            gone = collapsed & (set(moved) | {root})
+            if gone:
+                collapsed -= gone
+                self._persist_collapsed_queues()
 
         self.selected.clear()
         if self.search:
             self.search = ""
         # reload() starts the queue watcher (ensure_queue_watcher).
         self.reload(force_devin=True)
-        self._select_by_id(f"queued:{entry['id']}")
-        self.flash_msg = f"Moved to queue {target['name']}: {name}"
-        if brought:
-            self.flash_msg += (
-                f" (+{brought} queued step{'' if brought == 1 else 's'})"
-            )
+        if not parked:
+            self.flash_msg = f"Not moved: {errors[0]}"
+        else:
+            self._select_by_id(f"queued:{parked[0][1]['id']}")
+            where = (f"queue {target['name']}" if not target.get("new")
+                     else f"a new queue after {target['root_name']}")
+            if len(parked) == 1:
+                msg = f"Parked in {where}: {parked[0][2]}"
+            else:
+                msg = f"Parked {len(parked)} jobs in {where}"
+            if brought:
+                msg += f" (+{brought} queued step{'' if brought == 1 else 's'})"
+            if errors:
+                msg += f" — {len(errors)} not moved: {errors[0]}"
+            self.flash_msg = msg
+        if skipped:
+            self.flash_msg += f" ({skipped} skipped: can't be parked)"
 
     def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
                        n_images=0, model="", effort=""):
@@ -22579,9 +22652,11 @@ class Dashboard:
             ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Queue editor: tree of a job and everything queued behind it, with every queue edit in place"),
-            ("Q", "Move to a queue: freeze a running or paused job (asks before pausing a running one) "
-                  "and put it at the end of another queue as a parked step; the steps queued behind it "
-                  "come along in order and its own queue goes away. The queue resumes it, same session"),
+            ("Q", "Park in a queue: put the job under the cursor, or every selected job (in screen "
+                  "order), at the end of a queue, or behind any running job (that starts a queue). "
+                  "A running job is paused, no question asked; a stopped or stale Claude job is woken "
+                  "when its turn comes. The steps queued behind a moved job come along in order and "
+                  "its own queue goes away. The queue resumes each one in the same session"),
             ("H", "Chain launcher (also the ⛓ Chains button on the Models row): lists every "
                   "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
                   "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "
