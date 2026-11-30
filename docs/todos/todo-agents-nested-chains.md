@@ -608,3 +608,73 @@ For step 3: nested header rows have `nested_under` (the parent id) and
 `indent` = parent indent + 1; nested steps have `nested_under` and parent
 indent + 2. `_select_by_id(row["nested_under"])` lands on the parent's row
 (`ROW_JOB` or `ROW_JOBGROUP_MEMBER`). No dashboard key handling was touched.
+
+## Status — 2026-11-29 — step 3: Dashboard behaviour
+
+Done in `24de2d3`
+(`feat(agents): keep nested chains under their job for left, move and sidecar saves`).
+
+What was done, all in `scripts/sb-agents-dash.py`:
+
+- `_collapse_chain_at_cursor`: on a collapsed chain header with
+  `nested_under`, ← calls `_select_by_id(row["nested_under"])`. This branch
+  sits before the existing `indent` branch, which would otherwise have
+  collapsed the enclosing job group (a nested header always has an indent).
+  An expanded nested header and a nested step behave as before.
+- `_action_move`: `<` / `>` on a chain header with `nested_under` flashes
+  `NESTED_CHAIN_MOVE_MSG` ("A nested chain stays under the job that launched
+  it", defined next to `NESTED_CHAIN_GROUP_MODES`) and changes nothing.
+- `_save_sidecar`: reads the file once under the lock, folds in unseen
+  entries as before, then calls `_helper.sync_launched_by(self.sidecar, disk)`
+  before saving.
+
+Checked by reading and by tests, with no code change needed: Enter / `e` /
+click (`_enter_job` → `_toggle_expand`, by chain name), `E`
+(`_action_expand_all` collects every chain header row, nested ones too),
+select and action ids (`_action_scope_ids` / `_resolve_ids` use the header's
+`step_ids` / id), tier keys (`_get_action_ids_wholechain`), `D`, rename
+(`_rename_chain` lands on `chain:<new>`, still nested), archive. Moving the
+parent: `_move_target_row` skips the deeper nested rows, so the parent moves
+past whole blocks and its chain follows it.
+
+Choices and findings:
+
+- Archive on a *collapsed* chain header refuses with "No terminal-state jobs
+  selected", nested or not: `_action_archive` only looks at rows that are
+  shown. That is today's behaviour at top level too, so it is left alone; the
+  test expands the chain first.
+- Through `sync_launched_by`, the dash's in-memory copy still wins for every
+  other key of an entry it has already seen (as before); only `launchedBy`
+  now comes from the file.
+
+Tests: `tests/sb-agents/test_dash_nested_chains.py` now has 79 tests (29
+new): `LeftKeyTests`, `ToggleTests`, `MoveTests`, `SaveSidecarTests`,
+`ReloadTests`, `HeaderActionTests` (a `RealDash` over a temp jobs dir and
+sidecar file, `SB_AGENTS_DASH_PREFS` and `DASH_PREFS_FILE` set to a temp
+file) and `RenderCliTests` (the real `scripts/sb-agents-dash.py --render`
+in a subprocess, every `SB_AGENTS_*` var dropped and the prefs, PR caches
+and `HOME` pointed at a temp dir): parent line, header four columns further
+in than a top-level header, steps four more, in `none` and `chain`; category
+output identical with and without links. Against the previous commit's dash
+the new ←, move and save tests fail (7 failures), so they cover the change.
+
+Checks:
+
+- `python3 -m py_compile scripts/sb-agents-dash.py`: OK.
+- `python3 tests/sb-agents/test_dash_nested_chains.py`: 79 tests, OK.
+- `python3 tests/sb-agents/test_dash_move.py`: 17 tests, OK.
+- `python3 tests/sb-agents/test_dash_nav.py`: 49 tests, 1 failure
+  (`test_left_right_are_not_decoded`, in the baseline).
+- `python3 tests/sb-agents/test_dash_groups.py`: 235 tests, OK.
+- `python3 tests/sb-agents/test_dash_queue.py`: 232 tests, OK.
+- `npx vitest run --project sb-agents` (sandbox off): 225 passed, 9 failed,
+  exactly the 9 baseline failures (`test_dash_sgr_mouse.py` failed this time;
+  it passed in steps 1 and 2, so it is flaky).
+- No test ids (`p1`, `s1`, `o1`, …) are in `~/.claude/aiw-agents-meta.json`
+  or under `~/.claude/jobs/`. The real sidecar's mtime changed during this
+  step (23:22), but nothing this step runs points at it; most likely the live
+  dashboard or another job.
+
+For step 4: nothing in the dashboard code is left for the docs step to
+change. The code map could mention that `_save_sidecar` takes `launchedBy`
+from the file.
