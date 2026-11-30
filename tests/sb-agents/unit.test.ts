@@ -51,6 +51,7 @@ const CHAINS_DATA_TESTS = join(__dirname, "test_chains.py");
 const LAUNCHED_BY_TESTS = join(__dirname, "test_launched_by.py");
 const VIEWS_DATA_TESTS = join(__dirname, "test_views.py");
 const DASH_SAVED_VIEWS_TESTS = join(__dirname, "test_dash_saved_views.py");
+const DASH_UNDO_TESTS = join(__dirname, "test_dash_undo.py");
 const DASH_CHAIN_LAUNCHER_TESTS = join(__dirname, "test_dash_chain_launcher.py");
 const DASH_CHAIN_ENTRY_TESTS = join(__dirname, "test_dash_chain_entry.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
@@ -1269,6 +1270,12 @@ describe("dash", () => {
   it("saved views save / load boxes unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_SAVED_VIEWS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jobs-tab undo / redo (u, Ctrl-Y) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_UNDO_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

@@ -49,6 +49,7 @@ import contextlib
 import copy
 import curses
 import datetime
+import functools
 import glob
 import importlib.util
 import json
@@ -9151,6 +9152,13 @@ def job_scope_entry(all_projects):
     )
 
 
+# Shown in every Jobs-tab actions menu: undo is not tied to a row.
+UNDO_MENU_ENTRIES = [
+    ("Undo last change", "u", "_action_undo", ()),
+    ("Redo", "Ctrl-Y", "_action_redo", ()),
+]
+
+
 def job_action_entries(row, n_selected):
     """Actions-menu entries (label, key, method, args) for the Jobs tab."""
     if row is None:
@@ -9607,6 +9615,7 @@ def _global_tab_entries(tab, all_projects):
         return [settings, *tail]
     return [
         *job_action_entries(None, 0),
+        *UNDO_MENU_ENTRIES,
         job_scope_entry(all_projects),
         settings, *tail,
     ]
@@ -9743,6 +9752,159 @@ def jira_card_links_from(jira_links, jobs, pr_by_url, pr_abbrevs, activity):
             "working": sum(1 for st in job_states if st not in _helper.TERMINAL_STATES),
         }
     return card_links
+
+
+# ── Undo / redo on the Jobs tab (u / Ctrl-Y) ────────────────────────────
+# A step is what one action changed on disk: for each store it touched, the
+# value before and after. Undo and redo are the same move in opposite
+# directions, and each is applied to what is on disk now, so a change made
+# since (another dashboard, the queue watcher, the chain runner) is kept.
+
+UNDO_MAX = 100
+UNDO_ID_STORES = ("pins", "current", "active")
+UNDO_VIEW_KEYS = ("sort", "expanded_groups", "expanded_chains")
+# Sidecar keys other writers own: a step never records or changes them.
+UNDO_SIDECAR_SKIP = frozenset({"opened_at", "launchedBy"})
+# (from, to) indexes into a step's [before, after] pairs.
+UNDO_DIRECTION = (1, 0)
+REDO_DIRECTION = (0, 1)
+
+
+def undo_shift_ids(cur, frm, to):
+    """The id list `cur` after the change `frm` → `to`. When `cur` is still
+    `frm` the result is `to` exactly (order kept); otherwise only the ids the
+    change added or removed are touched."""
+    if cur == frm:
+        return list(to)
+    gone = set(frm) - set(to)
+    out = [i for i in cur if i not in gone]
+    out.extend(i for i in to if i not in frm and i not in out)
+    return out
+
+
+def undo_shift_groups(cur, frm, to):
+    """groups.json content `cur` after the change `frm` → `to`: groups the
+    change made are added, groups it dropped are removed, and a group it
+    edited gets only the edited fields and members. A job the change puts in
+    a group leaves any other group (membership is exclusive)."""
+    if cur == frm:
+        return copy.deepcopy(to)
+    frm_by = {g["id"]: g for g in frm}
+    to_by = {g["id"]: g for g in to}
+    out, owner = [], {}
+    for g in cur:
+        gid = g["id"]
+        f, t = frm_by.get(gid), to_by.get(gid)
+        if f is not None and t is None:
+            continue
+        if f is not None and f != t:
+            g = dict(g)
+            for key in (set(f) | set(t)) - {"id", "jobs"}:
+                if key in t and t[key] != f.get(key):
+                    g[key] = copy.deepcopy(t[key])
+                elif key not in t:
+                    g.pop(key, None)
+            g["jobs"] = undo_shift_ids(g.get("jobs", []), f["jobs"], t["jobs"])
+            owner.update((j, gid) for j in t["jobs"] if j not in f["jobs"])
+        out.append(g)
+    have = {g["id"] for g in out}
+    for t in to:
+        if t["id"] not in frm_by and t["id"] not in have:
+            out.append(copy.deepcopy(t))
+            owner.update((j, t["id"]) for j in t["jobs"])
+    ids = {g["id"] for g in out}
+    result = []
+    for g in out:
+        jobs = [j for j in g["jobs"] if owner.get(j, g["id"]) == g["id"]]
+        g = {**g, "jobs": jobs}
+        if g.get("parent") and g["parent"] not in ids:
+            del g["parent"]
+        result.append(g)
+    return result
+
+
+def undo_sidecar_delta(before, after):
+    """{job id: {key: [[old] or [], [new] or []]}} for every sidecar key that
+    differs between the two snapshots ([] = the key was absent)."""
+    delta = {}
+    for jid in set(before) | set(after):
+        b, a = before.get(jid) or {}, after.get(jid) or {}
+        for key in (set(b) | set(a)) - UNDO_SIDECAR_SKIP:
+            old = [b[key]] if key in b else []
+            new = [a[key]] if key in a else []
+            if old != new:
+                delta.setdefault(jid, {})[key] = [old, new]
+    return delta
+
+
+def undo_shift_sidecar(sidecar, delta, frm, to):
+    """Apply `delta` to `sidecar` in place, from side `frm` to side `to`. A
+    key whose value is no longer the `frm` one was changed since and is left
+    alone. Returns how many keys changed."""
+    changed = 0
+    for jid, keys in delta.items():
+        touched = False
+        for key, pair in keys.items():
+            meta = sidecar.get(jid) or {}
+            if ([meta[key]] if key in meta else []) != pair[frm]:
+                continue
+            if pair[to]:
+                sidecar.setdefault(jid, {})[key] = copy.deepcopy(pair[to][0])
+            else:
+                sidecar[jid].pop(key, None)
+            touched = True
+            changed += 1
+        if touched and jid in sidecar and not sidecar[jid]:
+            del sidecar[jid]
+    return changed
+
+
+def undo_entry(before, after, label="", row=None, names=None, moved=None):
+    """One undo step from the snapshots taken around an action, or None when
+    the action changed nothing that undo covers (view state alone does not
+    make a step)."""
+    entry = {}
+    for key in (*UNDO_ID_STORES, "order", "groups", *UNDO_VIEW_KEYS):
+        if before.get(key) != after.get(key):
+            entry[key] = [before.get(key), after.get(key)]
+    delta = undo_sidecar_delta(
+        before.get("sidecar") or {}, after.get("sidecar") or {}
+    )
+    if delta:
+        entry["sidecar"] = delta
+    if names:
+        entry["names"] = names
+    if moved:
+        entry["moved"] = list(moved)
+    if not set(entry) - set(UNDO_VIEW_KEYS):
+        return None
+    entry["label"] = re.split(r" [·—] ", label or "", maxsplit=1)[0]
+    entry["row"] = row
+    return entry
+
+
+def _undoable(fn):
+    """Record what a Jobs-tab action changes as one undo step. The "before"
+    snapshot is taken at the action's first write (`_undo_touch`), so time
+    spent in its prompt or picker is not part of the step. Recording never
+    gets in the action's way: any failure just leaves the step out."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        if getattr(self, "_undo_rec", None) is not None:
+            return fn(self, *args, **kwargs)  # inside another undoable action
+        try:
+            self._undo_rec = {"row": Dashboard._cursor_row_id(self)}
+        except Exception:
+            return fn(self, *args, **kwargs)
+        try:
+            return fn(self, *args, **kwargs)
+        finally:
+            rec, self._undo_rec = self._undo_rec, None
+            try:
+                Dashboard._undo_commit(self, rec)
+            except Exception:
+                pass
+    return wrapper
 
 
 class Dashboard:
@@ -9999,6 +10161,7 @@ class Dashboard:
         self._ts_cache = _helper.load_live_cache()
         self._live_cache_path = _helper.live_cache_path()
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
+        self._undo_load()
         self._await_live_map()
         if select_id:
             self._select_by_id(select_id)
@@ -10147,6 +10310,7 @@ class Dashboard:
         return read_active(self.jobs_dir)
 
     def _write_order(self, ids):
+        Dashboard._undo_touch(self)
         known = {j["_id"] for j in self.jobs}
         ids = [i for i in ids if i in known and not is_pending_id(i)]
         try:
@@ -10158,13 +10322,21 @@ class Dashboard:
         self.order = ids
         return True
 
+    def _write_pins(self, ids):
+        """Write pins.json to the jobs directory."""
+        Dashboard._undo_touch(self)
+        with open(self.jobs_dir / "pins.json", "w") as f:
+            json.dump(ids, f)
+
     def _write_current(self, ids):
         """Write current.json to the jobs directory."""
+        Dashboard._undo_touch(self)
         with open(self.jobs_dir / "current.json", "w") as f:
             json.dump(ids, f)
 
     def _write_active(self, ids):
         """Write active.json to the jobs directory."""
+        Dashboard._undo_touch(self)
         with open(self.jobs_dir / "active.json", "w") as f:
             json.dump(ids, f)
 
@@ -14610,6 +14782,8 @@ class Dashboard:
                     if not self._confirm_quit():
                         return
         finally:
+            if self.handoff_exit:
+                Dashboard._undo_save(self)
             self._disable_bracketed_paste()
             Dashboard._disable_focus_reports(self)
             self._disable_mouse()
@@ -15184,7 +15358,8 @@ class Dashboard:
         curses.KEY_SR, curses.KEY_NPAGE, curses.KEY_PPAGE, curses.KEY_HOME,
         curses.KEY_END, ord("G") - 32, ord("/"), ord("f"), ord("s"), 9,
         ord("g"), ord("b"), ord("n"), ord("N"), 14, KEY_NEW_DEVIN, ord("r"),
-        ord("S"), ord("?"), ord("m"), curses.KEY_MOUSE, curses.KEY_RESIZE,
+        ord("S"), ord("?"), ord("m"), ord("u"), 25, curses.KEY_MOUSE,
+        curses.KEY_RESIZE,
     })
 
     def _handle_key(self, ch):
@@ -15526,6 +15701,10 @@ class Dashboard:
             self._action_save_view()
         elif ch == 12 and self.tab == TAB_JOBS:  # Ctrl-L: load a saved view
             self._action_load_view()
+        elif ch == ord("u"):
+            self._action_undo()
+        elif ch == 25:  # Ctrl-Y; Ctrl-Shift-Y is the same byte, or a CSI-u chord decoded above
+            self._action_redo()
         elif ch == ord("H"):
             self._action_chain_launcher()
         elif ch == ord("B"):
@@ -16504,6 +16683,7 @@ class Dashboard:
         self._queued_reload_to(keep)
         self.flash_msg = f"{'Paused' if pause else 'Resumed'} {n}"
 
+    @_undoable
     def _action_pin(self):
         queued = [
             r for r in self.rows
@@ -18097,7 +18277,7 @@ class Dashboard:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
                 "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
-                "Q=park in queue  x=delete  r=refresh  *=scope  ?=help  q=quit"
+                "Q=park in queue  x=delete  u=undo  ^y=redo  r=refresh  *=scope  ?=help  q=quit"
             )
         if (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)
                 and not self.searching):
@@ -19674,7 +19854,7 @@ class Dashboard:
                 entries = with_panel_job_entries(
                     entries, self.open_mode, Dashboard._panel_row_is_open(self, row)
                 )
-            entries = entries + [job_scope_entry(self._all_projects())]
+            entries = entries + UNDO_MENU_ENTRIES + [job_scope_entry(self._all_projects())]
             if row is None:
                 title = "Actions — Jobs"
             else:
@@ -20761,6 +20941,7 @@ class Dashboard:
     def _find_new_job(self, before, full_name, attempts=10):
         return _helper.find_new_job(self.jobs_dir, before, full_name, attempts)
 
+    @_undoable
     def _action_current(self):
         """c: toggle current-task on the cursor/selected job(s). A chain
         step (cursor or selected) always acts on its whole chain. A group
@@ -20833,6 +21014,7 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
 
+    @_undoable
     def _action_active(self):
         """!: toggle active (highest-priority) status on the cursor/selected
         job(s). A chain step (cursor or selected) always acts on its whole
@@ -20891,8 +21073,7 @@ class Dashboard:
 
         if not group:
             if new_pins != self.pins:
-                with open(self.jobs_dir / "pins.json", "w") as f:
-                    json.dump(new_pins, f)
+                self._write_pins(new_pins)
             if new_current != self.current:
                 self._write_current(new_current)
         if new_active != self.active:
@@ -21057,6 +21238,7 @@ class Dashboard:
         visible = sorted((i for i in ids if i in pos), key=pos.__getitem__)
         return visible + [i for i in ids if i not in pos]
 
+    @_undoable
     def _action_add_to_group(self):
         """Ctrl-G: add the selected jobs (or the one under the cursor) to
         an existing group chosen from a fuzzy picker, put them in a new
@@ -21567,6 +21749,7 @@ class Dashboard:
         )
         return choice["id"] if choice else None
 
+    @_undoable
     def _action_new_group(self):
         """G: put the selected jobs (or the job under the cursor) into a
         new named job group. Membership is exclusive: the jobs leave any
@@ -21613,6 +21796,7 @@ class Dashboard:
         self._select_by_id(f"jobgroup:{new['id']}")
         self.flash_msg = f"Created group {name!r} around {g['name']!r}"
 
+    @_undoable
     def _action_nest_group(self, row):
         """Ctrl-G on a group header: nest it under another top-level group,
         or un-nest it. Groups nest one level deep."""
@@ -21710,6 +21894,7 @@ class Dashboard:
         n = len(g["jobs"])
         self.flash_msg = f"Created group {name!r} ({n} job{'s' if n != 1 else ''})"
 
+    @_undoable
     def _action_pin_jobs(self):
         """
         p: toggle pins on the current/selected job(s). Newly pinned jobs
@@ -21756,9 +21941,7 @@ class Dashboard:
             to_unpin = [i for i in ids if i in self.pin_set]
             to_pin = [i for i in ids if i not in self.pin_set]
             new_pins = [p for p in self.pins if p not in to_unpin] + to_pin
-            pins_file = self.jobs_dir / "pins.json"
-            with open(pins_file, "w") as f:
-                json.dump(new_pins, f)
+            self._write_pins(new_pins)
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
@@ -21786,6 +21969,7 @@ class Dashboard:
         else:
             self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
 
+    @_undoable
     def _action_done(self):
         """D: toggle the done mark (✅) on the cursor/selected job(s). A chain or
         group header marks every step / member; a single step marks only itself.
@@ -21875,6 +22059,7 @@ class Dashboard:
             return r, ""
         return None, "Already at the " + ("top" if delta < 0 else "bottom")
 
+    @_undoable
     def _action_move(self, delta):
         """
         < / > (Ctrl-↑/↓ alias): move the row under the cursor (job, chain or group block)
@@ -21941,6 +22126,7 @@ class Dashboard:
         self._select_by_id(row["id"])
         self._clamp_scroll()
 
+    @_undoable
     def _action_tier(self, delta):
         """
         +/-: promote or demote the cursor/selected job(s) one importance
@@ -22022,8 +22208,7 @@ class Dashboard:
             return
 
         if not group:
-            with open(self.jobs_dir / "pins.json", "w") as f:
-                json.dump(pins, f)
+            self._write_pins(pins)
             self._write_current(current)
             self._write_active(active)
 
@@ -22046,6 +22231,7 @@ class Dashboard:
         else:
             self.flash_msg = f"{verb} {summary}"
 
+    @_undoable
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
@@ -22078,6 +22264,7 @@ class Dashboard:
         ):
             return
 
+        Dashboard._undo_touch(self)
         if any(r.get("backend") != "devin" for r in eligible):
             self.archive_dir.mkdir(parents=True, exist_ok=True)
         count = 0
@@ -22134,6 +22321,11 @@ class Dashboard:
             state_file = job_dir / "state.json"
             with open(state_file) as f:
                 sdata = json.load(f)
+            source = sdata.get("nameSource")
+            Dashboard._undo_note_name(
+                self, jid, (sdata.get("name", ""), source), (archived_name, source)
+            )
+            Dashboard._undo_note_moved(self, jid)
             sdata["name"] = archived_name
             with open(state_file, "w") as f:
                 json.dump(sdata, f, indent=2, ensure_ascii=False)
@@ -22169,6 +22361,7 @@ class Dashboard:
         for key in _helper.JIRA_LINK_KEYS:
             meta.pop(key, None)
 
+    @_undoable
     def _action_unpin(self):
         ids = self._resolve_ids(self._get_action_ids())
         pinned_ids = [i for i in ids if i in self.pin_set]
@@ -22188,13 +22381,281 @@ class Dashboard:
             return
 
         new_pins = [p for p in self.pins if p not in pinned_ids]
-        pins_file = self.jobs_dir / "pins.json"
-        with open(pins_file, "w") as f:
-            json.dump(new_pins, f)
+        self._write_pins(new_pins)
 
         self.selected.clear()
         self._apply_state(pins=new_pins)
         self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
+
+    # ── Undo / redo ──────────────────────────────────────────────────
+    _undo_rec = None  # the step being recorded while an @_undoable action runs
+
+    def _undo_stacks(self):
+        """(undo, redo) lists of steps, oldest first."""
+        if getattr(self, "_undo_stack", None) is None:
+            self._undo_stack, self._redo_stack = [], []
+        return self._undo_stack, self._redo_stack
+
+    def _undo_snapshot(self):
+        """What undo covers, read from disk (plus this dashboard's sort and
+        expanded headers, which some of the actions change with it)."""
+        jobs_dir = self.jobs_dir
+        return {
+            "pins": _helper.read_pins(jobs_dir),
+            "current": read_current(jobs_dir),
+            "active": read_active(jobs_dir),
+            "order": read_order(jobs_dir),
+            "groups": _helper.read_groups(jobs_dir),
+            "sidecar": _helper.load_sidecar(self.sidecar_path),
+            "sort": SORT_MODES[self.sort_idx],
+            "expanded_groups": sorted(self.expanded_groups),
+            "expanded_chains": sorted(self.expanded_chains),
+        }
+
+    def _undo_touch(self):
+        """Called before every write an undoable action makes: the first call
+        takes the step's "before" snapshot."""
+        rec = getattr(self, "_undo_rec", None)
+        if not isinstance(rec, dict) or "before" in rec or rec.get("failed"):
+            return
+        try:
+            rec["before"] = Dashboard._undo_snapshot(self)
+        except Exception:
+            rec["failed"] = True  # no step for this action; the action goes on
+
+    def _undo_note_name(self, jid, old, new):
+        """Record a job's (name, nameSource) before and after a state.json
+        rename; names are not in the snapshot."""
+        Dashboard._undo_touch(self)
+        rec = getattr(self, "_undo_rec", None)
+        if isinstance(rec, dict):
+            pair = rec.setdefault("names", {}).setdefault(jid, [list(old), None])
+            pair[1] = list(new)
+
+    def _undo_note_moved(self, jid):
+        """Record that the action is moving this job's folder to the archive."""
+        rec = getattr(self, "_undo_rec", None)
+        if isinstance(rec, dict):
+            rec.setdefault("moved", []).append(jid)
+
+    def _undo_commit(self, rec):
+        """Turn a finished recording into a step on the undo list."""
+        if not isinstance(rec, dict) or "before" not in rec:
+            return
+        entry = undo_entry(
+            rec["before"], Dashboard._undo_snapshot(self),
+            label=getattr(self, "flash_msg", ""), row=rec.get("row"),
+            names=rec.get("names"), moved=rec.get("moved"),
+        )
+        if entry is None:
+            return
+        undo, redo = Dashboard._undo_stacks(self)
+        undo.append(entry)
+        del undo[:-UNDO_MAX]
+        redo.clear()
+
+    def _action_undo(self):
+        """u: take back the last recorded change."""
+        self._undo_step(redo=False)
+
+    def _action_redo(self):
+        """Ctrl-Y / Ctrl-Shift-Y: apply again the change u took back."""
+        self._undo_step(redo=True)
+
+    def _undo_step(self, redo):
+        undo, redo_list = self._undo_stacks()
+        src, dst = (redo_list, undo) if redo else (undo, redo_list)
+        word = "redo" if redo else "undo"
+        if not src:
+            self.flash_msg = f"Nothing to {word}"
+            return
+        entry = src[-1]
+        frm, to = REDO_DIRECTION if redo else UNDO_DIRECTION
+        try:
+            changed, skipped = self._undo_apply(entry, frm, to)
+        except OSError as exc:
+            self.flash_msg = f"Could not {word}: {exc}"
+            return
+        dst.append(src.pop())
+        if entry.get("row"):
+            self._select_by_id(entry["row"])
+        label = entry.get("label") or "last change"
+        if not changed:
+            self.flash_msg = f"Nothing left to {word}: {label}"
+        else:
+            self.flash_msg = f"{'Redid' if redo else 'Undid'}: {label}"
+        if skipped:
+            self.flash_msg += f" ({skipped} running job(s) left unarchived)"
+
+    def _undo_apply(self, entry, frm, to):
+        """Apply one step from its `frm` side to its `to` side, on top of what
+        is on disk now. Returns (anything changed, jobs a redo left unarchived
+        because they are running again)."""
+        jobs_dir = self.jobs_dir
+        changed, skipped = False, 0
+        for key, read, write in (
+            ("pins", _helper.read_pins, self._write_pins),
+            ("current", read_current, self._write_current),
+            ("active", read_active, self._write_active),
+        ):
+            if key in entry:
+                cur = read(jobs_dir)
+                new = undo_shift_ids(cur, entry[key][frm], entry[key][to])
+                if new != cur:
+                    write(new)
+                    changed = True
+        if "order" in entry and read_order(jobs_dir) != entry["order"][to]:
+            changed = self._write_order(list(entry["order"][to])) or changed
+        if "groups" in entry:
+            cur = _helper.read_groups(jobs_dir)
+            new, _ = _helper.prune_empty_groups(
+                undo_shift_groups(cur, entry["groups"][frm], entry["groups"][to])
+            )
+            if new != cur:
+                self._groups_seen = {g["id"]: set(g["jobs"]) for g in cur}
+                self._save_groups(new)
+                changed = True
+        if "sidecar" in entry:
+            with _helper.meta_lock(jobs_dir):
+                disk = _helper.load_sidecar(self.sidecar_path)
+                if undo_shift_sidecar(disk, entry["sidecar"], frm, to):
+                    _helper.save_sidecar(self.sidecar_path, disk)
+                    changed = True
+        to_archive = to == 1
+        unmoved = set()
+        for jid in entry.get("moved", ()):
+            if to_archive and not self._undo_can_archive(jid):
+                skipped += 1
+                unmoved.add(jid)
+            elif self._undo_move_job(jid, to_archive):
+                changed = True
+            else:
+                unmoved.add(jid)
+        for jid, pair in entry.get("names", {}).items():
+            # A job a redo could not archive keeps its live name.
+            if not (to_archive and jid in unmoved):
+                changed = self._undo_set_name(jid, pair[frm], pair[to]) or changed
+
+        # Names, archived folders and most sidecar keys feed the job list
+        # itself; the rest only needs the rows rebuilt.
+        if entry.get("names") or entry.get("moved") or any(
+            key != "done" for keys in entry.get("sidecar", {}).values() for key in keys
+        ):
+            self.reload(force_devin=True)
+        else:
+            self.sidecar = _helper.load_sidecar(self.sidecar_path)
+            self._sidecar_seen = set(self.sidecar)
+            self.order = read_order(jobs_dir)
+            groups = _helper.read_groups(jobs_dir)
+            self._groups_seen = {g["id"]: set(g["jobs"]) for g in groups}
+            self._apply_state(
+                pins=_helper.read_pins(jobs_dir), current=read_current(jobs_dir),
+                active=read_active(jobs_dir), groups=groups,
+            )
+
+        # View state the action changed along with the data. After the
+        # refresh above: persisting the expanded groups drops unknown ids.
+        view_changed = False
+        if ("sort" in entry and SORT_MODES[self.sort_idx] == entry["sort"][frm]
+                and entry["sort"][to] in SORT_MODES):
+            self.sort_idx = SORT_MODES.index(entry["sort"][to])
+            self._persist_view_mode()
+            view_changed = True
+        for attr, persist in (
+            ("expanded_groups", self._persist_expanded_groups),
+            ("expanded_chains", self._persist_expanded),
+        ):
+            if attr in entry:
+                was, now = set(entry[attr][frm]), set(entry[attr][to])
+                setattr(self, attr, (set(getattr(self, attr)) - (was - now)) | (now - was))
+                persist()
+                view_changed = True
+        if view_changed:
+            self._rebuild_rows()
+        return changed, skipped
+
+    def _undo_can_archive(self, jid):
+        """Redo of an archive: only a job that is still finished goes back."""
+        job = next((j for j in self.jobs if j["_id"] == jid), None)
+        if job is None:
+            return False
+        row = enrich_job(
+            job, self.sidecar, self.pin_set, self.current_set, self.active_set,
+            getattr(self, "mem_map", {}),
+            activity_map=getattr(self, "activity_map", None),
+        )
+        return row["state"] in TERMINAL_STATES
+
+    def _undo_move_job(self, jid, to_archive):
+        """Move a job's folder between the live jobs dir and the archive.
+        False when it is not where the step left it."""
+        live, archived = self.jobs_dir / jid, self.archive_dir / jid
+        src, dst = (live, archived) if to_archive else (archived, live)
+        if not src.is_dir() or dst.exists():
+            return False
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        stamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        verb = "ARCHIVE" if to_archive else "RESTORE"
+        with open(self.archive_log, "a") as f:
+            f.write(f"{stamp} {verb} {jid} (dashboard {'redo' if to_archive else 'undo'})\n")
+        return True
+
+    def _undo_set_name(self, jid, frm, to):
+        """Put a job's state.json name (and nameSource) back to the `to` pair,
+        only if it still holds the `frm` name. Returns True when written."""
+        for base in (self.jobs_dir, getattr(self, "archive_dir", None)):
+            state_file = base / jid / "state.json" if base else None
+            if state_file is not None and state_file.exists():
+                break
+        else:
+            return False
+        try:
+            with open(state_file) as f:
+                sdata = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return False
+        if sdata.get("name", "") != frm[0]:
+            return False
+        sdata["name"] = to[0]
+        if to[1] is None:
+            sdata.pop("nameSource", None)
+        else:
+            sdata["nameSource"] = to[1]
+        with open(state_file, "w") as f:
+            json.dump(sdata, f, indent=2, ensure_ascii=False)
+        return True
+
+    def _undo_file(self):
+        """Where the steps wait while a job is open full screen: the wrapper
+        relaunches the dashboard afterwards, and removes this file on exit."""
+        resume = getattr(self, "resume_file", None)
+        return f"{resume}.undo" if resume else None
+
+    def _undo_save(self):
+        path = Dashboard._undo_file(self)
+        undo, redo = Dashboard._undo_stacks(self)
+        if not path or not (undo or redo):
+            return
+        try:
+            with open(path, "w") as f:
+                json.dump({"undo": undo, "redo": redo}, f)
+        except OSError:
+            pass
+
+    def _undo_load(self):
+        path = Dashboard._undo_file(self)
+        if not path or not os.path.exists(path):
+            return
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            os.remove(path)
+        except (OSError, json.JSONDecodeError):
+            return
+        if isinstance(data, dict):
+            self._undo_stack = [e for e in data.get("undo", []) if isinstance(e, dict)]
+            self._redo_stack = [e for e in data.get("redo", []) if isinstance(e, dict)]
 
     def _save_sidecar(self):
         """Write self.sidecar under the shared lock, first folding in entries the
@@ -22202,6 +22663,7 @@ class Dashboard:
         is taken from the file both ways (the chain runner and `launched-by`
         write it; the dash never does), so a link written since the last reload
         is kept and one cleared on disk is not brought back."""
+        Dashboard._undo_touch(self)
         seen = getattr(self, "_sidecar_seen", None)
         if seen is None:
             seen = self._sidecar_seen = set()
@@ -22229,6 +22691,7 @@ class Dashboard:
         """Write new_groups under the shared lock, keeping job ids the queue
         watcher appended to a group since this dash last loaded it. Returns the
         list actually written."""
+        Dashboard._undo_touch(self)
         seen = getattr(self, "_groups_seen", None)
         if seen is None:
             seen = self._groups_seen = {}
@@ -22277,6 +22740,7 @@ class Dashboard:
         self.expanded_groups = self.expanded_groups - dropped
         self._persist_expanded_groups()
 
+    @_undoable
     def _rename_group(self, row):
         if row.get("pr_url"):
             self.flash_msg = "PR groups follow the PR — use L to change links"
@@ -22306,6 +22770,7 @@ class Dashboard:
         self._select_by_id(row["id"])
         self.flash_msg = f"Renamed group → {new[:50]}"
 
+    @_undoable
     def _dissolve_group(self, row):
         if row.get("pr_url"):
             self.flash_msg = "PR groups follow the PR — use L to change links"
@@ -22344,6 +22809,7 @@ class Dashboard:
             f"Dissolved group {row['name']!r} ({n} job{'s' if n != 1 else ''})"
         )
 
+    @_undoable
     def _action_rename(self):
         if not self.rows:
             return
@@ -22405,6 +22871,9 @@ class Dashboard:
         if old_name == new_name:
             return "Name unchanged"
 
+        Dashboard._undo_note_name(
+            self, jid, (old_name, sdata.get("nameSource")), (new_name, "user")
+        )
         sdata["name"] = new_name
         sdata["nameSource"] = "user"
         with open(state_file, "w") as f:
@@ -22958,6 +23427,8 @@ class Dashboard:
             ("", "Vim mode is a Settings (S) toggle; falls back to Claude Code's editorMode"),
             ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
+            ("u", "Undo the last change: pin, tier (active / current), done mark, move, group edit, rename or archive — up to 100 steps, kept while the dashboard runs"),
+            ("Ctrl-Y / Ctrl-Shift-Y", "Redo what u undid (a new change clears the redo list)"),
             ("K", "Stop a running job (SIGTERM for a Devin session)"),
             ("Z", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Z again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Z resumes them. Enter / K / x on a paused job resume it first"),
             ("a", "Archive (done / failed / stopped only; stop Devin first)"),

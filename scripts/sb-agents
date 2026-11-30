@@ -166,7 +166,8 @@ if [[ "$1" == "dash" ]]; then
     fi
   fi
   RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/sb-agents-resume.XXXXXX")"
-  trap 'rm -f "$RESUME_FILE"' EXIT
+  # "$RESUME_FILE.undo" holds the dashboard's undo steps across a hand-off.
+  trap 'rm -f "$RESUME_FILE" "$RESUME_FILE.undo"' EXIT
   SELECT_ID=""
   DASH_ARGS=("$@")
   while true; do
@@ -207,7 +208,7 @@ if [[ "$1" == "dash" ]]; then
   # session ends with output still queued, tmux drops it along with the codes
   # that restore the terminal (alternate screen, mouse, focus reports, paste).
   if [[ -n "${SB_AGENTS_PANEL_HOST:-}" && -n "${SB_AGENTS_PANEL_SESSION:-}" ]]; then
-    rm -f "$RESUME_FILE"
+    rm -f "$RESUME_FILE" "$RESUME_FILE.undo"
     # The dashboard failed (not quit, not Ctrl-C): say so in the note the
     # outer run prints, unless the dashboard already wrote its traceback.
     note="${SB_AGENTS_PANEL_NOTE:-}"
