@@ -487,3 +487,69 @@ projects show none.
   step 1 guards this.
 
 ## Status
+
+## Status — 2026-11-29 — step 1: Record the launching job
+
+Done in `2569f35` (`feat(agents): record the job that launched a chain`).
+
+What was done:
+
+- `scripts/sb-agents-helper.py`: `LAUNCHED_BY_KEY`, `valid_launch_id`,
+  `set_launched_by`, `clear_launched_by`, `launched_by_map`,
+  `sync_launched_by`, and `launched-by set | clear | show` (`cmd_launched_by`,
+  in `build_parser()` and the `dispatch` table).
+- `scripts/sb-agents`: the three `launched-by` forms in the usage comment and
+  the `_row` help lines, after `jira-for`.
+- `scripts/claude-chain`: `LAUNCHER_JOB` and `record_launcher`, defined right
+  after the Devin settings (outside the "Agent lifecycle" block that
+  `tests/claude-chain/wait-for-agent.sh` extracts). Called after `agent_id=`
+  for Claude steps and after `launch_devin_step` for Devin steps, on every
+  attempt. Header comment note added. Edited with the Edit tool only.
+- Tests: `tests/sb-agents/test_launched_by.py` (19 tests, registered in
+  `tests/sb-agents/unit.test.ts`) and `tests/claude-chain/launcher.test.ts`
+  (8 tests, fake `claude` on `PATH`, temp `HOME`, sidecar and jobs dir,
+  caller's `CLAUDE_JOB_DIR` always removed). The chain-watch case runs the real
+  runner through `chain-watch.py start` with a failed first attempt, both with
+  recording working and with it failing, and checks `status --json` lists
+  `[[c0000001, c0000002], [c0000003]]`.
+
+Choices where the plan left room:
+
+- `sync_launched_by` also removes `launchedBy` from in-memory entries whose
+  job id is no longer in the file at all (and drops the entry if that leaves
+  it empty). The plan only says "for every job id in `disk`", but `clear`
+  deletes an entry that held only the link, so without this the dashboard
+  would bring a cleared link back on its next save. The file is the only
+  source of links.
+- `valid_launch_id` uses `fullmatch`: with `match`, the regex's `$` accepted a
+  trailing newline (the test caught it).
+- `launched-by set` with no job ids, and `clear` with no ids, print to stderr
+  and exit 1. `show` with an invalid id also exits 1.
+- `record_launcher` discards both stdout and stderr of the helper, so a
+  traceback never reaches the launch log.
+
+Checks (sandbox off for the Vitest runs):
+
+- `bash -n scripts/claude-chain`: OK.
+- `python3 -m py_compile scripts/sb-agents-helper.py`: OK.
+- `python3 tests/sb-agents/test_launched_by.py`: 19 tests, OK.
+- `npx vitest run --project claude-chain --project chain-watch`: 54 passed
+  (46 baseline + 8 new), 0 failed.
+- `env -u CLAUDE_JOB_DIR npx vitest run --project claude-chain --project chain-watch`:
+  54 passed, 0 failed.
+- `npx vitest run --project sb-agents`: 225 passed, 8 failed. All 8 are in the
+  baseline list. The ninth baseline failure, `test_dash_sgr_mouse.py`
+  (`ht send` exits 3), passed on this run, so it looks flaky rather than
+  fixed. No new failures.
+- By hand, with a temp sidecar and jobs dir:
+  `launched-by set aaaa1111 bbbb2222 cccc3333` then `launched-by show` printed
+  `bbbb2222\taaaa1111` and `cccc3333\taaaa1111`; `show cccc3333` printed
+  only that line; a self link exited 1; `clear bbbb2222` left only `cccc3333`.
+- `~/.claude/aiw-agents-meta.json` was not written (mtime before the first
+  test run, no `launchedBy` keys), and no fake ids appeared under
+  `~/.claude/jobs/`.
+
+For step 2: `LAUNCHED_BY_KEY` and `launched_by_map` are in the helper, which
+the dashboard loads as `_helper`. Step 3's `_save_sidecar` should call
+`_helper.sync_launched_by(self.sidecar, disk)`; note it changes `mem` in
+place and also returns it.
