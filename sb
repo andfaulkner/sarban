@@ -160,6 +160,9 @@ run_command() {
     chain-install)
       exec "$SCRIPTS_DIR/chain-install.sh" "$@"
       ;;
+    agents-install)
+      exec python3 "$SCRIPTS_DIR/sbagents-install.py" "$@"
+      ;;
     chain-watch)
       CHAIN_ROOT="$SCRIPT_DIR" CHAIN_WATCH_CMD="./sb chain-watch" exec "$SCRIPTS_DIR/chain-watch.py" "$@"
       ;;
@@ -254,6 +257,7 @@ show_help() {
   _row post-pr       "Post a PR to Slack with tagged reviewers"
   _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
   _row chain-install "Link claude-chain, chain-watch and the chain skills for use from any repo (--status, --uninstall)"
+  _row agents-install "Build the single-file sbagents dashboard and install it in ~/.local/bin (--build-only, --status, --uninstall)"
   _row chain-watch   "Launch a chain detached and watch it: start, status, wait (used by /feature-chain)"
   echo ""
   echo -e "  ${BOLD}Docs${RESET}"
@@ -700,7 +704,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "chain-pick" && "$1" != "chain-install" && "$1" != "chain-watch" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "chain-pick" && "$1" != "chain-install" && "$1" != "agents-install" && "$1" != "chain-watch" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
