@@ -490,3 +490,118 @@ All six `ht` sessions I started were stopped and removed, and their private tmux
 - The 8 `unit.test.ts` failures predate this feature.
 - `scripts/claude-chain` and `scripts/chain-watch.py` needed no change.
 - The chain file under `docs/prompts/` and `tmp/` stay uncommitted.
+
+## Final status — 2026-11-30
+
+**The feature works.** `sbagents` builds into one executable file. It opens the dashboard, the CLI and the PR and Jira printouts from any folder. It runs the live checkout while that exists, else its own copy unpacked into the cache. It leaves nothing in the folder it runs in. Step 4 needed no code fixes. The only open items are the 8 old `unit.test.ts` failures and two small quirks listed under "Does not work / open".
+
+### Checks (run by step 4, not copied from earlier steps)
+
+| Check | Result |
+|---|---|
+| `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py scripts/sb-agents-*.py` | OK |
+| `bash -n sb scripts/sb-agents` | OK |
+| `npx vitest run --project sbagents --project sb-agents --project sb-menu --project hooks --project statusline` | 302 passed, 8 failed, all in `tests/sb-agents/unit.test.ts` (cursor navigation, four Jira tab suites, `_action_new_job`, Ctrl-R rename, Shift-N CSI-u). The same 8 also fail on a `git archive 1925054` copy (the commit before step 1), along with 4 more that fail there only because that copy has no git data. They predate this feature |
+| `npx vitest run --project claude-chain --project chain-watch` | 54 passed |
+| `./sb agents-install --build-only && python3 tmp/sbagents/sbagents --version` | built 18 files, version `3b8436355e5bf76e`, commit `0a8a444` |
+| `./sb agents-install --status --bin-dir "$(mktemp -d)"` | `missing …/sbagents` plus the PATH note, exit 1 (expected) |
+| `git status --short` | clean |
+| Real home | `~/.cache/sarban`, `~/.config/sarban` and `~/.local/bin/sbagents` do not exist |
+
+### Hand run from outside the workspace
+
+From an empty `$TMPDIR/sba4.*/proj`, with temp `HOME`, `SBAGENTS_CACHE_DIR`, `SBAGENTS_CONFIG_DIR`, `SB_AGENTS_DASH_PREFS`, and temp `--jobs-dir` / `--sidecar` / `--archive-dir` holding one job (`cafe4001`, `cwd` = that folder):
+
+| Command | `SBAGENTS_SOURCE=bundle` | No `SBAGENTS_SOURCE` |
+|---|---|---|
+| `--where` | `kind: bundle`, `runs: <cache>/v-3b8436355e5bf76e`, `mode: bundle`, `env_file: <checkout>/.env`, categories = the cached copy | `kind: bundle`, `runs: <checkout>`, `because: source checkout (live code)`, `mode: checkout` |
+| `cli where --json` | `mode: bundle`, `code_root` under the temp cache, `project` = the temp folder | `mode: checkout`, `code_root` = this checkout |
+| `cli --jobs-dir … list --json` | lists `cafe4001`, exit 0 | same |
+| `--render --jobs-dir …` | shows `Step four demo job`, exit 0 | same |
+
+Afterwards the project folder was empty: no `.sarban`, no `tmp`. The cache held only `v-3b8436355e5bf76e`. The config dir was empty.
+
+### Plan items, one by one
+
+Scope:
+- Dashboard code stops assuming the cwd is Sarban: done (Part 1 below; `RealRunTests.test_render_from_another_folder`).
+- Launcher and builder / installer packing one `sbagents` file: done (`scripts/sbagents.py`, `scripts/sbagents-install.py`; `tests/sbagents/sbagents.test.ts` "writes an executable zipapp…").
+- `sbagents`, `cli`, `prs`, `jira`, `--version`, `--where`: done (`command_for`, `cmd_version`, `main`). `prs` / `jira` were checked by hand in step 3. The tests cover `--version`, `--where`, `cli` and `--render`.
+- `./.sarban/` made on demand: done (`project_tmp_dir`; `ProjectTmpDirTests`, `DashboardPathTests.test_clipboard_paste_makes_sarban_with_gitignore`).
+- Tests, README, `CLAUDE.md`, code map: done. The changelog line is in too.
+- Out of scope, left alone: `sb bg` / `chain` / `chain-watch`, hooks in other repos, Windows, self-update, moving state. `scripts/claude-chain` and `scripts/chain-watch.py` are unchanged (`git diff 1925054 HEAD -- scripts/claude-chain scripts/chain-watch.py` is empty).
+
+Assumptions:
+- Zipapp with the shebang, not a symlink: done (`build_bytes`; the zipapp test).
+- Unpacks once per version into the user cache, not `.sarban`: done (`unpack`; "unpacks once per version…").
+- Live checkout while it exists, else own copy with settings in `~/.config/sarban`: done (`choose_root`, `workspace_env_path`, `categories_file`; "runs the source checkout while it exists, else its own copy", "falls back to its own copy when the whole checkout is gone").
+- `.sarban/` holds only pasted images, is made only on write, and has a `*` `.gitignore`: done (as above).
+- Nothing moves inside a workspace: done (`ProjectTmpDirTests.test_workspace_uses_tmp`, `CheckoutModeTests`).
+- Chain files and state stay in the project's `docs/prompts/` and `tmp/chain-runs/`: done (`project_root`, `chain_launch_log`; `ProjectRootTests`, `test_state_dir_gets_the_runners_gitignore`).
+- Install target `~/.local/bin`: done (`main` default `--bin-dir`).
+- The chain did not run the real install: confirmed (real home checked above).
+- Needs `python3` 3.10+ and `bash`: done (`check_tools`; "refuses to start when python3 on PATH is too old").
+- The project is the cwd: done (`where_info`, `job_scope_root`).
+
+Part 1 helper table:
+- `BUNDLE_MARKER`, `bundle_info()`: `test_bundle_info_reads_the_marker`, `test_unreadable_marker_is_checkout_mode`.
+- `config_dir()`: `test_config_dir_defaults_to_xdg`.
+- `workspace_env_path()`: `test_env_file_from_override`, `_from_source_root`, `_from_config_dir_without_source_env`, `_when_source_is_gone`, `CheckoutModeTests.test_env_file_is_the_checkout_env`.
+- `CATEGORIES_FILE`: `test_categories_shipped_copy`, `test_categories_override_in_config_dir`, `test_categories_file_is_the_checkout_copy`.
+- `is_sarban_workspace`: `test_this_checkout_is_a_workspace`, `test_only_sb_or_only_scripts_is_not_a_workspace`.
+- `project_tmp_dir`: `ProjectTmpDirTests` (5 tests).
+- `is_workspace_job`: `WorkspaceJobScopeTests`.
+- `where` / `cmd_where`: `test_where_from_another_folder`, `test_where_plain_text`, `test_where_through_the_bash_entry_point`.
+- `watcher_should_restart`: `test_watcher_never_restarts_and_never_calls_git`, `test_watcher_check_still_reaches_git_in_checkout_mode`.
+
+Part 1 dash table:
+- `agent_images_dir` / `clipboard_image_to_file`: `test_agent_images_dir_from_another_folder`, `_in_a_workspace`, `test_clipboard_paste_makes_sarban_with_gitignore`.
+- `discover_skills` / `discover_skill_hints`: `test_discover_skills_reads_the_current_folder`.
+- `chain_launch_cmd`: `test_chain_runner_is_beside_the_dashboard`.
+- `_launch_chain_file`, `_action_chain_launcher` use `project_root()`: done in code. The function is covered by `ProjectRootTests`. The calls were exercised by hand in step 3 (`H`).
+- `_action_pr_fix_loop` guard: `FixLoopGuardTests` (3 tests). It covers all three `U` paths.
+- Help text not bulk-renamed: confirmed in the diff.
+- `sb-agents-chains.py` `project_root`: `ProjectRootTests` (4 tests).
+- `sb-agents-attach.py` capture dir: `test_attach_captures_beside_the_versions`, `test_attach_captures_in_checkout_tmp`.
+
+Part 2 launcher: the command set, the code-root order 1–4, the exec targets, the python check, the unpack rules (temp folder + rename, marker written last, broken leftover replaced, `0700`, `..` skipped, three newest `v-*` kept) and finding its own archive through a symlink and `PATH`. All done in `scripts/sbagents.py`. Covered by the 14 launcher tests in `tests/sbagents/sbagents.test.ts` ("unpacks once per version…", "keeps the three newest v-* folders…", "finds its own archive either way", "an unknown first word…").
+
+Part 3 installer: build, `--build-only [--output]`, `--status`, `--uninstall`, `--source-root`, `--bin-dir`, `--force`, the payload globs, the manifest fields, the deterministic version, fixed zip times, the shebang and `0755`, the atomic install, refusing a foreign file, the PATH note, and the `sb` case, help row and `check_setup` skip. All done. Tests: "gives the same version…", "installs, reports status, notices a change and uninstalls", "leaves a foreign file alone unless --force…", "./sb agents-install is wired and skips the setup check".
+
+Runtime-location table: every row matches the hand run above and `where_info`.
+
+### Diff review (`git diff 1925054 HEAD`, 18 files)
+
+- No debug prints, `breakpoint`s or TODOs in the changed scripts.
+- No real home paths in the tests. The one `Path.home()` in `test_anywhere.py` (`test_config_dir_defaults_to_xdg`) only compares a path, and `HOME` is a temp folder there.
+- Every test points `HOME`, the cache, config and bin dirs and the dash prefs at temp folders (`box()` in `sbagents.test.ts`; the module setup and `RealRunTests` in `test_anywhere.py`). The "./sb agents-install is wired" test runs only `--help`.
+- Every changed file is one the plan names. The changelog line is the plan's optional item.
+- The docs (README section, `CLAUDE.md` row / section / tree, code map rows) match the code.
+
+### Does not work / open
+
+- The 8 `unit.test.ts` failures above predate this feature and were not fixed here.
+- In bundle mode, while the source checkout still exists, `.env` comes from the checkout but the categories come from the shipped copy (or `~/.config/sarban/agent-categories.txt`). This is what the plan's table says, so it was left as is. To make it consistent, `categories_file()` could check `settings_root()` first. That is a one-line change, but it changes the plan, so it is left for the user to decide.
+- Cosmetic: `config_dir` and the launcher's `runs:` line are not passed through `realpath`, so on macOS they print `/tmp/...` where the other lines print `/private/tmp/...`.
+- `--render` in a temp `HOME` still calls the real `devin` CLI if one is installed. That is existing dashboard behaviour (it lists Devin sessions). In the sandbox its network calls were refused, which did no harm.
+- `SB_AGENTS_JOBS_DIR` and the other env vars beat `--jobs-dir` and the matching flags (`resolve_paths`). This is existing behaviour, noted by step 3.
+
+### Assumptions made in step 4
+
+- The "Step 4" check list ran with Vitest outside the sandbox, as the plan says.
+- Failures that also happen on the commit before step 1 count as pre-existing, not as failures of this feature.
+- No small fix was worth making: nothing found was a bug.
+
+### Install it for real
+
+```bash
+./sb agents-install
+```
+
+Then check it from another folder:
+
+```bash
+cd ~ && sbagents --where
+```
+
+It should print `kind: bundle` and `runs: /Users/andfaulkner/projects/ai-tools/sarban` (live code). If `sbagents` is not found, add `~/.local/bin` to your `PATH`; the installer prints the line to use.
