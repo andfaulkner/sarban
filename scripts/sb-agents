@@ -19,6 +19,9 @@
 #   sb agents-cli link <id> <KEY>  Link a job to a Jira ticket (sidecar jiraLinks)
 #   sb agents-cli unlink <id> <KEY> Unlink it (and suppress the name/branch auto link)
 #   sb agents-cli jira-for <id>    Print the job's first linked Jira key
+#   sb agents-cli launched-by set <parent> <id>...  Record the job that launched these (sidecar launchedBy)
+#   sb agents-cli launched-by clear <id>...         Remove that link
+#   sb agents-cli launched-by show [<id>...]        Print <id><TAB><parent> lines
 #   sb agents-cli queue [--rm ID]  List jobs queued to run after another job (--json)
 #   sb agents-cli help             Show this help message
 
@@ -82,6 +85,9 @@ show_help() {
   _row "link <id> <KEY>"           "Link a job to a Jira ticket (sidecar jiraLinks)"
   _row "unlink <id> <KEY>"         "Unlink it (and suppress the name/branch auto link)"
   _row "jira-for <id>"             "Print the job's first linked Jira key"
+  _row "launched-by set <parent> <id>..." "Record the job that launched these (nests a chain under it)"
+  _row "launched-by clear <id>..." "Remove that link"
+  _row "launched-by show [<id>...]" "Print <id><TAB><parent> links (all when no ids)"
   _row "queue [--rm ID]"           "Jobs queued to run after another job (queue.json)"
   echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"

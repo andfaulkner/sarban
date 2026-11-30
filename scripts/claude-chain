@@ -20,6 +20,12 @@
 # Steps start in the directory you run the command from. --where prints what
 # was resolved.
 #
+# Run from inside a Claude background job (CLAUDE_JOB_DIR is set), the runner
+# records that job as the launching job of every step job it starts, retries
+# included (sidecar key launchedBy, via `sb-agents-helper.py launched-by set`),
+# so ./sb agents shows the chain nested under it. This prints nothing unless
+# it fails, and a failure never fails the chain.
+#
 # Chain file format (Markdown):
 #
 #   # Chain Name
@@ -160,6 +166,28 @@ fi
 DEVIN_BIN="${SB_AGENTS_DEVIN_BIN:-devin}"
 DEVIN_DEFAULT_ARGS="--permission-mode dangerous"
 read -r -a DEVIN_ARGS <<< "${SB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
+
+# The background job this runner was started from, if any (its Bash tool
+# sets CLAUDE_JOB_DIR=~/.claude/jobs/<id>). Each step job is linked to it so
+# ./sb agents nests the chain under that job.
+LAUNCHER_JOB=""
+[[ -n "${CLAUDE_JOB_DIR:-}" ]] && LAUNCHER_JOB="$(basename "$CLAUDE_JOB_DIR")"
+
+# Record LAUNCHER_JOB as the launching job of step job $1 in the sb-agents
+# sidecar. Silent on success; never fails the chain. The warning carries no
+# job id: chain-watch reads the first 8-hex token after "launching..." as the
+# step's job id.
+record_launcher() {
+  local step_id="${1:-}"
+  [[ -n "$LAUNCHER_JOB" && -n "$step_id" ]] || return 0
+  [[ "$step_id" != "$LAUNCHER_JOB" ]] || return 0
+  $DRY_RUN && return 0
+  [[ -f "$HELPER" ]] || return 0
+  if ! python3 "$HELPER" launched-by set "$LAUNCHER_JOB" "$step_id" >/dev/null 2>&1; then
+    echo "  (could not record the launching job - the chain will not nest in ./sb agents)"
+  fi
+  return 0
+}
 
 # ─── Colors ─────────────────────────────────────────────────────────────────
 
@@ -1349,6 +1377,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     if [[ "$backend" == devin ]]; then
       launch_devin_step "$attempt_name" "$devin_prompt" "$devin_model" \
         "$STATE_DIR/logs/${_slug}-${_path_hash}-step${step_num}-$(date +%Y%m%d-%H%M%S).log"
+      record_launcher "$DEVIN_SID"
       wait_cmd=(wait_for_devin "$DEVIN_PID" "$DEVIN_SID")
     else
       # --add-dir is variadic: if it is the last flag before the prompt, it
@@ -1379,6 +1408,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
 
       # Extract the agent ID from claude --bg output (first 8-char hex token)
       agent_id=$(echo "$filtered_output" | grep -oE '[0-9a-f]{8}' | head -1)
+      record_launcher "$agent_id"
 
       wait_cmd=(wait_for_agent "$attempt_name" "$agent_id")
     fi

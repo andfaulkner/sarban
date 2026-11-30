@@ -4786,6 +4786,134 @@ def cmd_jira_for(args):
         print(min(found)[1])
 
 
+# ── Launched-by links (a chain step job → the job that started the chain) ──
+# The chain runner writes them (scripts/claude-chain record_launcher); the
+# dashboard nests a chain under the job they name. See
+# docs/todos/todo-agents-nested-chains.md.
+
+LAUNCHED_BY_KEY = "launchedBy"
+_LAUNCH_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+def valid_launch_id(value):
+    """True for a Claude job id or a Devin session id (no paths, no spaces)."""
+    return isinstance(value, str) and bool(_LAUNCH_ID_RE.fullmatch(value))
+
+
+def _check_launch_ids(ids):
+    for jid in ids:
+        if not valid_launch_id(jid):
+            raise ValueError(f"Not a job id: {jid!r}")
+
+
+def set_launched_by(jobs_dir, sidecar_path, parent_id, job_ids):
+    """Record `parent_id` as the launching job of every id in `job_ids`.
+    Keeps every other sidecar key; idempotent. Raises ValueError for a bad id
+    or a job linked to itself, before anything is written."""
+    job_ids = list(job_ids)
+    _check_launch_ids([parent_id] + job_ids)
+    for jid in job_ids:
+        if jid == parent_id:
+            raise ValueError(f"A job cannot be launched by itself: {jid}")
+    sidecar_path = Path(sidecar_path)
+    with meta_lock(jobs_dir):
+        sidecar = load_sidecar(sidecar_path)
+        for jid in job_ids:
+            meta = sidecar.get(jid)
+            if not isinstance(meta, dict):
+                meta = sidecar[jid] = {}
+            meta[LAUNCHED_BY_KEY] = parent_id
+        save_sidecar(sidecar_path, sidecar)
+
+
+def clear_launched_by(jobs_dir, sidecar_path, job_ids):
+    """Remove the launching-job link from every id in `job_ids`. An entry left
+    empty is deleted. Returns how many links were removed."""
+    job_ids = list(job_ids)
+    _check_launch_ids(job_ids)
+    sidecar_path = Path(sidecar_path)
+    cleared = 0
+    with meta_lock(jobs_dir):
+        sidecar = load_sidecar(sidecar_path)
+        for jid in job_ids:
+            meta = sidecar.get(jid)
+            if not isinstance(meta, dict) or LAUNCHED_BY_KEY not in meta:
+                continue
+            del meta[LAUNCHED_BY_KEY]
+            cleared += 1
+            if not meta:
+                del sidecar[jid]
+        if cleared:
+            save_sidecar(sidecar_path, sidecar)
+    return cleared
+
+
+def launched_by_map(sidecar):
+    """{job id: launching job id} for every sidecar entry with a valid link."""
+    out = {}
+    for jid, meta in (sidecar or {}).items():
+        if isinstance(meta, dict):
+            parent = meta.get(LAUNCHED_BY_KEY)
+            if valid_launch_id(parent):
+                out[jid] = parent
+    return out
+
+
+def sync_launched_by(mem, disk):
+    """Make the in-memory sidecar's links match the file's: the dashboard
+    writes its sidecar whole, and must neither drop a link the runner wrote
+    nor bring back one cleared with the CLI. The file is the only source of
+    links, so a job the file no longer holds loses its link too (`clear`
+    deletes an entry that held nothing else); an entry left empty that way
+    is removed."""
+    disk = disk or {}
+    for jid, disk_meta in disk.items():
+        parent = disk_meta.get(LAUNCHED_BY_KEY) if isinstance(disk_meta, dict) else None
+        meta = mem.get(jid)
+        if parent is not None:
+            if not isinstance(meta, dict):
+                meta = mem[jid] = {}
+            meta[LAUNCHED_BY_KEY] = parent
+        elif isinstance(meta, dict) and LAUNCHED_BY_KEY in meta:
+            del meta[LAUNCHED_BY_KEY]
+    for jid in [j for j in mem if j not in disk]:
+        meta = mem[jid]
+        if isinstance(meta, dict) and LAUNCHED_BY_KEY in meta:
+            del meta[LAUNCHED_BY_KEY]
+            if not meta:
+                del mem[jid]
+    return mem
+
+
+def cmd_launched_by(args):
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    try:
+        if args.action == "set":
+            if not args.ids:
+                print("launched-by set needs a parent id and at least one job id",
+                      file=sys.stderr)
+                sys.exit(1)
+            set_launched_by(jobs_dir, sidecar_path, args.parent, args.ids)
+            print(f"Linked {len(args.ids)} job(s) to {args.parent}")
+        elif args.action == "clear":
+            if not args.parent:
+                print("launched-by clear needs at least one job id", file=sys.stderr)
+                sys.exit(1)
+            ids = [args.parent] + list(args.ids)
+            n = clear_launched_by(jobs_dir, sidecar_path, ids)
+            print(f"Cleared {n} link(s)")
+        else:
+            ids = ([args.parent] if args.parent else []) + list(args.ids)
+            _check_launch_ids(ids)
+            links = launched_by_map(load_sidecar(sidecar_path))
+            for jid in sorted(links):
+                if not ids or jid in ids:
+                    print(f"{jid}\t{links[jid]}")
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+
+
 def pause_resume_ids(ids, action, jobs_dir=None):
     """SIGSTOP / SIGCONT the sessions behind `ids`. Returns True when all
     succeeded. With `jobs_dir`, a job held in a queue is never resumed."""
@@ -4905,6 +5033,12 @@ def build_parser():
     p_jirafor = sub.add_parser("jira-for")
     p_jirafor.add_argument("job_id")
 
+    # launched-by set <parent> <job>… | clear <job>… | show [<job>…]
+    p_lby = sub.add_parser("launched-by")
+    p_lby.add_argument("action", choices=["set", "clear", "show"])
+    p_lby.add_argument("parent", nargs="?", default="")
+    p_lby.add_argument("ids", nargs="*", default=[])
+
     # queue / queue-watch
     p_queue = sub.add_parser("queue")
     p_queue.add_argument("--rm", default="")
@@ -4954,6 +5088,7 @@ def main():
         "link": cmd_link,
         "unlink": cmd_unlink,
         "jira-for": cmd_jira_for,
+        "launched-by": cmd_launched_by,
         "queue": cmd_queue,
         "queue-watch": cmd_queue_watch,
         "pause": cmd_pause_resume,

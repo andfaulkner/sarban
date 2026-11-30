@@ -47,6 +47,7 @@ const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_DOCKER_TESTS = join(__dirname, "test_dash_docker.py");
 const DOCKER_DATA_TESTS = join(__dirname, "test_docker_data.py");
 const CHAINS_DATA_TESTS = join(__dirname, "test_chains.py");
+const LAUNCHED_BY_TESTS = join(__dirname, "test_launched_by.py");
 const VIEWS_DATA_TESTS = join(__dirname, "test_views.py");
 const DASH_SAVED_VIEWS_TESTS = join(__dirname, "test_dash_saved_views.py");
 const DASH_CHAIN_LAUNCHER_TESTS = join(__dirname, "test_dash_chain_launcher.py");
@@ -1243,6 +1244,12 @@ describe("dash", () => {
   it("chain launcher data layer unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [CHAINS_DATA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("launched-by links (chain step → launching job) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [LAUNCHED_BY_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
