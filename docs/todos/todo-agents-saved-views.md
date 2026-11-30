@@ -95,3 +95,33 @@ Done. Added `scripts/sb-agents-views.py` (path / load / save / delete / find, `c
   treats a hidden `group` column as "no Group column". Step 2 should pass `GROUP_COLUMN_MODES`.
 - `save_view` keeps a replaced view's place in the file (oldest first) and takes the new spelling
   of the name; the Save picker sorts newest-saved first itself.
+
+## Status — 2026-11-29 — step 2: Dashboard buttons and pickers
+
+Done. `scripts/sb-agents-dash.py` has `_current_view_settings`, `_apply_view_settings`,
+`_action_save_view`, `_action_load_view` (plus `_pick_saved_view`, module helpers
+`VIEW_NEW_ENTRY`, `view_saved_when`, `view_settings_summary`) and `save` / `load` boxes after
+`active` in `_draw_view_block`. New `tests/sb-agents/test_dash_saved_views.py` (24 tests),
+registered in `unit.test.ts`.
+
+- Checks: `test_dash_saved_views.py`, `test_views.py`, `test_dash_hide_done.py`,
+  `test_dash_group_picker.py`, `test_dash_settings.py`, `test_dash_view_focus.py`: OK.
+  `py_compile` of the dash: OK.
+- `npx vitest run --project sb-agents` (outside the sandbox; inside it the PTY tests fail with
+  `out of pty devices`): 224 passed, 8 failed, the same 8 as step 1. The Jira ones are Settings
+  menu tests (`test_settings_menu_lists_jira_columns`, `..._reaches_rich_warning_item`,
+  `..._reaches_both_items`, `..._reaches_new_items`), which fail at HEAD before this step too.
+- Fixed the stale `test_dash_jira.py` view-block assertion (now lists all five actions).
+- `_draw_view_block` now skips a box that does not fit inside the rule (`min(w, 84)`) instead of
+  drawing it past the edge, and moves `_view_focus` back onto the last drawn box. At 80 columns
+  all five boxes fit even with the widest names (`category` / `category`: ends at column 72).
+- `_apply_view_settings` runs `sanitize_settings` with `GROUP_COLUMN_MODES`, then the dash's own
+  rule (`_show_group_column()`, so zombie mode and the panel's auto-hidden columns count) for a
+  group sort, writes all six prefs in one `_save_dash_prefs`, clears the selection, rebuilds rows
+  and keeps the cursor on its row.
+- Save: picker title `Save view`, `＋ New view…` first, then views newest saved first, each with
+  its saved time and a summary. Overwrite warning lists saved time, the old settings and the new
+  ones; No / Esc writes nothing and flashes `View "<name>" left as it was`. A typed name that
+  exists takes the same warning and, on Yes, keeps one entry with the typed spelling.
+- For step 3: the Help screen and the code map are not updated yet. Not driven in a real
+  terminal yet.
