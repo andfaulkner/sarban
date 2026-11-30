@@ -78,3 +78,20 @@ Dashboard side:
 ## Status
 
 (Steps append here as they finish.)
+
+## Status — 2026-11-29 — step 1: Data layer
+
+Done. Added `scripts/sb-agents-views.py` (path / load / save / delete / find, `clean_name`,
+`snapshot_settings`, `sanitize_settings`, plain listing), loaded in the dash as `_views` (unused),
+`tests/sb-agents/test_views.py` (21 tests) and its registration in `unit.test.ts`.
+
+- `python3 tests/sb-agents/test_views.py`: OK. `py_compile` of the dash: OK.
+- `npx vitest run --project sb-agents` outside the sandbox: the new test passes. 8 failures remain
+  and are not from this step: 4 Jira tab tests, cursor navigation, and three `dash mouse and new
+  actions` tests. One cause seen: `test_dash_jira.py` expects 2 view-block items but the block now
+  has 3 (`active`), so the test is stale. Step 2 adds two more items; update that assertion there.
+- Assumption: `sanitize_settings` takes an extra optional `group_column_modes` (default `("state",)`)
+  so it can apply the `_load_view_mode` repair for sort `group` without importing the dash. It also
+  treats a hidden `group` column as "no Group column". Step 2 should pass `GROUP_COLUMN_MODES`.
+- `save_view` keeps a replaced view's place in the file (oldest first) and takes the new spelling
+  of the name; the Save picker sorts newest-saved first itself.

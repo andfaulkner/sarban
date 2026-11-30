@@ -103,6 +103,13 @@ _chains_spec = importlib.util.spec_from_file_location(
 _chains = importlib.util.module_from_spec(_chains_spec)
 _chains_spec.loader.exec_module(_chains)
 
+# Saved Jobs-tab views (docs/todos/todo-agents-saved-views.md): curses-free.
+_views_spec = importlib.util.spec_from_file_location(
+    "views_data", SCRIPT_DIR / "sb-agents-views.py"
+)
+_views = importlib.util.module_from_spec(_views_spec)
+_views_spec.loader.exec_module(_views)
+
 _awake_spec = importlib.util.spec_from_file_location(
     "awake", SCRIPT_DIR / "sb-agents-awake.py"
 )
