@@ -553,3 +553,58 @@ For step 2: `LAUNCHED_BY_KEY` and `launched_by_map` are in the helper, which
 the dashboard loads as `_helper`. Step 3's `_save_sidecar` should call
 `_helper.sync_launched_by(self.sidecar, disk)`; note it changes `mem` in
 place and also returns it.
+
+## Status — 2026-11-29 — step 2: Nest the rows
+
+Done in `d6b4bd9` (`feat(agents): nest a chain under the job that launched it`).
+
+What was done, all in `scripts/sb-agents-dash.py`:
+
+- `enrich_job` sets `launched_by` through a small `_launched_by(meta)`
+  (non-empty string under `_helper.LAUNCHED_BY_KEY`, else `""`).
+- `_jobgroup_ownership(enriched, groups)` is the old `claimed` / `owned` loop,
+  returning `[(group, owned ids)]`; `_fold_jobgroups` now calls it.
+- `NESTED_CHAIN_GROUP_MODES`, `_nested_chain_parents`, `_split_nested_chains`
+  and `_attach_nested_chains` sit after `_build_none_rows`. `prepare_rows`
+  splits right after `sorted_enriched_jobs` and attaches right after the row
+  builder, before `attach_job_pr_rows`.
+- `attach_job_pr_rows` copies `nested_under` onto PR rows;
+  `attach_queued_rows` skips rows with `nested_under == <job id>` after a
+  collapsed queue header; `reveal_ancestors` lowers the level on any
+  shallower row (headers still the only ones collected).
+
+Choices where the plan left room:
+
+- "The parent's owning group" is the group that owns the job directly (from
+  `_jobgroup_ownership`), not its top-level group. A chain owned by a parent
+  group while the launching job sits in a child group of it is not nested.
+- A nested chain's steps are not counted in a group header (the builders never
+  see them), even when the chain and parent share the group, as the plan says.
+- In `none` mode tier separators are inserted by `_build_none_rows`, before
+  the nested rows go in, so a separator can never land inside the block.
+- Queue headers and queued rows made for a nested step do not get
+  `nested_under`; nothing in this step needs it. Step 3 may want it.
+
+Tests: `tests/sb-agents/test_dash_nested_chains.py`, 50 tests, registered in
+`tests/sb-agents/unit.test.ts` after the job group suite. Covers every case
+listed for step 2. The `reveal_ancestors` nested case was checked red against
+the old rule (it returned `{'Feat', 'Bar'}`; the new rule returns `{'Feat'}`),
+and a test compares the old and new rule on every job row of today's
+(unlinked) rows in all six grouping modes.
+
+Checks:
+
+- `python3 -m py_compile scripts/sb-agents-dash.py`: OK.
+- `python3 tests/sb-agents/test_dash_nested_chains.py`: 50 tests, OK.
+- `python3 tests/sb-agents/test_dash_groups.py`: 235 tests, OK.
+- `python3 tests/sb-agents/test_dash_queue.py`: 232 tests, OK.
+- Also run: `test_dash_panel.py`, `test_dash_queue_hold.py`,
+  `test_dash_queue_move.py`, `test_dash_move.py`: all OK.
+- `npx vitest run --project sb-agents` (sandbox off): 226 passed, 8 failed.
+  All 8 are in the baseline; `test_dash_sgr_mouse.py` passed again, as in
+  step 1. No new failures.
+
+For step 3: nested header rows have `nested_under` (the parent id) and
+`indent` = parent indent + 1; nested steps have `nested_under` and parent
+indent + 2. `_select_by_id(row["nested_under"])` lands on the parent's row
+(`ROW_JOB` or `ROW_JOBGROUP_MEMBER`). No dashboard key handling was touched.
