@@ -76,7 +76,13 @@ Out:
   not a chain step.
 - Chains stay collapsed by default, nested or not.
 - With a queue on the parent job, the order is: queue header, the job, its PR
-  rows, its queued rows, then the nested chain.
+  rows, the nested chain, then the job's queued rows. (Changed after step 4,
+  see the last status section: the first version put the queued rows first,
+  which left the chain far from its job when the queue was long.)
+- A nested chain is part of its parent. Outside its own block the rows are
+  exactly what the list gives without the chain's steps: its pins and tiers
+  do not move a job group it shares with the parent, and its steps are not
+  counted in that group's header.
 
 ## Repos and branches
 
@@ -809,3 +815,70 @@ Known limits, none new:
   failures are unchanged and unrelated.
 - The first `sb-agents` Vitest run of this step showed 10 failures that I could
   not itemise (see Checks).
+
+## Status — 2026-11-29 — review by the launching job
+
+The job that ran `/feature-chain` reviewed the four steps' diffs, reran the
+suites, and fuzzed the row building against the pre-feature code. Two fixes
+came out of it, both in `scripts/sb-agents-dash.py`:
+
+- **Chain before the queued rows.** The launching job (`eaffbdea`) had 14
+  jobs queued behind it, and the chain landed below all 14. `attach_queued_rows`
+  now places a job's block as: the job, its PR rows, the chains nested under
+  it (their steps get their own queues the same way), then its queued rows. A
+  collapsed queue header still hides the whole block.
+- **No side effects outside the block.** A nested chain whose steps were
+  members of the same job group as the parent, and pinned or promoted, still
+  hoisted that group (through `group_active`) while the group header did not
+  show it. `prepare_rows` now builds everything else from the job list without
+  the nested steps (a second `sorted_enriched_jobs` call, only when something
+  nests), so the rest of the list is exactly what it would be without them.
+- `reveal_ancestors` reads a row's indent as `row.get("indent") or 0`, so a
+  row with `indent: None` cannot break the comparison it now makes for every
+  row.
+
+Tests: `tests/sb-agents/test_dash_nested_chains.py` went from 79 to 86 tests
+(`QueueTests`: the new order, a 14-entry queue, a queue on the parent and on a
+nested step, unlinked queue rows unchanged; `NoSideEffectTests`: rows outside
+the block equal the rows built without the steps, for every sort key, both
+nesting modes and five pin / current / active mixes). The 16 sub-cases these
+add fail on the code as step 4 left it and pass now.
+
+Fuzz, not committed (it needs a checkout of the pre-feature tree): 1,500
+random job lists (chains, retries, groups with subgroups, queues, held jobs,
+pins, PR links, filters) through every grouping mode and four sort keys each.
+With no links the new rows equal the old code's rows in all 36,000 cases; with
+links the `pr` / `category` / `date` / `state` rows equal the old code's in all
+24,000; 4,184 nested headers were checked for position, indent and step
+order; rows outside nested blocks equalled the reduced list in all 12,000;
+`reveal_ancestors` gave the right chain and groups for 11,696 nested steps and
+matched the old code for every unlinked job.
+
+End-to-end checks by the launching job, after the fixes:
+
+- **Real launch.** A one-step chain started from job `eaffbdea` with
+  `chain-watch start` and the committed runner: the step job (`57657812`) was
+  written to the real sidecar as `launchedBy: eaffbdea` with no extra line in
+  the launch log, `chain-watch` read its job id, and `--render` showed the
+  chain as the next row under the job, ahead of its 14 queued rows, in the
+  `none` and `chain` groupings and not in `category`. The smoke job was then
+  archived.
+- **Real TUI.** The curses dashboard run in a headless terminal (`ht`) on a
+  temp jobs dir: the nested header is drawn right under its parent, four
+  columns further in than a top-level chain header; Enter expands it and the
+  steps are drawn under it eight columns in; ← collapses it, ← again moves the
+  cursor to the parent; `<` and `>` are refused with the message; a search
+  that matches only the parent shows the parent alone; nothing on stderr.
+  16 checks, all passed.
+- **Suites, sandbox off.** `sb-agents`: 226 passed, 8 failed, all 8 in the
+  baseline list (the flaky SGR mouse test passed). `claude-chain` and
+  `chain-watch`: 54 passed, 0 failed, with and without `CLAUDE_JOB_DIR`.
+- **Fuzz.** A second range of 2,500 scenarios, also clean.
+- **Links added by hand** (`./sb agents-cli launched-by set`): this chain's
+  four steps to `eaffbdea` (its runner was the pre-feature snapshot), and two
+  earlier `/feature-chain` runs whose transcripts show the launch:
+  `fea10ff2` → Agents Saved Views, `fb69efa4` → Move job onto queue.
+  `./sb agents-cli launched-by clear <step ids>` undoes any of them.
+- `.claude/skills/feature-chain/SKILL.md` now says the chain row shows nested
+  under the job.
+

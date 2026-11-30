@@ -42,7 +42,9 @@ project and the chain file path.
 
 The run is the same one `claude-chain <file> --stop-on-fail` gives: each step is
 its own background job named `[C] <Chain> [n/N] <step>`, folded into one chain
-row in `./sb agents`.
+row in `./sb agents`. When this skill runs in a background job, the runner
+records that job as the one that launched each step, and the chain row shows
+nested under the job's own row.
 
 ## Arguments
 
