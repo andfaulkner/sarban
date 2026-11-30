@@ -65,6 +65,10 @@ def _run_settings(keys, size=(40, 100), esc=""):
     d._settings_group_clustering = lambda: calls.append("clustering")
     d._settings_flat_view = lambda: calls.append("flat_view")
     d._settings_flat_view_value = lambda: "off"
+    d._settings_only_chains = lambda: calls.append("only_chains")
+    d._settings_only_chains_value = lambda: "off"
+    d._settings_only_groups = lambda: calls.append("only_groups")
+    d._settings_only_groups_value = lambda: "off"
     d._settings_devin_model = lambda: calls.append("devin_model")
     d._settings_devin_model_value = lambda: "x"
     d._settings_sort_cycle = lambda: calls.append("sort_cycle")
@@ -204,7 +208,7 @@ class SettingsMenuTests(unittest.TestCase):
     def test_short_terminal_scrolls_selected_item_into_view(self):
         # 20 rows: the menu is taller than the screen. Every highlighted row
         # must land above the footer, and the last item must be reachable.
-        downs = [curses.KEY_DOWN] * 31
+        downs = [curses.KEY_DOWN] * 33
         _run_settings(downs + [27], size=(20, 100))
         d = _run_settings.last
         highlighted = [
@@ -215,7 +219,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
         self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
         # scrolling back up brings the first item back on screen
-        _run_settings(downs + [curses.KEY_UP] * 31 + [27], size=(20, 100))
+        _run_settings(downs + [curses.KEY_UP] * 33 + [27], size=(20, 100))
         d = _run_settings.last
         last_hl = [
             c.args[2] for c in d.scr.addnstr.call_args_list
@@ -253,7 +257,7 @@ class SettingsMenuTests(unittest.TestCase):
     def test_page_down_and_up_move_one_screen(self):
         keys = [curses.KEY_NPAGE, 10, curses.KEY_PPAGE, 10, 27]
         calls, _ = _run_settings(keys, size=(20, 100))
-        self.assertEqual(calls, ["claude_effort", "username"])
+        self.assertEqual(calls, ["templates", "username"])
         calls, _ = _run_settings([curses.KEY_NPAGE] * 5 + [10, 27], size=(20, 100))
         self.assertEqual(calls, ["jira_notify"])
 
@@ -296,13 +300,13 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        keys = [curses.KEY_DOWN] * 8 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 10 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 12
+        row = 14
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
@@ -319,7 +323,7 @@ class SettingsMenuTests(unittest.TestCase):
         d.pinned_sort_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
-        keys = [curses.KEY_DOWN] * 9 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 11 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with tempfile.TemporaryDirectory() as tmp:
@@ -328,7 +332,7 @@ class SettingsMenuTests(unittest.TestCase):
                     mock.patch.object(dash.curses, "color_pair", return_value=0):
                 d._action_settings()
             self.assertTrue(json.loads(prefs.read_text())["open_new_jobs"])
-        row = 13
+        row = 15
         values = [t for y, t in drawn if y == row and t in ("on", "off")]
         self.assertEqual(values[0], "off")
         self.assertEqual(values[-1], "on")
@@ -349,12 +353,12 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((23, "── PRs ──"), drawn)
-        self.assertIn((24, " Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env) "), drawn)
-        self.assertIn((25, " Slack review channels "), drawn)
-        self.assertIn((26, " Min PR link confidence "), drawn)
-        self.assertIn((29, "── Jira ──"), drawn)
-        self.assertIn((31, " Columns "), drawn)
+        self.assertIn((25, "── PRs ──"), drawn)
+        self.assertIn((26, " Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env) "), drawn)
+        self.assertIn((27, " Slack review channels "), drawn)
+        self.assertIn((28, " Min PR link confidence "), drawn)
+        self.assertIn((31, "── Jira ──"), drawn)
+        self.assertIn((33, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 

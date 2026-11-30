@@ -9942,11 +9942,11 @@ class Dashboard:
     _menu_span = None  # ≡ button, right end of the Models row
     prioritize = True
     CHAINS_LABEL = " ⛓ Chains "
-    _chains_span = None  # chain launcher button, left of the flat-view button
+    _chains_span = None  # kept for compat; always None now (moved to view block)
     FLAT_ON_LABEL = " ≣ flat "
     FLAT_OFF_LABEL = " ≣ grouped "
     flat_view = False
-    _flat_span = None  # flat-view toggle, left of the ⛓ Chains button
+    _flat_span = None  # kept for compat; always None now (moved to view block)
     _awake_focus = False
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _tooltip_sticky = False  # when True, tooltip stays visible across navigation
@@ -17726,6 +17726,7 @@ class Dashboard:
     # Toggle chips that highlight (reverse) when on.
     _LIT_TOGGLE_ACTIONS = frozenset((
         "_action_toggle_hide_done", "_toggle_prioritize",
+        "_toggle_flat_view",
         "_action_toggle_only_chains", "_action_toggle_only_groups",
     ))
 
@@ -17733,6 +17734,7 @@ class Dashboard:
         rule = list("─" * max(w - 1, 0))
         hide_on = getattr(self, "hide_done", False)
         prio_on = getattr(self, "prioritize", True)
+        flat_on = getattr(self, "flat_view", False)
         chains_on = getattr(self, "only_chains", False)
         groups_on = getattr(self, "only_groups", False)
         lit = set()
@@ -17740,10 +17742,13 @@ class Dashboard:
             lit.add("_action_toggle_hide_done")
         if prio_on:
             lit.add("_toggle_prioritize")
+        if flat_on:
+            lit.add("_toggle_flat_view")
         if chains_on:
             lit.add("_action_toggle_only_chains")
         if groups_on:
             lit.add("_action_toggle_only_groups")
+        flat_value = "flat" if flat_on else "grouped"
         # Listed by priority: when the row is too narrow, the first box that
         # does not fit and every one after it are skipped, never drawn half.
         left, right = [], []
@@ -17755,9 +17760,10 @@ class Dashboard:
             ("", "active", "", "_action_toggle_hide_done"),
             # A toggle chip, lit while on: cluster by pinned / current / active tiers.
             ("", "prioritized", "", "_toggle_prioritize"),
-            # Filter chips: show only chain jobs / only grouped jobs.
-            ("", "chains", "", "_action_toggle_only_chains"),
-            ("", "groups", "", "_action_toggle_only_groups"),
+            # Chain launcher (H): opens the chain picker modal.
+            ("⛓", "chains", " H", "_action_chain_launcher"),
+            # Flat-view toggle, lit while on: flat list vs grouped headers.
+            ("≣ ", flat_value, "", "_toggle_flat_view"),
             # Icon legend: last of the left-hand boxes.
             ("", "?", "", "_action_show_legend"),
         ):
@@ -18073,36 +18079,6 @@ class Dashboard:
                 )
                 self._menu_span = (mx0, mx0 + display_width(menu_label))
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
-                flat_label = (
-                    self.FLAT_ON_LABEL if getattr(self, "flat_view", False)
-                    else self.FLAT_OFF_LABEL
-                )
-                fx0 = mx0 - 1 - display_width(flat_label)
-                if fx0 > rx + 2:
-                    flat_on = getattr(self, "flat_view", False)
-                    self._safe_addstr(
-                        MODELS_Y, fx0, flat_label,
-                        curses.color_pair(C_YELLOW if flat_on else C_DIM)
-                        | curses.A_REVERSE
-                    )
-                    self._flat_span = (fx0, fx0 + display_width(flat_label))
-                    topbar.append(
-                        (fx0, self._flat_span[1], "_toggle_flat_view")
-                    )
-                    chains_label = self.CHAINS_LABEL
-                    cx0 = fx0 - 1 - display_width(chains_label)
-                    if cx0 > rx + 2:
-                        self._safe_addstr(
-                            MODELS_Y, cx0, chains_label,
-                            curses.color_pair(C_DIM) | curses.A_REVERSE
-                        )
-                        self._chains_span = (
-                            cx0, cx0 + display_width(chains_label)
-                        )
-                        topbar.append(
-                            (cx0, self._chains_span[1],
-                             "_action_chain_launcher")
-                        )
 
             self._topbar_items = tuple(topbar)
 
@@ -23346,10 +23322,9 @@ class Dashboard:
             ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
-            ("", "Flat view button (≣ on the Models row, or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
             ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used"),
-            ("click chains", "Toggle chains filter: when lit, only chain steps and their parent jobs are shown; mutually exclusive with groups"),
-            ("click groups", "Toggle groups filter: when lit, only jobs that belong to a job group are shown; mutually exclusive with chains"),
+            ("click ⛓ chains", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
+            ("click ≣ grouped/flat", "Toggle flat view (or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
         ]),
         ("Section headers", [
             ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),
@@ -23398,7 +23373,7 @@ class Dashboard:
                   "A running job is paused, no question asked; a stopped or stale Claude job is woken "
                   "when its turn comes. The steps queued behind a moved job come along in order and "
                   "its own queue goes away. The queue resumes each one in the same session"),
-            ("H", "Chain launcher (also the ⛓ Chains button on the Models row): lists every "
+            ("H", "Chain launcher (also the ⛓ chains chip above the table): lists every "
                   "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
                   "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "
                   "a job; r runs again; o copies the path; / filters; e / ← / → expand. "
@@ -24537,6 +24512,10 @@ class Dashboard:
                  self._settings_group_clustering_value),
                 ("Flat view: show all jobs in a plain list",
                  self._settings_flat_view, self._settings_flat_view_value),
+                ("Filter: show only chain jobs",
+                 self._settings_only_chains, self._settings_only_chains_value),
+                ("Filter: show only grouped jobs",
+                 self._settings_only_groups, self._settings_only_groups_value),
                 ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
                 ("Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)",
@@ -26535,6 +26514,18 @@ class Dashboard:
 
     def _settings_flat_view_value(self):
         return "on" if self.flat_view else "off"
+
+    def _settings_only_chains(self):
+        self._action_toggle_only_chains()
+
+    def _settings_only_chains_value(self):
+        return "on" if getattr(self, "only_chains", False) else "off"
+
+    def _settings_only_groups(self):
+        self._action_toggle_only_groups()
+
+    def _settings_only_groups_value(self):
+        return "on" if getattr(self, "only_groups", False) else "off"
 
     def _settings_name_display(self):
         self.name_display = "name" if self.name_display == "prompt" else "prompt"

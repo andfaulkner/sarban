@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for the chain launcher entry points in sb-agents-dash: the H key,
 the "Chain launcher…" menu entry (. menu on every row kind, the ≡ menu and the
-empty-space right-click menu), the ⛓ Chains button on the Models row and its
+empty-space right-click menu), the ⛓ chains chip on the view block and its
 click path, and the Help text.
 
 Run directly:  python3 tests/sb-agents/test_dash_chain_entry.py
@@ -100,55 +100,45 @@ def draw_jobs(w=120):
     return d
 
 
-class ButtonTests(unittest.TestCase):
-    def test_button_in_topbar_items(self):
+class ChipTests(unittest.TestCase):
+    """The ⛓ chains chip lives in the view block (beside prioritized)."""
+
+    def test_chip_in_view_items(self):
+        d = draw_jobs()
+        actions = [a for _, _, a in d._view_items]
+        self.assertIn("_action_chain_launcher", actions)
+
+    def test_chip_not_in_topbar(self):
         d = draw_jobs()
         actions = [a for _, _, a in d._topbar_items]
-        self.assertIn("_action_chain_launcher", actions)
-        x0, x1, _ = next(i for i in d._topbar_items if i[2] == "_action_chain_launcher")
-        self.assertEqual((x0, x1), d._chains_span)
-        self.assertEqual(x1 - x0, dash.display_width(dash.Dashboard.CHAINS_LABEL))
+        self.assertNotIn("_action_chain_launcher", actions)
 
-    def test_button_is_drawn_on_the_models_row(self):
-        d = draw_jobs()
-        drawn = [(c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list]
-        self.assertIn(
-            (dash.MODELS_Y, d._chains_span[0], dash.Dashboard.CHAINS_LABEL), drawn)
-
-    def test_button_sits_left_of_flat_and_clear_of_it(self):
-        d = draw_jobs()
-        self.assertLess(d._chains_span[1], d._flat_span[0])
-        self.assertLess(d._flat_span[1], d._menu_span[0] + 1)
-
-    def test_click_opens_the_launcher(self):
+    def test_click_on_chip_opens_the_launcher(self):
         d = draw_jobs()
         d._action_chain_launcher = mock.Mock()
-        d._on_mouse(d._chains_span[0] + 1, dash.MODELS_Y, curses.BUTTON1_CLICKED)
+        x0, x1, _ = next(i for i in d._view_items if i[2] == "_action_chain_launcher")
+        d._on_mouse(x0 + 1, dash.VIEW_Y, curses.BUTTON1_CLICKED)
         d._action_chain_launcher.assert_called_once_with()
 
-    def test_click_beside_the_button_does_not(self):
+    def test_keyboard_enter_on_chip_opens_it(self):
         d = draw_jobs()
         d._action_chain_launcher = mock.Mock()
-        d._on_mouse(d._chains_span[0] - 1, dash.MODELS_Y, curses.BUTTON1_CLICKED)
-        d._action_chain_launcher.assert_not_called()
-
-    def test_keyboard_enter_on_the_button_opens_it(self):
-        d = draw_jobs()
-        d._action_chain_launcher = mock.Mock()
-        d._topbar_focus = [a for _, _, a in d._topbar_items].index("_action_chain_launcher")
+        d._view_focus = [a for _, _, a in d._view_items].index("_action_chain_launcher")
         d._handle_key(10)
         d._action_chain_launcher.assert_called_once_with()
 
-    def test_button_dropped_on_a_narrow_row(self):
+    def test_chip_dropped_on_a_narrow_row(self):
         d = draw_jobs(w=60)
-        self.assertNotIn("_action_chain_launcher", [a for _, _, a in d._topbar_items])
+        actions = [a for _, _, a in d._view_items]
+        self.assertNotIn("_action_chain_launcher", actions)
+
+    def test_chains_span_always_none(self):
+        d = draw_jobs()
         self.assertIsNone(d._chains_span)
 
-    def test_other_tabs_have_no_button(self):
-        d = tj.make_dash(tab=dash.TAB_PRS)
-        with mock.patch.object(dash.curses, "color_pair", return_value=0):
-            d.draw()
-        self.assertIsNone(d._chains_span)
+    def test_flat_span_always_none(self):
+        d = draw_jobs()
+        self.assertIsNone(d._flat_span)
 
 
 class KeyAndHelpTests(unittest.TestCase):
@@ -171,7 +161,7 @@ class KeyAndHelpTests(unittest.TestCase):
         h = [t for k, t in rows if k == "H"]
         self.assertEqual(len(h), 1)
         self.assertIn("Chain launcher", h[0])
-        self.assertIn("Chains button", h[0])
+        self.assertIn("chains chip", h[0])
         self.assertNotIn("Run a chain file", "".join(t for _, t in rows))
 
 
