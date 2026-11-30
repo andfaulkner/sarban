@@ -487,7 +487,10 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [
             "claude", "--bg", "--name", "[PROJ-2] Implement PROJ-2: x", "body"])
         on_disk = json.loads(d.sidecar_path.read_text())
-        self.assertEqual(on_disk["newjob01"], {"category": "PROJ-2", "jiraLinks": ["PROJ-2"]})
+        meta = on_disk["newjob01"]
+        self.assertEqual(meta["category"], "PROJ-2")
+        self.assertEqual(meta["jiraLinks"], ["PROJ-2"])
+        self.assertIn("opened_at", meta)
 
     def _launch_seen(self, run_result):
         d = make_dash()

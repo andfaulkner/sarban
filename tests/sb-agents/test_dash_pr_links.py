@@ -300,7 +300,8 @@ class ColumnTests(unittest.TestCase):
         for label, _k, _c in dash.HEADER_SEGMENTS:
             offs[label.strip() or "margin"] = pos
             pos += len(label)
-        self.assertEqual(len(dash.HEADER_SEGMENTS[-3][0]), 9)
+        prs_seg = next(s for s in dash.HEADER_SEGMENTS if s[2] == "prs")
+        self.assertEqual(len(prs_seg[0]), 9)
         parts = dash.job_row_parts(self.ROW, 140)
         full = "".join(parts)
         self.assertEqual(full.index("▸ 2 PRs"), offs["PRs"])
@@ -324,7 +325,11 @@ class ColumnTests(unittest.TestCase):
         parts = dash.job_row_parts(self.ROW, 140, {"prs"})
         full = "".join(parts)
         self.assertNotIn("PRs", full)
-        self.assertEqual(full.index("[PROJ]"), 65)
+        offs_hidden, pos_h = {}, 0
+        for label, _k, _c in dash.visible_segments({"prs"}):
+            offs_hidden[label.strip() or "margin"] = pos_h
+            pos_h += len(label)
+        self.assertEqual(full.index("[PROJ]"), offs_hidden["Category"])
         self.assertEqual(
             sum(len(l) for l, _k, c in dash.visible_segments({"prs"}))
             - len("Name"), full.index("Some job"),
@@ -425,7 +430,7 @@ class JobPrDrawTests(unittest.TestCase):
     def setUp(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = mock.Mock()
-        d.scr.getmaxyx.return_value = (40, 120)
+        d.scr.getmaxyx.return_value = (40, 140)
         d.hidden_columns = set()
         d.group_idx = 0
         d.group_clustering = True
@@ -437,10 +442,10 @@ class JobPrDrawTests(unittest.TestCase):
         self.d = d
 
     def draw_case(self, parent, kid):
-        name_x = self.d._name_geometry(parent, 120)[0]
+        name_x = self.d._name_geometry(parent, 140)[0]
         self.writes.clear()
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
-            self.d._draw_row(0, 120, kid, False, False)
+            self.d._draw_row(0, 140, kid, False, False)
         self.assertEqual(self.writes[0], (0, 0, " " * (name_x - 2) + "├ "))
         self.assertEqual(self.writes[1][1], name_x)
         self.assertEqual(self.writes[1][2], kid["name"])

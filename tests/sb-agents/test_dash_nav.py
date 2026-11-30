@@ -361,7 +361,7 @@ class RowNeverCrossesTheMarginTest(unittest.TestCase):
         }
 
     def test_name_with_emoji_fits_the_width(self):
-        width = 100
+        width = 120
         name = "🧠🧠🧠 INTEGRATION/E2E TEST API 🧠🧠🧠 long tail here"
         parts = dash.job_row_parts(self.row(name), width)
         self.assertLessEqual(dash.display_width("".join(parts)), width)

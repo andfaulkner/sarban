@@ -157,11 +157,11 @@ class PersistOnChangeTests(PrefsFileTestCase):
 
     def test_s_key_offers_group_only_with_group_column(self):
         d = _make_dash()
-        d.sort_idx = dash.SORT_MODES.index("prs")
+        d.sort_idx = dash.SORT_MODES.index("opened")
         d._show_group_column = lambda: True
         d._handle_key(ord("s"))
         self.assertEqual(dash.SORT_MODES[d.sort_idx], "group")
-        d.sort_idx = dash.SORT_MODES.index("prs")
+        d.sort_idx = dash.SORT_MODES.index("opened")
         d._show_group_column = lambda: False
         d._handle_key(ord("s"))
         self.assertEqual(dash.SORT_MODES[d.sort_idx], "manual")

@@ -127,7 +127,7 @@ DEVIN_CACHE_TTL = 5.0
 DEVIN_LAUNCH_POLL_SECS = 0.3
 DEVIN_LATEST = "devin:latest"
 
-SORT_MODES = ["date", "name", "category", "state", "age", "run", "mem", "prs", "group", "manual"]
+SORT_MODES = ["date", "name", "category", "state", "age", "run", "mem", "prs", "opened", "group", "manual"]
 GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
 GROUP_COLUMN_MODES = ("state",)
 
@@ -591,6 +591,7 @@ HEADER_SEGMENTS = [
     (" Run ", "run", "run"),             # 4-char right-aligned working time + space
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
     ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
+    ("Opened         ", "opened", "opened"),  # 14-char yy-mm-dd hh:mm + space
     ("Category     ", "category", "category"), # 12-char category + space
     ("Name", "name", None),
 ]
@@ -616,6 +617,7 @@ HIDEABLE_COLUMNS = [
     ("run", "Run"),
     ("mem", "Mem"),
     ("prs", "PRs"),
+    ("opened", "Opened"),
     ("category", "Category"),
     ("group", "Group (state grouping / clustering off)"),
 ]
@@ -692,6 +694,8 @@ def job_row_parts(row, width, hidden=None, show_group=False):
             PRS_COL_CELLS,
         )
         mid += prs + " " * (PRS_COL_CELLS - display_width(prs) + 1)
+    if "opened" not in hidden:
+        mid += f"{row.get('opened_display', ''):14s} "
 
     if row.get("kind") == ROW_CHAIN_STEP:
         cat = CHAIN_CATEGORY_GLYPH
@@ -710,7 +714,7 @@ def job_row_parts(row, width, hidden=None, show_group=False):
 
 # Columns a narrow dashboard drops (side panel open), first to last, until
 # the Name column has NAME_MIN_CELLS. Done, icon, state and name always stay.
-AUTO_HIDE_ORDER = ("id", "mem", "datetime", "run", "group", "category", "prs", "pin", "age")
+AUTO_HIDE_ORDER = ("id", "mem", "opened", "datetime", "run", "group", "category", "prs", "pin", "age")
 NAME_MIN_CELLS = 24
 
 
@@ -2782,6 +2786,10 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
         "group_name": "",
         "pinned": jid in pin_set,
         "done": bool(meta.get("done")),
+        "opened_at": meta.get("opened_at") or job.get("createdAt", ""),
+        "opened_display": _helper.format_date(
+            meta.get("opened_at") or job.get("createdAt", "")
+        ),
         "template": job.get("template", ""),
         "tags": meta.get("tags", []),
         "session_id": job.get("sessionId", ""),
@@ -3297,6 +3305,10 @@ def _sort_enriched(items, sort_key, manual_order=None):
         # Stable second pass so ties (same first PR, or no PR) stay newest-first.
         by_date = sorted(items, key=lambda e: e["created"], reverse=True)
         return sorted(by_date, key=_prs_sort_key)
+    if sort_key == "opened":
+        return by_attention(
+            sorted(items, key=lambda e: e.get("opened_at") or e["created"], reverse=True)
+        )
     if sort_key == "manual":
         # unlisted (new) jobs rank -1: top of their tier, newest first
         rank = {jid: i for i, jid in enumerate(manual_order or [])}
@@ -3349,6 +3361,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "group_name": e.get("group_name", ""),
         "pinned": e["pinned"],
         "done": e.get("done", False),
+        "opened_at": e.get("opened_at", ""),
+        "opened_display": e.get("opened_display", ""),
         "selectable": True,
         "indent": indent,
         "tags": e.get("tags", []),
@@ -4365,6 +4379,8 @@ def _plain_job_parts(row, hidden, show_group):
             len(row.get("prs", [])), row.get("prs_expanded", False)
         )
         parts.append(f"{fit_cells(count, PRS_COL_CELLS):{PRS_COL_CELLS}s} ")
+    if "opened" not in hidden:
+        parts.append(f"{row.get('opened_display', ''):14s} ")
     if "category" not in hidden:
         if row.get("kind") == ROW_CHAIN_STEP:
             cat = CHAIN_CATEGORY_GLYPH
@@ -4609,6 +4625,7 @@ SORT_MODE_DESCRIPTIONS = {
     "run": "Longest running time first",
     "mem": "Most memory first",
     "prs": "By first linked PR; jobs without a PR last",
+    "opened": "Most recently opened first",
     "group": "By job group (only while the Group column is shown)",
     "manual": "Your own order (< / > move rows)",
 }
@@ -9779,9 +9796,16 @@ class Dashboard:
         """Record the launch's category and group for the session it
         became; returns the joined group, if any."""
         self._pending_launches.remove(launch)
+        meta = self.sidecar.setdefault(sid, {})
+        now = datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%S.%fZ"
+        )
+        meta["opened_at"] = now
         if launch["cat"]:
-            self.sidecar.setdefault(sid, {})["category"] = launch["cat"]
-            self._save_sidecar()
+            meta["category"] = launch["cat"]
+        save = getattr(self, "_save_sidecar", None)
+        if save:
+            save()
         if launch["gid"]:
             return self._add_job_to_group(launch["gid"], sid)
         return None
@@ -16073,6 +16097,9 @@ class Dashboard:
         self._keylog(f"open: id={jid!r} backend={row.get('backend')} resume_file={bool(self.resume_file)}")
         if not jid or jid.startswith(("chain:", "group:", "jobgroup:")):
             return
+        stamp = getattr(self, "_stamp_opened", None)
+        if stamp:
+            stamp(jid)
         run_cwd = row.get("cwd", "")
         if not (run_cwd and os.path.isdir(run_cwd)):
             run_cwd = os.getcwd()
@@ -19353,8 +19380,12 @@ class Dashboard:
             return
 
         new_id = self._find_new_job(before, full_name)
-        if new_id and (cat or link_pr_url or link_jira_key):
+        if new_id:
             meta = self.sidecar.setdefault(new_id, {})
+            now = datetime.datetime.now(datetime.timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%S.%fZ"
+            )
+            meta["opened_at"] = now
             if cat:
                 meta["category"] = cat
             if link_pr_url:
@@ -20838,6 +20869,17 @@ class Dashboard:
                     self.sidecar.setdefault(jid, meta)
             seen.update(self.sidecar)
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
+
+    def _stamp_opened(self, jid):
+        """Record the current time as opened_at in the sidecar for `jid`."""
+        sidecar = getattr(self, "sidecar", None)
+        if sidecar is None or not getattr(self, "sidecar_path", None):
+            return
+        now = datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%S.%fZ"
+        )
+        sidecar.setdefault(jid, {})["opened_at"] = now
+        self._save_sidecar()
 
     def _save_groups(self, new_groups):
         """Write new_groups under the shared lock, keeping job ids the queue

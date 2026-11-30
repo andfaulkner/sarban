@@ -3902,11 +3902,14 @@ def launch_queued(entry, jobs_dir, sidecar_path):
         jid = find_new_job(jobs_dir, before, full_name)
         err = "" if jid else "launched but the new job id was not found"
     if jid:
-        if cat:
-            with meta_lock(jobs_dir):
-                sidecar = load_sidecar(sidecar_path)
-                sidecar.setdefault(jid, {})["category"] = cat
-                save_sidecar(sidecar_path, sidecar)
+        with meta_lock(jobs_dir):
+            sidecar = load_sidecar(sidecar_path)
+            meta = sidecar.setdefault(jid, {})
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+            meta["opened_at"] = now
+            if cat:
+                meta["category"] = cat
+            save_sidecar(sidecar_path, sidecar)
         if entry.get("group_id"):
             add_job_to_group(jobs_dir, entry["group_id"], jid)
     return jid, err

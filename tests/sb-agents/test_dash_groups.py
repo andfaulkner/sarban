@@ -2493,8 +2493,10 @@ class GroupColumnTests(unittest.TestCase):
         self.assertEqual(done, ["j3", "j1", "j5", "j4"])
 
     def test_next_sort_mode(self):
-        self.assertEqual(dash.next_sort_mode("prs", False), "manual")
-        self.assertEqual(dash.next_sort_mode("prs", True), "group")
+        self.assertEqual(dash.next_sort_mode("prs", False), "opened")
+        self.assertEqual(dash.next_sort_mode("prs", True), "opened")
+        self.assertEqual(dash.next_sort_mode("opened", True), "group")
+        self.assertEqual(dash.next_sort_mode("opened", False), "manual")
         self.assertEqual(dash.next_sort_mode("group", True), "manual")
         self.assertEqual(dash.next_sort_mode("manual", True), "date")
         self.assertEqual(dash.next_sort_mode("group", False), "date")
@@ -2755,6 +2757,8 @@ class SectionDash(dash.Dashboard):
         self.flash_msg = ""
         self.handoff_exit = False
         self.zombie_mode = False
+        self.show_full_name = False
+        self.expanded_names = set()
         self.tab = dash.TAB_JOBS
         self.total_jobs = len(jobs)
         self._rebuild_rows()

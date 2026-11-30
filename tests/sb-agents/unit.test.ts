@@ -2143,14 +2143,15 @@ checks = [
     (26, "state"), (35, "date"),
     (50, "age"), (55, "run"), (61, "mem"),  # Age, Run and Mem sortable
     (65, "prs"),                   # PRs sorts by first PR
-    (74, "category"), (87, "name"),
+    (74, "opened"),                # Opened sorts by last opened time
+    (89, "category"), (102, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Category     Name",
+      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -2169,7 +2170,8 @@ for label, key, _ in mod.HEADER_SEGMENTS:
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
        "age": "<1d", "run": "1h05", "mem": "42M", "category": "PROJ",
-       "pinned": False, "name": "Some job", "indent": 0}
+       "pinned": False, "name": "Some job", "indent": 0,
+       "opened_display": "26-11-29 15:00"}
 prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
 ok = (
@@ -2440,8 +2442,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=90 (Name column) on the header row
-fake._on_mouse(90, mod.HEADER_Y, curses.BUTTON1_CLICKED)
+# Click x=105 (Name column) on the header row
+fake._on_mouse(105, mod.HEADER_Y, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))

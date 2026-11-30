@@ -801,8 +801,10 @@ class LaunchLinkTests(unittest.TestCase):
             d._launch_job("FIX", "Fix my-backend#1: one", "/fix-pr-checks x",
                           link_pr_url=url("my-backend", 1))
         on_disk = json.loads(d.sidecar_path.read_text())
-        self.assertEqual(on_disk["newjob01"],
-                         {"category": "FIX", "prLinks": [url("my-backend", 1)]})
+        meta = on_disk["newjob01"]
+        self.assertEqual(meta["category"], "FIX")
+        self.assertEqual(meta["prLinks"], [url("my-backend", 1)])
+        self.assertIn("opened_at", meta)
         self.assertEqual(d.sidecar["newjob01"]["prLinks"], [url("my-backend", 1)])
         d.reload.assert_called_once()
 
@@ -818,7 +820,9 @@ class LaunchLinkTests(unittest.TestCase):
                                   side_effect=lambda p: (p, [])):
             d._launch_job("", "Fix my-backend#1: one", "/x", link_pr_url=url("my-backend", 1))
         on_disk = json.loads(d.sidecar_path.read_text())
-        self.assertEqual(on_disk["newjob02"], {"prLinks": [url("my-backend", 1)]})
+        meta = on_disk["newjob02"]
+        self.assertEqual(meta["prLinks"], [url("my-backend", 1)])
+        self.assertIn("opened_at", meta)
 
     def test_starting_frame_uses_editor_backdrop(self):
         d = make_dash()
