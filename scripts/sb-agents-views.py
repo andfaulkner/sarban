@@ -37,6 +37,7 @@ DEFAULT_GROUP_COLUMN_MODES = ("state",)
 SETTING_KEYS = (
     "hidden_columns", "sort_mode", "group_mode",
     "hide_done", "prioritize", "flat_view", "group_clustering",
+    "only_chains", "only_groups",
 )
 
 
@@ -71,6 +72,8 @@ def snapshot_settings(prefs):
         "flat_view": prefs.get("flat_view") is True,
         "group_clustering": prefs.get("group_clustering")
         if isinstance(prefs.get("group_clustering"), bool) else True,
+        "only_chains": prefs.get("only_chains") is True,
+        "only_groups": prefs.get("only_groups") is True,
     }
 
 
@@ -105,6 +108,10 @@ def sanitize_settings(settings, hideable_ids, sort_modes, group_modes,
     prioritize = flag("prioritize", True)
     flat_view = flag("flat_view", False)
     clustering = flag("group_clustering", True)
+    only_chains = flag("only_chains", False)
+    only_groups = flag("only_groups", False)
+    if only_chains and only_groups:
+        only_groups = False
     group_shown = (
         flat_view or group_mode in group_column_modes or not clustering
     ) and "group" not in hidden
@@ -118,6 +125,8 @@ def sanitize_settings(settings, hideable_ids, sort_modes, group_modes,
         "prioritize": prioritize,
         "flat_view": flat_view,
         "group_clustering": clustering,
+        "only_chains": only_chains,
+        "only_groups": only_groups,
     }
 
 
@@ -230,10 +239,15 @@ def render(views):
     lines = []
     for view in views:
         s = view["settings"]
+        extra = ""
+        if s.get("only_chains"):
+            extra += " chains-only"
+        if s.get("only_groups"):
+            extra += " groups-only"
         lines.append(
             f"{view['name']}  ({view['saved_at'] or '-'})  sort={s.get('sort_mode')} "
             f"group={s.get('group_mode')} active={s.get('hide_done')} "
-            f"hidden={','.join(s.get('hidden_columns') or []) or '-'}"
+            f"hidden={','.join(s.get('hidden_columns') or []) or '-'}{extra}"
         )
     return "\n".join(lines)
 

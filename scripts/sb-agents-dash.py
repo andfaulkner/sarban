@@ -4957,6 +4957,18 @@ def _save_hide_done(on):
     _save_dash_prefs(prefs)
 
 
+def _load_only_chains(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    return prefs.get("only_chains") is True
+
+
+def _load_only_groups(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    return prefs.get("only_groups") is True
+
+
 def _load_name_display(prefs=None):
     if prefs is None:
         prefs = _load_dash_prefs()
@@ -5001,6 +5013,10 @@ def view_settings_summary(settings):
         parts.append("flat")
     if s.get("group_clustering") is False:
         parts.append("no clustering")
+    if s.get("only_chains"):
+        parts.append("chains only")
+    if s.get("only_groups"):
+        parts.append("groups only")
     hidden = s.get("hidden_columns") or []
     parts.append("hidden: " + (", ".join(hidden) if hidden else "none"))
     return " · ".join(parts)
@@ -9773,6 +9789,8 @@ class Dashboard:
     jira_hide_empty = True
     group_clustering = True
     flat_view = False
+    only_chains = False
+    only_groups = False
     order = ()
     name_display = "name"
     jira_notify = True
@@ -9886,6 +9904,8 @@ class Dashboard:
         self.name_display = _load_name_display()
         self.job_scope = _load_job_scope()
         self.hide_done = _load_hide_done()
+        self.only_chains = _load_only_chains()
+        self.only_groups = _load_only_groups()
         self.project_dir = os.getcwd()
         self.cursor = 0
         self.scroll = 0
@@ -13779,8 +13799,11 @@ class Dashboard:
                 )
         else:
             flat = getattr(self, "flat_view", False)
+            filtered = self._only_group_jobs(
+                self._only_chain_jobs(self._without_done(self._scoped_jobs()))
+            )
             self.rows = prepare_rows(
-                self._without_done(self._scoped_jobs()), self.sidecar, self.pin_set,
+                filtered, self.sidecar, self.pin_set,
                 sort_key=SORT_MODES[self.sort_idx],
                 group_mode="none" if flat else GROUP_MODES[self.group_idx],
                 filter_query=self.search,
@@ -13881,6 +13904,37 @@ class Dashboard:
         sidecar = getattr(self, "sidecar", None) or {}
         return [j for j in jobs if not sidecar.get(j["_id"], {}).get("done")]
 
+    def _only_chain_jobs(self, jobs):
+        """Keep only jobs that are chain steps (name matches the chain
+        pattern) or chain parents (another job's launched_by). When the
+        'chains' button is off, return jobs unchanged."""
+        if not getattr(self, "only_chains", False):
+            return jobs
+        match_chain = _helper.match_chain
+        chain_ids = set()
+        parent_ids = set()
+        sidecar = getattr(self, "sidecar", None) or {}
+        for j in jobs:
+            jid = j["_id"]
+            if match_chain(j.get("name", "")):
+                chain_ids.add(jid)
+                lb = (sidecar.get(jid) or {}).get(_helper.LAUNCHED_BY_KEY, "")
+                if lb:
+                    parent_ids.add(lb)
+        keep = chain_ids | parent_ids
+        return [j for j in jobs if j["_id"] in keep]
+
+    def _only_group_jobs(self, jobs):
+        """Keep only jobs that belong to a job group. When the 'groups'
+        button is off, return jobs unchanged."""
+        if not getattr(self, "only_groups", False):
+            return jobs
+        groups = self._groups_for_rows()
+        grouped_ids = set()
+        for g in groups or []:
+            grouped_ids.update(g.get("jobs", []))
+        return [j for j in jobs if j["_id"] in grouped_ids]
+
     def _action_toggle_hide_done(self):
         """The "active" button beside group: hide finished jobs / show
         them again."""
@@ -13893,6 +13947,42 @@ class Dashboard:
         self.flash_msg = (
             "Active jobs only (done hidden)" if self.hide_done
             else "All jobs (done shown)"
+        )
+
+    def _action_toggle_only_chains(self):
+        keep = self._cursor_row_id()
+        self.only_chains = not self.only_chains
+        if self.only_chains:
+            self.only_groups = False
+        prefs = _load_dash_prefs()
+        prefs["only_chains"] = self.only_chains
+        prefs["only_groups"] = self.only_groups
+        _save_dash_prefs(prefs)
+        self.selected.clear()
+        self._rebuild_rows()
+        if keep:
+            self._select_by_id(keep)
+        self.flash_msg = (
+            "Chains only" if self.only_chains
+            else "All jobs (chains filter off)"
+        )
+
+    def _action_toggle_only_groups(self):
+        keep = self._cursor_row_id()
+        self.only_groups = not self.only_groups
+        if self.only_groups:
+            self.only_chains = False
+        prefs = _load_dash_prefs()
+        prefs["only_groups"] = self.only_groups
+        prefs["only_chains"] = self.only_chains
+        _save_dash_prefs(prefs)
+        self.selected.clear()
+        self._rebuild_rows()
+        if keep:
+            self._select_by_id(keep)
+        self.flash_msg = (
+            "Grouped jobs only" if self.only_groups
+            else "All jobs (groups filter off)"
         )
 
     # ── Saved views: the save / load boxes in the view block ───────────
@@ -13908,6 +13998,8 @@ class Dashboard:
             "prioritize": bool(getattr(self, "prioritize", True)),
             "flat_view": bool(getattr(self, "flat_view", False)),
             "group_clustering": bool(getattr(self, "group_clustering", True)),
+            "only_chains": bool(getattr(self, "only_chains", False)),
+            "only_groups": bool(getattr(self, "only_groups", False)),
         }
 
     def _apply_view_settings(self, settings):
@@ -13927,6 +14019,8 @@ class Dashboard:
         self.prioritize = s.get("prioritize", True)
         self.flat_view = s["flat_view"]
         self.group_clustering = s["group_clustering"]
+        self.only_chains = s.get("only_chains", False)
+        self.only_groups = s.get("only_groups", False)
         if SORT_MODES[self.sort_idx] == "group" and not self._show_group_column():
             self.sort_idx = 0
             s["sort_mode"] = SORT_MODES[0]
@@ -17368,10 +17462,27 @@ class Dashboard:
     # from the left.
     VIEW_RIGHT_ACTIONS = ("_action_save_view", "_action_load_view")
 
+    # Toggle chips that highlight (reverse) when on.
+    _LIT_TOGGLE_ACTIONS = frozenset((
+        "_action_toggle_hide_done", "_toggle_prioritize",
+        "_action_toggle_only_chains", "_action_toggle_only_groups",
+    ))
+
     def _draw_view_block(self, w, sort_name, group_name):
         rule = list("─" * max(w - 1, 0))
         hide_on = getattr(self, "hide_done", False)
         prio_on = getattr(self, "prioritize", True)
+        chains_on = getattr(self, "only_chains", False)
+        groups_on = getattr(self, "only_groups", False)
+        lit = set()
+        if hide_on:
+            lit.add("_action_toggle_hide_done")
+        if prio_on:
+            lit.add("_toggle_prioritize")
+        if chains_on:
+            lit.add("_action_toggle_only_chains")
+        if groups_on:
+            lit.add("_action_toggle_only_groups")
         # Listed by priority: when the row is too narrow, the first box that
         # does not fit and every one after it are skipped, never drawn half.
         left, right = [], []
@@ -17383,6 +17494,9 @@ class Dashboard:
             ("", "active", "", "_action_toggle_hide_done"),
             # A toggle chip, lit while on: cluster by pinned / current / active tiers.
             ("", "prioritized", "", "_toggle_prioritize"),
+            # Filter chips: show only chain jobs / only grouped jobs.
+            ("", "chains", "", "_action_toggle_only_chains"),
+            ("", "groups", "", "_action_toggle_only_groups"),
             # Saved views (docs/todos/todo-agents-saved-views.md): right side.
             ("", "save", "", "_action_save_view"),
             ("", "load", "", "_action_load_view"),
@@ -17417,12 +17531,7 @@ class Dashboard:
                     VIEW_Y, x + 1, f" {prefix}{value}{hint} ",
                     curses.A_REVERSE | curses.A_BOLD,
                 )
-            elif hide_on and action == "_action_toggle_hide_done":
-                self._safe_addstr(
-                    VIEW_Y, x + 1, f" {prefix}{value} ",
-                    curses.A_REVERSE | curses.A_BOLD,
-                )
-            elif prio_on and action == "_toggle_prioritize":
+            elif action in lit:
                 self._safe_addstr(
                     VIEW_Y, x + 1, f" {prefix}{value} ",
                     curses.A_REVERSE | curses.A_BOLD,
@@ -22627,7 +22736,7 @@ class Dashboard:
             ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
-            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, flat view and clustering under a name (picking an existing view asks before overwriting); load applies one"),
+            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (picking an existing view asks before overwriting); load applies one"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
             ("↑ / ↓", "Move cursor"),
@@ -22672,6 +22781,8 @@ class Dashboard:
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
             ("", "Flat view button (≣ on the Models row, or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
             ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used"),
+            ("click chains", "Toggle chains filter: when lit, only chain steps and their parent jobs are shown; mutually exclusive with groups"),
+            ("click groups", "Toggle groups filter: when lit, only jobs that belong to a job group are shown; mutually exclusive with chains"),
         ]),
         ("Section headers", [
             ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),
@@ -27916,8 +28027,26 @@ def main():
         min_conf = _load_dash_prefs().get("pr_link_min_confidence")
         cluster_groups = _load_group_clustering()
         flat = _load_flat_view()
+        render_jobs = jobs
+        if _load_only_chains():
+            match_chain = _helper.match_chain
+            chain_ids, parent_ids = set(), set()
+            for j in render_jobs:
+                jid = j["_id"]
+                if match_chain(j.get("name", "")):
+                    chain_ids.add(jid)
+                    lb = (sidecar.get(jid) or {}).get(_helper.LAUNCHED_BY_KEY, "")
+                    if lb:
+                        parent_ids.add(lb)
+            keep = chain_ids | parent_ids
+            render_jobs = [j for j in render_jobs if j["_id"] in keep]
+        elif _load_only_groups():
+            grouped_ids = set()
+            for g in groups or []:
+                grouped_ids.update(g.get("jobs", []))
+            render_jobs = [j for j in render_jobs if j["_id"] in grouped_ids]
         rows = prepare_rows(
-            jobs, sidecar, pin_set,
+            render_jobs, sidecar, pin_set,
             current_set=set(read_current(jobs_dir)),
             active_set=set(read_active(jobs_dir)),
             sort_key=args.sort,
