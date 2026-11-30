@@ -1,5 +1,7 @@
 # Move a running or paused job onto an existing queue
 
+Reworked on 2026-11-30 by `docs/todos/todo-agents-queue-park.md`: the held job is now a parked job that keeps its row and history, is paused with no question, and is always continued as the same session.
+
 Plan for a `./sb agents` feature. Built by the chain
 `docs/prompts/agents-queue-move-job-2026-11-28-prompt.md`. Each chain step is a
 fresh agent that knows only this doc and its own prompt.
