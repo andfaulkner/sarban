@@ -436,3 +436,57 @@ The same without `SBAGENTS_SOURCE`:
 - `"$BIN/sbagents" --where` shows which code a run uses. `"$BIN/sbagents" cli --jobs-dir … list --json` lists jobs.
 - `./sb agents-install --status --bin-dir "$BIN"` should say `up to date`. `--uninstall --bin-dir "$BIN"` removes it.
 - `scripts/claude-chain` and `scripts/chain-watch.py` needed no change.
+
+## Status — 2026-11-30 — step 3: real terminal run and docs
+
+Done. Commits `1e41d8c` (fix + test), `dc7bae7` (`where` row in the `scripts/sb-agents` help), `aedf027` (README, `CLAUDE.md`, code map, changelog).
+
+### Setup
+
+- `ht` is installed (`/opt/homebrew/bin/ht`). tmux is on `PATH`.
+- `./sb agents-install --bin-dir $TMPDIR/sba3.*/bin` (temp folder). It printed the PATH note, as expected.
+- Temp git repo `demo-repo` (two commits), `docs/prompts/demo-2026-11-30-prompt.md` (two steps), three jobs: `cafe0001` with `cwd` = the repo, `cafe0002` with `cwd` = `demo-repo/docs`, `cafe0003` in another folder.
+- Each run: `ht run --size 170x40` with `FrameEnv(...).env()` plus temp `HOME`, `SBAGENTS_CACHE_DIR`, `SBAGENTS_CONFIG_DIR`, `SB_AGENTS_DASH_PREFS`, `SB_AGENTS_USAGE_POLL_SECS=0`, a private `SB_AGENTS_PANEL_SOCKET=sb-panel-test-<pid>`, and `--jobs-dir`, `--sidecar`, `--archive-dir` with temp paths.
+- Assumption: `FrameEnv` sets `SB_AGENTS_JOBS_DIR`, `SB_AGENTS_SIDECAR` and `SB_AGENTS_ARCHIVE_DIR`, and in `resolve_paths` those env vars beat the `--jobs-dir` / `--sidecar` / `--archive-dir` flags. The first run therefore showed `0/0 jobs` (it read `FrameEnv`'s empty jobs dir). That is existing behaviour, not a bundle bug. The later runs drop those three vars and pass the flags.
+
+### Terminal checks
+
+| Check | Bundle, `SB_AGENTS_PANEL=0` | Bundle, panel on | Live checkout |
+|---|---|---|---|
+| Jobs tab draws, lists only the repo's jobs | pass: `2/2 jobs · demo-repo`, alpha + beta | pass (same) | pass (same) |
+| `*` shows all | pass: `3/3 jobs · all projects`, adds `Other folder job`; `*` again goes back | pass | pass |
+| `?` opens Help | pass (`Keyboard shortcuts 1-36/193`) | pass | not repeated (plan asks only the first check) |
+| `H` lists the demo chain | pass: `Demo Widget Plan  2 steps  not run` | pass | — |
+| `n` opens the new-job editor, Esc leaves it | pass | pass | — |
+| Tabs `2`, `3`, `4` draw, no traceback | pass: PRs (`gh shim: blocked`), Jira (`No Jira credentials`), Docker (`daemon not reachable`) | pass | — |
+| `q` → `y` quits, terminal restored | pass: screen cleared, `EXIT=0`, stderr empty | pass: tmux printed `[exited]`, `EXIT=0`, the private tmux server was gone | pass |
+| Repo untouched after open / close | pass: `git status --porcelain --ignored` empty, no `.sarban` | pass | pass |
+
+Also seen:
+
+- `sbagents --where` live: `kind: bundle`, `runs: <checkout>`, `because: source checkout (live code)`, `mode: checkout`. With `SBAGENTS_SOURCE=bundle`: `runs: <cache>/v-<version>`, `mode: bundle`, `env_file: <checkout>/.env`, `categories_file: <cache copy>`, `project_tmp_dir: demo-repo/.sarban` (not created).
+- `sbagents prs` and `sbagents jira` from the bundle in the repo: exit 0 with the "no cache yet" lines. `--version` shows the version, build time, source and commit.
+- Only `v-*` folders appeared in the cache; `~/.config/sarban` (the temp config dir) stayed empty; the temp `HOME` got only `.claude/` and the shim log.
+
+### Fixed
+
+- **Chain launch left `tmp/` in the repo's git status.** `H` → Enter → `y` in bundle mode ran the bundled `claude-chain` (the `claude` shim got `--bg --name Demo Widget Plan [1/2] Step one …`). The shim exits 1, so the runner stopped before `ensure_state_dir` wrote `tmp/chain-runs/.gitignore`, but the dash had already made `tmp/chain-runs/logs/` and its launch log. `git status` showed `?? tmp/`. `chain_launch_log` now writes the same `*` `.gitignore` in `tmp/chain-runs/` when it is missing (never rewrites one). Tests: `test_state_dir_gets_the_runners_gitignore`, `test_existing_gitignore_is_left_alone` in `tests/sb-agents/test_dash_run_chain.py`. Rerun with the reinstalled bundle (`v-82a79011e36ce0a0`): `Chain started: … → tmp/chain-runs/logs/…`, `git status --porcelain` empty.
+
+### Checks
+
+- `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py scripts/sb-agents-*.py`: OK.
+- `bash -n scripts/sb-agents`: OK.
+- `python3 tests/sb-agents/test_dash_run_chain.py`: 19 tests, OK.
+- `npx vitest run --project sbagents --project sb-agents --project sb-menu`: 266 passed, 8 failed, all in `tests/sb-agents/unit.test.ts`. They are the same 8 that step 1 found already broken on a clean `HEAD` (cursor navigation, four Jira tab suites, Shift-N CSI-u, Ctrl-R rename, `_action_new_job` `SPLITS_CAT`). The first run also had the `SGR mouse` timeout flake (32 s) that step 2 saw; it passed on the rerun and alone.
+
+### Cleanup
+
+All six `ht` sessions I started were stopped and removed, and their private tmux sockets (`sb-panel-test-<pid>` and `-devin`) killed. `sb-agents` and `sb-agents-ui` were not touched. Other `sb-panel-test-*` socket files in `/private/tmp/tmux-501/` come from earlier Vitest runs and were left alone.
+
+### Still open / for step 4
+
+- In bundle mode the categories file is the shipped copy (or `~/.config/sarban/agent-categories.txt`) even while the source checkout exists, but `.env` comes from the source checkout. This matches the plan's table but is uneven. Step 4 can decide whether `categories_file()` should also use `settings_root()`.
+- `SB_AGENTS_JOBS_DIR` and friends beat the matching flags (`resolve_paths`). Not changed; worth knowing for anyone driving the dash in tests.
+- The 8 `unit.test.ts` failures predate this feature.
+- `scripts/claude-chain` and `scripts/chain-watch.py` needed no change.
+- The chain file under `docs/prompts/` and `tmp/` stay uncommitted.
