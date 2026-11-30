@@ -20428,7 +20428,8 @@ class Dashboard:
                 to_remove, to_add = [], []
             else:
                 new_groups = [
-                    {k: v for k, v in g.items() if k != "active"}
+                    {k: v for k, v in g.items()
+                     if k not in ("active", "current", "pinned")}
                     if g["id"] == gid else g
                     for g in self.groups
                 ]

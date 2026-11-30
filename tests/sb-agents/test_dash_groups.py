@@ -2074,6 +2074,25 @@ class ManageGroupTests(TempJobsBase):
         self.assertEqual(self.currents(), {"j1"})
         self.assertIn("Unmarked group 'A'", self.d.flash_msg)
 
+    def test_active_toggle_clears_all_tier_flags(self):
+        g = self.make("A", ["j1", "j2"])
+        self.on_header(g)
+        self.d._action_active()
+        self.assertIs(self.stored()[0].get("active"), True)
+        self.assertIs(self.stored()[0].get("current"), True)
+        self.assertIs(self.stored()[0].get("pinned"), True)
+        self.assertIs(self.d.rows[self.d.cursor]["active"], True)
+        self.assertIn("Marked group 'A' as active", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_active()
+        self.assertNotIn("active", self.stored()[0])
+        self.assertNotIn("current", self.stored()[0])
+        self.assertNotIn("pinned", self.stored()[0])
+        self.assertIs(self.d.rows[self.d.cursor]["active"], False)
+        self.assertIs(self.d.rows[self.d.cursor]["current"], False)
+        self.assertIs(self.d.rows[self.d.cursor]["pinned"], False)
+        self.assertIn("Unmarked group 'A'", self.d.flash_msg)
+
     def test_tier_promote_demote_group(self):
         g = self.make("A", ["j1", "j2"])
         self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
