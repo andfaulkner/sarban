@@ -9724,6 +9724,7 @@ class Dashboard:
     _view_focus = None
     _tab_focus = None
     _tab_spans = None
+    _tab_buttons = ()
     # Keep-awake button (left of the clock): span, arrow-key focus, cached
     # status, and the first-run check / install threads' results.
     _awake_span = None
@@ -15473,6 +15474,10 @@ class Dashboard:
             self._action_queue_editor()
         elif ch == ord("Q"):
             self._action_move_to_queue()
+        elif ch == 19 and self.tab == TAB_JOBS:  # Ctrl-S: save the view
+            self._action_save_view()
+        elif ch == 12 and self.tab == TAB_JOBS:  # Ctrl-L: load a saved view
+            self._action_load_view()
         elif ch == ord("H"):
             self._action_chain_launcher()
         elif ch == ord("B"):
@@ -15593,6 +15598,11 @@ class Dashboard:
             if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
                 self._awake_menu()
                 return
+            if my == TABS_Y:
+                for x0, x1, action in getattr(self, "_tab_buttons", None) or ():
+                    if x0 <= mx < x1:
+                        getattr(self, action)()
+                        return
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
                     self._switch_tab(name)
@@ -17476,7 +17486,14 @@ class Dashboard:
 
     # View-block boxes drawn against the right edge of the row; the rest pack
     # from the left.
-    VIEW_RIGHT_ACTIONS = ("_action_save_view", "_action_load_view")
+    VIEW_RIGHT_ACTIONS = ()
+
+    # Saved views (docs/todos/todo-agents-saved-views.md): buttons beside the
+    # tab buttons, Jobs tab only. (label, action); hotkeys Ctrl-S / Ctrl-L.
+    TAB_VIEW_BUTTONS = (
+        (" save ^S ", "_action_save_view"),
+        (" load ^L ", "_action_load_view"),
+    )
 
     # Toggle chips that highlight (reverse) when on.
     _LIT_TOGGLE_ACTIONS = frozenset((
@@ -17513,9 +17530,6 @@ class Dashboard:
             # Filter chips: show only chain jobs / only grouped jobs.
             ("", "chains", "", "_action_toggle_only_chains"),
             ("", "groups", "", "_action_toggle_only_groups"),
-            # Saved views (docs/todos/todo-agents-saved-views.md): right side.
-            ("", "save", "", "_action_save_view"),
-            ("", "load", "", "_action_load_view"),
             # Icon legend: last of the left-hand boxes.
             ("", "?", "", "_action_show_legend"),
         ):
@@ -17573,6 +17587,7 @@ class Dashboard:
         self._sticky_y = None
         h, w = self.scr.getmaxyx()
         self._tab_spans = []
+        self._tab_buttons = ()
         self._awake_span = None
         self._view_items = ()
         self._cursor_y = None
@@ -17661,6 +17676,20 @@ class Dashboard:
         if clock_x > x + 2:
             self._safe_addstr(TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
             self._draw_awake_button(clock_x, x)
+        if self.tab == TAB_JOBS and not self.zombie_mode:
+            btns = []
+            bx = x + 2
+            limit = (clock_x if clock_x > x + 2 else w) - 1
+            for label, action in self.TAB_VIEW_BUTTONS:
+                bw = display_width(label)
+                if bx + bw > limit:
+                    break
+                self._safe_addstr(
+                    TABS_Y, bx, label, curses.color_pair(C_DIM) | curses.A_REVERSE
+                )
+                btns.append((bx, bx + bw, action))
+                bx += bw + 1
+            self._tab_buttons = tuple(btns)
         if self._awake_focus and not self._awake_span:
             self._awake_focus = False  # button hidden (narrow): drop its focus
         ram_text = _get_system_ram()

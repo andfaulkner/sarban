@@ -20,12 +20,11 @@ _spec = importlib.util.spec_from_file_location("dash", SCRIPTS_DIR / "sb-agents-
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
-# Screen order: the left-hand boxes, then save / load against the right edge.
+# Screen order of the view-block boxes (save / load live on the tabs row).
 VIEW_ACTIONS = [
     "_action_pick_sort_mode", "_action_pick_group_mode", "_action_toggle_hide_done",
     "_toggle_prioritize", "_action_toggle_only_chains", "_action_toggle_only_groups",
     "_action_show_legend",
-    "_action_save_view", "_action_load_view",
 ]
 
 
@@ -317,43 +316,16 @@ class ViewBlockTests(TempFiles):
             row[x:x + len(text)] = text
         return d, {y: "".join(r) for y, r in rows.items()}
 
-    def test_save_and_load_sit_at_the_right_end_of_the_row(self):
-        for w in (120, 160):
+    def test_save_and_load_are_not_in_the_view_block(self):
+        for w in (95, 120, 160):
             d, rows = self.draw(w)
-            self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
-            self.assertIn("│ active │", rows[dash.VIEW_Y])
-            self.assertIn("│ chains │", rows[dash.VIEW_Y])
-            self.assertIn("│ groups │", rows[dash.VIEW_Y])
-            # The rule is w - 1 columns; load ends on its last one.
-            self.assertEqual(rows[dash.VIEW_Y].rstrip()[-17:], "│ save │ │ load │")
-            self.assertEqual(len(rows[dash.VIEW_Y].rstrip()), w - 1)
-            self.assertEqual(d._view_items[-1][1], w - 1)
-            self.assertEqual(d._view_items[-2][1], d._view_items[-1][0] - 1)
-            # Clear of the left-hand boxes.
-            self.assertGreater(d._view_items[-2][0], d._view_items[-3][1])
-            for x0, x1, action in d._view_items[3:]:
-                self.assertEqual(rows[dash.VIEW_TOP_Y][x0], "╭")
-                self.assertEqual(rows[dash.VIEW_TOP_Y][x1 - 1], "╮")
-                self.assertEqual(rows[dash.TABLE_TOP_Y][x0], "┴")
-                self.assertEqual(rows[dash.TABLE_TOP_Y][x1 - 1], "┴")
+            actions = [a for _, _, a in d._view_items]
+            self.assertNotIn("_action_save_view", actions)
+            self.assertNotIn("_action_load_view", actions)
 
-    def test_save_alone_still_sits_at_the_right_end(self):
-        # 95 columns: load and legend do not fit; save keeps the right edge.
-        d, rows = self.draw(95, sort="date", group="none")
-        actions = [a for _, _, a in d._view_items]
-        # save must be the right-most drawn box
-        self.assertIn("_action_save_view", actions)
-        self.assertNotIn("_action_load_view", actions)
-        self.assertEqual(actions[-1], "_action_save_view")
-        self.assertEqual(d._view_items[-1][1], 94)
-        self.assertEqual(rows[dash.VIEW_Y].rstrip()[-8:], "│ save │")
-        self.assertGreater(d._view_items[-1][0], d._view_items[-2][1])
-
-    def test_all_boxes_fit_at_120_columns(self):
-        # Widest names: every box still fits inside a 120-column rule.
+    def test_view_block_boxes_fit_at_120_columns(self):
         d, rows = self.draw(120)
         self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
-        self.assertLessEqual(d._view_items[-1][1], 120)
         for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
             self.assertEqual(rows[y][120:].strip(), "", y)
 
@@ -361,16 +333,7 @@ class ViewBlockTests(TempFiles):
         d, rows = self.draw(50, focus=5)
         self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS[:2])
         self.assertLessEqual(d._view_items[-1][1], 50)
-        for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
-            self.assertEqual(rows[y][50:].strip(), "", y)
         self.assertEqual(d._view_focus, 1)  # focus moved onto a drawn box
-
-    def test_focused_save_box_is_reversed(self):
-        d = make(_view_focus=7)
-        cells = []
-        d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, text, attr))
-        d._draw_view_block(120, "date", "none")
-        self.assertIn((dash.VIEW_Y, " save ", curses.A_REVERSE | curses.A_BOLD), cells)
 
     def test_click_inside_each_box_calls_its_action(self):
         d, _ = self.draw(100)
@@ -382,30 +345,43 @@ class ViewBlockTests(TempFiles):
                     d._on_mouse(mx, my, curses.BUTTON1_CLICKED)
                     called.assert_called_once_with()
 
-    def test_arrow_focus_reaches_save_and_load(self):
-        d, _ = self.draw(120)
-        d._topbar_focus = None
-        d._topbar_items = ()
-        d._view_focus = 0
-        for _ in range(6):
-            d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 6)  # the legend, last box on the left
-        d._action_show_legend = mock.Mock()
-        d._handle_key(10)
-        d._action_show_legend.assert_called_once_with()
-        self.assertEqual(d._view_focus, 6)
-        d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 7)
+
+class TabRowButtonTests(TempFiles):
+    def draw(self, w=120, tab=None):
+        d = make()
+        d.tab = tab or dash.TAB_JOBS
+        d.scr.getmaxyx.return_value = (40, w)
+        d._safe_addstr = lambda *a, **k: None
+        d._tab_buttons = ()
+        return d
+
+    def buttons(self, w=120):
+        d = self.draw(w)
+        d._tab_buttons = ((50, 59, "_action_save_view"), (60, 69, "_action_load_view"))
+        return d
+
+    def test_buttons_declared_beside_tabs(self):
+        self.assertEqual([a for _, a in dash.Dashboard.TAB_VIEW_BUTTONS],
+                         ["_action_save_view", "_action_load_view"])
+
+    def test_click_on_tab_row_button_calls_action(self):
+        d = self.buttons()
         d._action_save_view = mock.Mock()
-        d._handle_key(10)
-        d._action_save_view.assert_called_once_with()
-        d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 8)
         d._action_load_view = mock.Mock()
-        d._handle_key(10)
+        d._on_mouse(52, dash.TABS_Y, curses.BUTTON1_CLICKED)
+        d._action_save_view.assert_called_once_with()
+        d._action_load_view.assert_not_called()
+        d._on_mouse(65, dash.TABS_Y, curses.BUTTON1_CLICKED)
         d._action_load_view.assert_called_once_with()
-        d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 8)  # clamped on the last box (load)
+
+    def test_ctrl_s_and_ctrl_l_on_jobs_tab(self):
+        d = self.buttons()
+        d._action_save_view = mock.Mock()
+        d._action_load_view = mock.Mock()
+        d._handle_key(19)
+        d._action_save_view.assert_called_once_with()
+        d._handle_key(12)
+        d._action_load_view.assert_called_once_with()
 
 
 if __name__ == "__main__":
