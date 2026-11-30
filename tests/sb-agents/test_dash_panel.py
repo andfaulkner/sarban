@@ -1053,10 +1053,10 @@ class AutoHiddenColumnsTests(unittest.TestCase):
 
     def test_drops_in_order_until_the_name_fits(self):
         eff, name = self.name_cells(100)
-        self.assertEqual(eff, {"id", "mem", "opened"})
+        self.assertEqual(eff, {"id", "mem", "effort", "model", "opened"})
         self.assertGreaterEqual(name, dash.NAME_MIN_CELLS)
         eff, name = self.name_cells(60)
-        self.assertEqual(eff, {"id", "mem", "opened", "datetime", "run", "category", "prs"})
+        self.assertEqual(eff, {"id", "mem", "effort", "model", "opened", "datetime", "run", "category", "prs"})
         self.assertGreaterEqual(name, dash.NAME_MIN_CELLS)
 
     def test_group_goes_before_category(self):

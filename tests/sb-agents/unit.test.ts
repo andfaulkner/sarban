@@ -2200,14 +2200,15 @@ checks = [
     (50, "age"), (55, "run"), (61, "mem"),  # Age, Run and Mem sortable
     (65, "prs"),                   # PRs sorts by first PR
     (74, "opened"),                # Opened sorts by last opened time
-    (89, "category"), (102, "name"),
+    (89, None), (100, None),        # Model and Effort: not sortable
+    (107, "category"), (120, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Category     Name",
+      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Model      Effort Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -2228,7 +2229,7 @@ row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
        "age": "<1d", "run": "1h05", "mem": "42M", "category": "PROJ",
        "pinned": False, "name": "Some job", "indent": 0,
        "opened_display": "26-11-29 15:00"}
-prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 120)
+prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 140)
 full = prefix + state_text + mid + cat_text + name_text
 ok = (
     len(prefix) == offs["State"]
@@ -2248,7 +2249,7 @@ for hidden in (set(), {"id"}, {"done", "icon", "id"}):
     for label, _key, _col in mod.visible_segments(hidden):
         hoffs[label.strip() or "margin"] = hpos
         hpos += len(label)
-    pre, st, mid, *_ = mod.job_row_parts(dict(row, pinned=True), 120, hidden)
+    pre, st, mid, *_ = mod.job_row_parts(dict(row, pinned=True), 140, hidden)
     ok = (
         hoffs["Pin"] < hoffs["State"]
         and mod.display_width(pre[:pre.index(PIN)]) == hoffs["Pin"]
@@ -2484,7 +2485,7 @@ class FakeDash:
     def _persist_view_mode(self): pass
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
-    scr = types.SimpleNamespace(getmaxyx=lambda: (40, 120))
+    scr = types.SimpleNamespace(getmaxyx=lambda: (40, 140))
     def _row_height(self, ri, w): return 1
     def _name_overflows(self, row, w): return False
     def _enter_job(self): self.entered = True
@@ -2498,8 +2499,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=105 (Name column) on the header row
-fake._on_mouse(105, mod.HEADER_Y, curses.BUTTON1_CLICKED)
+# Click x=125 (Name column) on the header row
+fake._on_mouse(125, mod.HEADER_Y, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))

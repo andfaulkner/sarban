@@ -607,11 +607,42 @@ HEADER_SEGMENTS = [
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
     ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
     ("Opened         ", "opened", "opened"),  # 14-char yy-mm-dd hh:mm + space
+    ("Model      ", None, "model"),      # 10-char model + space
+    ("Effort ", None, "effort"),         # 6-char effort + space
     ("Category     ", "category", "category"), # 12-char category + space
     ("Name", "name", None),
 ]
 
 PRS_COL_CELLS = 8
+MODEL_COL_CELLS = 10
+EFFORT_COL_CELLS = 6
+
+
+def short_model(name):
+    """Short display form of a `--model` value: `claude-sonnet-5-5` ->
+    `sonnet 5.5`, `claude-opus-4-6[1m]` -> `opus 4.6`, `opus` -> `opus`."""
+    name = re.sub(r"\[.*?\]$", "", (name or "").strip())
+    name = re.sub(r"^claude-", "", name)
+    m = re.match(r"^([a-z]+)((?:-\d+)+)$", name)
+    if m:
+        return f"{m.group(1)} {m.group(2)[1:].replace('-', '.')}"
+    return name
+
+
+def job_model_effort(job):
+    """(model, effort) a job was launched with, from its `respawnFlags`
+    (`--model X`, `--effort Y`), or its own `model` / `effort` keys; '' when
+    unknown (the session default applies)."""
+    flags = job.get("respawnFlags") or []
+    vals = {}
+    if isinstance(flags, list):
+        for i, f in enumerate(flags[:-1]):
+            if f in ("--model", "--effort") and isinstance(flags[i + 1], str):
+                vals[f[2:]] = flags[i + 1]
+    model = vals.get("model") or job.get("model") or ""
+    effort = vals.get("effort") or job.get("effort") or ""
+    return (short_model(model) if isinstance(model, str) else "",
+            effort if isinstance(effort, str) else "")
 GROUP_COL_CELLS = 14
 GROUP_SEGMENT = ("Group          ", "group", "group")
 
@@ -633,6 +664,8 @@ HIDEABLE_COLUMNS = [
     ("mem", "Mem"),
     ("prs", "PRs"),
     ("opened", "Opened"),
+    ("model", "Model"),
+    ("effort", "Effort"),
     ("category", "Category"),
     ("group", "Group (flat view / state grouping / clustering off)"),
 ]
@@ -648,6 +681,11 @@ def visible_segments(hidden=None, show_group=False):
     if not hidden:
         return segs
     return [seg for seg in segs if seg[2] not in hidden]
+
+
+def _cell_pad(text, cells):
+    text = fit_cells(text, cells)
+    return text + " " * (cells - display_width(text))
 
 
 def _group_cell(row):
@@ -711,6 +749,10 @@ def job_row_parts(row, width, hidden=None, show_group=False):
         mid += prs + " " * (PRS_COL_CELLS - display_width(prs) + 1)
     if "opened" not in hidden:
         mid += f"{row.get('opened_display', ''):14s} "
+    if "model" not in hidden:
+        mid += _cell_pad(row.get("model") or "", MODEL_COL_CELLS) + " "
+    if "effort" not in hidden:
+        mid += _cell_pad(row.get("effort") or "", EFFORT_COL_CELLS) + " "
 
     if row.get("kind") == ROW_CHAIN_STEP:
         cat = CHAIN_CATEGORY_GLYPH
@@ -729,7 +771,7 @@ def job_row_parts(row, width, hidden=None, show_group=False):
 
 # Columns a narrow dashboard drops (side panel open), first to last, until
 # the Name column has NAME_MIN_CELLS. Done, icon, state and name always stay.
-AUTO_HIDE_ORDER = ("id", "mem", "opened", "datetime", "run", "group", "category", "prs", "pin", "age")
+AUTO_HIDE_ORDER = ("id", "mem", "effort", "model", "opened", "datetime", "run", "group", "category", "prs", "pin", "age")
 NAME_MIN_CELLS = 24
 
 
@@ -2792,6 +2834,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
         "run": _helper.format_duration_short(run_secs),
         "mem_kb": mem_map.get(jid),
         "mem": format_mem_short(mem_map.get(jid)),
+        "model": job_model_effort(job)[0],
+        "effort": job_model_effort(job)[1],
         "category": cat,
         "active": jid in active_set,
         "current": jid in current_set,
@@ -3092,7 +3136,7 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
 
 # What a parked row takes from an enriched job, as is: its cells and marks.
 HELD_JOB_FIELDS = (
-    "date_display", "age", "run", "run_secs", "mem", "mem_kb", "prs",
+    "date_display", "age", "run", "run_secs", "mem", "mem_kb", "model", "effort", "prs",
     "prs_text", "pr_sources", "opened_at", "opened_display", "pinned",
     "current", "active", "done", "tags", "jira_keys", "created", "updated",
     "last_output", "raw_state",
@@ -4576,7 +4620,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
         name_x = display_width("".join(_plain_job_parts(row, hidden, show_group)))
-        return "".join(job_pr_row_parts(row, 120, name_x)).rstrip()
+        return "".join(job_pr_row_parts(row, max(120, name_x + 60), name_x)).rstrip()
     parts = _plain_job_parts(row, hidden, show_group)
     parts.append(row["name"][:max_name])
     return "".join(parts)
@@ -4613,6 +4657,10 @@ def _plain_job_parts(row, hidden, show_group):
         parts.append(f"{fit_cells(count, PRS_COL_CELLS):{PRS_COL_CELLS}s} ")
     if "opened" not in hidden:
         parts.append(f"{row.get('opened_display', ''):14s} ")
+    if "model" not in hidden:
+        parts.append(_cell_pad(row.get("model") or "", MODEL_COL_CELLS) + " ")
+    if "effort" not in hidden:
+        parts.append(_cell_pad(row.get("effort") or "", EFFORT_COL_CELLS) + " ")
     if "category" not in hidden:
         if row.get("kind") == ROW_CHAIN_STEP:
             cat = CHAIN_CATEGORY_GLYPH

@@ -21,7 +21,7 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 W, H = 60, 18
-WIDE = 155
+WIDE = 185
 LONG = " ".join(f"word{i:03d}" for i in range(25))
 
 

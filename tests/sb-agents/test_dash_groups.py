@@ -2522,10 +2522,10 @@ class GroupColumnTests(unittest.TestCase):
         self.assertNotIn("group", dash.sort_modes_for(False))
 
     def test_row_parts(self):
-        parts = dash.job_row_parts(self.ROW, 140)
+        parts = dash.job_row_parts(self.ROW, 170)
         self.assertEqual(len(parts), 6)
         self.assertEqual(parts[4], "")
-        parts = dash.job_row_parts(self.ROW, 140, show_group=True)
+        parts = dash.job_row_parts(self.ROW, 170, show_group=True)
         self.assertEqual(dash.display_width(parts[4]), dash.GROUP_COL_CELLS + 1)
         self.assertTrue(parts[4].startswith("Grp"))
         offs, pos = {}, 0
@@ -3426,6 +3426,33 @@ class NestGroupTests(TempJobsBase):
         self.nested()
         self.header("a")
         self.assertCountEqual(d._action_scope_ids(), ["j3", "j1"])
+
+
+class ModelEffortColumnTests(unittest.TestCase):
+    def test_short_model(self):
+        self.assertEqual(dash.short_model("claude-sonnet-5-5"), "sonnet 5.5")
+        self.assertEqual(dash.short_model("claude-opus-4-6[1m]"), "opus 4.6")
+        self.assertEqual(dash.short_model("opus"), "opus")
+        self.assertEqual(dash.short_model(""), "")
+
+    def test_job_model_effort_reads_respawn_flags(self):
+        job = {"respawnFlags": ["--name", "x", "--effort", "high", "--model", "sonnet"]}
+        self.assertEqual(dash.job_model_effort(job), ("sonnet", "high"))
+        self.assertEqual(dash.job_model_effort({"respawnFlags": ["--model", "fable"]}),
+                         ("fable", ""))
+        self.assertEqual(dash.job_model_effort({}), ("", ""))
+
+    def test_cells_sit_under_their_headers_and_can_hide(self):
+        row = dict(GroupColumnTests.ROW, model="sonnet 5.5", effort="high")
+        offs, pos = {}, 0
+        for label, _k, _c in dash.visible_segments():
+            offs[label.strip() or "margin"] = pos
+            pos += len(label)
+        full = "".join(dash.job_row_parts(row, 170))
+        self.assertEqual(full.index("sonnet 5.5"), offs["Model"])
+        self.assertEqual(full.index("high"), offs["Effort"])
+        hidden = "".join(dash.job_row_parts(row, 170, {"model", "effort"}))
+        self.assertNotIn("sonnet 5.5", hidden)
 
 
 if __name__ == "__main__":

@@ -1305,7 +1305,7 @@ class QueuedRowLayoutTests(unittest.TestCase):
             self.assertEqual(line.index(dash.QUEUED_GLYPH), date_x - 2)
             self.assertEqual(line[:date_x].strip(), dash.QUEUED_GLYPH)
 
-    def draw(self, rows, hidden=frozenset(), w=140):
+    def draw(self, rows, hidden=frozenset(), w=170):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = Grid(len(rows) + 1, w)
         d.hidden_columns = set(hidden)

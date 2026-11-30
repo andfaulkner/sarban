@@ -430,7 +430,7 @@ class JobPrDrawTests(unittest.TestCase):
     def setUp(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = mock.Mock()
-        d.scr.getmaxyx.return_value = (40, 140)
+        d.scr.getmaxyx.return_value = (40, 170)
         d.hidden_columns = set()
         d.group_idx = 0
         d.group_clustering = True
@@ -442,10 +442,10 @@ class JobPrDrawTests(unittest.TestCase):
         self.d = d
 
     def draw_case(self, parent, kid):
-        name_x = self.d._name_geometry(parent, 140)[0]
+        name_x = self.d._name_geometry(parent, 170)[0]
         self.writes.clear()
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
-            self.d._draw_row(0, 140, kid, False, False)
+            self.d._draw_row(0, 170, kid, False, False)
         self.assertEqual(self.writes[0], (0, 0, " " * (name_x - 2) + "├ "))
         self.assertEqual(self.writes[1][1], name_x)
         self.assertEqual(self.writes[1][2], kid["name"])
@@ -592,7 +592,7 @@ class RenderCliTests(unittest.TestCase):
 def make_dash(tab=dash.TAB_PRS):
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
-    d.scr.getmaxyx.return_value = (40, 120)
+    d.scr.getmaxyx.return_value = (40, 170)
     d.tab = tab
     d._tab_state = {}
     d.cursor = 0
@@ -765,7 +765,7 @@ class DashboardFlowTests(unittest.TestCase):
         d = self.jobs_dash()
         d.show_full_name = False
         row = d.rows[0]
-        mx = next(x for x in range(120) if d._x_in_prs_cell(row, x))
+        mx = next(x for x in range(170) if d._x_in_prs_cell(row, x))
         click = dash.curses.BUTTON1_CLICKED
         with mock.patch.object(d, "_open_in_claude") as claude:
             d._on_mouse(mx, dash.ROWS_Y, click)
