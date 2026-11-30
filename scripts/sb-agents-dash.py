@@ -3814,6 +3814,8 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
 
 # Grouping modes where a chain launched from a job shows under that job.
 NESTED_CHAIN_GROUP_MODES = ("none", "chain")
+# Flash for < / > on a nested chain header: it follows its parent job.
+NESTED_CHAIN_MOVE_MSG = "A nested chain stays under the job that launched it"
 
 
 def _nested_chain_parents(enriched, groups=None):
@@ -15797,6 +15799,10 @@ class Dashboard:
         elif row["kind"] == ROW_CHAIN_HEADER:
             if row["name"] in self.expanded_chains:
                 self._collapse_chain(row["name"])
+            elif row.get("nested_under"):
+                # A chain nested under the job that launched it: ← climbs
+                # to that job, like a member climbing to its group header.
+                self._select_by_id(row["nested_under"])
             elif row.get("indent"):
                 gid = self._group_id_at_cursor()
                 if gid:
@@ -21309,6 +21315,9 @@ class Dashboard:
         if kind == ROW_CHAIN_STEP:
             self.flash_msg = "Chain steps keep their step order"
             return
+        if kind == ROW_CHAIN_HEADER and row.get("nested_under"):
+            self.flash_msg = NESTED_CHAIN_MOVE_MSG
+            return
         if kind not in (
             ROW_JOB, ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_JOBGROUP_MEMBER
         ):
@@ -21609,14 +21618,19 @@ class Dashboard:
 
     def _save_sidecar(self):
         """Write self.sidecar under the shared lock, first folding in entries the
-        queue watcher added for jobs this dash has not loaded yet."""
+        queue watcher added for jobs this dash has not loaded yet. `launchedBy`
+        is taken from the file both ways (the chain runner and `launched-by`
+        write it; the dash never does), so a link written since the last reload
+        is kept and one cleared on disk is not brought back."""
         seen = getattr(self, "_sidecar_seen", None)
         if seen is None:
             seen = self._sidecar_seen = set()
         with _helper.meta_lock(self.jobs_dir):
-            for jid, meta in _helper.load_sidecar(self.sidecar_path).items():
+            disk = _helper.load_sidecar(self.sidecar_path)
+            for jid, meta in disk.items():
                 if jid not in seen:
                     self.sidecar.setdefault(jid, meta)
+            _helper.sync_launched_by(self.sidecar, disk)
             seen.update(self.sidecar)
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
 

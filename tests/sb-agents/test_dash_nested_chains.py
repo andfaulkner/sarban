@@ -6,7 +6,9 @@ step 2).
 A chain step whose sidecar entry has `launchedBy: <job id>` makes its chain
 show right after that job's row, one level deeper, in the `none` and `chain`
 groupings. Everything here builds jobs and a sidecar in memory and calls
-`dash.prepare_rows`.
+`dash.prepare_rows`, except the step 3 cases at the end (DashboardBase and
+after), which build a `Dashboard` over temp job dirs, and the run of the real
+`--render` CLI.
 
 Run directly:  python3 tests/sb-agents/test_dash_nested_chains.py
 """
@@ -15,6 +17,9 @@ import os
 
 os.environ.setdefault("SB_AGENTS_MODAL_MENUS", "0")
 import importlib.util
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -640,6 +645,500 @@ class NameDisplayTests(unittest.TestCase):
                 for r in rows:
                     dash.format_row_plain(r)
                 self.assertEqual(by_id(rows, "s1")["given_name"], "Feat [1/2] alpha")
+
+
+# ── Step 3: Dashboard behaviour ─────────────────────────────────────────────
+
+REPO_ROOT = SCRIPTS_DIR.parent
+Q = job("q1", "Queue job", t(4))
+
+
+class FakeScr:
+    def getmaxyx(self):
+        return (30, 100)
+
+
+class RealDash(dash.Dashboard):
+    """Dashboard over a temp jobs dir and sidecar file, so reload() and
+    _save_sidecar() run for real (pattern of test_dash_groups.py)."""
+
+    def __init__(self, jobs_dir, sidecar_path):
+        self.scr = FakeScr()
+        self.jobs_dir = jobs_dir
+        self.sidecar_path = sidecar_path
+        self.archive_dir = jobs_dir.parent / "archive"
+        self.pins = []
+        self.pin_set = set()
+        self.current = []
+        self.current_set = set()
+        self.mem_map = {}
+        self.sort_idx = dash.SORT_MODES.index("date")
+        self.group_idx = 0
+        self.search = ""
+        self.expanded_chains = set()
+        self.expanded_groups = set()
+        self.groups = []
+        self.selected = set()
+        self.cursor = 0
+        self.scroll = 0
+        self.flash_msg = ""
+        self.handoff_exit = False
+        self.zombie_mode = False
+        self.jobs = []
+        self.total_jobs = 0
+        self.reload()
+
+    def _devin_sessions(self, force=False):
+        return [], set(), set()
+
+    def _clamp_scroll(self):
+        pass
+
+    def _start_mem_map(self):
+        pass
+
+    def _start_pr_link_scan(self):
+        pass
+
+    def goto(self, kind, **match):
+        for i, r in enumerate(self.rows):
+            if r["kind"] == kind and all(r.get(k) == v for k, v in match.items()):
+                self.cursor = i
+                return
+        raise AssertionError(f"no {kind} row {match}")
+
+    def at(self):
+        return self.rows[self.cursor]
+
+    def ids(self):
+        return [r["id"] for r in self.rows if r["kind"] != dash.ROW_SEPARATOR]
+
+
+def write_jobs(jobs_dir, jobs):
+    for j in jobs:
+        d = jobs_dir / j["_id"]
+        d.mkdir(parents=True, exist_ok=True)
+        state = {k: v for k, v in j.items() if k != "_id"}
+        (d / "state.json").write_text(json.dumps(state))
+
+
+class DashboardBase(unittest.TestCase):
+    """P (t1) launched the chain Feat (S1, S2); O (t5) and Q (t4) are
+    unrelated. Date sort, newest first: O, Q, P, then Feat nested under P."""
+
+    JOBS = [P, S1, S2, O, Q]
+    LINKS = LINKS
+
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        base = Path(self._tmpdir.name)
+        self.prefs = base / "prefs.json"
+        self._env = mock.patch.dict(os.environ, {
+            "SB_AGENTS_DASH_PREFS": str(self.prefs),
+        })
+        self._env.start()
+        self._orig_prefs = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+        self.jobs_dir = base / "jobs"
+        self.jobs_dir.mkdir()
+        self.sidecar_path = base / "meta.json"
+        write_jobs(self.jobs_dir, self.JOBS)
+        self.write_sidecar(sidecar_for(self.LINKS))
+        self.d = RealDash(self.jobs_dir, self.sidecar_path)
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig_prefs
+        self._env.stop()
+        self._tmpdir.cleanup()
+
+    def write_sidecar(self, data):
+        self.sidecar_path.write_text(json.dumps(data))
+
+    def disk(self):
+        return json.loads(self.sidecar_path.read_text())
+
+    def assert_nested(self, chain=CHAIN, parent="p1"):
+        got = self.d.ids()
+        self.assertIn(chain, got)
+        self.assertEqual(got.index(chain), got.index(parent) + 1, got)
+        self.assertEqual(by_id(self.d.rows, chain).get("nested_under"), parent)
+
+
+class LeftKeyTests(DashboardBase):
+    def test_collapsed_nested_header_selects_parent(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._collapse_chain_at_cursor()
+        self.assertEqual(self.d.at()["id"], "p1")
+        self.assertEqual(self.d.expanded_chains, set())
+
+    def test_collapsed_nested_header_in_group_selects_member_not_group(self):
+        groups = [group("g1", "G", ["p1"])]
+        (self.jobs_dir / "groups.json").write_text(json.dumps(groups))
+        self.d.expanded_groups = {"g1"}
+        self.d.reload()
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.assertEqual(self.d.at()["indent"], 2)
+        self.d._collapse_chain_at_cursor()
+        self.assertEqual(self.d.at()["kind"], dash.ROW_JOBGROUP_MEMBER)
+        self.assertEqual(self.d.at()["id"], "p1")
+        self.assertTrue(self.d._group_expanded("g1"))
+
+    def test_expanded_nested_header_collapses(self):
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._collapse_chain_at_cursor()
+        self.assertEqual(self.d.expanded_chains, set())
+        self.assertEqual(self.d.at()["id"], CHAIN)
+        self.assertNotIn("s1", self.d.ids())
+        self.assert_nested()
+
+    def test_nested_step_collapses_chain_and_lands_on_header(self):
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.d.goto(dash.ROW_CHAIN_STEP, id="s2")
+        self.d._collapse_chain_at_cursor()
+        self.assertEqual(self.d.expanded_chains, set())
+        self.assertEqual(self.d.at()["id"], CHAIN)
+        self.assert_nested()
+
+    def test_top_level_chain_unchanged(self):
+        self.write_sidecar({})
+        self.d.reload()
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        before = self.d.cursor
+        self.d._collapse_chain_at_cursor()
+        self.assertEqual(self.d.cursor, before)
+
+
+class ToggleTests(DashboardBase):
+    def test_enter_toggles_nested_header(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._enter_job()
+        self.assertEqual(self.d.expanded_chains, {"Feat"})
+        got = self.d.ids()
+        self.assertEqual(got[got.index("p1"):got.index("p1") + 4],
+                         ["p1", CHAIN, "s1", "s2"])
+        self.assertEqual(by_id(self.d.rows, "s1")["indent"], 2)
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._enter_job()
+        self.assertEqual(self.d.expanded_chains, set())
+        self.assertNotIn("s1", self.d.ids())
+
+    def test_toggle_expand_e_key_path(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._toggle_expand()
+        self.assertEqual(self.d.expanded_chains, {"Feat"})
+
+    def test_expand_all_includes_nested_chain(self):
+        jobs = [job("c1", "Top [1/2] a", t(6)), job("c2", "Top [2/2] b", t(7))]
+        write_jobs(self.jobs_dir, jobs)
+        self.d.reload()
+        self.d._action_expand_all()
+        self.assertEqual(self.d.expanded_chains, {"Feat", "Top"})
+        self.assertIn("s1", self.d.ids())
+        self.assertIn("c1", self.d.ids())
+        self.assert_nested()
+        self.d._action_expand_all()
+        self.assertEqual(self.d.expanded_chains, set())
+        self.assertNotIn("s1", self.d.ids())
+
+
+class MoveTests(DashboardBase):
+    @property
+    def order_file(self):
+        return self.jobs_dir / "order.json"
+
+    def test_move_refused_on_nested_header(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        for delta in (-1, 1):
+            with self.subTest(delta=delta):
+                self.d.flash_msg = ""
+                before = self.d.ids()
+                self.d._action_move(delta)
+                self.assertEqual(self.d.flash_msg,
+                                 "A nested chain stays under the job that launched it")
+                self.assertEqual(self.d.ids(), before)
+                self.assertFalse(self.order_file.exists())
+                self.assertEqual(dash.SORT_MODES[self.d.sort_idx], "date")
+
+    def test_move_on_nested_step_keeps_step_order_message(self):
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.d.goto(dash.ROW_CHAIN_STEP, id="s1")
+        self.d._action_move(-1)
+        self.assertEqual(self.d.flash_msg, "Chain steps keep their step order")
+        self.assertFalse(self.order_file.exists())
+
+    def test_moving_parent_keeps_chain_under_it(self):
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.assertEqual(self.d.ids(), ["o1", "q1", "p1", CHAIN, "s1", "s2"])
+        self.d.goto(dash.ROW_JOB, id="p1")
+        self.d._action_move(-1)
+        self.assertEqual(dash.SORT_MODES[self.d.sort_idx], "manual")
+        self.assertEqual(self.d.ids(), ["o1", "p1", CHAIN, "s1", "s2", "q1"])
+        self.assertEqual(self.d.at()["id"], "p1")
+        self.d._action_move(-1)
+        self.assertEqual(self.d.ids(), ["p1", CHAIN, "s1", "s2", "o1", "q1"])
+        self.d._action_move(1)
+        self.assertEqual(self.d.ids(), ["o1", "p1", CHAIN, "s1", "s2", "q1"])
+        self.assert_nested()
+
+    def test_moving_job_past_nested_block_skips_it(self):
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.d.goto(dash.ROW_JOB, id="q1")
+        self.d._action_move(1)
+        self.assertEqual(self.d.ids(), ["o1", "p1", CHAIN, "s1", "s2", "q1"])
+        self.d._action_move(-1)
+        self.assertEqual(self.d.ids(), ["o1", "q1", "p1", CHAIN, "s1", "s2"])
+
+
+class SaveSidecarTests(DashboardBase):
+    def save_with_done(self, jid="o1"):
+        self.d.sidecar.setdefault(jid, {})["done"] = True
+        self.d._save_sidecar()
+
+    def test_link_written_after_load_survives_save(self):
+        disk = self.disk()
+        disk["q1"] = {helper.LAUNCHED_BY_KEY: "o1"}
+        disk["s1"]["category"] = "X"
+        self.write_sidecar(disk)
+        self.save_with_done()
+        got = self.disk()
+        self.assertEqual(got["q1"], {helper.LAUNCHED_BY_KEY: "o1"})
+        self.assertEqual(got["o1"], {"done": True})
+        self.assertEqual(got["s1"][helper.LAUNCHED_BY_KEY], "p1")
+
+    def test_link_added_to_known_entry_survives_save(self):
+        """o1 is already in memory with a key of the dash's own when the
+        runner links it on disk."""
+        self.d.sidecar.setdefault("o1", {})["category"] = "MINE"
+        self.d._save_sidecar()
+        disk = self.disk()
+        disk["o1"][helper.LAUNCHED_BY_KEY] = "q1"
+        self.write_sidecar(disk)
+        self.save_with_done()
+        got = self.disk()
+        self.assertEqual(got["o1"], {"category": "MINE", "done": True,
+                                     helper.LAUNCHED_BY_KEY: "q1"})
+        self.assertEqual(self.d.sidecar["o1"][helper.LAUNCHED_BY_KEY], "q1")
+
+    def test_link_cleared_in_file_is_gone_after_save(self):
+        self.d.sidecar["s1"]["category"] = "X"
+        self.d._save_sidecar()
+        disk = self.disk()
+        del disk["s2"]  # what `launched-by clear s2` does to a link-only entry
+        disk["s1"] = {"category": "X"}  # link cleared, other key kept
+        self.write_sidecar(disk)
+        self.save_with_done()
+        got = self.disk()
+        self.assertNotIn("s2", got)
+        self.assertEqual(got["s1"], {"category": "X"})
+        self.assertNotIn("s2", self.d.sidecar)
+        self.assertNotIn(helper.LAUNCHED_BY_KEY, self.d.sidecar["s1"])
+
+    def test_dash_never_writes_a_link_itself(self):
+        self.d.sidecar.setdefault("q1", {})[helper.LAUNCHED_BY_KEY] = "o1"
+        self.save_with_done()
+        got = self.disk()
+        self.assertNotIn("q1", got)
+        self.assertEqual(got["s1"], {helper.LAUNCHED_BY_KEY: "p1"})
+
+    def test_other_keys_behave_as_before(self):
+        # An entry the queue watcher added after load is folded in ...
+        disk = self.disk()
+        disk["new1"] = {"category": "Q"}
+        self.write_sidecar(disk)
+        self.save_with_done()
+        self.assertEqual(self.disk()["new1"], {"category": "Q"})
+        # ... but once seen, the dash's copy wins for keys other than the link.
+        disk = self.disk()
+        disk["new1"] = {"category": "CHANGED"}
+        disk["o1"] = {}
+        self.write_sidecar(disk)
+        self.save_with_done("q1")
+        got = self.disk()
+        self.assertEqual(got["new1"], {"category": "Q"})
+        self.assertEqual(got["o1"], {"done": True})
+        self.assertEqual(got["q1"], {"done": True})
+
+    def test_done_on_nested_header_marks_steps_and_keeps_links(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._action_done()
+        got = self.disk()
+        for jid in ("s1", "s2"):
+            self.assertEqual(got[jid], {helper.LAUNCHED_BY_KEY: "p1", "done": True})
+        self.assert_nested()
+
+
+class ReloadTests(DashboardBase):
+    LINKS = {}
+
+    def test_new_link_in_file_nests_after_reload(self):
+        got = self.d.ids()
+        self.assertNotEqual(got.index(CHAIN), got.index("p1") + 1)
+        self.assertNotIn("nested_under", by_id(self.d.rows, CHAIN))
+        self.write_sidecar(sidecar_for(LINKS))
+        self.d.reload()
+        self.assert_nested()
+
+    def test_link_cleared_in_file_unnests_after_reload(self):
+        self.write_sidecar(sidecar_for(LINKS))
+        self.d.reload()
+        self.assert_nested()
+        self.write_sidecar({})
+        self.d.reload()
+        self.assertNotIn("nested_under", by_id(self.d.rows, CHAIN))
+
+
+class HeaderActionTests(DashboardBase):
+    """Actions that act on a chain header keep working when it is nested."""
+
+    def test_action_ids_and_select(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.assertEqual(self.d._get_action_ids(), ["s1", "s2"])
+        self.d._toggle_select()
+        self.assertEqual(self.d.selected, {CHAIN})
+        self.assertEqual(self.d._resolve_ids(list(self.d.selected)), ["s1", "s2"])
+
+    def test_tier_key_pins_whole_chain_and_it_stays_nested(self):
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._action_tier(1)
+        self.assertEqual(set(self.d.pins), {"s1", "s2"})
+        self.assertEqual(set(json.loads((self.jobs_dir / "pins.json").read_text())),
+                         {"s1", "s2"})
+        self.assert_nested()
+
+    def test_tier_key_on_parent_takes_chain_along(self):
+        self.d.goto(dash.ROW_JOB, id="p1")
+        self.d._action_tier(1)
+        self.assertEqual(self.d.pins, ["p1"])
+        got = self.d.ids()
+        self.assertEqual(got[:2], ["p1", CHAIN])
+        self.assert_nested()
+
+    def test_rename_chain(self):
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._input_prompt = lambda *a, **k: "Renamed"
+        self.d._action_rename()
+        self.assertEqual(self.d.at()["id"], "chain:Renamed")
+        self.assert_nested("chain:Renamed")
+        self.assertEqual(self.d.expanded_chains, {"Renamed"})
+        got = self.disk()
+        self.assertEqual(got["s1"][helper.LAUNCHED_BY_KEY], "p1")
+        self.assertEqual(got["s1"]["originalName"], "Feat [1/2] alpha")
+
+    def test_archive_nested_header_archives_steps_only(self):
+        # Archive acts on the step rows shown, so the chain is expanded (a
+        # collapsed chain is refused the same way at top level).
+        self.d.expanded_chains = {"Feat"}
+        self.d._rebuild_rows()
+        self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
+        self.d._confirm = lambda *a, **k: True
+        self.d.archive_log = self.jobs_dir.parent / "archive.log"
+        self.d._action_archive()
+        self.assertFalse((self.jobs_dir / "s1").exists())
+        self.assertFalse((self.jobs_dir / "s2").exists())
+        self.assertTrue((self.jobs_dir / "p1").exists())
+        self.assertTrue((self.d.archive_dir / "s1").exists())
+        self.d.reload()
+        self.assertNotIn(CHAIN, self.d.ids())
+        self.assertIn("p1", self.d.ids())
+
+
+class RenderCliTests(unittest.TestCase):
+    """The real `scripts/sb-agents-dash.py --render` on temp job dirs."""
+
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        base = Path(self._tmpdir.name)
+        self.jobs_dir = base / "jobs"
+        self.jobs_dir.mkdir()
+        self.sidecar = base / "meta.json"
+        write_jobs(self.jobs_dir, JOBS)
+        self.sidecar.write_text(json.dumps(sidecar_for(LINKS)))
+        self.env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("SB_AGENTS_")
+        }
+        self.env.update({
+            "SB_AGENTS_DASH_PREFS": str(base / "prefs.json"),
+            "SB_AGENTS_PR_LINKS_CACHE": str(base / "pr-links.json"),
+            "SB_AGENTS_PRS_CACHE": str(base / "prs.json"),
+            "SB_AGENTS_PROMPT_HISTORY": str(base / "prompt-history.json"),
+            "SB_AGENTS_PANEL": "0",
+            "HOME": str(base / "home"),
+        })
+
+    def tearDown(self):
+        self._tmpdir.cleanup()
+
+    def render(self, *extra):
+        out = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"), "--render",
+             "--jobs-dir", str(self.jobs_dir), "--sidecar", str(self.sidecar),
+             *extra],
+            capture_output=True, text=True, env=self.env, cwd=str(REPO_ROOT),
+            timeout=60,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout.splitlines()
+
+    @staticmethod
+    def line_with(lines, text):
+        return next(i for i, l in enumerate(lines) if text in l)
+
+    def test_parent_then_header_then_steps(self):
+        for mode in dash.NESTED_CHAIN_GROUP_MODES:
+            with self.subTest(group=mode):
+                lines = self.render("--expand-chains", "--group", mode)
+                p = self.line_with(lines, "Launch Feat")
+                self.assertIn("⛓", lines[p + 1])
+                self.assertIn("Feat", lines[p + 1])
+                self.assertIn("alpha", lines[p + 2])
+                self.assertIn("beta", lines[p + 3])
+                parent = lines[p].index("p1")
+                header = lines[p + 1].index("▾")
+                self.assertEqual(header, self.top_level_header_col(mode) + 4)
+                self.assertEqual(lines[p + 2].index("s1"), parent + 8)
+                self.assertEqual(lines[p + 3].index("s2"), parent + 8)
+
+    def top_level_header_col(self, mode):
+        lines = self.unlinked("--expand-chains", "--group", mode)
+        return lines[self.line_with(lines, "⛓")].index("▾")
+
+    def test_category_grouping_not_nested(self):
+        lines = self.render("--expand-chains", "--group", "category")
+        p = self.line_with(lines, "Launch Feat")
+        self.assertNotIn("⛓", lines[p + 1])
+        self.assertNotIn("alpha", lines[p + 1])
+        self.assertNotIn("beta", lines[p + 1])
+        self.assertEqual(self.render("--expand-chains", "--group", "category"),
+                         self.unlinked("--expand-chains", "--group", "category"))
+
+    def unlinked(self, *extra):
+        links = self.sidecar.read_text()
+        self.sidecar.write_text("{}")
+        try:
+            return self.render(*extra)
+        finally:
+            self.sidecar.write_text(links)
+
+    def test_no_links_not_nested(self):
+        lines = self.unlinked("--expand-chains")
+        p = self.line_with(lines, "Launch Feat")
+        h = self.line_with(lines, "⛓")
+        self.assertNotEqual(h, p + 1)
+
+    def test_collapsed_chain_shows_header_only(self):
+        lines = self.render()
+        p = self.line_with(lines, "Launch Feat")
+        self.assertIn("⛓", lines[p + 1])
+        self.assertFalse(any("alpha" in l for l in lines))
 
 
 if __name__ == "__main__":
