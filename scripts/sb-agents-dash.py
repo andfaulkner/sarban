@@ -2810,9 +2810,12 @@ def sorted_enriched_jobs(
     jobs, sidecar, pin_set, sort_key, filter_query, current_set, active_set, mem_map,
     groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
     activity_map, pr_by_url, jira_keys, manual_order=None, cluster_groups=True,
+    prioritize=True,
 ):
     """Enrich, filter, flag group tiers and sort: the job order the row
-    builders then fold into chains and groups."""
+    builders then fold into chains and groups. `prioritize=False` drops the
+    current / pinned / active tiers and the blocked-first hoist, so only the
+    chosen sort applies."""
     enriched = [
         enrich_job(j, sidecar, pin_set, current_set, active_set, mem_map,
                    pr_links, pr_abbrevs, pr_sources, pr_min, activity_map,
@@ -2856,6 +2859,9 @@ def sorted_enriched_jobs(
                 e["group_pinned"] = True
 
     enriched = _propagate_chain_tiers(enriched)
+    if not prioritize:
+        for e in enriched:
+            e["_flat"] = True
     return _sort_enriched(enriched, sort_key, manual_order)
 
 
@@ -2870,6 +2876,7 @@ def prepare_rows(
     collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
     jira_keys=None, cluster_groups=True, manual_order=None, name_display="name",
     queue=None, collapsed_queues=None, queue_names=None, held_pool=None,
+    prioritize=True,
 ):
     """Build display rows from raw job data. `held_pool` is where a held
     job's own fields are looked up (default `jobs`; the dashboard passes
@@ -2883,7 +2890,7 @@ def prepare_rows(
         current_set = set()
     if active_set is None:
         active_set = set()
-    hoist = sort_key != "manual"
+    hoist = sort_key != "manual" and prioritize
     # A held job (a live job frozen as a queue step) shows only as its row
     # inside the queue: it gets no normal row in any grouping mode.
     held_ids = _helper.held_job_ids(queue or [])
@@ -2902,6 +2909,7 @@ def prepare_rows(
         shown, sidecar, pin_set, sort_key, filter_query, current_set, active_set,
         mem_map, groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
         activity_map, pr_by_url, jira_keys, manual_order, cluster_groups,
+        prioritize,
     )
 
     if group_mode == "chain":
@@ -3251,6 +3259,8 @@ def _propagate_chain_tiers(enriched):
 
 
 def _tier(e):
+    if e.get("_flat"):
+        return 0
     if e.get("grouped"):
         return (
             3 if e.get("group_active")
@@ -3271,6 +3281,8 @@ def _sort_enriched(items, sort_key, manual_order=None):
     """Sort enriched jobs; current > pinned > unpinned. Within a tier the
     date/age/mem sorts put blocked, then working, then idle jobs first."""
     def by_attention(ordered):
+        if items and items[0].get("_flat"):
+            return ordered
         return sorted(
             ordered, key=lambda e: (-_tier(e), attention_rank(e["state"]))
         )
@@ -4655,6 +4667,13 @@ def _load_group_clustering(prefs=None):
     if prefs is None:
         prefs = _load_dash_prefs()
     stored = prefs.get("group_clustering", True)
+    return stored if isinstance(stored, bool) else True
+
+
+def _load_prioritize(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("prioritize", True)
     return stored if isinstance(stored, bool) else True
 
 
@@ -9295,6 +9314,10 @@ class Dashboard:
     _awake_span = None
     MENU_LABEL = " ≡ "
     _menu_span = None  # ≡ button, right end of the Models row
+    PRIO_ON_LABEL = " ⇅ prioritized "
+    PRIO_OFF_LABEL = " ⇅ plain sort "
+    prioritize = True
+    _prio_span = None  # priority toggle, left of the ≡ button
     _awake_focus = False
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _cursor_y = None  # screen row of the selected table row, set by draw
@@ -9452,6 +9475,7 @@ class Dashboard:
         self.pinned_group_modes = _load_pinned_group_modes()
         self.pinned_sort_modes = _load_pinned_sort_modes()
         self.group_clustering = _load_group_clustering()
+        self.prioritize = _load_prioritize()
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
         self.name_display = _load_name_display()
@@ -13373,6 +13397,7 @@ class Dashboard:
                 collapsed_queues=getattr(self, "collapsed_queues", set()),
                 queue_names=getattr(self, "queue_names", {}),
                 held_pool=self.jobs,
+                prioritize=getattr(self, "prioritize", True),
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -13389,6 +13414,7 @@ class Dashboard:
                 self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                 self.activity_map, self.pr_by_url, self.jira_keys_by_job,
                 self.order, self.group_clustering,
+                getattr(self, "prioritize", True),
             )
         ]
 
@@ -16846,6 +16872,7 @@ class Dashboard:
         self._effort_span = None
         self._devin_model_span = None
         self._menu_span = None
+        self._prio_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -16924,6 +16951,22 @@ class Dashboard:
                 )
                 self._menu_span = (mx0, mx0 + display_width(menu_label))
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
+                prio_label = (
+                    self.PRIO_ON_LABEL if getattr(self, "prioritize", True)
+                    else self.PRIO_OFF_LABEL
+                )
+                px0 = mx0 - 1 - display_width(prio_label)
+                if px0 > rx + 2:
+                    on = getattr(self, "prioritize", True)
+                    self._safe_addstr(
+                        MODELS_Y, px0, prio_label,
+                        curses.color_pair(C_DIM if on else C_YELLOW)
+                        | curses.A_REVERSE
+                    )
+                    self._prio_span = (px0, px0 + display_width(prio_label))
+                    topbar.append(
+                        (px0, self._prio_span[1], "_toggle_prioritize")
+                    )
 
             self._topbar_items = tuple(topbar)
 
@@ -24668,6 +24711,21 @@ class Dashboard:
             " (sort by group → date)" if reset_sort else ""
         )
 
+    def _toggle_prioritize(self):
+        """Jobs tab ⇅ button: switch the current / pinned / active tiers and
+        the blocked-first hoist on or off; off sorts by the chosen mode only."""
+        self.prioritize = not getattr(self, "prioritize", True)
+        prefs = _load_dash_prefs()
+        prefs["prioritize"] = self.prioritize
+        _save_dash_prefs(prefs)
+        self.selected.clear()
+        self._rebuild_rows()
+        self.flash_msg = (
+            "Prioritizing on (current / pinned / blocked first)"
+            if self.prioritize else
+            "Prioritizing off: jobs sorted by the chosen sort only"
+        )
+
     def _settings_name_display(self):
         self.name_display = "name" if self.name_display == "prompt" else "prompt"
         prefs = _load_dash_prefs()
@@ -26729,6 +26787,7 @@ def main():
             group_mode=args.group,
             filter_query=args.filter,
             manual_order=read_order(jobs_dir),
+            prioritize=_load_prioritize(),
             expanded_chains=expanded,
             mem_map=build_mem_map(jobs),
             groups=groups,
