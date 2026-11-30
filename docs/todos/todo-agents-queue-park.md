@@ -885,3 +885,130 @@ Checked:
   Nothing under `~/.claude/jobs/` was written and no signal was sent.
 - Seen, not changed: the title's `4/1 jobs` counts every row (`vis = len(self.rows)`,
   so queue headers and queued rows too); that was so before this step.
+
+## Status — 2026-11-30 — step 3: dashboard `Q` for one job or many, any live job as the target
+
+Done, committed in `f4a3fba` (`scripts/sb-agents-dash.py`,
+`tests/sb-agents/test_dash_queue_move.py`). No fixture changed.
+
+What is in the dashboard:
+
+- `_park_refusal(row)` and `_move_to_queue_rows()` (replace `_move_to_queue_row`): the
+  selection in screen order, else the cursor row. Parkable: `ROW_JOB` /
+  `ROW_JOBGROUP_MEMBER`, not pending, not a chain step; Claude live (`alive` + `pid`) or
+  `state` `stopped` / `stale` (or `raw_state` `stopped`); Devin with a `pid`. Refusals
+  as the plan gives; `MOVE_NOT_LIVE_MSG` is now `Only an unfinished job can be moved to
+  a queue`. With a selection, rows that can't be parked are skipped and counted; none
+  left → the first row's reason.
+- `_move_targets(job_ids)` (a set; a bare id still works): queues first (as before,
+  leaving out a queue whose root is being moved), then every other live job in scope
+  with no queue behind it, not being moved, not parked, not a chain step. Each target
+  has `new: True/False`. Lines: `<queue>  —  after <root>  (N steps)` and
+  `after <job>  (starts a queue)` (`_park_target_line`).
+- `_action_move_to_queue`: picker titled `Park <name> at the end of a queue` / `Park N
+  jobs at the end of a queue`; no modal; one `_helper.park_job` per job in screen order
+  (`sidecar_path`, the root's group, backend, bare name, category,
+  `_move_prompt_for_row`, cwd); failures collected; `queue_names` / `collapsed_queues`
+  cleaned for every job moved (not for a failed one) and the target un-collapsed;
+  selection and search cleared; `reload(force_devin=True)`; cursor on the first parked
+  row. The dashboard no longer calls `pause_tree`, `resume_tree` or `hold_job_in_queue`
+  for this action, and the `Pause this job…` modal and `Move one job at a time` are gone.
+- `.` menus (job row and multi-select): `Park in a queue…` (Q). `?` help line for `Q`
+  rewritten. Footer hint `Q=park in queue`.
+
+Assumptions:
+
+1. **Live-job targets use every job in scope**, not only the rows on screen:
+   `self._scoped_jobs()`, live from the row when the job has one on screen, else from
+   `activity_map` (Claude `alive`) or its pid (Devin). Screen order first, then jobs the
+   screen doesn't show (collapsed groups and the like).
+2. **Flash for a new queue**: `Parked in a new queue after <root>: <job>` / `Parked N
+   jobs in a new queue after <root>`. The plan's `Parked in queue <name>` would name
+   the queue after its first step, the job just parked (`Parked in queue X: X`).
+3. **Skipped rows** add ` (K skipped: can't be parked)` at the end of the flash. The
+   plan says they are counted but gives no text.
+4. **A job row whose name matches a chain pattern** (`match_chain`) is refused like a
+   chain step, so a chain step shown as a plain job row (flat view) can't be parked
+   either.
+5. **Picker footer**: ` Type to filter  Enter=park here (a running job is paused)
+   Esc=cancel`. The plan's text after `↑/↓=move` is 80 cells and the picker box is 74
+   inside, so it was cut off at `Esc=` in the real TUI. A test pins the width.
+6. **The TUI check's targets**: the step prompt asked for four `stopped` jobs and the
+   other two listed as targets, but a target must be live (plan, "Targets"), and a
+   stopped job has no process. So the two targets were `working` jobs with a roster
+   entry in the temp `HOME` pointing at a `sleep 3600` I started; the two parked jobs
+   were `stopped` with no process. Nothing was signalled.
+
+Checked:
+
+- `py_compile` OK; `test_dash_queue.py` 281 OK, `test_dash_pause.py` 30 OK,
+  `test_dash_queue_hold.py` 65 OK, `test_dash_queue_move.py` 52 OK (was 36),
+  `test_dash_actions_menu.py` 54 OK, `test_dash_help_search.py` 23 OK.
+- `npx vitest run --project sb-agents` (sandbox off): 226 pass, 8 fail, exactly the
+  baseline 8. One earlier run also failed `SGR mouse decoding unit tests pass`
+  (`test_dash_sgr_mouse.py`, an `ht send` timeout after 32 s under load). It passed
+  on a clean `git archive HEAD` copy and twice in a row on this tree, and the next full
+  run was back to the baseline 8. So it is flaky, not caused by this change.
+- Tests cover every refusal; a stopped and a stale job parked with no signal; a
+  selection with rows skipped and counted; nothing parkable in a selection; Devin; the
+  targets (queues first, live jobs after in screen order then off-screen, moved jobs
+  and their queues, parked jobs, chain steps and out-of-scope jobs left out); no
+  target; Esc; a running job paused with no `_confirm`; what `park_job` gets; three
+  jobs in screen order behind the old tail; one of three failing; all failing; one of
+  two failing; running and stopped mixed; a job target getting a queue; the worked
+  example (rows, then the watcher resuming the parked job); the cleanup; menus, help,
+  footer; the old modal and refusal gone from the source. `park_job` runs for real
+  except where a test is about the dashboard's own logic. Process table, roster,
+  signals and Devin lookups are mocked.
+- Real TUI under `ht` (170x40), temp `HOME` / jobs dir / sidecar / prefs, started from
+  the workspace dir with `CLAUDE_JOB_DIR` unset. Space on `p1cc0003` and `p2dd0004`,
+  then `Q`:
+
+  ```
+  ─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 4/4 jobs · sarban  [2 selected] ─────────
+  ✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Category     Name
+  ────────────────────────────────────────────────────────────────────────────────────────────────────
+              t1aa0001     working  26-11-30 03:10   0s    -  512K          26-11-30 03:10 [JOBS]       [JOBS] target one: move the save buttons
+              t2bb0002     working  26-11-30 03:05   0s    -  512K          26-11-30 03:05 [JOBS]       [JOBS] target two: add model column
+           ●  p1cc0003     stopped  26-11-29 16:40   9h    -     -          26-11-29 16:40 [JOBS]       [JOBS] park me first: fix the legend
+           ●  p2dd0004     stopped  26-11-28 12:15   1d    -     -          26-11-28 12:15 [JOBS]       [JOBS] park me second: tidy the footer
+                                                 ┌──────────────────────────────────────────────────────────────────────────┐
+                                                 │ Park 2 jobs at the end of a queue                                        │
+                                                 │────────────────────────────────────────────────────────────              │
+                                                 │ >   2 match(es)                                                          │
+                                                 │                                                                          │
+                                                 │ after [JOBS] target one: move the save buttons  (starts a queue)         │
+                                                 │ after [JOBS] target two: add model column  (starts a queue)              │
+                                                 │ Type to filter  Enter=park here (a running job is paused)  Esc=cancel    │
+                                                 └──────────────────────────────────────────────────────────────────────────┘
+  ```
+
+  Enter (first target):
+
+  ```
+   Parked 2 jobs in a new queue after [JOBS] target one: move the save buttons
+  ✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Category     Name
+  ────────────────────────────────────────────────────────────────────────────────────────────────────
+             ▾ park me first: fix the legend (2 queued)
+              t1aa0001     working  26-11-30 03:10   0s    -  496K          26-11-30 03:10 [JOBS]       [JOBS] target one: move the save buttons
+              p1cc0003     ↳ parked 26-11-29 16:40   9h    -     -          26-11-29 16:40 [JOBS]       park me first: fix the legend
+              p2dd0004     ↳ parked 26-11-28 12:15   1d    -     -          26-11-28 12:15 [JOBS]       park me second: tidy the footer
+              t2bb0002     working  26-11-30 03:05   0s    -  496K          26-11-30 03:05 [JOBS]       [JOBS] target two: add model column
+  ```
+
+  The temp `queue.json` then held `p1cc0003` after `t1aa0001` and `p2dd0004` after
+  that entry, each with `hold: {"pid": 0, "mid_turn": true, …}`. The `claude` shim was
+  never called. Afterwards I stopped the private watcher the dashboard started for the
+  temp jobs dir, the two `sleep`s and the `ht` session. Nothing under `~/.claude/jobs/`
+  was written and no real job was signalled.
+
+Seen, not changed:
+
+- The new queue's header is named after its first step (`park me first: …`). That is
+  how every queue without a custom name is named.
+- The title's `5/2 jobs` counts queued rows too, as step 2 noted.
+- The Jobs-tab footer is clipped at 170 columns well before `Q=park in queue`, as the
+  old `Q=to queue` was.
+
+For step 4: the code map and `todo-agents-dashboard.md` still describe the old `Q` and
+the `.` → "Move to a queue…" label. Both are in step 4's "Docs".
