@@ -909,7 +909,7 @@ class ViewBlockDrawTests(unittest.TestCase):
             [a for _x0, _x1, a in d._view_items],
             ["_action_pick_sort_mode", "_action_pick_group_mode",
              "_action_toggle_hide_done", "_toggle_prioritize",
-             "_action_toggle_only_chains", "_action_toggle_only_groups",
+             "_action_toggle_only_chains", "_toggle_flat_view",
              "_action_show_legend"],
         )
         tabs_row = row(dash.TABS_Y)

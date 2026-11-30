@@ -23,7 +23,7 @@ _spec.loader.exec_module(dash)
 # Screen order of the view-block boxes (save / load live on the tabs row).
 VIEW_ACTIONS = [
     "_action_pick_sort_mode", "_action_pick_group_mode", "_action_toggle_hide_done",
-    "_toggle_prioritize", "_action_chain_launcher", "_toggle_flat_view",
+    "_toggle_prioritize", "_action_toggle_only_chains", "_toggle_flat_view",
     "_action_show_legend",
 ]
 

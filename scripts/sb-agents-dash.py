@@ -9942,7 +9942,7 @@ class Dashboard:
     _menu_span = None  # ≡ button, right end of the Models row
     prioritize = True
     CHAINS_LABEL = " ⛓ Chains "
-    _chains_span = None  # kept for compat; always None now (moved to view block)
+    _chains_span = None  # chain launcher button, left of ≡ on the Models row
     FLAT_ON_LABEL = " ≣ flat "
     FLAT_OFF_LABEL = " ≣ grouped "
     flat_view = False
@@ -17770,8 +17770,10 @@ class Dashboard:
             ("", "active", "", "_action_toggle_hide_done"),
             # A toggle chip, lit while on: cluster by pinned / current / active tiers.
             ("", "prioritized", "", "_toggle_prioritize"),
-            # Chain launcher (H): opens the chain picker modal.
-            ("⛓", "chains", " H", "_action_chain_launcher"),
+            # Filter chip, lit while on: show only chain steps and the jobs
+            # that launched them. The chain launcher (H) is the ⛓ Chains
+            # button beside ≡ on the Models row.
+            ("⛓ ", "chains", "", "_action_toggle_only_chains"),
             # Flat-view toggle, lit while on: flat list vs grouped headers.
             ("≣ ", flat_value, "", "_toggle_flat_view"),
             # Icon legend: last of the left-hand boxes.
@@ -18089,6 +18091,19 @@ class Dashboard:
                     curses.color_pair(C_DIM) | curses.A_REVERSE
                 )
                 self._menu_span = (mx0, mx0 + display_width(menu_label))
+                # ⛓ Chains button (chain launcher, H), left of ≡. Dropped
+                # when the row has no room left for it.
+                chains_label = self.CHAINS_LABEL
+                cx0 = mx0 - 1 - display_width(chains_label)
+                if cx0 > rx + 2:
+                    self._safe_addstr(
+                        MODELS_Y, cx0, chains_label,
+                        curses.color_pair(C_DIM) | curses.A_REVERSE
+                    )
+                    self._chains_span = (cx0, cx0 + display_width(chains_label))
+                    topbar.append(
+                        (cx0, self._chains_span[1], "_action_chain_launcher")
+                    )
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
 
             self._topbar_items = tuple(topbar)
@@ -23334,7 +23349,8 @@ class Dashboard:
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
             ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used"),
-            ("click ⛓ chains", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
+            ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
+            ("click ⛓ Chains (beside ≡)", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
             ("click ≣ grouped/flat", "Toggle flat view (or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
         ]),
         ("Section headers", [
@@ -23384,7 +23400,7 @@ class Dashboard:
                   "A running job is paused, no question asked; a stopped or stale Claude job is woken "
                   "when its turn comes. The steps queued behind a moved job come along in order and "
                   "its own queue goes away. The queue resumes each one in the same session"),
-            ("H", "Chain launcher (also the ⛓ chains chip above the table): lists every "
+            ("H", "Chain launcher (also the ⛓ Chains button beside ≡ on the Models row): lists every "
                   "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
                   "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "
                   "a job; r runs again; o copies the path; / filters; e / ← / → expand. "
