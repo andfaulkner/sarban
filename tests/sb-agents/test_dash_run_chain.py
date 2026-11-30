@@ -103,6 +103,24 @@ class ChainLaunchLogTests(unittest.TestCase):
             )
             self.assertTrue(Path(tmp, "tmp", "chain-runs", "logs").is_dir())
 
+    def test_state_dir_gets_the_runners_gitignore(self):
+        # In a repo that is not a Sarban workspace, tmp/ is not ignored. The
+        # dash makes the logs dir before the runner starts, so it writes the
+        # same `*` .gitignore the runner's ensure_state_dir writes; a run that
+        # stops early then leaves nothing in the repo's git status.
+        with tempfile.TemporaryDirectory() as tmp:
+            dash.chain_launch_log(tmp, "/x/y/my-chain-prompt.md")
+            ignore = Path(tmp, "tmp", "chain-runs", ".gitignore")
+            self.assertEqual(ignore.read_text(), "*\n")
+
+    def test_existing_gitignore_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp, "tmp", "chain-runs")
+            state.mkdir(parents=True)
+            (state / ".gitignore").write_text("mine\n")
+            dash.chain_launch_log(tmp, "/x/y/my-chain-prompt.md")
+            self.assertEqual((state / ".gitignore").read_text(), "mine\n")
+
 
 class LaunchChainFileTests(unittest.TestCase):
     """_launch_chain_file: the confirm + duplicate check + detached launch

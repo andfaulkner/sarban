@@ -8968,10 +8968,21 @@ def chain_launch_cmd(repo_root, path, stop_on_fail=True):
 
 def chain_launch_log(repo_root, path, now=None):
     """Log path under the same tmp/chain-runs/logs/ dir claude-chain uses for
-    Devin step logs. Creates the directory. `now` is injectable for tests."""
+    Devin step logs. Creates the directory, with the same `*` .gitignore in
+    tmp/chain-runs/ that claude-chain's ensure_state_dir writes: in a repo that
+    is not a Sarban workspace tmp/ is not ignored, and a run that stops before
+    the runner writes its own would leave `tmp/` in git status. `now` is
+    injectable for tests."""
     now = now or datetime.datetime.now()
-    logs_dir = Path(repo_root) / "tmp" / "chain-runs" / "logs"
+    state_dir = Path(repo_root) / "tmp" / "chain-runs"
+    logs_dir = state_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
+    ignore = state_dir / ".gitignore"
+    if not ignore.exists():
+        try:
+            ignore.write_text("*\n")
+        except OSError:
+            pass
     stem = Path(path).stem
     return str(logs_dir / f"{stem}-launch-{now.strftime('%Y%m%d-%H%M%S')}.log")
 
