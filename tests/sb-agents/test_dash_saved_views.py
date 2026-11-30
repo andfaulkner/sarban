@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Unit tests for saved Jobs-tab views in sb-agents-dash: the save / load boxes
+in the view block, the Save and Load pickers, the overwrite warning, and
+applying a view (docs/todos/todo-agents-saved-views.md).
+
+Run directly:  python3 tests/sb-agents/test_dash_saved_views.py
+"""
+
+import curses
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+_spec = importlib.util.spec_from_file_location("dash", SCRIPTS_DIR / "sb-agents-dash.py")
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+
+VIEW_ACTIONS = [
+    "_action_pick_sort_mode", "_action_pick_group_mode", "_action_toggle_hide_done",
+    "_action_save_view", "_action_load_view",
+]
+
+
+class TempFiles(unittest.TestCase):
+    """Each test gets its own dash prefs file and views file."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.prefs_file = self.dir / "prefs.json"
+        self.views_file = self.dir / "views.json"
+        for patch in (
+            mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs_file),
+            mock.patch.dict(os.environ, {"SB_AGENTS_VIEWS": str(self.views_file)}),
+            mock.patch.object(curses, "color_pair", return_value=0),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def prefs(self):
+        return json.loads(self.prefs_file.read_text())
+
+    def views(self):
+        return dash._views.load_views()
+
+
+def make(**live):
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.scr = mock.Mock()
+    d.scr.getmaxyx.return_value = (40, 100)
+    d.tab = dash.TAB_JOBS
+    d.zombie_mode = False
+    d.panel_hosted = False
+    d.hidden_columns = set()
+    d.sort_idx = 0
+    d.group_idx = 0
+    d.hide_done = False
+    d.flat_view = False
+    d.group_clustering = True
+    d.rows = [{"id": "a"}, {"id": "b"}]
+    d.cursor = 1
+    d.selected = {"a"}
+    d.flash_msg = ""
+    d._view_focus = None
+    d._rebuild_rows = mock.Mock()
+    d._select_by_id = mock.Mock()
+    for k, v in live.items():
+        setattr(d, k, v)
+    return d
+
+
+SETTINGS_A = {
+    "hidden_columns": ["id", "mem"], "sort_mode": "name", "group_mode": "category",
+    "hide_done": True, "flat_view": True, "group_clustering": False,
+}
+
+
+class SnapshotTests(TempFiles):
+    def test_snapshot_reads_live_state_not_prefs(self):
+        self.prefs_file.write_text(json.dumps({"sort_mode": "age", "hide_done": False}))
+        d = make(
+            hidden_columns={"mem", "id"}, sort_idx=dash.SORT_MODES.index("name"),
+            group_idx=dash.GROUP_MODES.index("category"), hide_done=True,
+            flat_view=True, group_clustering=False,
+        )
+        self.assertEqual(d._current_view_settings(), SETTINGS_A)
+
+
+class ApplyTests(TempFiles):
+    def test_apply_sets_live_state_and_writes_prefs_once(self):
+        self.prefs_file.write_text(json.dumps({"name_display": "prompt"}))
+        d = make()
+        with mock.patch.object(dash, "_save_dash_prefs", wraps=dash._save_dash_prefs) as save:
+            d._apply_view_settings(SETTINGS_A)
+        self.assertEqual(save.call_count, 1)
+        self.assertEqual(d.hidden_columns, {"id", "mem"})
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "name")
+        self.assertEqual(dash.GROUP_MODES[d.group_idx], "category")
+        self.assertTrue(d.hide_done)
+        self.assertTrue(d.flat_view)
+        self.assertFalse(d.group_clustering)
+        prefs = self.prefs()
+        for key, value in SETTINGS_A.items():
+            self.assertEqual(prefs[key], value, key)
+        self.assertEqual(prefs["name_display"], "prompt")  # other prefs kept
+        self.assertEqual(d.selected, set())
+        d._rebuild_rows.assert_called_once()
+        d._select_by_id.assert_called_once_with("b")  # cursor stays on its row
+
+    def test_stale_view_is_repaired(self):
+        d = make()
+        applied = d._apply_view_settings({
+            "hidden_columns": ["bogus", "id"], "sort_mode": "gone",
+            "group_mode": "nope", "hide_done": "yes", "flat_view": None,
+        })
+        self.assertEqual(applied, {
+            "hidden_columns": ["id"], "sort_mode": dash.SORT_MODES[0],
+            "group_mode": dash.GROUP_MODES[0], "hide_done": False,
+            "flat_view": False, "group_clustering": True,
+        })
+        self.assertEqual(d.hidden_columns, {"id"})
+        self.assertEqual(self.prefs()["sort_mode"], dash.SORT_MODES[0])
+
+    def test_group_sort_without_group_column_falls_back(self):
+        d = make()
+        d._apply_view_settings({"sort_mode": "group", "group_mode": "none"})
+        self.assertEqual(d.sort_idx, 0)
+        # The dash's own rule too: no Group column drawn (zombie mode here).
+        d = make(zombie_mode=True)
+        applied = d._apply_view_settings({"sort_mode": "group", "group_mode": "state"})
+        self.assertEqual(d.sort_idx, 0)
+        self.assertEqual(applied["sort_mode"], dash.SORT_MODES[0])
+        self.assertEqual(self.prefs()["sort_mode"], dash.SORT_MODES[0])
+
+    def test_group_sort_kept_when_group_column_drawn(self):
+        d = make()
+        d._apply_view_settings({"sort_mode": "group", "group_mode": "state"})
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "group")
+
+
+class PickerStub:
+    """Stands in for _fuzzy_pick: records entries and picks with `choose`."""
+
+    def __init__(self, choose):
+        self.choose = choose
+        self.calls = []
+
+    def __call__(self, title, items, label, haystack, **kw):
+        self.calls.append((title, list(items)))
+        for item in items:  # labels must render for every entry
+            label(item)
+            haystack(item)
+        return self.choose(items)
+
+
+class SaveTests(TempFiles):
+    def test_new_view_writes_current_settings(self):
+        d = make(sort_idx=dash.SORT_MODES.index("age"), hide_done=True)
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value="  My   view ")
+        d._confirm = mock.Mock()
+        d._action_save_view()
+        title, items = d._fuzzy_pick.calls[0]
+        self.assertEqual(title, "Save view")
+        self.assertEqual(items[0]["name"], "＋ New view…")
+        d._confirm.assert_not_called()
+        [view] = self.views()
+        self.assertEqual(view["name"], "My view")
+        self.assertEqual(view["settings"], d._current_view_settings())
+        self.assertEqual(d.flash_msg, 'Saved view "My view"')
+
+    def test_save_list_is_new_then_newest_first(self):
+        dash._views.save_view("old", {}, now=dash.datetime.datetime(2026, 1, 1))
+        dash._views.save_view("new", {}, now=dash.datetime.datetime(2026, 6, 1))
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: None)
+        d._action_save_view()
+        names = [e["name"] for e in d._fuzzy_pick.calls[0][1]]
+        self.assertEqual(names, ["＋ New view…", "new", "old"])
+
+    def test_bad_name_saves_nothing(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value="x" * 41)
+        d._action_save_view()
+        self.assertFalse(self.views_file.exists())
+        self.assertIn("1 to 40 characters", d.flash_msg)
+
+    def test_cancelled_name_prompt_saves_nothing(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value=None)
+        d._action_save_view()
+        self.assertFalse(self.views_file.exists())
+
+    def existing(self):
+        dash._views.save_view("Work", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1))
+        return self.views_file.read_text()
+
+    def test_picking_existing_view_asks_and_no_leaves_file(self):
+        before = self.existing()
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[1])
+        d._confirm = mock.Mock(return_value=False)
+        d._action_save_view()
+        title, lines = d._confirm.call_args[0]
+        self.assertEqual(title, 'Overwrite view "Work"?')
+        self.assertTrue(lines[0].startswith("Saved:"))
+        self.assertIn("sort name", lines[1])  # what will be replaced
+        self.assertIn("sort date", lines[2])  # what it is replaced with
+        self.assertEqual(self.views_file.read_text(), before)
+        self.assertIn("left as it was", d.flash_msg)
+
+    def test_picking_existing_view_yes_replaces_it(self):
+        self.existing()
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[1])
+        d._confirm = mock.Mock(return_value=True)
+        d._action_save_view()
+        [view] = self.views()
+        self.assertEqual(view["name"], "Work")
+        self.assertEqual(view["settings"], d._current_view_settings())
+        self.assertEqual(d.flash_msg, 'Saved view "Work"')
+
+    def test_typed_existing_name_takes_the_same_path(self):
+        before = self.existing()
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value="work")
+        d._confirm = mock.Mock(return_value=False)
+        d._action_save_view()
+        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Work"?')
+        self.assertEqual(self.views_file.read_text(), before)
+        d._confirm.return_value = True
+        d._action_save_view()
+        [view] = self.views()
+        self.assertEqual(view["name"], "work")  # one entry, new spelling
+        self.assertEqual(view["settings"], d._current_view_settings())
+
+    def test_esc_in_picker_saves_nothing(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: None)
+        d._input_prompt = mock.Mock()
+        d._action_save_view()
+        d._input_prompt.assert_not_called()
+        self.assertFalse(self.views_file.exists())
+
+
+class LoadTests(TempFiles):
+    def test_no_views_flashes_hint_and_opens_nothing(self):
+        d = make()
+        d._fuzzy_pick = mock.Mock()
+        d._action_load_view()
+        d._fuzzy_pick.assert_not_called()
+        self.assertEqual(d.flash_msg, "No saved views yet (use Save)")
+
+    def test_load_applies_chosen_view(self):
+        dash._views.save_view("Work", SETTINGS_A)
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._action_load_view()
+        self.assertEqual(d._fuzzy_pick.calls[0][0], "Load view")
+        self.assertEqual(d._current_view_settings(), SETTINGS_A)
+        self.assertEqual(self.prefs()["group_mode"], "category")
+        self.assertEqual(d.flash_msg, 'Loaded view "Work"')
+
+    def test_esc_in_load_picker_changes_nothing(self):
+        dash._views.save_view("Work", SETTINGS_A)
+        d = make()
+        before = d._current_view_settings()
+        d._fuzzy_pick = PickerStub(lambda items: None)
+        d._action_load_view()
+        self.assertEqual(d._current_view_settings(), before)
+        self.assertFalse(self.prefs_file.exists())
+
+
+class HelperTests(unittest.TestCase):
+    def test_summary(self):
+        self.assertEqual(
+            dash.view_settings_summary(SETTINGS_A),
+            "sort name · group category · active only · flat · no clustering"
+            " · hidden: id, mem",
+        )
+
+    def test_saved_when(self):
+        self.assertEqual(dash.view_saved_when(""), "unknown")
+        self.assertEqual(dash.view_saved_when("junk"), "junk")
+        self.assertRegex(dash.view_saved_when("2026-11-29T10:00:00Z"),
+                         r"^2026-11-(29|30) \d\d:\d\d$")
+
+
+class ViewBlockTests(TempFiles):
+    def draw(self, w, focus=None, sort="category", group="category"):
+        d = make(_view_focus=focus)
+        cells = []
+        d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, x, text, attr))
+        d._draw_view_block(w, sort, group)
+        rows = {}
+        for y, x, text, _ in cells:
+            row = rows.setdefault(y, [" "] * (w + 10))
+            row[x:x + len(text)] = text
+        return d, {y: "".join(r) for y, r in rows.items()}
+
+    def test_lists_the_two_new_boxes_after_active(self):
+        d, rows = self.draw(100)
+        self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
+        self.assertIn("│ active │ │ save │ │ load │", rows[dash.VIEW_Y])
+        for x0, x1, action in d._view_items[3:]:
+            self.assertEqual(rows[dash.VIEW_TOP_Y][x0], "╭")
+            self.assertEqual(rows[dash.VIEW_TOP_Y][x1 - 1], "╮")
+            self.assertEqual(rows[dash.TABLE_TOP_Y][x0], "┴")
+
+    def test_all_boxes_fit_at_80_columns(self):
+        # Widest names: every box still fits inside an 80-column rule.
+        d, rows = self.draw(80)
+        self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
+        self.assertLessEqual(d._view_items[-1][1], 80)
+        for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
+            self.assertEqual(rows[y][80:].strip(), "", y)
+
+    def test_box_that_does_not_fit_is_skipped(self):
+        d, rows = self.draw(50, focus=4)
+        self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS[:2])
+        self.assertLessEqual(d._view_items[-1][1], 50)
+        for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
+            self.assertEqual(rows[y][50:].strip(), "", y)
+        self.assertEqual(d._view_focus, 1)  # focus moved onto a drawn box
+
+    def test_focused_save_box_is_reversed(self):
+        d = make(_view_focus=3)
+        cells = []
+        d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, text, attr))
+        d._draw_view_block(100, "date", "none")
+        self.assertIn((dash.VIEW_Y, " save ", curses.A_REVERSE | curses.A_BOLD), cells)
+
+    def test_click_inside_each_box_calls_its_action(self):
+        d, _ = self.draw(100)
+        for x0, x1, action in d._view_items[3:]:
+            for mx in (x0, x1 - 1):
+                for my in (dash.VIEW_TOP_Y, dash.VIEW_Y):
+                    called = mock.Mock()
+                    setattr(d, action, called)
+                    d._on_mouse(mx, my, curses.BUTTON1_CLICKED)
+                    called.assert_called_once_with()
+
+    def test_arrow_focus_reaches_save_and_load(self):
+        d, _ = self.draw(100)
+        d._topbar_focus = None
+        d._topbar_items = ()
+        d._view_focus = 0
+        for _ in range(3):
+            d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._view_focus, 3)
+        d._action_save_view = mock.Mock()
+        d._handle_key(10)
+        d._action_save_view.assert_called_once_with()
+        d._handle_key(curses.KEY_RIGHT)
+        d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._view_focus, 4)  # clamped on the last box
+        d._action_load_view = mock.Mock()
+        d._handle_key(10)
+        d._action_load_view.assert_called_once_with()
+        self.assertEqual(d._view_focus, 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

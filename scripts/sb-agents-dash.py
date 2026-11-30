@@ -4762,6 +4762,42 @@ def group_column_shown(group_mode, cluster_groups=True):
     return group_mode in GROUP_COLUMN_MODES or not cluster_groups
 
 
+# Saved Jobs-tab views (docs/todos/todo-agents-saved-views.md).
+VIEW_NEW_ENTRY = {"name": "＋ New view…", "new": True}
+
+
+def view_saved_when(saved_at):
+    """A view's `saved_at` (ISO, UTC) as local "YYYY-MM-DD HH:MM"; the raw
+    text when it does not parse, "unknown" when empty."""
+    if not saved_at:
+        return "unknown"
+    try:
+        when = datetime.datetime.fromisoformat(saved_at.replace("Z", "+00:00"))
+    except ValueError:
+        return saved_at
+    if when.tzinfo is not None:
+        when = when.astimezone()
+    return when.strftime("%Y-%m-%d %H:%M")
+
+
+def view_settings_summary(settings):
+    """One line naming what a view sets, e.g.
+    "sort date · group none · all jobs · hidden: id, mem"."""
+    s = settings if isinstance(settings, dict) else {}
+    parts = [
+        f"sort {s.get('sort_mode') or '?'}",
+        f"group {s.get('group_mode') or '?'}",
+        "active only" if s.get("hide_done") else "all jobs",
+    ]
+    if s.get("flat_view"):
+        parts.append("flat")
+    if s.get("group_clustering") is False:
+        parts.append("no clustering")
+    hidden = s.get("hidden_columns") or []
+    parts.append("hidden: " + (", ".join(hidden) if hidden else "none"))
+    return " · ".join(parts)
+
+
 def _load_view_mode(prefs=None):
     """(sort_key, group_mode) the dashboard last used; defaults when unset/unknown."""
     if prefs is None:
@@ -13606,6 +13642,127 @@ class Dashboard:
             else "All jobs (done shown)"
         )
 
+    # ── Saved views: the save / load boxes in the view block ───────────
+    # Data layer: sb-agents-views.py. Plan: docs/todos/todo-agents-saved-views.md.
+
+    def _current_view_settings(self):
+        """The live Jobs-tab view (not the prefs file) as a view's settings."""
+        return {
+            "hidden_columns": sorted(getattr(self, "hidden_columns", None) or ()),
+            "sort_mode": SORT_MODES[getattr(self, "sort_idx", 0)],
+            "group_mode": GROUP_MODES[getattr(self, "group_idx", 0)],
+            "hide_done": bool(getattr(self, "hide_done", False)),
+            "flat_view": bool(getattr(self, "flat_view", False)),
+            "group_clustering": bool(getattr(self, "group_clustering", True)),
+        }
+
+    def _apply_view_settings(self, settings):
+        """Make `settings` the live view and write it to the dash prefs in one
+        save. Stale values are repaired first (sanitize_settings); a group
+        sort with no Group column drawn falls back to the first sort mode,
+        as the Settings column toggle does. Returns the applied settings."""
+        s = _views.sanitize_settings(
+            settings, [c for c, _ in HIDEABLE_COLUMNS], SORT_MODES, GROUP_MODES,
+            GROUP_COLUMN_MODES,
+        )
+        keep = self._cursor_row_id()
+        self.hidden_columns = set(s["hidden_columns"])
+        self.sort_idx = SORT_MODES.index(s["sort_mode"])
+        self.group_idx = GROUP_MODES.index(s["group_mode"])
+        self.hide_done = s["hide_done"]
+        self.flat_view = s["flat_view"]
+        self.group_clustering = s["group_clustering"]
+        if SORT_MODES[self.sort_idx] == "group" and not self._show_group_column():
+            self.sort_idx = 0
+            s["sort_mode"] = SORT_MODES[0]
+        prefs = _load_dash_prefs()
+        prefs.update(s)
+        try:
+            _save_dash_prefs(prefs)
+        except OSError:
+            pass
+        self.selected.clear()
+        self._rebuild_rows()
+        if keep:
+            self._select_by_id(keep)
+        return s
+
+    def _pick_saved_view(self, title, entries, footer):
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+
+        def label(v):
+            if v.get("new"):
+                return [(v["name"], curses.A_BOLD)]
+            return [
+                (v["name"], 0),
+                (f"  {view_saved_when(v['saved_at'])}  "
+                 f"{view_settings_summary(v['settings'])}", dim),
+            ]
+
+        return self._fuzzy_pick(
+            title, entries, label, lambda v: v["name"], footer=footer, modal=True,
+        )
+
+    @staticmethod
+    def _views_newest_first(views):
+        return sorted(views, key=lambda v: v.get("saved_at") or "", reverse=True)
+
+    def _action_save_view(self):
+        """The save box: `＋ New view…` or an existing view to overwrite.
+        Overwriting (picked, or a typed name that exists) asks first."""
+        views = _views.load_views()
+        choice = self._pick_saved_view(
+            "Save view", [VIEW_NEW_ENTRY] + self._views_newest_first(views),
+            " Type to filter  ↑/↓=move  Enter=save here  Esc=cancel",
+        )
+        if choice is None:
+            return
+        if choice.get("new"):
+            raw = self._input_prompt(f"New view name (1-{_views.MAX_NAME_LEN} characters)")
+            if raw is None:
+                return
+            name = _views.clean_name(raw)
+            if name is None:
+                self.flash_msg = (
+                    f"Not saved: view names are 1 to {_views.MAX_NAME_LEN} characters"
+                )
+                return
+            existing = _views.find_view(views, name)
+        else:
+            existing = choice
+            name = choice["name"]
+        settings = self._current_view_settings()
+        if existing is not None:
+            ok = self._confirm(f'Overwrite view "{existing["name"]}"?', [
+                f"Saved:    {view_saved_when(existing['saved_at'])}",
+                f"Replaces: {view_settings_summary(existing['settings'])}",
+                f"With:     {view_settings_summary(settings)}",
+            ])
+            if not ok:
+                self.flash_msg = f'View "{existing["name"]}" left as it was'
+                return
+        try:
+            entry = _views.save_view(name, settings)
+        except (OSError, ValueError) as e:
+            self.flash_msg = f"Could not save view: {e}"
+            return
+        self.flash_msg = f'Saved view "{entry["name"]}"'
+
+    def _action_load_view(self):
+        """The load box: pick a saved view and apply it at once."""
+        views = _views.load_views()
+        if not views:
+            self.flash_msg = "No saved views yet (use Save)"
+            return
+        choice = self._pick_saved_view(
+            "Load view", self._views_newest_first(views),
+            " Type to filter  ↑/↓=move  Enter=load  Esc=cancel",
+        )
+        if choice is None:
+            return
+        self._apply_view_settings(choice["settings"])
+        self.flash_msg = f'Loaded view "{choice["name"]}"'
+
     def _scoped_queue(self):
         """Queued rows follow their parent: an entry waiting behind a job the
         scope hides (or behind such an entry) is hidden too, so it never
@@ -16799,8 +16956,13 @@ class Dashboard:
             ("group: ", group_name, " g", "_action_pick_group_mode"),
             # A filter chip, lit while on: only jobs that are not done.
             ("", "active", "", "_action_toggle_hide_done"),
+            # Saved views (docs/todos/todo-agents-saved-views.md).
+            ("", "save", "", "_action_save_view"),
+            ("", "load", "", "_action_load_view"),
         )):
             inner = len(prefix) + len(value) + len(hint) + 2
+            if x + inner + 2 > len(rule):
+                break  # a box that does not fit is skipped, never drawn half
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
@@ -16822,12 +16984,14 @@ class Dashboard:
                     self._safe_addstr(
                         VIEW_Y, vx + len(value), hint, curses.A_BOLD | curses.A_DIM
                     )
-            if x + inner + 2 <= len(rule):
-                rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
+            rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
             items.append((x, x + inner + 2, action))
             x += inner + 3
         self._safe_addstr(TABLE_TOP_Y, 0, "".join(rule), curses.A_DIM)
         self._view_items = tuple(items)
+        # A narrower redraw may drop boxes: keep keyboard focus on a real one.
+        if self._view_focus is not None and self._view_focus >= len(items):
+            self._view_focus = len(items) - 1 if items else None
 
     def draw(self, flush=True):
         self.scr.erase()
