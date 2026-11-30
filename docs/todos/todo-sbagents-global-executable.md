@@ -361,3 +361,78 @@ Done. Commits `318dbfe` (code + the updated chain-runner test) and `7d8b678` (ne
 - The launcher must write the marker `.sbagents-bundle.json` into the unpacked root (`<cache>/v-<version>/`). Its JSON needs at least `version` and `source_root`. The helper reads nothing else from it.
 - `sbagents cli where --json` goes through `bash <root>/scripts/sb-agents where --json`. That already works from any folder.
 - The unpacked tree must contain `scripts/sb-agents-jira.py` (the helper loads it lazily) and `.claude/agent-categories.txt` (the shipped categories copy). Both are on the plan's bundle list.
+
+## Status — 2026-11-30 — step 2: launcher, bundle and installer
+
+Done. Commits `5cb1209` (`scripts/sbagents.py`, `scripts/sbagents-install.py`, `sb`) and `b48b74d` (`tests/sbagents/sbagents.test.ts`, the `sbagents` project in `vitest.config.ts`).
+
+### What was built
+
+- `scripts/sbagents.py` (mode 755, parses under Python 3.9): the commands, code-root order, exec targets and unpack rules from Part 2. `--version` and `--help` read only the manifest, so they never unpack and skip the `python3` check. An unknown first word exits 2 with the usage on stderr. `--where` prints `launcher:`, `kind:` (`bundle` / `plain file`), `runs:` and `because:`, a blank line, then execs `bash <root>/scripts/sb-agents where <rest of args>`.
+- `scripts/sbagents-install.py` (mode 755): `--build-only [--output]`, install, `--status`, `--uninstall`, `--source-root`, `--bin-dir`, `--force`, `-h`. Bundle is shebang + zip (fixed 1980 timestamps), entries `__main__.py`, `manifest.json`, `payload/<path>`; 18 payload files from this checkout. Manifest fields as in the plan.
+- `sb`: `agents-install)` case, help row after `chain-install`, and `agents-install` in the `check_setup` skip list.
+
+### Assumptions
+
+- File modes are stored as `0o755` (any execute bit) or `0o644`, so the version does not depend on the builder's umask.
+- `dirty` looks only at the bundled files and `scripts/sbagents.py` (`git status --porcelain -- <those paths>`). `commit` is `''` and `dirty` false when `--source-root` is not the top of a git repo (the tests' fake checkout).
+- Rule 3 and `SBAGENTS_SOURCE=checkout` need both `scripts/sb-agents` and `scripts/sbagents.py` in `source_root`. `SBAGENTS_SOURCE=<path>` needs only `scripts/sb-agents`. `SBAGENTS_SOURCE=bundle` from the plain `scripts/sbagents.py` is an error (there is no archive to unpack).
+- A reused `v-*` folder gets its mtime bumped, so pruning keeps the version in use.
+- `--build-only` without `--output` writes to `<source root>/tmp/sbagents/sbagents` (the same as the plan's default when `--source-root` is not given).
+- Install always rewrites the target, even at the same version. `--uninstall` on a foreign file prints `skipped` and exits 1; on a missing file it exits 0.
+- The helper's global options come before the subcommand: `sbagents cli --jobs-dir J list --json`, not `cli list --json --jobs-dir J` (argparse in `sb-agents-helper.py`). The tests use that order.
+
+### Checks
+
+- `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py`: OK. `/usr/bin/python3` (3.9.6) parses `scripts/sbagents.py`.
+- `bash -n sb`: OK.
+- `npx vitest run --project sbagents`: 18 passed.
+- `npx vitest run --project sb-agents --project sb-menu`: 247 passed, 9 failed, all in `tests/sb-agents/unit.test.ts`. 8 are the ones step 1 recorded as already broken. The 9th (`SGR mouse decoding`, 32 s under load) passes when run alone (`-t "SGR mouse"`): a timeout flake. No step 2 file is involved.
+- `./sb agents-install --build-only && python3 tmp/sbagents/sbagents --version`: built 18 files, version `d9e2d08e350ce99c`.
+
+### Hand run outside the workspace
+
+From `$TMPDIR/sba-hand.00pP/proj` (empty), with `HOME`, `SBAGENTS_CACHE_DIR`, `SBAGENTS_CONFIG_DIR` in that temp folder and an empty `--jobs-dir`. The project folder was still empty afterwards.
+
+`SBAGENTS_SOURCE=bundle python3 <workspace>/tmp/sbagents/sbagents cli --jobs-dir $T/jobs where --json`:
+
+```json
+{
+  "code_root": "/private/tmp/claude-501/sba-hand.00pP/cache/v-d9e2d08e350ce99c",
+  "mode": "bundle",
+  "bundle_version": "d9e2d08e350ce99c",
+  "source_root": "/Users/andfaulkner/projects/ai-tools/sarban",
+  "env_file": "/Users/andfaulkner/projects/ai-tools/sarban/.env",
+  "categories_file": "/private/tmp/claude-501/sba-hand.00pP/cache/v-d9e2d08e350ce99c/.claude/agent-categories.txt",
+  "project": "/private/tmp/claude-501/sba-hand.00pP/proj",
+  "project_tmp_dir": "/private/tmp/claude-501/sba-hand.00pP/proj/.sarban",
+  "config_dir": "/tmp/claude-501/sba-hand.00pP/config"
+}
+```
+
+The same without `SBAGENTS_SOURCE`:
+
+```json
+{
+  "code_root": "/Users/andfaulkner/projects/ai-tools/sarban",
+  "mode": "checkout",
+  "bundle_version": null,
+  "source_root": null,
+  "env_file": "/Users/andfaulkner/projects/ai-tools/sarban/.env",
+  "categories_file": "/Users/andfaulkner/projects/ai-tools/sarban/.claude/agent-categories.txt",
+  "project": "/private/tmp/claude-501/sba-hand.00pP/proj",
+  "project_tmp_dir": "/private/tmp/claude-501/sba-hand.00pP/proj/.sarban",
+  "config_dir": "/tmp/claude-501/sba-hand.00pP/config"
+}
+```
+
+`config_dir` is not passed through `realpath`, so it shows `/tmp/...` while the other paths show `/private/tmp/...`. This is cosmetic and comes from step 1's `config_dir()`.
+
+### For step 3
+
+- Build and install into a temp bin dir (never `~/.local/bin`):
+  `BIN=$(mktemp -d); ./sb agents-install --bin-dir "$BIN"` (it prints a PATH note, which is expected).
+- Run with temp state: `HOME=… SBAGENTS_CACHE_DIR=… SBAGENTS_CONFIG_DIR=… SB_AGENTS_DASH_PREFS=… SBAGENTS_SOURCE=bundle "$BIN/sbagents" --jobs-dir … --sidecar … --archive-dir …`. Drop `SBAGENTS_SOURCE` for live checkout mode.
+- `"$BIN/sbagents" --where` shows which code a run uses. `"$BIN/sbagents" cli --jobs-dir … list --json` lists jobs.
+- `./sb agents-install --status --bin-dir "$BIN"` should say `up to date`. `--uninstall --bin-dir "$BIN"` removes it.
+- `scripts/claude-chain` and `scripts/chain-watch.py` needed no change.
