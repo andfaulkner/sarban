@@ -19591,6 +19591,13 @@ class Dashboard:
                 )
                 ch = self._getch()
                 if ch == -1:
+                    try:
+                        self._maybe_auto_refresh()
+                        self._poll_mem_map()
+                        Dashboard._poll_panel(self)
+                        self._poll_awake()
+                    except Exception:
+                        pass
                     continue
                 self._keylog(f"key ch={ch}")
                 self.flash_msg = ""
