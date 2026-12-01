@@ -3541,7 +3541,8 @@ def _insert_tier_separators(rows):
             continue
         if (row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER, ROW_QUEUED,
                            ROW_QUEUE_HEADER, ROW_JOB_PR)
-                or row.get("indent")):
+                or row.get("indent")
+                or row.get("nested_under")):
             result.append(row)
             continue
         if row.get("active"):
@@ -4195,13 +4196,13 @@ def _attach_nested_chains(rows, nested, expanded_chains):
         base = row.get("indent") or 0
         for cl in nested[pid]:
             header = _chain_header_row(cl["name"], cl, expanded_chains)
-            header["indent"] = base + 1
+            header["indent"] = base
             header["nested_under"] = pid
             out.append(header)
             if not header["expanded"]:
                 continue
             for step in cl["steps"]:
-                step_row = _make_job_row(step, kind=ROW_CHAIN_STEP, indent=base + 2)
+                step_row = _make_job_row(step, kind=ROW_CHAIN_STEP, indent=base + 1)
                 step_row["nested_under"] = pid
                 out.append(step_row)
     return out
@@ -22450,7 +22451,9 @@ class Dashboard:
         i = self.cursor + delta
         while 0 <= i < len(self.rows):
             r = self.rows[i]
-            if r["kind"] in (ROW_SEPARATOR, ROW_JOB_PR) or r.get("indent", 0) > indent:
+            if (r["kind"] in (ROW_SEPARATOR, ROW_JOB_PR)
+                    or r.get("indent", 0) > indent
+                    or r.get("nested_under")):
                 i += delta
                 continue
             if r["kind"] == ROW_GROUP_HEADER:

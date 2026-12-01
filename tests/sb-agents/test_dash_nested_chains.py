@@ -139,7 +139,7 @@ class BasicTests(unittest.TestCase):
                 self.assertEqual(got.index(CHAIN), got.index("p1") + 1)
                 header = by_id(rows, CHAIN)
                 self.assertEqual(header["kind"], dash.ROW_CHAIN_HEADER)
-                self.assertEqual(header["indent"], 1)
+                self.assertEqual(header["indent"], 0)
                 self.assertEqual(header["nested_under"], "p1")
                 self.assertFalse(header["expanded"])
                 self.assertNotIn("s1", got)
@@ -161,7 +161,7 @@ class BasicTests(unittest.TestCase):
                 for sid in ("s1", "s2"):
                     step = by_id(rows, sid)
                     self.assertEqual(step["kind"], dash.ROW_CHAIN_STEP)
-                    self.assertEqual(step["indent"], 2)
+                    self.assertEqual(step["indent"], 1)
                     self.assertEqual(step["nested_under"], "p1")
                 # Nothing of the chain at top level.
                 self.assertEqual(got.count(CHAIN), 1)
@@ -276,7 +276,7 @@ class ParentChoiceTests(unittest.TestCase):
         # Order the chains first appear in the sorted jobs: Bar is newer.
         self.assertEqual(got[i + 1:], ["chain:Bar", "b1", CHAIN, "s1", "s2"])
         for rid in ("chain:Bar", CHAIN):
-            self.assertEqual(by_id(rows, rid)["indent"], 1)
+            self.assertEqual(by_id(rows, rid)["indent"], 0)
 
     def test_parents_helper(self):
         enriched = [dash.enrich_job(j, sidecar_for(LINKS), set()) for j in JOBS]
@@ -299,8 +299,8 @@ class GroupTests(unittest.TestCase):
                 i = got.index("p1")
                 self.assertEqual(by_id(rows, "p1")["kind"], dash.ROW_JOBGROUP_MEMBER)
                 self.assertEqual(got[i + 1:i + 4], [CHAIN, "s1", "s2"])
-                self.assertEqual(by_id(rows, CHAIN)["indent"], 2)
-                self.assertEqual(by_id(rows, "s1")["indent"], 3)
+                self.assertEqual(by_id(rows, CHAIN)["indent"], 1)
+                self.assertEqual(by_id(rows, "s1")["indent"], 2)
                 self.assertEqual(got.count(CHAIN), 1)
 
     def test_parent_group_collapsed_hides_both(self):
@@ -319,7 +319,7 @@ class GroupTests(unittest.TestCase):
                         expanded_groups={"g1"})
         got = ids(rows)
         self.assertEqual(got.index(CHAIN), got.index("p1") + 1)
-        self.assertEqual(by_id(rows, CHAIN)["indent"], 2)
+        self.assertEqual(by_id(rows, CHAIN)["indent"], 1)
         self.assertEqual(by_id(rows, CHAIN)["nested_under"], "p1")
         self.assertEqual(by_id(rows, "jobgroup:g1")["member_ids"], ["p1"])
 
@@ -345,7 +345,7 @@ class GroupTests(unittest.TestCase):
         rows = rows_for(links=LINKS, groups=groups, expanded_groups={"g1", "g2"},
                         cluster_groups=False)
         self.assertEqual(ids(rows), ["o1", "p1", CHAIN])
-        self.assertEqual(by_id(rows, CHAIN)["indent"], 1)
+        self.assertEqual(by_id(rows, CHAIN)["indent"], 0)
 
     def test_fold_jobgroups_uses_shared_ownership(self):
         groups = [group("g1", "G", ["p1"])]
@@ -497,7 +497,7 @@ class PrRowTests(unittest.TestCase):
         self.assertEqual(got[i + 1], f"jobpr:s1:{PR1}")
         pr_row = by_id(rows, f"jobpr:s1:{PR1}")
         self.assertEqual(pr_row["nested_under"], "p1")
-        self.assertEqual(pr_row["indent"], 2)
+        self.assertEqual(pr_row["indent"], 1)
 
 
 class QueueTests(unittest.TestCase):
@@ -541,7 +541,7 @@ class QueueTests(unittest.TestCase):
             "s2", "queued:q1",
         ])
         self.assertEqual(by_id(rows, "queued:q1")["indent"], 1)
-        self.assertEqual(by_id(rows, "queued:q2")["indent"], 3)
+        self.assertEqual(by_id(rows, "queued:q2")["indent"], 2)
 
     def test_queue_rows_unchanged_without_links(self):
         queue = [entry("q1", "p1"), entry("q2", "s1"), entry("q3", "gone")]
@@ -583,7 +583,7 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(got[i:], [
             "p1", CHAIN, "queuehdr:s1", "s1", "queued:q1", "s2",
         ])
-        self.assertEqual(by_id(rows, "queued:q1")["indent"], 3)
+        self.assertEqual(by_id(rows, "queued:q1")["indent"], 2)
 
     def test_queue_on_nested_step_collapsed_chain(self):
         rows = rows_for(links=LINKS, queue=[entry("q1", "s1")])
@@ -723,9 +723,10 @@ class PlainRenderTests(unittest.TestCase):
     def test_nested_header_indented_four_spaces_per_level(self):
         rows = rows_for(links=LINKS, expanded_chains={"Feat"})
         header = by_id(rows, CHAIN)
+        self.assertEqual(header["indent"], 0)
         flat = dash.format_row_plain(dict(header, indent=0))
-        nested = dash.format_row_plain(header)
-        self.assertEqual(nested.index("▾"), flat.index("▾") + 4)
+        indented = dash.format_row_plain(dict(header, indent=1))
+        self.assertEqual(indented.index("▾"), flat.index("▾") + 4)
         deeper = dash.format_row_plain(dict(header, indent=2))
         self.assertEqual(deeper.index("▾"), flat.index("▾") + 8)
 
@@ -733,15 +734,15 @@ class PlainRenderTests(unittest.TestCase):
         rows = rows_for(links=LINKS, expanded_chains={"Feat"})
         parent = dash.format_row_plain(by_id(rows, "p1"))
         step = dash.format_row_plain(by_id(rows, "s1"))
-        self.assertEqual(step.index("s1"), parent.index("p1") + 8)
+        self.assertEqual(step.index("s1"), parent.index("p1") + 4)
 
-    def test_header_in_group_indent_two(self):
+    def test_header_in_group_indent_one(self):
         rows = rows_for(links=LINKS, groups=[group("g1", "G", ["p1"])],
                         expanded_groups={"g1"})
         header = by_id(rows, CHAIN)
         flat = dash.format_row_plain(dict(header, indent=0))
         self.assertEqual(dash.format_row_plain(header).index("▸"),
-                         flat.index("▸") + 8)
+                         flat.index("▸") + 4)
 
 
 class NameDisplayTests(unittest.TestCase):
@@ -888,7 +889,7 @@ class LeftKeyTests(DashboardBase):
         self.d.expanded_groups = {"g1"}
         self.d.reload()
         self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
-        self.assertEqual(self.d.at()["indent"], 2)
+        self.assertEqual(self.d.at()["indent"], 1)
         self.d._collapse_chain_at_cursor()
         self.assertEqual(self.d.at()["kind"], dash.ROW_JOBGROUP_MEMBER)
         self.assertEqual(self.d.at()["id"], "p1")
@@ -930,7 +931,7 @@ class ToggleTests(DashboardBase):
         got = self.d.ids()
         self.assertEqual(got[got.index("p1"):got.index("p1") + 4],
                          ["p1", CHAIN, "s1", "s2"])
-        self.assertEqual(by_id(self.d.rows, "s1")["indent"], 2)
+        self.assertEqual(by_id(self.d.rows, "s1")["indent"], 1)
         self.d.goto(dash.ROW_CHAIN_HEADER, id=CHAIN)
         self.d._enter_job()
         self.assertEqual(self.d.expanded_chains, set())
@@ -1214,9 +1215,9 @@ class RenderCliTests(unittest.TestCase):
                 self.assertIn("beta", lines[p + 3])
                 parent = lines[p].index("p1")
                 header = lines[p + 1].index("▾")
-                self.assertEqual(header, self.top_level_header_col(mode) + 4)
-                self.assertEqual(lines[p + 2].index("s1"), parent + 8)
-                self.assertEqual(lines[p + 3].index("s2"), parent + 8)
+                self.assertEqual(header, self.top_level_header_col(mode))
+                self.assertEqual(lines[p + 2].index("s1"), parent + 4)
+                self.assertEqual(lines[p + 3].index("s2"), parent + 4)
 
     def top_level_header_col(self, mode):
         lines = self.unlinked("--expand-chains", "--group", mode)
