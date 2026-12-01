@@ -1,24 +1,38 @@
-# Sarban — AI-Powered Polyrepo Development Workspace
+# Sarban — a Claude Code Workspace for Many Repos and Many Agents
 
-A meta-repository for working across many git repos at once with Claude Code. It doesn't contain application code. It manages a dynamic set of child repositories and adds tooling, documentation, and AI-assisted workflows on top of them.
+Sarban is a workspace repo for working with Claude Code across several git repos at once. It holds no application code. It does two things:
+
+- **It shows Claude your polyrepo.** You pick the repos you work on, and setup writes the context Claude needs: what each repo does, how the repos depend on each other, and which base branch each one uses.
+- **It runs and tracks background agents.** `./sb agents` is a terminal dashboard of your Claude Code background jobs and Devin sessions, with your PRs, Jira board and Docker containers beside them. `./sb bg` starts a job. `./sb chain` runs a file of prompts as a sequence of jobs.
+
+Around these sit a multi-repo git CLI, ticket branches and worktrees, daily-work helpers (standup, what-next, Slack catch-up), and the skills, subagents, rules and hooks that Claude Code loads in this workspace.
 
 **The name:** Sarban is a conductor who keeps all the parts in sync — like this tool does for your repos.
 
 Note: work in progress.
 
+## Contents
+
+- [How It Works](#how-it-works) · [Quick Start](#quick-start) · [Commands](#commands)
+- Repos: [What the Setup Script Does](#what-the-setup-script-does) · [Available Repositories](#available-repositories) · [Repos That Live Elsewhere on Disk](#repos-that-live-elsewhere-on-disk-repo_sources) · [Multi-Repo Git, Tickets and Worktrees](#multi-repo-git-tickets-and-worktrees)
+- Agents: [Agent Dashboard](#agent-dashboard) · [Background Jobs and Chains](#background-jobs-and-chains) · [Chains From Any Repo](#chains-from-any-repo) · [The Dashboard From Any Folder](#the-dashboard-from-any-folder)
+- [Daily-Work Helpers](#daily-work-helpers) · [What Claude Code Loads Here](#what-claude-code-loads-here) · [Configuration](#configuration)
+- [Directory Layout](#directory-layout) · [Tests](#tests) · [Documentation](#documentation) · [Troubleshooting](#troubleshooting)
+
 ## How It Works
 
-The core of this repo is the **setup script**. You clone the repositories you need into `repos/` (or point Sarban at repos elsewhere on disk), then run setup. It detects what you have, lets you choose which repos you actively work with, and generates the configuration, Claude Code context, and skills for that selection.
+You clone the repositories you need into `repos/` (or point Sarban at repos elsewhere on disk), then run `./sb setup`. It detects what you have, lets you choose which repos you actively work with, and generates the configuration and Claude Code context for that selection. You then start Claude Code in this folder, and it can read and change every selected repo.
 
 Different developers work on different parts of a polyrepo ecosystem. A frontend developer might clone a handful of UI repos. A backend developer might clone an API and a shared library. Setup adapts to whatever you have — there is no fixed set of repos. If you switch to different work, change your selection and regenerate.
 
-## Quick Start
+The agent tools do not need any of that. The dashboard, `./sb bg` and `./sb chain` work on this repo alone, and `sbagents` and `claude-chain` can be installed to run from any folder.
 
-**Prerequisites:** Node.js v18+, `git`, and the `gh` CLI. Add Docker or other tools only if your own repos need them.
+## Quick Start
 
 ```bash
 git clone git@github.com:your-org/sarban.git sarban
 cd sarban
+npm install               # for the tests
 
 # Clone the repos you work with into repos/
 cd repos
@@ -35,42 +49,72 @@ cd ..
 
 # Optional: MCP server config
 cp .mcp.json.example .mcp.json
+
+# Start Claude Code here, or open the agent dashboard
+claude
+./sb agents
 ```
 
 Re-run `./sb setup` any time you clone new repos, want to change your selection, or need to regenerate context.
 
-## Directory Layout
+### Prerequisites
 
-```
-sarban/
-  CLAUDE.md              AI assistant instructions
-  README.md              This file
-  .env.example           Environment variable template
-  .mcp.json.example      MCP server config template
+| Tool | Needed for |
+|------|------------|
+| `git`, Claude Code (`claude`) | Everything |
+| `bash` 4 or newer | `./sb setup`, `./sb standup` and the multi-repo git commands. macOS ships 3.2, so run `brew install bash` |
+| `python3` 3.10 or newer | `./sb agents`, `agents-cli`, `prs`, `jira`, `what-next`, `agents-install` |
+| `jq` | The hooks, the status line, `./sb chain`, `./sb slack-catchup` |
+| `gh` CLI | GitHub checks in setup, PR commands, standup. Setup runs without it but skips the GitHub check |
+| Node.js 20 or newer | The tests (Vitest), `./sb docker-monitor`, `./sb post-pr`, the session-export hook |
 
-  repos/                 Child git repositories (dynamic, per-developer, gitignored)
-    my-backend/            Whatever repos you selected during setup
-    my-frontend/           ...
-    ...                    ...
+Optional:
 
-  docs/                  Documentation: reference/, todos/, tools/, prompts/
-  scratch/               Developer workspace for experiments (direct use)
-  tmp/                   Programmatic temp files (automated use)
+- `tmux` 3.2 or newer — the dashboard's side panel
+- `devin` CLI — Devin sessions (`./sb bg --devin`, `./sb chain --devin`)
+- Docker — `./sb docker-monitor` and the dashboard's Docker tab
+- `terminal-notifier` — job notifications that open the job when clicked (macOS, iTerm2)
+- `gum` — a nicer repo picker in setup
+- PinchTab — browser automation; setup offers to install it
 
-  sb                     CLI entry point — run ./sb for interactive menu
-  scripts/               Workspace scripts (setup, git, tickets, worktrees, agents,
-                         work-tracker, briefing, an optional session-end hook)
-  plugins/aiw/           Workspace plugin (glossary skills)
-  tests/                 Workspace tests (Vitest)
-  .claude/               Claude Code configuration (settings, rules, agents, skills)
-    selected-repos.txt     Generated: your current repo selection
-    local-repos.md         Generated: repo availability summary
-    repo-details.md        Generated: per-repo architecture reference
-    skills/                Claude Code skills
-  .devin/                Devin configuration and skills
-```
+Sarban runs on macOS and Linux. The morning-briefing schedule (launchd) and the notification click action are macOS only.
 
-**Key distinction:** `repos/`, `scratch/`, `tmp/`, `.env`, `.mcp.json` and the generated files in `.claude/` are gitignored and developer-specific. The scripts, tests, docs, skills, rules and root config files are committed and shared.
+## Commands
+
+`./sb` is the entry point. Run it with no arguments for a menu, or `./sb help` for the list.
+
+| Command | What it does |
+|---------|--------------|
+| **Workspace** | |
+| `./sb setup` | Select repos and generate all context |
+| `./sb migrate` | Move or symlink repos in from another location |
+| `./sb list-repos` | List the selected repos with one-line descriptions |
+| `./sb regenerate-context` | Regenerate a stale `repo-details.md` or integration map |
+| `./sb fix-git` | Set repos up for HTTPS auth so git works in the Claude Code sandbox |
+| `./sb test` | Run the workspace tests |
+| **Git across repos** | |
+| `./sb status`, `branches`, `changes`, `pull` | Status, current branches, dirty repos, pull — in every selected repo |
+| `./sb git <cmd>` | Any multi-repo git subcommand (`diff`, `log`, `checkout`, `pr`, ...) |
+| `./sb ticket` | Ticket-aware branches: `create`, `switch`, `status`, `list`, `archive` |
+| `./sb worktree` | One worktree per repo for a ticket: `create`, `enter`, `list`, `remove` |
+| **Agents** | |
+| `./sb agents` | The dashboard of Claude jobs and Devin sessions |
+| `./sb agents-cli` | The same job management from the shell (`list`, `tag`, `archive`, `rename`, `queue`, `doctor`, ...) |
+| `./sb bg` | Start a background job |
+| `./sb chain` | Run a file of prompts as a sequence of jobs |
+| `./sb chain-watch` | Start a chain detached and watch it (`start`, `status`, `wait`) |
+| `./sb prs`, `./sb jira` | Print the dashboard's PRs or Jira tab as text, from the cache |
+| `./sb agents-install` | Install `sbagents`, the dashboard for any folder |
+| `./sb chain-install` | Install `claude-chain`, `chain-watch` and the chain skills for any repo |
+| **Daily work** | |
+| `./sb standup` | Write the daily standup from your git, GitHub, Jira and Slack activity |
+| `./sb what-next` | Gather in-flight work, PRs, tickets and finished jobs for `/what-next` |
+| `./sb slack-catchup` | Find missed Slack messages and unanswered threads (read-only) |
+| `./sb briefing` | Morning briefing; `--install` schedules it for weekday mornings |
+| `./sb jira-tickets`, `./sb github-prs` | Your assigned tickets; your open PRs |
+| `./sb post-pr` | Post a PR to Slack and tag reviewers |
+| **Docker** | |
+| `./sb docker-monitor` | Live container monitor: stats, logs, start / stop / restart. Run `npm install` in `scripts/docker-monitor/` once first |
 
 ## What the Setup Script Does
 
@@ -91,6 +135,12 @@ sarban/
 Setup also offers to set up your coworkers file, install PinchTab (browser automation) and the Claude Code plugins, and add the status line.
 
 Everything downstream (sb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
+
+## Available Repositories
+
+There is no fixed list. After you run `./sb setup`, the repos you cloned (or pointed Sarban at) appear in `.claude/selected-repos.txt`, with one-line descriptions in `.claude/repo-oneliners.txt` and details in `.claude/repo-details.md`. Run `./sb list-repos` to see them.
+
+Select only what you work with. Setup handles the rest. For per-repo commands and conventions, use `/repo-expert <name>`.
 
 ## Repos That Live Elsewhere on Disk (`REPO_SOURCES`)
 
@@ -148,9 +198,9 @@ No conversion or symlink is needed.
 
 When discovered repos live outside `./repos/`, setup also writes their absolute paths into `.claude/settings.local.json` under `permissions.additionalDirectories` so Claude Code's permission system grants reads/writes to them.
 
-## Multi-Repo Git Utility
+## Multi-Repo Git, Tickets and Worktrees
 
-Operates across all your selected repos:
+These work across all your selected repos:
 
 ```bash
 ./sb status              # Git status across all selected repos
@@ -163,37 +213,36 @@ Operates across all your selected repos:
 ./sb git pr [repo]       # Your open PRs (requires gh CLI)
 ```
 
-For branches that span repos, see `./sb ticket` (ticket-aware branches) and `./sb worktree` (one worktree per repo). Run `./sb help` for every command.
+A ticket often spans several repos. `./sb ticket` remembers which repos and branches belong to each ticket:
+
+```bash
+./sb ticket create PROJ-123     # Work out the ticket's repos and create its branch in each
+./sb ticket switch PROJ-123     # Check out that ticket's branch in every repo (dirty repos are stashed)
+./sb ticket status              # Is every repo on the branch it should be on?
+./sb ticket list                # Every ticket it tracks
+./sb ticket archive PROJ-123    # Done with a ticket
+```
+
+`create` finds the repos from earlier branch scans, from branches that already carry the ticket ID, and from the Jira summary. It asks you to confirm. A Bug becomes a `fix/` branch, a Story or Task a `feat/` branch.
+
+`./sb worktree create PROJ-123` makes a second checkout of each of the ticket's repos, so two tickets can be on disk at once. Most switching does not need it. The guide is [`scripts/TICKET-WORKFLOW.md`](./scripts/TICKET-WORKFLOW.md).
 
 `scripts/work-tracker/sync-all.sh` (run by hand) scans your branches, PRs and Jira tickets into `.claude/work-tracker/state.json`; `./sb ticket create` uses it to find a ticket's repos.
 
-## Claude Code Skills
-
-These are the main ones. Every skill lives in `.claude/skills/` (or `plugins/aiw/skills/`).
-
-| Skill | Purpose |
-|-------|---------|
-| `/commit` | Commit staged changes with an auto-generated message |
-| `/create-pr` | Create a PR with auto-generated description |
-| `/repo-expert <name>` | Load a repo's CLAUDE.md and key details on demand |
-| `/implement-ticket` | Take a Jira ticket to open PRs across the repos it touches |
-| `/feature-chain` | Plan a feature, run the plan as a `./sb chain`, watch it to the end and report |
-| `/fix-pr-checks`, `/fix-pr-loop` | Fix failing checks and review comments on a PR |
-| `/review-pr` | Review a PR and post the findings |
-| `/write-standup-info` | Generate daily standup from recent commits and PRs |
-| `/what-next` | Gather your in-flight work and suggest what to do next |
-| `/glossary-search`, `/glossary-add` | Look up or add your own domain terms (`/aiw:` plugin) |
-| `/claude-expertise` | Claude Code configuration and usage reference |
-
-## Available Repositories
-
-There is no fixed list. After you run `./sb setup`, the repos you cloned (or pointed Sarban at) appear in `.claude/selected-repos.txt`, with one-line descriptions in `.claude/repo-oneliners.txt` and details in `.claude/repo-details.md`. Run `./sb list-repos` to see them.
-
-Select only what you work with. Setup handles the rest. For per-repo commands and conventions, use `/repo-expert <name>`.
-
 ## Agent Dashboard
 
-`./sb agents` is a terminal dashboard for Claude Code background jobs and Devin sessions. It has grown a lot of keys, so there is a guide:
+`./sb agents` is a terminal dashboard for Claude Code background jobs and Devin sessions. It has four tabs:
+
+| Tab | Shows |
+|-----|-------|
+| **Jobs** | Every job and session with its state. Start a job (`n`), open one, pin, group, queue, archive, save a view, launch a chain (`H`) |
+| **PRs** | Your PRs and the reviews you were asked for, linked to the jobs working on them |
+| **Jira** | Your Jira board |
+| **Docker** | Your containers, with a build phase for dev servers when `SB_DOCKER_DEV_PREFIXES` is set |
+
+`./sb prs` and `./sb jira` print those two tabs as plain text. `./sb agents-cli` does the job management from the shell: `list`, `tag`, `archive`, `restore`, `rename`, `prompts`, `queue`, `zombies`, `doctor` and more (`./sb agents-cli help`).
+
+The dashboard has grown a lot of keys, so there is a guide:
 
 - **[sb agents field guide](https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG)** (dated 2026-11-27) — keys, table columns and states, queues, the PRs / Jira / Docker tabs, `./sb bg`, `./sb agents-cli`, where state lives, troubleshooting
 
@@ -201,9 +250,34 @@ Press `?` inside the dashboard for the key list that matches the code you are ru
 
 Opening a job (Enter, →, a click) shows its Claude thread view or Devin session in a panel on the right while the job list stays live on the left. This is the default when tmux 3.2 or newer is installed: the dashboard runs inside its own tmux host (socket `sb-agents-ui`). Shift-Tab or Ctrl-Shift-← / → switch panes, Ctrl-Shift-↑ / ↓ go full screen and back, Alt-Shift-← / → or dragging the divider resize it (the width is remembered), and ← in the job closes the panel. `O` opens a job full screen, and Settings › General "Open jobs in" makes full screen the default. Below 121 columns jobs open full screen. Without tmux, or with `SB_AGENTS_PANEL=0`, a job opens full screen and ← at an empty prompt brings you back with that job selected, as before. Plan: `docs/todos/todo-agents-job-panel.md`.
 
-Jobs commit their own work. A job started with `./sb bg`, `./sb chain` or the dashboard commits the files it changed without being asked, naming them on the commit (`git commit -m "…" -- <files>`, never `git add -A` or a bare `git commit`, because jobs share one working tree and index). It does not push. The rules are in `CLAUDE.md` under "Background Jobs Commit Their Own Work"; `scripts/hooks/auto-commit-check.sh` sends a Claude job back once if it stops with its own edits uncommitted, and Devin sessions get the same instruction in their prompt. Export `SB_AUTO_COMMIT=0` before launching to turn it off.
-
 The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
+
+The code is under `scripts/` (`sb-agents`, `sb-agents-*.py`). [`docs/reference/sb-agents-code-map.md`](./docs/reference/sb-agents-code-map.md) lists what each file does and where the dashboard keeps its state.
+
+## Background Jobs and Chains
+
+A background job is a Claude Code session that runs on its own, or a detached Devin session. Start one from the dashboard (`n`), with `./sb bg`, or as a step of a chain.
+
+```bash
+./sb bg PROJ-123 "Prod test plan" --file docs/prompts/my-prompt.md
+./sb bg --devin WCAG "Audit checkout" "Review the checkout flow for WCAG issues"
+```
+
+The first argument is the job's category: a name from `.claude/agent-categories.txt` or a Jira key. `--dry-run` prints what would be launched.
+
+A chain is a markdown file of prompts. Each `## ` heading is a step, `-----[NEXT_PROMPT]-----` separates the steps, and each step runs as its own job once the one before it finishes.
+
+```bash
+./sb chain docs/prompts/my-work-2026-11-27-prompt.md --stop-on-fail
+./sb chain --pick                # Choose from docs/prompts/*-prompt.md
+./sb chain <file> --resume       # Carry on a failed or stopped chain; finished steps are skipped
+./sb chain <file> --devin        # Run every step as a Devin session
+./sb chain <file> --dry-run      # Print what would run
+```
+
+A step can set its own `model:`, `effort:`, `permissions:`, `cwd:` and `preflight:` checks (`gh`, `vpn`). A failed step is retried once by default. Do not write chain files by hand: `/create-chain` knows the format and the preamble every step must start with. `/feature-chain` goes one step further: it plans a feature, turns the plan into a chain, runs it and watches it to the end. A chain started from inside a job shows nested under that job in the dashboard.
+
+Jobs commit their own work. A job started with `./sb bg`, `./sb chain` or the dashboard commits the files it changed without being asked, naming them on the commit (`git commit -m "…" -- <files>`, never `git add -A` or a bare `git commit`, because jobs share one working tree and index). It does not push. The rules are in `CLAUDE.md` under "Background Jobs Commit Their Own Work"; `scripts/hooks/auto-commit-check.sh` sends a Claude job back once if it stops with its own edits uncommitted, and Devin sessions get the same instruction in their prompt. Export `SB_AUTO_COMMIT=0` before launching to turn it off.
 
 ## Chains From Any Repo
 
@@ -265,6 +339,72 @@ The Jobs tab lists the jobs started in the folder you run it from (and below it)
 
 - Needs `python3` 3.10 or newer and `bash` on `PATH`. macOS and Linux only.
 
+## Daily-Work Helpers
+
+| Command | What you get |
+|---------|--------------|
+| `./sb standup [day \| N \| YYYY-MM-DD]` | A standup write-up from your commits, PRs, Jira and Slack activity. `/write-standup-info` is the skill; `/write-standup-info-async` formats it for a Slack post |
+| `./sb what-next` | The facts behind `/what-next`: in-flight git work, your PRs and review requests, tickets by the action they need, finished jobs. The skill turns them into a prioritized list |
+| `./sb slack-catchup` | Missed messages, unanswered threads and promises you made, over the last 14 days. Read-only. `--save` keeps the report in `tmp/slack-catchup/` |
+| `./sb briefing` | A morning briefing built on the standup data, saved in `~/briefings/`. `--install` schedules it for 8:15 on weekdays (macOS launchd); `--uninstall` removes that |
+| `./sb jira-tickets` | Your assigned Jira tickets, sorted by status |
+| `./sb github-prs` | Your open PRs, with links |
+| `./sb post-pr` | A review request posted to one of `SLACK_PR_CHANNELS`, with reviewers tagged |
+
+Standup, Slack catch-up and the briefing call `claude` to write the result, so they need Claude Code signed in.
+
+## What Claude Code Loads Here
+
+Everything in this section is committed, so everyone who uses the workspace gets the same behaviour.
+
+### Skills
+
+Skills live in `.claude/skills/`. Four of them are kept in `.devin/skills/` and linked from there so Devin sessions get them too, and the two glossary skills are kept in `plugins/aiw/skills/`.
+
+| Area | Skills |
+|------|--------|
+| Commits and PRs | `/commit`, `/create-pr`, `/git-wrap-changes`, `/git-worktrees`, `/my-github-prs`, `/post-pr-to-channel` |
+| Reviewing and fixing PRs | `/review-pr` (review in your voice), `/fix-pr-checks` (one bounded pass on checks and comments), `/fix-pr-loop` (loop until the PR is clean), `/review-pr-and-fix-loop` (both), `/dispatch-comment-fix` (send one review comment to a background job) |
+| Tickets | `/implement-ticket` (Jira ticket to open PRs across the repos it touches), `/my-jira-tickets`, `/jira-comment` |
+| Chains and jobs | `/create-chain`, `/feature-chain`, `/rename-job` |
+| Daily work | `/write-standup-info`, `/write-standup-info-async`, `/what-next`, `/slack-catchup` |
+| Repos and terms | `/repo-expert <name>` (load one repo's context on demand), `/integration-finder` (rebuild the integration map), `/glossary-search`, `/glossary-add` |
+| Tooling | `/claude-expertise` (Claude Code reference; used when writing skills and agents), `/curses-tui` (rules for the dashboard's curses code), `/pinchtab` (browser automation) |
+
+### Subagents
+
+`.claude/agents/` defines the subagents Claude can hand work to:
+
+- **Specialists:** `code-reviewer`, `debugger`, `security-auditor`, `performance-engineer`, `refactoring-specialist`, `test-automator`, `typescript-pro`, `react-specialist`, `frontend-developer`, `php-pro`, `sql-pro`, `docker-expert`
+- **Workspace helpers:** `integration-finder` (writes the integration map), `skill-author` (writes skills and agents in the background), `sidekick` (a cheaper model for mechanical work such as searches, test runs and bulk edits)
+
+### Rules
+
+`.claude/rules/` holds short rules that Claude loads on top of `CLAUDE.md`. Some apply everywhere: write in plain English, check for existing tooling first, no attribution trailers on commits, no worktree isolation for this repo, PinchTab for browser work, where docs and handoff files go, which folders are off limits. Others load only for matching files, such as the shell-script and setup-script rules.
+
+### Hooks
+
+`.claude/settings.json` wires these scripts from `scripts/hooks/`:
+
+| Script | Runs | What it does |
+|--------|------|--------------|
+| `bash-guardrails.sh` | Before a Bash command | Blocks `git reset --hard`, a bulk `git checkout origin/<branch> -- .` and attribution trailers in commit messages. Stops `gh`, `npm install` and `git config` writes inside the sandbox, where they fail |
+| `pre-commit-guard.sh` | Before `git commit` | Blocks the commit if a `.secrets` file is staged or the repo's `npm run lint` fails |
+| `file-guardrails.sh` | Before an edit | Blocks edits to the files listed in `.claude/protected-paths.txt` |
+| `post-edit-typecheck.sh` | After an edit | Formats the edited file with the repo's formatter (biome, eslint or prettier) |
+| `auto-commit-check.sh` | When a job stops | Sends a background job back once if it left its own edits uncommitted |
+| `auto-export-hook.sh` | When a session stops | Exports the session transcript to `docs/claude-sessions/` (local-only) |
+| `session-auth-check.sh` | At session start | Checks your GitHub and Jira logins and tells Claude what is expired |
+| `notification-redirect.sh` | On a notification | For background jobs, sends a notification that opens the job when clicked |
+
+`scripts/seed-gh-token-cache.sh` also runs before tool calls. It caches your `gh` token in `tmp/.gh-token-cache` so git can sign in from inside the sandbox.
+
+`scripts/automation/agents-sessionend-hook.sh` is optional and not wired. Register it as a SessionEnd hook yourself if you want session ends logged for the dashboard.
+
+### Status line
+
+`.claude/statusline.sh` is the Claude Code status line: model, context used, cost, duration, lines changed, effort, rate limits, and the sidekick's model. It also saves the rate limits where the dashboard can show them. Setup offers to turn it on.
+
 ## Configuration
 
 `.env` holds your settings. `.env.example` lists every key with a comment. The ones most people set:
@@ -286,12 +426,89 @@ Docker support is opt-in. Export these in your shell profile (not `.env`):
 
 To block edits to generated or managed files, list them in `.claude/protected-paths.txt` (local to you, gitignored). The format is in `scripts/hooks/file-guardrails.sh`.
 
+## Directory Layout
+
+```
+sarban/
+  sb                     CLI entry point — run ./sb for the menu
+  CLAUDE.md              Instructions Claude Code reads in this workspace
+  README.md              This file
+  CHANGELOG.md
+  .env.example           Environment variable template
+  .mcp.json.example      MCP server config template
+  package.json           Test scripts and changelog hooks
+  vitest.config.ts       The test projects
+
+  repos/                 Child git repositories (dynamic, per-developer, gitignored)
+    my-backend/            Whatever repos you selected during setup
+    my-frontend/           ...
+
+  scripts/               Workspace scripts
+    setup/                 ./sb setup and its helpers
+    hooks/                 Hook scripts wired in .claude/settings.json
+    sb-git, sb-ticket, sb-worktree      Multi-repo git, tickets, worktrees
+    sb-agents, sb-agents-*.py, sb-bg    The agent dashboard and ./sb bg
+    claude-chain, chain-watch.py        Chains
+    sbagents.py, sbagents-install.py    The dashboard for any folder
+    standup.sh, what-next.py, slack-catchup.sh, briefing/, post-pr-to-channel.mjs
+    work-tracker/          Scans branches, PRs and Jira for ./sb ticket
+    implement-ticket/      Helpers for /implement-ticket
+    docker-monitor/        ./sb docker-monitor (Node)
+
+  .claude/               Claude Code configuration
+    settings.json          Shared permissions, hooks, sandbox
+    skills/  agents/  rules/
+    statusline.sh          The status line
+    agent-categories.txt   Categories for ./sb bg and job tags
+    selected-repos.txt     Generated: your current repo selection
+    base-branches.txt      Generated: base branch per repo
+    repo-details.md        Generated: per-repo architecture reference
+    repo-oneliners.txt     Generated: one line per repo
+    local-repos.md         Generated: repo availability summary
+    integration-map/       Generated: how the repos depend on each other
+  .devin/                Devin configuration and skills
+  plugins/aiw/           Workspace plugin (glossary skills and script)
+  .github/workflows/     CI for the dashboard tests
+
+  docs/
+    reference/             Code map and field guide for ./sb agents
+    todos/                 Plans and design notes for workspace features
+    tools/                 Notes on workspace tools
+    prompts/               chain-step-preamble.md; your chain files (local-only)
+    tickets/               Ticket plans, by Jira project (local-only)
+    claude-sessions/       Exported session transcripts (local-only)
+  tests/                 Workspace tests (Vitest)
+  tmp/                   Temp files: chain runs, handoffs, caches (local-only)
+  scratch/               Yours, for experiments (local-only; make it if you want it)
+```
+
+**Key distinction:** `.gitignore` ignores everything and then allows the shared parts back in. `repos/`, `scratch/`, `tmp/`, `.env`, `.mcp.json`, `docs/tickets/`, `docs/claude-sessions/`, your own files in `docs/prompts/` and the generated files in `.claude/` are developer-specific. The scripts, tests, docs, skills, agents, rules and root config files are committed and shared.
+
+## Tests
+
+The workspace's own tooling is tested with Vitest. The dashboard's Python tests run through it too.
+
+```bash
+npm install
+./sb test                           # Everything
+./sb test --project sb-agents       # One project
+npx vitest run --project claude-chain --project chain-watch
+```
+
+Each area has its own project in `vitest.config.ts`: `sb-agents`, `sbagents`, `claude-chain`, `chain-watch`, `what-next`, `hooks`, `statusline`, `standup`, `standup-async`, `sb-menu`, `setup-env`, `discover-repos`, `clone-repos`, `install-pinchtab`, `fix-pr-loop`, `dispatch-comment-fix`, and `unit` / `integration` / `e2e` for the repo migration tool.
+
+Run the chain tests outside the Claude Code sandbox, because they use `nohup`. CI (`.github/workflows/sb-agents-tests.yml`) runs the `sb-agents` project on pushes and PRs that touch the dashboard.
+
 ## Documentation
 
 - **[CLAUDE.md](./CLAUDE.md)** — Instructions and conventions for Claude Code in this workspace
+- **[CHANGELOG.md](./CHANGELOG.md)** — What changed, by release
 - **[sb agents field guide](https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG)** — How to use the `./sb agents` dashboard (dated 2026-11-27)
+- **[`docs/reference/sb-agents-code-map.md`](./docs/reference/sb-agents-code-map.md)** — The dashboard's files and where it keeps state
+- **[`scripts/TICKET-WORKFLOW.md`](./scripts/TICKET-WORKFLOW.md)** — Working on tickets that span repos
+- **[`scripts/docker-monitor/README.md`](./scripts/docker-monitor/README.md)** — The Docker monitor
+- **`docs/todos/`** — Plans and design notes for workspace features
 - **`.claude/repo-details.md`** — Generated per-repo reference for your selected repos
-- **`docs/reference/`** — Reference docs for this workspace's own tooling
 - **`docs/investigations/`** — Research documents and architectural decisions (created when needed)
 - **Individual repo CLAUDE.md files** — Detailed repo-specific guidance (in `repos/<name>/CLAUDE.md`)
 
@@ -301,3 +518,6 @@ To block edits to generated or managed files, list them in `.claude/protected-pa
 - **Type errors or build failures after a branch switch** — Check that every repo is on a compatible branch (`./sb branches`), then reinstall dependencies and rebuild in the affected project
 - **Stale generated docs** — `./sb regenerate-context`
 - **Git auth failures inside the Claude Code sandbox** — `./sb fix-git`
+- **A setup or standup script complains about bash** — Install bash 4 or newer (`brew install bash` on macOS)
+- **The dashboard's job data looks wrong** — `./sb agents-cli doctor` checks it; `./sb agents-cli zombies` lists jobs that have stopped producing output
+- **`sbagents` runs old code** — `sbagents --where` shows which copy it uses; `./sb agents-install` rebuilds it
