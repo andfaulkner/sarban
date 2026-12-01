@@ -214,6 +214,13 @@ class ViewBoxClickTests(unittest.TestCase):
         d.picked.assert_called_once()
         d.sort_picked.assert_not_called()
 
+    def test_click_on_view_button_moves_focus_to_it(self):
+        d = FakeMouseDash()
+        d._topbar_focus = 0
+        d._on_mouse(20, dash.TABLE_TOP_Y, self.click)
+        self.assertIsNone(d._topbar_focus)
+        self.assertEqual(d._view_focus, 1)
+
     def test_click_outside_boxes_ignored(self):
         d = FakeMouseDash()
         d._on_mouse(45, dash.VIEW_Y, self.click)

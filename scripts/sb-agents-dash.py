@@ -15856,9 +15856,12 @@ class Dashboard:
             self._global_menu()
             return
         if my == MODELS_Y and bstate & tab_click_mask:
-            for x0, x1, action in getattr(self, "_topbar_items", ()):
+            for i, (x0, x1, action) in enumerate(getattr(self, "_topbar_items", ())):
                 if x0 <= mx < x1:
+                    Dashboard._clear_button_focus(self)
                     getattr(self, action)()
+                    if i < len(getattr(self, "_topbar_items", ())):
+                        self._topbar_focus = i
                     return
             return
         if bstate & (curses.BUTTON3_CLICKED | curses.BUTTON3_PRESSED):
@@ -15887,11 +15890,16 @@ class Dashboard:
             return
         lay = self._layout()
         if my in (VIEW_TOP_Y, VIEW_Y, TABLE_TOP_Y) and lay is JOBS_LAYOUT:
-            for x0, x1, action in self._view_items:
+            for i, (x0, x1, action) in enumerate(self._view_items):
                 if x0 <= mx < x1:
+                    Dashboard._clear_button_focus(self)
                     getattr(self, action)()
+                    if i < len(self._view_items):
+                        self._view_focus = i
                     return
             return
+        if my >= lay.rows_y:
+            Dashboard._clear_button_focus(self)
         if my == lay.header_y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
@@ -15971,6 +15979,13 @@ class Dashboard:
             self._toggle_job_prs(row)
         else:
             self._enter_job()
+
+    def _clear_button_focus(self):
+        """A click moves focus: drop the keyboard focus on any button strip."""
+        self._topbar_focus = None
+        self._view_focus = None
+        self._tab_focus = None
+        self._awake_focus = False
 
     def _right_click(self, mx, my):
         """
