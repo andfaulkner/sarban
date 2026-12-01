@@ -1330,9 +1330,13 @@ class QueuedRowLayoutTests(unittest.TestCase):
                 y = ys[queued["id"]]
                 self.assertEqual(grid.text[y][state_x], dash.QUEUED_GLYPH)
                 self.assertEqual("".join(grid.text[y][:state_x]).strip(), "")
+                # A pinned model / effort is drawn as "[tag] " just before
+                # the name, which pushes the name right by that much.
+                mtext = dash._queued_model_text(queued)
+                tag_cells = len(f"[{mtext}] ") if mtext else 0
                 self.assertEqual(
                     grid.cell_x(y, queued["bare_name"]),
-                    grid.cell_x(ys[parent["id"]], parent["name"]),
+                    grid.cell_x(ys[parent["id"]], parent["name"]) + tag_cells,
                 )
 
     def test_hollow_cursor_cell_is_blank(self):

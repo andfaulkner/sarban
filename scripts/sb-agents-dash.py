@@ -7846,7 +7846,7 @@ def _queued_label_tail(row, hidden):
         tail = ""
     mtext = _queued_model_text(row)
     if mtext and not row.get("error"):
-        tail = f"  [{mtext}]" + tail
+        label = f"[{mtext}] " + label
     return label, tail
 
 
