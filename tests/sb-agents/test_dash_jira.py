@@ -910,7 +910,7 @@ class ViewBlockDrawTests(unittest.TestCase):
             ["_action_pick_sort_mode", "_action_pick_group_mode",
              "_action_toggle_hide_done", "_toggle_prioritize",
              "_action_toggle_only_chains", "_toggle_flat_view",
-             "_action_show_legend"],
+             "_action_show_legend", "_action_save_view", "_action_load_view"],
         )
         tabs_row = row(dash.TABS_Y)
         self.assertNotIn("sort:", tabs_row)
@@ -1059,7 +1059,6 @@ class TabRowTests(unittest.TestCase):
                 ax0, _, _ = self.span_of(d, tab)
                 d._on_mouse(ax0, dash.TABS_Y, curses.BUTTON1_CLICKED)
                 last_end = max(s[1] for s in d._tab_spans)
-                last_end = max([last_end] + [b[1] for b in d._tab_buttons])
                 d._on_mouse(last_end + 5, dash.TABS_Y, curses.BUTTON1_CLICKED)
                 d._on_mouse(x1 - 1, dash.TABS_Y, curses.BUTTON4_PRESSED)
                 d._switch_tab.assert_not_called()
