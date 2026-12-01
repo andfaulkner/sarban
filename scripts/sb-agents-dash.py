@@ -771,6 +771,21 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     return prefix, state_text, mid, cat_text, group_text, name_text
 
 
+_STUB_ROW = {
+    "id": " " * 8, "state": " " * 8, "date_display": "", "age": "",
+    "run": "", "mem": "", "prs": [], "category": "", "group_name": "",
+    "pinned": False, "current": False, "active": False, "done": False,
+    "name": "", "opened_display": "", "model": "", "effort": "",
+}
+
+
+def _name_col_x(indent, width, hidden, show_group=False):
+    """X-position where the Name column starts for a job row at *indent*."""
+    stub = {**_STUB_ROW, "indent": indent}
+    parts = job_row_parts(stub, width, hidden, show_group)
+    return sum(display_width(p) for p in parts[:-1])
+
+
 # Columns a narrow dashboard drops (side panel open), first to last, until
 # the Name column has NAME_MIN_CELLS. Done, icon, state and name always stay.
 AUTO_HIDE_ORDER = ("id", "mem", "effort", "model", "opened", "datetime", "run", "group", "category", "prs", "pin", "age")
@@ -4619,10 +4634,11 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUE_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        icon_part = icon_cell_for_row(row) if icon_visible else ""
-        nest = "    " * (row.get("indent") or 0)
         count = row.get("queue_count", 0)
-        return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)}   {arrow} {row.get('name', 'Queue')} ({count} queued)"
+        name = row.get("name", "Queue")
+        name_x = _name_col_x(row.get("indent") or 0, 300, hidden, show_group)
+        label = f"{arrow} {name} ({count} queued)"
+        return " " * name_x + label
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
@@ -18514,28 +18530,25 @@ class Dashboard:
         if kind == ROW_QUEUE_HEADER:
             expanded = row.get("expanded")
             arrow = "▾" if expanded else "▸"
-            icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
-            nest = "    " * (row.get("indent") or 0)
-            prefix = f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)}   "
             count = row.get("queue_count", 0)
             count_text = f" ({count} queued)" if count else ""
             name = row.get("name", "Queue")
-            px = display_width(prefix)
-            name_text = f"{arrow} {fit_cells(name, max(10, w - px - 2 - len(count_text)))}"
+            nx = _name_col_x(
+                row.get("indent") or 0, w, hidden,
+                show_group=self._show_group_column(),
+            )
+            name_text = f"{arrow} {fit_cells(name, max(10, w - nx - 2 - len(count_text)))}"
             base = curses.A_REVERSE if is_cursor else 0
             if expanded:
                 attr = base | curses.color_pair(C_DIM)
                 count_attr = attr
             else:
-                # Collapsed: the name is all that is left to read, so make it
-                # stand out; only the count stays quiet.
                 attr = base | curses.color_pair(C_CYAN) | curses.A_BOLD
                 count_attr = base | curses.A_DIM
-            self._safe_addstr(y, 0, prefix, count_attr)
-            self._safe_addstr(y, px, name_text[:max(0, w - px)], attr)
+            self._safe_addstr(y, nx, name_text[:max(0, w - nx)], attr)
             self._safe_addstr(
-                y, px + display_width(name_text),
-                count_text[:max(0, w - px - display_width(name_text))],
+                y, nx + display_width(name_text),
+                count_text[:max(0, w - nx - display_width(name_text))],
                 count_attr,
             )
             return
