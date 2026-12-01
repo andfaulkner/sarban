@@ -606,7 +606,7 @@ HEADER_SEGMENTS = [
     ("Date/Time      ", "date", "datetime"),  # 14-char yy-mm-dd hh:mm + space
     (" Age ", "age", "age"),             # 4-char right-aligned age + space
     (" Run ", "run", "run"),             # 4-char right-aligned working time + space
-    ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
+    ("  Mem  ", "mem", "mem"),           # 5-char right-aligned RSS + 2 spaces
     ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
     ("Opened         ", "opened", "opened"),  # 14-char yy-mm-dd hh:mm + space
     ("Model      ", None, "model"),      # 10-char model + space
@@ -742,7 +742,7 @@ def job_row_parts(row, width, hidden=None, show_group=False):
         mid += f"{(row.get('run') or '-'):>4s} "
     if "mem" not in hidden:
         mem = row.get("mem", "") or "-"
-        mid += f"{mem:>5s} "
+        mid += f"{mem:>5s}  "
     if "prs" not in hidden:
         prs = fit_cells(
             format_pr_count(len(row.get("prs", [])), row.get("prs_expanded", False)),
@@ -4656,7 +4656,7 @@ def _plain_job_parts(row, hidden, show_group):
         parts.append(f"{(row.get('run') or '-'):>4s} ")
     if "mem" not in hidden:
         mem = row.get("mem", "") or "-"
-        parts.append(f"{mem:>5s} ")
+        parts.append(f"{mem:>5s}  ")
     if "prs" not in hidden:
         count = format_pr_count(
             len(row.get("prs", [])), row.get("prs_expanded", False)

@@ -2205,17 +2205,17 @@ checks = [
     (22, None),                    # Pin (left of State) not sortable
     (26, "state"), (35, "date"),
     (50, "age"), (55, "run"), (61, "mem"),  # Age, Run and Mem sortable
-    (65, "prs"),                   # PRs sorts by first PR
-    (74, "opened"),                # Opened sorts by last opened time
-    (89, None), (100, None),        # Model and Effort: not sortable
-    (107, "category"), (120, "name"),
+    (66, "prs"),                   # PRs sorts by first PR
+    (75, "opened"),                # Opened sorts by last opened time
+    (90, None), (101, None),        # Model and Effort: not sortable
+    (108, "category"), (121, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem PRs      Opened         Model      Effort Category     Name",
+      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem  PRs      Opened         Model      Effort Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
