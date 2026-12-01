@@ -15260,6 +15260,73 @@ class Dashboard:
             return KEY_MOVE_DOWN
         return ch
 
+    # Models-row buttons drawn against the right edge (⛓ Chains, ≡).
+    TOPBAR_RIGHT_ACTIONS = ("_action_chain_launcher", "_global_menu")
+
+    @staticmethod
+    def _match_stop(src, idx, dst):
+        """Index of the stop in `dst` directly above / below stop `idx` of
+        `src`. Stops are (x0, x1, right) where `right` marks a button drawn
+        against the right edge. Right-edge buttons pair up by their order
+        from the right edge (the last with the last, and so on), since the
+        two rows' boxes differ in width. Other buttons pick the left-side
+        stop they overlap most, then the one with the nearest centre."""
+        if not dst:
+            return None
+        if not src or idx is None or not 0 <= idx < len(src):
+            return 0
+        rights = [i for i, stop in enumerate(dst) if stop[2]]
+        if src[idx][2] and rights:
+            rank = sum(1 for stop in src[idx + 1:] if stop[2])
+            return rights[max(len(rights) - 1 - rank, 0)]
+        lefts = [i for i, stop in enumerate(dst) if not stop[2]] or list(range(len(dst)))
+        x0, x1 = src[idx][0], src[idx][1]
+        mid = (x0 + x1) / 2
+        def score(i):
+            a, b = dst[i][0], dst[i][1]
+            return (-max(0, min(b, x1) - max(a, x0)), abs((a + b) / 2 - mid))
+        return min(lefts, key=score)
+
+    def _row_stops(self, row):
+        """Focus stops of a Jobs-tab button row as (x0, x1, right), or None
+        when that row has not been drawn. Rows: "tabs" (the tabs, then the
+        Stay Awake button), "topbar" (Models row), "view" (sort / group)."""
+        if row == "tabs":
+            spans = list(self._tab_spans or [])
+            if len(spans) != len(TABS):
+                return None
+            stops = [(a, b, False) for a, b, *_ in spans]
+            if self._awake_span:
+                stops.append((self._awake_span[0], self._awake_span[1], True))
+            return stops
+        if row == "topbar":
+            return [(a, b, act in self.TOPBAR_RIGHT_ACTIONS)
+                    for a, b, act in self._topbar_items or ()]
+        return [(a, b, act in self.VIEW_RIGHT_ACTIONS)
+                for a, b, act in self._view_items or ()]
+
+    def _vertical_target(self, dst_row):
+        """Index in `dst_row` of the stop above / below the focused one."""
+        if self._tab_focus is not None:
+            src_row, idx = "tabs", self._tab_focus
+        elif getattr(self, "_awake_focus", False):
+            src_row, idx = "tabs", len(TABS)
+        elif self._topbar_focus is not None:
+            src_row, idx = "topbar", self._topbar_focus
+        elif self._view_focus is not None:
+            src_row, idx = "view", self._view_focus
+        else:
+            src_row, idx = None, None
+        src = self._row_stops(src_row) if src_row else None
+        return self._match_stop(src, idx, self._row_stops(dst_row))
+
+    def _focus_tabs_row(self, at):
+        """Focus tabs-row stop `at` (the current tab when None)."""
+        if at is None:
+            at = TABS.index(self.tab)
+        self._awake_focus = at == len(TABS)
+        self._tab_focus = None if self._awake_focus else at
+
     def _tabs_row_step(self, step):
         """Move the tabs-row focus one stop left (-1) or right (1), wrapping
         at both ends. The stops are the tabs, then the Stay Awake button when
@@ -15468,11 +15535,13 @@ class Dashboard:
             elif ch == curses.KEY_UP:
                 return True
             elif ch in (curses.KEY_DOWN, ord("j")):
+                below_top = self._vertical_target("topbar")
+                below_view = self._vertical_target("view")
                 self._tab_focus = None
                 if self.tab == TAB_JOBS and self._topbar_items:
-                    self._topbar_focus = 0
+                    self._topbar_focus = below_top
                 elif self.tab == TAB_JOBS and self._view_items:
-                    self._view_focus = 0
+                    self._view_focus = below_view
                 return True
             elif ch == ord("q"):
                 self._tab_focus = None
@@ -15494,11 +15563,13 @@ class Dashboard:
             elif ch == curses.KEY_UP:
                 return True
             elif ch in (curses.KEY_DOWN, ord("j")):
+                below_top = self._vertical_target("topbar")
+                below_view = self._vertical_target("view")
                 self._awake_focus = False
                 if self.tab == TAB_JOBS and self._topbar_items:
-                    self._topbar_focus = 0
+                    self._topbar_focus = below_top
                 elif self.tab == TAB_JOBS and self._view_items:
-                    self._view_focus = 0
+                    self._view_focus = below_view
                 return True
             elif ch == ord("q"):
                 self._awake_focus = False
@@ -15529,13 +15600,15 @@ class Dashboard:
                 getattr(self, action)()
                 return True
             elif ch == curses.KEY_UP:
+                above = self._vertical_target("tabs")
                 self._topbar_focus = None
-                self._tab_focus = TABS.index(self.tab)
+                self._focus_tabs_row(above)
                 return True
             elif ch in (curses.KEY_DOWN, ord("j")):
+                below = self._vertical_target("view")
                 self._topbar_focus = None
                 if self._view_items:
-                    self._view_focus = 0
+                    self._view_focus = below
                 return True
             elif ch == ord("q"):
                 self._topbar_focus = None
@@ -15564,11 +15637,13 @@ class Dashboard:
                 self._view_focus = focus
                 return True
             elif ch == curses.KEY_UP:
+                above_top = self._vertical_target("topbar")
+                above_tabs = self._vertical_target("tabs")
                 self._view_focus = None
                 if self._topbar_items:
-                    self._topbar_focus = 0
+                    self._topbar_focus = above_top
                 else:
-                    self._tab_focus = TABS.index(self.tab)
+                    self._focus_tabs_row(above_tabs)
                 return True
             elif ch in (curses.KEY_DOWN, ord("j"), ord("q")):
                 self._view_focus = None

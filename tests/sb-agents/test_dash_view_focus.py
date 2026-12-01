@@ -146,5 +146,92 @@ class ViewFocusTests(unittest.TestCase):
         self.assertEqual(d._topbar_focus, 0)
 
 
+class ColumnFocusTests(unittest.TestCase):
+    """Up / Down move to the button directly above / below, by column."""
+
+    def _right_aligned(self):
+        # Models row: model pickers on the left, ⛓ Chains and ≡ at the right.
+        # View row: sort / group on the left, save and load against the right
+        # edge. These are the spans a 170-column terminal draws: load is
+        # mostly under ⛓ Chains, yet it pairs with ≡ (both end the row).
+        d = _make_dash()
+        d._topbar_items = (
+            (1, 8, "_action_pick_claude_model"),
+            (155, 165, "_action_chain_launcher"),
+            (166, 169, "_global_menu"),
+        )
+        d._view_items = (
+            (1, 13, "_action_pick_sort_mode"),
+            (15, 28, "_action_pick_group_mode"),
+            (146, 157, "_action_save_view"),
+            (158, 169, "_action_load_view"),
+        )
+        return d
+
+    def test_up_from_load_reaches_menu_and_save_reaches_chains(self):
+        d = self._right_aligned()
+        d._view_focus = 3
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._topbar_items[d._topbar_focus][2], "_global_menu")
+        d = self._right_aligned()
+        d._view_focus = 2
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._topbar_items[d._topbar_focus][2], "_action_chain_launcher")
+
+    def test_down_from_topbar_reaches_box_below(self):
+        d = self._right_aligned()
+        d._topbar_focus = 2
+        d._handle_key(curses.KEY_DOWN)
+        self.assertEqual(d._view_items[d._view_focus][2], "_action_load_view")
+        d = self._right_aligned()
+        d._topbar_focus = 1
+        d._handle_key(curses.KEY_DOWN)
+        self.assertEqual(d._view_items[d._view_focus][2], "_action_save_view")
+        d = self._right_aligned()
+        d._topbar_focus = 0
+        d._handle_key(curses.KEY_DOWN)
+        self.assertEqual(d._view_focus, 0)
+
+    def test_up_down_between_tabs_row_and_topbar(self):
+        d = self._right_aligned()
+        d._tab_spans = [(i * 10, i * 10 + 8, t) for i, t in enumerate(dash.TABS)]
+        d._awake_span = (150, 160)
+        d._tab_focus = None
+        d._awake_focus = False
+        d._topbar_focus = 2
+        d._handle_key(curses.KEY_UP)
+        self.assertTrue(d._awake_focus)
+        self.assertIsNone(d._tab_focus)
+        d._handle_key(curses.KEY_DOWN)
+        self.assertFalse(d._awake_focus)
+        self.assertEqual(d._topbar_focus, 2)
+        d._topbar_focus = 0
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, 0)
+        d._handle_key(curses.KEY_DOWN)
+        self.assertEqual(d._topbar_focus, 0)
+
+    def test_match_stop_clamps_and_falls_back(self):
+        m = dash.Dashboard._match_stop
+        self.assertIsNone(m([(0, 5, False)], 0, []))
+        self.assertEqual(m(None, None, [(0, 5, False), (6, 9, False)]), 0)
+        # Three right-edge buttons above one: all of them land on it.
+        src = [(0, 5, False), (10, 14, True), (15, 19, True), (20, 24, True)]
+        dst = [(0, 5, False), (18, 24, True)]
+        self.assertEqual([m(src, i, dst) for i in (1, 2, 3)], [1, 1, 1])
+        # A right-edge button over a row with none picks by column.
+        self.assertEqual(m(src, 3, [(0, 9, False), (18, 22, False)]), 1)
+
+    def test_up_from_view_without_topbar_reaches_tab_above(self):
+        d = self._right_aligned()
+        d._topbar_items = ()
+        d._tab_spans = [(i * 10, i * 10 + 8, t) for i, t in enumerate(dash.TABS)]
+        d._tab_focus = None
+        d._awake_focus = False
+        d._view_focus = 1  # spans 15..28: mostly under the tab at 20..28
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
