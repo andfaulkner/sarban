@@ -24,7 +24,7 @@ _spec.loader.exec_module(dash)
 VIEW_ACTIONS = [
     "_action_pick_sort_mode", "_action_pick_group_mode", "_action_toggle_hide_done",
     "_toggle_prioritize", "_action_toggle_only_chains", "_toggle_flat_view",
-    "_action_show_legend",
+    "_action_toggle_only_queues", "_action_show_legend",
     "_action_save_view", "_action_load_view",
 ]
 
@@ -69,6 +69,7 @@ def make(**live):
     d.group_clustering = True
     d.only_chains = False
     d.only_groups = False
+    d.only_queues = False
     d.rows = [{"id": "a"}, {"id": "b"}]
     d.cursor = 1
     d.selected = {"a"}
@@ -84,7 +85,7 @@ def make(**live):
 SETTINGS_A = {
     "hidden_columns": ["id", "mem"], "sort_mode": "name", "group_mode": "category",
     "hide_done": True, "prioritize": True, "flat_view": True, "group_clustering": False,
-    "only_chains": False, "only_groups": False,
+    "only_chains": False, "only_groups": False, "only_queues": False,
 }
 
 
@@ -130,7 +131,7 @@ class ApplyTests(TempFiles):
             "hidden_columns": ["id"], "sort_mode": dash.SORT_MODES[0],
             "group_mode": dash.GROUP_MODES[0], "hide_done": False,
             "prioritize": True, "flat_view": False, "group_clustering": True,
-            "only_chains": False, "only_groups": False,
+            "only_chains": False, "only_groups": False, "only_queues": False,
         })
         self.assertEqual(d.hidden_columns, {"id"})
         self.assertEqual(self.prefs()["sort_mode"], dash.SORT_MODES[0])
@@ -419,7 +420,7 @@ class ViewBlockTests(TempFiles):
         return d, {y: "".join(r) for y, r in rows.items()}
 
     def test_save_and_load_sit_at_the_right_end_of_the_row(self):
-        for w in (130, 160):
+        for w in (140, 160):
             d, rows = self.draw(w)
             self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
             # The rule is w - 1 columns; load ends on its last one.
@@ -447,12 +448,12 @@ class ViewBlockTests(TempFiles):
         self.assertEqual(rows[dash.VIEW_Y].rstrip()[-11:], "│ save ^S │")
         self.assertGreater(d._view_items[-1][0], d._view_items[-2][1])
 
-    def test_all_boxes_fit_at_120_columns_with_short_names(self):
-        d, rows = self.draw(120, sort="date", group="none")
+    def test_all_boxes_fit_at_135_columns_with_short_names(self):
+        d, rows = self.draw(135, sort="date", group="none")
         self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
-        self.assertLessEqual(d._view_items[-1][1], 120)
+        self.assertLessEqual(d._view_items[-1][1], 135)
         for y in (dash.VIEW_TOP_Y, dash.VIEW_Y, dash.TABLE_TOP_Y):
-            self.assertEqual(rows[y][120:].strip(), "", y)
+            self.assertEqual(rows[y][135:].strip(), "", y)
 
     def test_save_and_load_left_out_of_the_tabs_row(self):
         self.assertFalse(hasattr(dash.Dashboard, "TAB_VIEW_BUTTONS"))
@@ -478,7 +479,7 @@ class ViewBlockTests(TempFiles):
         self.assertIn((dash.VIEW_Y, "load", 0), cells)
 
     def test_focused_save_box_uses_focus_color(self):
-        d = make(_view_focus=7)
+        d = make(_view_focus=8)
         cells = []
         d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, text, attr))
         d._draw_view_block(160, "date", "none")
@@ -502,14 +503,14 @@ class ViewBlockTests(TempFiles):
         d, _ = self.draw(160)
         d._topbar_focus = None
         d._topbar_items = ()
-        d._view_focus = 6  # the legend, last box on the left
+        d._view_focus = 7  # the legend, last box on the left
         d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 7)
+        self.assertEqual(d._view_focus, 8)
         d._action_save_view = mock.Mock()
         d._handle_key(10)
         d._action_save_view.assert_called_once_with()
         d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._view_focus, 8)
+        self.assertEqual(d._view_focus, 9)
         d._action_load_view = mock.Mock()
         d._handle_key(10)
         d._action_load_view.assert_called_once_with()

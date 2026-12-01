@@ -259,5 +259,54 @@ class KeyAndHelpTests(unittest.TestCase):
         self.assertNotIn("Run a chain file", "".join(t for _, t in rows))
 
 
+
+class QueuesFilterChipTests(unittest.TestCase):
+    """The queues chip sits right after flat/grouped and filters to queues."""
+
+    def test_chip_follows_flat(self):
+        d = draw_jobs(140)
+        actions = [a for _, _, a in d._view_items]
+        i = actions.index("_toggle_flat_view")
+        self.assertEqual(actions[i + 1], "_action_toggle_only_queues")
+
+    def test_click_on_chip_toggles_the_filter(self):
+        d = draw_jobs(140)
+        d._action_toggle_only_queues = mock.Mock()
+        x0, _, _ = next(
+            i for i in d._view_items if i[2] == "_action_toggle_only_queues")
+        d._on_mouse(x0 + 1, dash.VIEW_Y, curses.BUTTON1_CLICKED)
+        d._action_toggle_only_queues.assert_called_once_with()
+
+    def test_queue_base_ids_follow_chains_of_queued_steps(self):
+        queue = [
+            {"id": "a", "after": ["job1"]},
+            {"id": "b", "after": ["queued:a"]},
+            {"id": "c", "after": ["job2"]},
+        ]
+        self.assertEqual(dash.queue_base_ids(queue), {"job1", "job2"})
+
+    def test_filter_keeps_only_queue_roots(self):
+        d = tj.make_dash()
+        d.only_queues = True
+        d.queue = [{"id": "a", "after": ["j1"]}]
+        d._scoped_queue = lambda: d.queue
+        jobs = [{"_id": "j1"}, {"_id": "j2"}]
+        self.assertEqual(d._only_queue_jobs(jobs), [{"_id": "j1"}])
+        d.only_queues = False
+        self.assertEqual(d._only_queue_jobs(jobs), jobs)
+
+    def test_turning_on_clears_the_other_filters(self):
+        d = tj.make_dash()
+        d.only_chains = True
+        d.only_queues = False
+        d._cursor_row_id = lambda: None
+        d._rebuild_rows = lambda: None
+        d.selected = set()
+        with mock.patch.object(dash, "_load_dash_prefs", return_value={}), \
+                mock.patch.object(dash, "_save_dash_prefs"):
+            d._action_toggle_only_queues()
+        self.assertTrue(d.only_queues)
+        self.assertFalse(d.only_chains)
+
 if __name__ == "__main__":
     unittest.main()

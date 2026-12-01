@@ -33,7 +33,7 @@ def settings(**over):
     base = {
         "hidden_columns": ["mem"], "sort_mode": "name", "group_mode": "chain",
         "hide_done": True, "prioritize": True, "flat_view": False,
-        "group_clustering": True, "only_chains": False, "only_groups": False,
+        "group_clustering": True, "only_chains": False, "only_groups": False, "only_queues": False,
     }
     base.update(over)
     return base
@@ -153,7 +153,7 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(snap, {
             "hidden_columns": ["done", "mem"], "sort_mode": "age", "group_mode": "pr",
             "hide_done": True, "prioritize": True, "flat_view": False,
-            "group_clustering": True, "only_chains": False, "only_groups": False,
+            "group_clustering": True, "only_chains": False, "only_groups": False, "only_queues": False,
         })
         self.assertEqual(set(snap), set(vw.SETTING_KEYS))
 
@@ -183,7 +183,7 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(out, {
             "hidden_columns": [], "sort_mode": "date", "group_mode": "none",
             "hide_done": False, "prioritize": True, "flat_view": False,
-            "group_clustering": True, "only_chains": False, "only_groups": False,
+            "group_clustering": True, "only_chains": False, "only_groups": False, "only_queues": False,
         })
         self.assertEqual(self.clean(None)["sort_mode"], "date")
 

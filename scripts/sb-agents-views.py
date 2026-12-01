@@ -37,7 +37,7 @@ DEFAULT_GROUP_COLUMN_MODES = ("state",)
 SETTING_KEYS = (
     "hidden_columns", "sort_mode", "group_mode",
     "hide_done", "prioritize", "flat_view", "group_clustering",
-    "only_chains", "only_groups",
+    "only_chains", "only_groups", "only_queues",
 )
 
 
@@ -74,6 +74,7 @@ def snapshot_settings(prefs):
         if isinstance(prefs.get("group_clustering"), bool) else True,
         "only_chains": prefs.get("only_chains") is True,
         "only_groups": prefs.get("only_groups") is True,
+        "only_queues": prefs.get("only_queues") is True,
     }
 
 
@@ -110,8 +111,11 @@ def sanitize_settings(settings, hideable_ids, sort_modes, group_modes,
     clustering = flag("group_clustering", True)
     only_chains = flag("only_chains", False)
     only_groups = flag("only_groups", False)
+    only_queues = flag("only_queues", False)
     if only_chains and only_groups:
         only_groups = False
+    if only_queues and (only_chains or only_groups):
+        only_queues = False
     group_shown = (
         flat_view or group_mode in group_column_modes or not clustering
     ) and "group" not in hidden
@@ -127,6 +131,7 @@ def sanitize_settings(settings, hideable_ids, sort_modes, group_modes,
         "group_clustering": clustering,
         "only_chains": only_chains,
         "only_groups": only_groups,
+        "only_queues": only_queues,
     }
 
 
@@ -244,6 +249,8 @@ def render(views):
             extra += " chains-only"
         if s.get("only_groups"):
             extra += " groups-only"
+        if s.get("only_queues"):
+            extra += " queues-only"
         lines.append(
             f"{view['name']}  ({view['saved_at'] or '-'})  sort={s.get('sort_mode')} "
             f"group={s.get('group_mode')} active={s.get('hide_done')} "

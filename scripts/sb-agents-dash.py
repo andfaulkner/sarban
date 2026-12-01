@@ -5147,6 +5147,30 @@ def _load_only_chains(prefs=None):
     return prefs.get("only_chains") is True
 
 
+def _load_only_queues(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    return prefs.get("only_queues") is True
+
+
+def queue_base_ids(queue):
+    """Ids of the jobs (or parked jobs) that queues hang off: for each entry,
+    follow `after` through `queued:<id>` links to the job it started from."""
+    by_id = {e["id"]: e for e in queue or []}
+    bases = set()
+    for entry in queue or []:
+        cur, hops = entry, 0
+        while hops <= len(by_id):
+            after = (cur.get("after") or [""])[0]
+            if after.startswith("queued:") and after[7:] in by_id:
+                cur = by_id[after[7:]]
+                hops += 1
+                continue
+            bases.add(after)
+            break
+    return bases
+
+
 def _load_only_groups(prefs=None):
     if prefs is None:
         prefs = _load_dash_prefs()
@@ -5214,6 +5238,8 @@ def view_settings_summary(settings):
         parts.append("chains only")
     if s.get("only_groups"):
         parts.append("groups only")
+    if s.get("only_queues"):
+        parts.append("queues only")
     hidden = s.get("hidden_columns") or []
     parts.append("hidden: " + (", ".join(hidden) if hidden else "none"))
     return " · ".join(parts)
@@ -10229,6 +10255,7 @@ class Dashboard:
     flat_view = False
     only_chains = False
     only_groups = False
+    only_queues = False
     order = ()
     name_display = "name"
     jira_notify = True
@@ -10344,6 +10371,7 @@ class Dashboard:
         self.hide_done = _load_hide_done()
         self.only_chains = _load_only_chains()
         self.only_groups = _load_only_groups()
+        self.only_queues = _load_only_queues()
         self.project_dir = os.getcwd()
         self.cursor = 0
         self.scroll = 0
@@ -14248,9 +14276,9 @@ class Dashboard:
                 )
         else:
             flat = getattr(self, "flat_view", False)
-            filtered = self._only_group_jobs(
+            filtered = self._only_queue_jobs(self._only_group_jobs(
                 self._only_chain_jobs(self._without_done(self._scoped_jobs()))
-            )
+            ))
             self.rows = prepare_rows(
                 filtered, self.sidecar, self.pin_set,
                 sort_key=SORT_MODES[self.sort_idx],
@@ -14389,6 +14417,15 @@ class Dashboard:
         keep = chain_ids | parent_ids
         return [j for j in jobs if j["_id"] in keep]
 
+    def _only_queue_jobs(self, jobs):
+        """Keep only the jobs a queue hangs off (the queued rows and their
+        headers follow them). When the 'queues' button is off, return jobs
+        unchanged."""
+        if not getattr(self, "only_queues", False):
+            return jobs
+        bases = queue_base_ids(self._scoped_queue())
+        return [j for j in jobs if j["_id"] in bases]
+
     def _only_group_jobs(self, jobs):
         """Keep only jobs that belong to a job group. When the 'groups'
         button is off, return jobs unchanged."""
@@ -14419,9 +14456,11 @@ class Dashboard:
         self.only_chains = not self.only_chains
         if self.only_chains:
             self.only_groups = False
+            self.only_queues = False
         prefs = _load_dash_prefs()
         prefs["only_chains"] = self.only_chains
         prefs["only_groups"] = self.only_groups
+        prefs["only_queues"] = self.only_queues
         _save_dash_prefs(prefs)
         self.selected.clear()
         self._rebuild_rows()
@@ -14437,9 +14476,11 @@ class Dashboard:
         self.only_groups = not self.only_groups
         if self.only_groups:
             self.only_chains = False
+            self.only_queues = False
         prefs = _load_dash_prefs()
         prefs["only_groups"] = self.only_groups
         prefs["only_chains"] = self.only_chains
+        prefs["only_queues"] = self.only_queues
         _save_dash_prefs(prefs)
         self.selected.clear()
         self._rebuild_rows()
@@ -14448,6 +14489,26 @@ class Dashboard:
         self.flash_msg = (
             "Grouped jobs only" if self.only_groups
             else "All jobs (groups filter off)"
+        )
+
+    def _action_toggle_only_queues(self):
+        keep = self._cursor_row_id()
+        self.only_queues = not self.only_queues
+        if self.only_queues:
+            self.only_chains = False
+            self.only_groups = False
+        prefs = _load_dash_prefs()
+        prefs["only_queues"] = self.only_queues
+        prefs["only_chains"] = self.only_chains
+        prefs["only_groups"] = self.only_groups
+        _save_dash_prefs(prefs)
+        self.selected.clear()
+        self._rebuild_rows()
+        if keep:
+            self._select_by_id(keep)
+        self.flash_msg = (
+            "Queues only" if self.only_queues
+            else "All jobs (queues filter off)"
         )
 
     # ── Saved views: the save / load boxes in the view block ───────────
@@ -14465,6 +14526,7 @@ class Dashboard:
             "group_clustering": bool(getattr(self, "group_clustering", True)),
             "only_chains": bool(getattr(self, "only_chains", False)),
             "only_groups": bool(getattr(self, "only_groups", False)),
+            "only_queues": bool(getattr(self, "only_queues", False)),
         }
 
     def _apply_view_settings(self, settings):
@@ -14486,6 +14548,7 @@ class Dashboard:
         self.group_clustering = s["group_clustering"]
         self.only_chains = s.get("only_chains", False)
         self.only_groups = s.get("only_groups", False)
+        self.only_queues = s.get("only_queues", False)
         if SORT_MODES[self.sort_idx] == "group" and not self._show_group_column():
             self.sort_idx = 0
             s["sort_mode"] = SORT_MODES[0]
@@ -18117,6 +18180,7 @@ class Dashboard:
         "_action_toggle_hide_done", "_toggle_prioritize",
         "_toggle_flat_view",
         "_action_toggle_only_chains", "_action_toggle_only_groups",
+        "_action_toggle_only_queues",
     ))
 
     def _draw_view_block(self, w, sort_name, group_name):
@@ -18137,6 +18201,8 @@ class Dashboard:
             lit.add("_action_toggle_only_chains")
         if groups_on:
             lit.add("_action_toggle_only_groups")
+        if getattr(self, "only_queues", False):
+            lit.add("_action_toggle_only_queues")
         flat_value = "flat" if flat_on else "grouped"
         # Right-side boxes (save/load) are placed at the right edge. Space
         # for them is reserved before left-side boxes are laid out, so a
@@ -18170,6 +18236,7 @@ class Dashboard:
             ("", "prioritized", "", "_toggle_prioritize"),
             ("⛓ ", "chains", "", "_action_toggle_only_chains"),
             ("≣ ", flat_value, "", "_toggle_flat_view"),
+            ("", "queues", "", "_action_toggle_only_queues"),
             ("", "?", "", "_action_show_legend"),
         ):
             inner = len(prefix) + len(value) + len(hint) + 2
@@ -23817,6 +23884,7 @@ class Dashboard:
             ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used"),
             ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
             ("click ⛓ Chains (beside ≡)", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
+            ("click queues", "Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)"),
             ("click ≣ grouped/flat", "Toggle flat view (or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
         ]),
         ("Section headers", [
@@ -25007,6 +25075,8 @@ class Dashboard:
                  self._settings_flat_view, self._settings_flat_view_value),
                 ("Filter: show only chain jobs",
                  self._settings_only_chains, self._settings_only_chains_value),
+                ("Filter: show only queues",
+                 self._settings_only_queues, self._settings_only_queues_value),
                 ("Filter: show only grouped jobs",
                  self._settings_only_groups, self._settings_only_groups_value),
                 ("Editor mode: vim keybindings in multiline prompts",
@@ -27013,6 +27083,12 @@ class Dashboard:
 
     def _settings_only_chains_value(self):
         return "on" if getattr(self, "only_chains", False) else "off"
+
+    def _settings_only_queues(self):
+        self._action_toggle_only_queues()
+
+    def _settings_only_queues_value(self):
+        return "on" if getattr(self, "only_queues", False) else "off"
 
     def _settings_only_groups(self):
         self._action_toggle_only_groups()
@@ -29093,6 +29169,9 @@ def main():
                         parent_ids.add(lb)
             keep = chain_ids | parent_ids
             render_jobs = [j for j in render_jobs if j["_id"] in keep]
+        elif _load_only_queues():
+            bases = queue_base_ids(_helper.read_queue(jobs_dir))
+            render_jobs = [j for j in render_jobs if j["_id"] in bases]
         elif _load_only_groups():
             grouped_ids = set()
             for g in groups or []:
