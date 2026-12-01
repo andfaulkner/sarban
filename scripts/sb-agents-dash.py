@@ -15881,9 +15881,10 @@ class Dashboard:
                     self._topbar_focus + BUTTON_JUMP)
                 return True
             elif ch in (10, curses.KEY_ENTER):
-                _, _, action = self._topbar_items[self._topbar_focus]
-                self._topbar_focus = None
+                focus = self._topbar_focus
+                _, _, action = self._topbar_items[focus]
                 getattr(self, action)()
+                self._topbar_focus = focus
                 return True
             elif ch == curses.KEY_UP:
                 above = self._vertical_target("tabs")
