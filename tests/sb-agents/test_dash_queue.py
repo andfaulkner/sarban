@@ -1289,12 +1289,13 @@ class QueuedRowLayoutTests(unittest.TestCase):
             self.assertEqual(parts[1:3], (dash.QUEUED_GLYPH + " ", ""))
             self.assertEqual(self.width(parts[:2]), self.width(job[:1]))
 
-    def test_category_moves_to_its_column(self):
+    def test_fresh_row_keeps_its_category_in_the_name(self):
+        # A fresh queued row has no Category cell (its name follows the
+        # date, model and effort straight on), so the [CAT] stays in the name.
         queued = next(r for r in self.rows() if r["id"] == "queued:q1")
-        parts = dash.queued_row_parts(queued, 200, set())
-        self.assertEqual((parts[4].strip(), parts[6]), ("[FOO]", "name q1"))
-        parts = dash.queued_row_parts(queued, 200, {"category"})
-        self.assertEqual((parts[4], parts[6]), ("", "[FOO] name q1"))
+        for hidden in (set(), {"category"}):
+            parts = dash.queued_row_parts(queued, 200, hidden)
+            self.assertEqual((parts[4], parts[6]), ("", "[FOO] name q1"))
         self.assertEqual(queued["name"], "[FOO] name q1")
 
     def test_row_shows_when_it_was_queued(self):
@@ -1370,12 +1371,12 @@ class QueuedRowLayoutTests(unittest.TestCase):
                 y = ys[queued["id"]]
                 self.assertEqual(grid.text[y][state_x], dash.QUEUED_GLYPH)
                 self.assertEqual("".join(grid.text[y][:state_x]).strip(), "")
-                # Model/effort are now in mid columns (not a [tag] in the
-                # name), so the name sits at its own compact position.
+                # Model and effort have their own cells between the date
+                # and the name, written as on a job row ("opus 4.8").
                 if queued.get("model"):
-                    mdn = dash.model_display_name(queued["model"])
                     line = "".join(grid.text[y])
-                    self.assertIn(mdn, line)
+                    self.assertIn(f"  {dash.short_model(queued['model'])}  ", line)
+                    self.assertIn(f"  {queued['effort']}  ", line)
 
     def test_hollow_cursor_cell_is_blank(self):
         for hidden in (set(), {"done", "icon", "id"}):

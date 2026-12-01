@@ -396,6 +396,7 @@ class ParkedCellsTests(unittest.TestCase):
             "date_display": helper.format_date("2026-01-02T00:20:00Z"),
             "age": fresh["age"], "run": " ", "mem": " ", "prs": [],
             "category": "", "group_name": "", "pinned": False, "name": "",
+            "_selected": False, "model": "", "effort": "",
         })
         prefix, glyph, state_text, mid, *_ = dash.queued_row_parts(fresh, 200)
         self.assertEqual(prefix.strip(), "")

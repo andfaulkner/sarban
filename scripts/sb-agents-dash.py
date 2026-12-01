@@ -894,29 +894,6 @@ def job_row_parts(row, width, hidden=None, show_group=False):
 _ROW_PART = {"state": 1, "category": 3, "group": 4}
 
 
-_STUB_ROW = {
-    "id": " " * 8, "state": " " * 8, "date_display": "", "age": "",
-    "run": "", "mem": "", "prs": [], "category": "", "group_name": "",
-    "pinned": False, "current": False, "active": False, "done": False,
-    "name": "", "opened_display": "", "model": "", "effort": "",
-}
-
-
-def _state_col_x(indent, hidden):
-    """X-position where the State column starts for a job row at *indent*."""
-    stub = {**_STUB_ROW, "indent": indent}
-    parts = job_row_parts(stub, 300, hidden)
-    return display_width(parts[0])
-
-
-def _plain_state_col_x(indent, hidden):
-    """_state_col_x for the --render lines, whose lead cells differ from the
-    drawn ones (see _plain_job_parts)."""
-    parts = _plain_job_parts({**_STUB_ROW, "indent": indent}, hidden, False)
-    n_lead = 1 + sum(col not in hidden for col in ("done", "icon", "id", "pin"))
-    return display_width("".join(parts[:n_lead]))
-
-
 # ── Queue header row ───────────────────────────────────────────────────────
 # One left edge for a whole queue: the header's name starts in the first cell
 # of the State column, right above the state of the job the queue hangs off
@@ -931,10 +908,14 @@ def queue_header_arrow(row):
     return ("▾" if row.get("expanded") else "▸") + " "
 
 
-def queue_header_x(row, hidden, plain=False):
-    """(arrow_x, name_x) of a queue header row."""
-    col_x = _plain_state_col_x if plain else _state_col_x
-    name_x = max(QUEUE_ARROW_CELLS, col_x(row.get("indent") or 0, hidden))
+def queue_header_x(row, hidden):
+    """(arrow_x, name_x) of a queue header row, drawn or in --render. With
+    State hidden the name takes the cell that column would start in, and the
+    arrow lines up with the ↳ of the queued rows (see queued_row_cells)."""
+    name_x = max(
+        QUEUE_ARROW_CELLS,
+        column_x("state", hidden, indent=row.get("indent") or 0),
+    )
     return name_x - QUEUE_ARROW_CELLS, name_x
 
 
@@ -3450,9 +3431,11 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
         return rows
     held_jobs = held_jobs or {}
 
-    def qrow(entry, parent=None, orphan=False):
-        return queued_row(entry, parent, orphan=orphan,
-                          job=held_jobs.get(entry.get("job_id") or ""))
+    def qrow(entry, parent=None, orphan=False, cols=()):
+        row = queued_row(entry, parent, orphan=orphan,
+                         job=held_jobs.get(entry.get("job_id") or ""))
+        row["queue_cols"] = cols
+        return row
     by_after = {}
     for entry in queue:
         by_after.setdefault(entry["after"][0], []).append(entry)
@@ -3497,8 +3480,9 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
             out.append(row)
             out.extend(pr_rows)
             out.extend(place(nested_rows))
+            cols = queue_optional_columns(entries)
             for entry in entries:
-                out.append(qrow(entry, row))
+                out.append(qrow(entry, row, cols=cols))
         return out
 
     out = place(rows)
@@ -3510,25 +3494,16 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
         if after.startswith("queued:") and after[len("queued:"):] in queued_ids:
             continue
         seen.add(entry["id"])
-        row = qrow(entry, orphan=True)
-        orphan_entries = _collect_queue_entries(row["id"], by_after, seen)
-        if orphan_entries:
-            header = _queue_header_row(
-                after, [entry] + orphan_entries, None,
-                collapsed_queues, queue_names,
-            )
-            out.append(header)
-            if header["expanded"]:
-                out.append(row)
-                for oe in orphan_entries:
-                    out.append(qrow(oe, orphan=True))
-        else:
-            header = _queue_header_row(
-                after, [entry], None, collapsed_queues, queue_names,
-            )
-            out.append(header)
-            if header["expanded"]:
-                out.append(row)
+        entries = [entry] + _collect_queue_entries(
+            f"queued:{entry['id']}", by_after, seen,
+        )
+        header = _queue_header_row(
+            after, entries, None, collapsed_queues, queue_names,
+        )
+        out.append(header)
+        if header["expanded"]:
+            cols = queue_optional_columns(entries)
+            out.extend(qrow(e, orphan=True, cols=cols) for e in entries)
     return out
 
 
@@ -4818,7 +4793,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         lead = header_row_lead(row, hidden, plain=True)
         return f"{lead}{arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUE_HEADER:
-        arrow_x, _ = queue_header_x(row, hidden, plain=True)
+        arrow_x, _ = queue_header_x(row, hidden)
         text = "".join(t for t, _ in queue_header_segments(row, 10 ** 6))
         return " " * arrow_x + queue_header_arrow(row) + text
     if row["kind"] == ROW_QUEUED:
@@ -4839,29 +4814,12 @@ def _plain_job_parts(row, hidden, show_group):
 
 
 def _plain_queued_row(row, hidden, show_group):
-    """--render line for a queued row. Parked rows with a known job keep the
-    full job layout; fresh queued rows use compact datetime + model + effort."""
-    shell = _queued_shell(row)
-    parts = _plain_job_parts(shell, hidden, show_group)
-    n_lead = 1 + sum(col not in hidden for col in ("done", "icon", "id", "pin"))
-    has_state = "state" not in hidden
-    lead, glyph, state_text = _queued_under_state(
-        "".join(parts[:n_lead]), parts[n_lead] if has_state else "",
-    )
-    if row.get("job_known"):
-        rest = "".join(parts[n_lead + has_state:])
-    else:
-        mid = _queued_mid(row, hidden)
-        cat = ""
-        if "category" not in hidden:
-            c = f"[{shell['category']}]" if shell.get("category") else ""
-            cat = _col_cell(_COLS["category"], c)
-        group = ""
-        if show_group and "group" not in hidden:
-            group = _group_cell(shell)
-        rest = mid + cat + group
+    """--render line for a queued row: the same cells the dashboard draws
+    (queued_row_cells), with letters for the done and pin marks and no Sel
+    column, then the name and its note."""
+    cells = queued_row_cells(row, hidden, show_group, plain=True)
     label, tail = _queued_label_tail(row, hidden)
-    return (lead + glyph + state_text + rest + label + tail).rstrip()
+    return ("".join(text for _col, text in cells) + label + tail).rstrip()
 
 
 _shell_quote = _helper._shell_quote
@@ -7952,12 +7910,6 @@ def chain_node_line(node):
     return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {devin}{node['label']}{model}{tail}"
 
 
-def _queue_indent(indent):
-    """Prefix spaces for queued rows and queue headers: parent indent + 1 space."""
-    parent_indent = max(0, (indent or 0) - 1)
-    return "    " * parent_indent + " "
-
-
 QUEUED_STATE_CELLS = 6      # queued / paused / parked / failed
 
 
@@ -7967,24 +7919,34 @@ def queued_col_indent(row):
     return max(0, (row.get("indent") or 0) - 1)
 
 
-def _queued_shell(row):
+def queued_model_cell(row):
+    """A queued row's model as the Model column shows a job's ("opus 4.6",
+    whatever context suffix the id has). An id with no short form that fits
+    the cell (a Devin fusion slug) falls back to its display name."""
+    model = row.get("model") or ""
+    short = short_model(model)
+    if display_width(short) <= MODEL_COL_CELLS:
+        return short
+    return model_display_name(model)
+
+
+def _queued_shell(row, selected=False):
     """A queued row dressed as a job row at its parent's indent, so
-    job_row_parts() / _plain_job_parts() put its cells under the parent's
-    columns. The state cell carries the ↳: glyph + space + a 6-char state
-    fill the 8-cell State column exactly, so the ↳ lands under the first
-    cell of the parent's state and every later column stays aligned.
-    A parked row whose job is known gets the job's own cells (id, dates,
-    run, mem, PRs, marks, icon); a fresh queued row leaves them blank."""
+    job_row_cells() puts its cells under the parent's columns. The state
+    cell carries the ↳: glyph + space + a 6-char state fill the 8-cell State
+    column exactly, so the ↳ lands under the first cell of the parent's
+    state. A parked row whose job is known gets the job's own cells (id,
+    dates, run, mem, PRs, marks, icon); a fresh queued row leaves them blank."""
     shell = {
         "kind": ROW_QUEUED, "id": " " * 8, "indent": queued_col_indent(row),
         "state": f"{QUEUED_GLYPH} {row['state'][:QUEUED_STATE_CELLS]}",
         "date_display": row.get("date_display") or "",
         "age": row.get("age") or "", "run": " ", "mem": " ", "prs": [],
         "category": row.get("category") or "", "group_name": "",
-        "pinned": False, "name": "",
+        "pinned": False, "name": "", "_selected": selected,
+        "model": queued_model_cell(row), "effort": row.get("effort") or "",
     }
     if row.get("held") and row.get("job_known"):
-        mdn = model_display_name(row.get("model") or "") if row.get("model") else ""
         shell.update(
             held=True, id=row.get("job_id") or shell["id"],
             run=row.get("run") or "", mem=row.get("mem") or "",
@@ -7992,41 +7954,91 @@ def _queued_shell(row):
             opened_display=row.get("opened_display") or "",
             pinned=bool(row.get("pinned")), current=bool(row.get("current")),
             active=bool(row.get("active")), done=bool(row.get("done")),
-            model=mdn, effort=row.get("effort") or "",
         )
     return shell
 
 
-def _queued_under_state(lead, state_text):
-    """(lead, glyph, state) of a queued row from the cells left of the State
-    column and the shell's state cell. With State hidden the ↳ takes the
-    last two blank cells of the lead instead, so later columns do not shift."""
+# The columns a fresh queued row has after its state. It is a prompt waiting
+# to run, with no memory, run time, PRs or opened date yet, so it skips those
+# cells and its name follows straight on: no wide blank run to read across.
+QUEUED_COMPACT_COLUMNS = ("datetime", "model", "effort")
+QUEUED_OPTIONAL_COLUMNS = ("model", "effort")
+# On a narrow screen the name comes first: these cells go, in this order,
+# until it has QUEUED_NAME_MIN_CELLS.
+QUEUED_DROP_ORDER = ("effort", "model", "datetime")
+QUEUED_NAME_MIN_CELLS = 20
+
+
+def queue_optional_columns(entries):
+    """Which of Model / Effort the steps of one queue get a cell for: only
+    the ones some step sets. Every step of the queue gets the same cells
+    (blank where it sets nothing), so the names in a queue share a left edge;
+    a queue that sets neither has its names right beside the date."""
+    return tuple(
+        col for col in QUEUED_OPTIONAL_COLUMNS if any(e.get(col) for e in entries)
+    )
+
+
+def queued_row_is_compact(row):
+    """False for a parked row whose job is known: that one is a real job
+    and keeps every job column."""
+    return not row.get("job_known")
+
+
+def queued_row_cells(row, hidden=None, show_group=False, plain=False,
+                     selected=False, width=None):
+    """[(col_id, text)] for everything left of a queued row's name: the one
+    description of the row that the curses draw, the --render line and
+    queued_row_parts() all use. The lead cells are a job row's at the
+    parent's indent, then come the ↳ ("glyph") and the state, so the ↳ sits
+    under the parent's state whatever the nesting or the hidden columns.
+    With State hidden the ↳ takes the last two blank cells of the lead
+    instead, so the later columns do not shift.
+    After the state a parked row with a known job has every job column; a
+    fresh queued row has QUEUED_COMPACT_COLUMNS only, Model and Effort only
+    when a step of its queue sets one (`queue_cols`, see
+    queue_optional_columns). With `width`, a fresh row also gives up cells
+    (QUEUED_DROP_ORDER) so its name keeps QUEUED_NAME_MIN_CELLS; what goes
+    depends only on the width and the queue, so the names of a queue still
+    share a left edge."""
+    hidden = set() if hidden is None else hidden
+    cells = job_row_cells(
+        _queued_shell(row, selected), hidden, show_group, plain=plain,
+    )
+    lead = [(col, text) for col, text in cells if col in LEAD_COLUMNS]
+    rest = [(col, text) for col, text in cells if col not in LEAD_COLUMNS]
     glyph = QUEUED_GLYPH + " "
-    if state_text:
-        return lead, glyph, state_text[len(glyph):]
-    return (lead[:-2] if lead.endswith("  ") else lead), glyph, ""
-
-
-def _queued_mid(row, hidden):
-    """Mid cells for a queued row: datetime + model + effort, skipping the
-    blank intermediate columns (age, run, mem, prs, opened) so model/effort
-    sit directly to the right of Date/Time."""
-    mid = ""
-    if "datetime" not in hidden:
-        mid += _col_cell(_COLS["datetime"], row.get("date_display") or "")
-    model_text = model_display_name(row.get("model") or "") if row.get("model") else ""
-    if "model" not in hidden:
-        mid += _col_cell(_COLS["model"], model_text)
-    if "effort" not in hidden:
-        mid += _col_cell(_COLS["effort"], row.get("effort") or "")
-    return mid
-
+    if rest and rest[0][0] == "state":
+        out = lead + [("glyph", glyph), ("state", rest.pop(0)[1][len(glyph):])]
+    else:
+        if lead and lead[-1][1].endswith("  "):
+            lead[-1] = (lead[-1][0], lead[-1][1][:-2])
+        out = lead + [("glyph", glyph)]
+    if not queued_row_is_compact(row):
+        return out + rest
+    optional = row.get("queue_cols")
+    if optional is None:        # a row built outside attach_queued_rows
+        optional = tuple(c for c in QUEUED_OPTIONAL_COLUMNS if row.get(c))
+    compact = [
+        (col, text) for col, text in rest
+        if col in QUEUED_COMPACT_COLUMNS
+        and (col not in QUEUED_OPTIONAL_COLUMNS or col in optional)
+    ]
+    if width is not None:
+        used = sum(display_width(text) for _col, text in out + compact)
+        for drop in QUEUED_DROP_ORDER:
+            if width - used >= QUEUED_NAME_MIN_CELLS:
+                break
+            used -= sum(display_width(text) for col, text in compact if col == drop)
+            compact = [(col, text) for col, text in compact if col != drop]
+    return out + compact
 
 
 def _queued_label_tail(row, hidden):
-    """(label, tail): the name and its dim note. The category has its own
-    column, so the name drops its [CAT] prefix unless that column is hidden."""
-    if "category" in hidden:
+    """(label, tail): the name and its dim note. A parked row with a known
+    job has a Category column, so its name drops the [CAT] prefix unless that
+    column is hidden; a fresh queued row has no such cell and keeps it."""
+    if queued_row_is_compact(row) or "category" in hidden:
         label = row["name"]
     else:
         label = row.get("bare_name") or row["name"]
@@ -8043,26 +8055,26 @@ def _queued_label_tail(row, hidden):
     return label, tail
 
 
-def queued_row_parts(row, width, hidden=None, show_group=False):
+_QUEUED_PART = {"glyph": 1, "state": 2, "category": 4, "group": 5}
+
+
+def queued_row_parts(row, width, hidden=None, show_group=False, selected=False):
     """(prefix, glyph, state_text, mid, cat_text, group_text, label, tail)
-    for a job queued behind another. The prefix and ↳ come from the shell
-    (same indent as the parent). Fresh queued rows use a compact mid
-    (datetime + model + effort) so the values sit right after Date/Time.
-    Parked rows with a known job keep the full mid (all job columns)."""
+    for a job queued behind another, grouped from queued_row_cells(): prefix
+    is the cells left of the ↳, mid the ones between the state and the name
+    (cat_text and group_text are empty on a fresh queued row). The label and
+    the tail are cut so the parts together fit in `width` cells."""
     hidden = set() if hidden is None else hidden
-    prefix, state_text, full_mid, cat_text, group_text, _ = job_row_parts(
-        _queued_shell(row), width, hidden, show_group,
-    )
-    prefix, glyph, state_text = _queued_under_state(prefix, state_text)
-    mid = full_mid if row.get("job_known") else _queued_mid(row, hidden)
+    parts = ["", "", "", "", "", ""]
+    for col, text in queued_row_cells(
+        row, hidden, show_group, selected=selected, width=width,
+    ):
+        parts[_QUEUED_PART.get(col, 0 if col in LEAD_COLUMNS else 3)] += text
     label, tail = _queued_label_tail(row, hidden)
-    used = sum(
-        display_width(p)
-        for p in (prefix, glyph, state_text, mid, cat_text, group_text)
-    )
+    used = sum(display_width(p) for p in parts)
     label = fit_cells(label, max(0, width - used))
     tail = fit_cells(tail, max(0, width - used - display_width(label)))
-    return prefix, glyph, state_text, mid, cat_text, group_text, label, tail
+    return (*parts, label, tail)
 
 
 JOB_PR_MIN_CELLS = 24
@@ -18742,76 +18754,41 @@ class Dashboard:
             return
 
         if kind == ROW_QUEUED:
-            (prefix, glyph, state_text, mid, cat_text, group_text,
-             label, tail) = queued_row_parts(
-                row, w, hidden, show_group=self._show_group_column(),
+            show_group = self._show_group_column()
+            cells = queued_row_cells(
+                row, hidden, show_group, selected=is_sel, width=w,
+            )
+            *_, label, tail = queued_row_parts(
+                row, w, hidden, show_group, selected=is_sel,
             )
             base = curses.A_REVERSE if is_cursor else 0
+            dim = base | curses.A_DIM
+            # A parked row with a known job is a real job: its cells draw
+            # like a job row's. A fresh queued row has not run: they are dim.
+            plain_attr = dim if queued_row_is_compact(row) else base
+            col_attrs = {
+                "glyph": dim,
+                "state": base | curses.color_pair(
+                    STATE_COLORS.get(row["state"], C_DEFAULT)
+                ),
+                "group": base | curses.color_pair(C_MAGENTA),
+            }
             cat_override = category_attr(row.get("category", ""))
-            state_cp = STATE_COLORS.get(row["state"], C_DEFAULT)
-            # Per-column color attrs shared by both branches.
-            col_attrs = {"group": base | curses.color_pair(C_MAGENTA)}
             if cat_override is not None:
                 col_attrs["category"] = base | cat_override
+            # Model and effort look as they do on a job row: the model in its
+            # family colour, the effort plain.
             if row.get("model"):
-                mdn = model_display_name(row["model"])
                 col_attrs["model"] = base | curses.color_pair(
-                    _short_model_color_pair(mdn))
-            if row.get("effort"):
-                col_attrs["effort"] = base | curses.color_pair(
-                    EFFORT_COLORS.get(row["effort"], C_DIM))
-            if row.get("job_known"):
-                # Parked row: full mid from job_row_parts. Draw the mid
-                # cells individually with their colors, like regular jobs.
-                shell = _queued_shell(row)
-                mid_cells = job_row_cells(shell, hidden,
-                                         self._show_group_column())
-                items = [
-                    (prefix, base | curses.A_DIM),
-                    (glyph, base | curses.A_DIM),
-                    (state_text, base | curses.color_pair(state_cp)),
-                ]
-                for col_id, text in mid_cells:
-                    if col_id in LEAD_COLUMNS or col_id == "state":
-                        continue
-                    if col_id == "name":
-                        break
-                    attr = col_attrs.get(col_id, base)
-                    items.append((text, attr))
-                items.extend((
-                    (label, base),
-                    (tail, base | curses.A_DIM),
-                ))
-            else:
-                # Fresh queued row: compact datetime + model + effort.
-                dim = base | curses.A_DIM
-                items = [
-                    (prefix, dim),
-                    (glyph, dim),
-                    (state_text, base | curses.color_pair(state_cp)),
-                ]
-                if "datetime" not in hidden:
-                    items.append((_col_cell(
-                        _COLS["datetime"],
-                        row.get("date_display") or ""), dim))
-                if "model" not in hidden:
-                    mdn = (model_display_name(row["model"])
-                           if row.get("model") else "")
-                    items.append((_col_cell(_COLS["model"], mdn),
-                                  col_attrs.get("model", dim)))
-                if "effort" not in hidden:
-                    eff = row.get("effort") or ""
-                    items.append((_col_cell(_COLS["effort"], eff),
-                                  col_attrs.get("effort", dim)))
-                items.extend((
-                    (cat_text, base if cat_override is None
-                     else base | cat_override),
-                    (group_text, base),
-                    (label, base),
-                    (tail, dim),
-                ))
+                    _short_model_color_pair(queued_model_cell(row))
+                )
+            col_attrs["effort"] = base
             x = 0
-            for text, attr in items:
+            for col, text in cells:
+                attr = dim if col in LEAD_COLUMNS else col_attrs.get(col, plain_attr)
+                self._safe_addstr(y, x, text, attr)
+                x += display_width(text)
+            for text, attr in ((label, base), (tail, dim)):
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
             return
