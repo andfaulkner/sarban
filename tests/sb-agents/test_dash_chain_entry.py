@@ -137,6 +137,29 @@ class ButtonTests(unittest.TestCase):
         d._handle_key(10)
         d._action_chain_launcher.assert_called_once_with()
 
+    def test_focused_buttons_redraw_their_whole_label_filled(self):
+        # The focus highlight used to read the label back with instr(), which
+        # counts bytes, so labels with ⛓ / ≡ came back short and unfilled.
+        for action, label in (
+            ("_action_chain_launcher", dash.Dashboard.CHAINS_LABEL),
+            ("_global_menu", dash.Dashboard.MENU_LABEL),
+        ):
+            with self.subTest(action=action):
+                d = draw_jobs()
+                d._topbar_focus = [a for _, _, a in d._topbar_items].index(action)
+                d.scr.addnstr.reset_mock()
+                d.scr.instr.reset_mock()
+                with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                        mock.patch.object(dash, "_get_effort", return_value=[]), \
+                        mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+                    d.draw()
+                x0 = next(i[0] for i in d._topbar_items if i[2] == action)
+                filled = curses.A_REVERSE | curses.A_BOLD
+                drawn = [(c.args[0], c.args[1], c.args[2], c.args[-1])
+                         for c in d.scr.addnstr.call_args_list]
+                self.assertIn((dash.MODELS_Y, x0, label, filled), drawn)
+                d.scr.instr.assert_not_called()
+
     def test_button_dropped_on_a_narrow_row(self):
         d = draw_jobs(w=60)
         self.assertNotIn(

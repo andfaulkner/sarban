@@ -18108,15 +18108,29 @@ class Dashboard:
             # Topbar focus highlight
             tf = self._topbar_focus
             if tf is not None and 0 <= tf < len(topbar):
-                x0, x1, _ = topbar[tf]
-                try:
-                    text = self.scr.instr(MODELS_Y, x0, x1 - x0).decode("utf-8", "replace")
+                x0, x1, action = topbar[tf]
+                # Filled buttons redraw their own label, filled in the focus
+                # colour. instr() counts bytes, not cells, so reading back a
+                # label with a multi-byte glyph (⛓, ≡) would stop short.
+                button_label = {
+                    "_action_chain_launcher": self.CHAINS_LABEL,
+                    "_global_menu": self.MENU_LABEL,
+                }.get(action)
+                if button_label is not None:
                     self._safe_addstr(
-                        MODELS_Y, x0, text,
-                        curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD,
+                        MODELS_Y, x0, button_label,
+                        curses.color_pair(C_CYAN) | curses.A_REVERSE | curses.A_BOLD,
                     )
-                except curses.error:
-                    pass
+                else:
+                    try:
+                        text = self.scr.instr(MODELS_Y, x0, x1 - x0).decode(
+                            "utf-8", "replace")
+                        self._safe_addstr(
+                            MODELS_Y, x0, text,
+                            curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD,
+                        )
+                    except curses.error:
+                        pass
 
         # Search bar or flash message
         y = MSG_Y
