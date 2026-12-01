@@ -142,3 +142,17 @@ Done. Help (Jobs tab, "Find a job") has a `click save / load` row. The code map 
 - Works: data layer, buttons, Save picker with overwrite warning, Load picker, repair of stale views,
   80-column fit. Not done (out of scope): delete / rename from the UI, hotkeys, other tabs.
 - Does not work / open: the 8 pre-existing failing tests above.
+
+## Status — 2026-12-01 — a typed name now saves a new view
+
+Report: only one view shows in the Save menu after more were created. The views file held one
+view, so the others were never written. `＋ New view…` saved every time under `ht` (keyboard and
+mouse). The one path that lost a view: typing the new name into the picker's filter line and
+pressing Enter. Nothing matched, so the box closed with no message and nothing was saved.
+
+- The Save picker now adds a `＋ Save as new view "<name>"` row for the typed text, after the
+  matching views (`view_typed_entry`; `_fuzzy_pick` gained `synthetic_last`). A matching view stays
+  first, so Enter on a filter still overwrites after the warning. A name over 40 characters shows
+  a `Name too long` row and Enter flashes the usual message. The Load picker is unchanged.
+- Tests: `TypedNameTests` in `test_dash_saved_views.py` drive the real picker with keys. Checked in
+  `ht` too: one view, type `By state`, Enter, and the file and both pickers list two.

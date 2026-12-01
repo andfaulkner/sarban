@@ -260,6 +260,83 @@ class SaveTests(TempFiles):
         self.assertFalse(self.views_file.exists())
 
 
+def typing(d, text, *more):
+    """Drive the real picker: type `text`, then the keys in `more`."""
+    keys = iter([ord(c) for c in text] + list(more))
+    d._getch = lambda: next(keys)
+    d._read_escape_seq = lambda: ""
+    d._is_wheel_down = lambda b: False
+    d.draw = lambda flush=True: None
+    d._input_prompt = mock.Mock()
+    d._confirm = mock.Mock(return_value=False)
+    return d
+
+
+ENTER = 10
+
+
+class TypedNameTests(TempFiles):
+    """A name typed into the Save picker's filter box saves a new view. It used
+    to match nothing, so Enter closed the box and nothing was saved."""
+
+    def setUp(self):
+        super().setUp()
+        dash._views.save_view("Last opened", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1))
+
+    def names(self):
+        return [v["name"] for v in self.views()]
+
+    def test_typed_new_name_saves_a_second_view(self):
+        d = typing(make(), "By  state", ENTER)
+        d._action_save_view()
+        self.assertEqual(self.names(), ["Last opened", "By state"])
+        self.assertEqual(self.views()[1]["settings"], d._current_view_settings())
+        self.assertEqual(d.flash_msg, 'Saved view "By state"')
+        d._input_prompt.assert_not_called()
+        d._confirm.assert_not_called()
+
+    def test_typed_entry_comes_after_the_matching_views(self):
+        # "open" also filters to "Last opened": that stays first, so Enter still
+        # overwrites (after the warning) and the new name is one row down.
+        d = typing(make(), "open", ENTER)
+        d._action_save_view()
+        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
+        self.assertEqual(self.names(), ["Last opened"])
+        d = typing(make(), "open", curses.KEY_DOWN, ENTER)
+        d._action_save_view()
+        d._confirm.assert_not_called()
+        self.assertEqual(self.names(), ["Last opened", "open"])
+
+    def test_typed_existing_name_offers_no_new_entry(self):
+        d = typing(make(), "last OPENED", curses.KEY_DOWN, ENTER)
+        d._action_save_view()
+        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
+        self.assertEqual(self.names(), ["Last opened"])
+
+    def test_typed_name_too_long_says_so(self):
+        d = typing(make(), "x" * 41, ENTER)
+        d._action_save_view()
+        self.assertEqual(self.names(), ["Last opened"])
+        self.assertIn("1 to 40 characters", d.flash_msg)
+
+    def test_load_picker_does_not_offer_a_typed_name(self):
+        d = typing(make(), "By state", ENTER)
+        before = d._current_view_settings()
+        d._action_load_view()
+        self.assertEqual(d._current_view_settings(), before)
+        self.assertEqual(self.names(), ["Last opened"])
+
+    def test_typed_entry_helper(self):
+        views = self.views()
+        self.assertIsNone(dash.view_typed_entry("", views))
+        self.assertIsNone(dash.view_typed_entry("   ", views))
+        self.assertIsNone(dash.view_typed_entry(" last  opened ", views))
+        self.assertEqual(
+            dash.view_typed_entry("  By   state ", views), {"name": "By state", "typed": True}
+        )
+        self.assertTrue(dash.view_typed_entry("x" * 41, views)["bad"])
+
+
 class LoadTests(TempFiles):
     def test_no_views_flashes_hint_and_opens_nothing(self):
         d = make()

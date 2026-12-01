@@ -5168,6 +5168,20 @@ def group_column_shown(group_mode, cluster_groups=True):
 VIEW_NEW_ENTRY = {"name": "＋ New view…", "new": True}
 
 
+def view_typed_entry(query, views):
+    """The Save picker's row for a name typed into its filter line: a new view
+    with that name. None when nothing is typed or a view already has the name
+    (that view is in the list); `bad` marks a name that cannot be saved."""
+    if not query.strip():
+        return None
+    name = _views.clean_name(query)
+    if name is None:
+        return {"name": " ".join(query.split()), "typed": True, "bad": True}
+    if _views.find_view(views, name) is not None:
+        return None
+    return {"name": name, "typed": True}
+
+
 def view_saved_when(saved_at):
     """A view's `saved_at` (ISO, UTC) as local "YYYY-MM-DD HH:MM"; the raw
     text when it does not parse, "unknown" when empty."""
@@ -14488,10 +14502,19 @@ class Dashboard:
             self._select_by_id(keep)
         return s
 
-    def _pick_saved_view(self, title, entries, footer):
+    def _pick_saved_view(self, title, entries, footer, typed=None):
+        """`typed(query)` may add one row, after the matches, for the text
+        typed into the filter line (the Save picker: a new view's name)."""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
 
         def label(v):
+            if v.get("bad"):
+                return [(
+                    f"Name too long: {len(v['name'])} characters, "
+                    f"{_views.MAX_NAME_LEN} at most", dim,
+                )]
+            if v.get("typed"):
+                return [(f'＋ Save as new view "{v["name"]}"', curses.A_BOLD)]
             if v.get("new"):
                 return [(v["name"], curses.A_BOLD)]
             return [
@@ -14502,6 +14525,7 @@ class Dashboard:
 
         return self._fuzzy_pick(
             title, entries, label, lambda v: v["name"], footer=footer, modal=True,
+            synthetic=typed, synthetic_last=True,
         )
 
     @staticmethod
@@ -14509,24 +14533,31 @@ class Dashboard:
         return sorted(views, key=lambda v: v.get("saved_at") or "", reverse=True)
 
     def _action_save_view(self):
-        """The save box: `＋ New view…` or an existing view to overwrite.
-        Overwriting (picked, or a typed name that exists) asks first."""
+        """The save box: `＋ New view…`, a new name typed into the filter
+        line, or an existing view to overwrite. Overwriting (picked, or a
+        typed name that exists) asks first."""
         views = _views.load_views()
+        too_long = f"Not saved: view names are 1 to {_views.MAX_NAME_LEN} characters"
         choice = self._pick_saved_view(
             "Save view", [VIEW_NEW_ENTRY] + self._views_newest_first(views),
-            " Type to filter  ↑/↓=move  Enter=save here  Esc=cancel",
+            " Type a new name or filter  ↑/↓=move  Enter=save here  Esc=cancel",
+            typed=lambda query: view_typed_entry(query, views),
         )
         if choice is None:
             return
-        if choice.get("new"):
+        if choice.get("bad"):
+            self.flash_msg = too_long
+            return
+        if choice.get("typed"):
+            existing = None
+            name = choice["name"]
+        elif choice.get("new"):
             raw = self._input_prompt(f"New view name (1-{_views.MAX_NAME_LEN} characters)")
             if raw is None:
                 return
             name = _views.clean_name(raw)
             if name is None:
-                self.flash_msg = (
-                    f"Not saved: view names are 1 to {_views.MAX_NAME_LEN} characters"
-                )
+                self.flash_msg = too_long
                 return
             existing = _views.find_view(views, name)
         else:
@@ -21895,10 +21926,10 @@ class Dashboard:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None, modal=None):
+                    on_sort=None, modal=None, synthetic_last=False):
         """Fuzzy picker: a centred box over the live dashboard (full
         screen when `modal` is False). `synthetic(query)` may return an extra
-        entry shown first. `fetch(query)` (debounced, one in flight) appends
+        entry shown first (last with `synthetic_last`). `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
         returns text or a list of (text, attr) segments. With `sort_modes`,
         Tab cycles them: `sorter(items, mode)` sets the base order and
@@ -21945,7 +21976,11 @@ class Dashboard:
                 )
             seen = {ident(m) for m in matches} if ident else set()
             remote = [f for f in fetched if ident is None or ident(f) not in seen]
-            entries = ([extra] if extra else []) + matches + remote
+            extras = [extra] if extra else []
+            if synthetic_last:
+                entries = matches + remote + extras
+            else:
+                entries = extras + matches + remote
             cursor = max(0, min(cursor, len(entries) - 1))
             if relocate is not None:
                 for i, e in enumerate(entries):
@@ -23714,7 +23749,7 @@ class Dashboard:
             ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
-            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (picking an existing view asks before overwriting); load applies one"),
+            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
             ("↑ / ↓", "Move cursor"),
