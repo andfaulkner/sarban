@@ -5959,11 +5959,40 @@ def _fusion_part_name(slug):
 
 def model_color(model_id):
     """Color pair for a model based on its family name."""
-    name = model_display_name(model_id)
+    name = model_display_name(model_id).lower()
     for family, cp in MODEL_COLORS.items():
         if name.startswith(family):
             return cp
     return C_DIM
+
+
+def _short_model_color_pair(short_name):
+    """Color pair for a model from its short display name (e.g. 'sonnet 5.5')."""
+    if not short_name:
+        return C_DEFAULT
+    family = short_name.split()[0].lower()
+    return MODEL_COLORS.get(family, C_DIM)
+
+
+def _model_offset_in_mid(hidden):
+    """Display-cell offset where the Model column starts within the `mid`
+    string built by job_row_parts().  Returns -1 when model is hidden."""
+    if "model" in hidden:
+        return -1
+    off = 0
+    if "datetime" not in hidden:
+        off += 15
+    if "age" not in hidden:
+        off += 5
+    if "run" not in hidden:
+        off += 5
+    if "mem" not in hidden:
+        off += 6
+    if "prs" not in hidden:
+        off += PRS_COL_CELLS + 1
+    if "opened" not in hidden:
+        off += 15
+    return off
 
 
 def resolve_model(settings_list):
@@ -18510,6 +18539,17 @@ class Dashboard:
             ):
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
+            mtext = _queued_model_text(row)
+            if mtext:
+                lx = sum(
+                    display_width(p)
+                    for p in (prefix, glyph, state_text, mid, cat_text, group_text)
+                )
+                tag = f"[{mtext}]"
+                self._safe_addstr(
+                    y, lx, tag,
+                    base | curses.color_pair(_short_model_color_pair(mtext)),
+                )
             return
 
         if kind == ROW_PR_JOB:
@@ -18677,6 +18717,14 @@ class Dashboard:
         ):
             self._safe_addstr(y, x, text, attr)
             x += display_width(text)
+        model_off = _model_offset_in_mid(hidden)
+        if model_off >= 0 and row.get("model"):
+            mx = display_width(line) + display_width(state_text) + model_off
+            mt = _cell_pad(row.get("model") or "", MODEL_COL_CELLS)
+            self._safe_addstr(
+                y, mx, mt,
+                base_attr | curses.color_pair(_short_model_color_pair(row["model"])),
+            )
         for i, extra in enumerate(name_lines[1:] if name_lines else ()):
             self._safe_addstr(y + 1 + i, name_x, extra, base_attr)
         if button:
