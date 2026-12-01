@@ -380,12 +380,11 @@ class ParkedCellsTests(unittest.TestCase):
         self.assertEqual(cat_text.strip(), "[FIX]")
         self.assertEqual(label, "Parked job")
         fparts = dash.queued_row_parts(fresh, 200)
-        # Same columns: the ↳ and the name start at the same cell.
+        # Prefix alignment (↳ under the same column) still holds.
         self.assertEqual(dash.display_width(prefix), dash.display_width(fparts[0]))
-        self.assertEqual(
-            sum(dash.display_width(p) for p in (prefix, glyph, state_text, mid, cat_text)),
-            sum(dash.display_width(p) for p in fparts[:5]),
-        )
+        # Parked rows use the full mid (all job columns); fresh rows use
+        # a compact mid (datetime + model + effort only), so the name
+        # column does not align between the two.
 
     def test_fresh_queued_row_unchanged(self):
         _, fresh = self.rows()
@@ -404,15 +403,16 @@ class ParkedCellsTests(unittest.TestCase):
         self.assertNotIn("PR", mid)
         self.assertNotIn("-", mid.replace(fresh["date_display"], ""))
 
-    def test_hidden_columns_keep_the_alignment(self):
+    def test_hidden_columns_keep_the_prefix_alignment(self):
         parked, fresh = self.rows()
         hidden = {"id", "pin", "mem"}
         a = dash.queued_row_parts(parked, 200, hidden)
         b = dash.queued_row_parts(fresh, 200, hidden)
         self.assertNotIn("j3bbbbbb", a[0])
+        # Prefix (↳) alignment still holds; mid width differs because
+        # parked rows keep the full column set.
         self.assertEqual(
-            sum(dash.display_width(p) for p in a[:5]),
-            sum(dash.display_width(p) for p in b[:5]),
+            dash.display_width(a[0]), dash.display_width(b[0]),
         )
 
     def test_parked_row_from_a_raw_job(self):

@@ -332,11 +332,6 @@ def activity_refresh_secs():
 DEVIN_GLYPH = "⛅"
 
 
-def row_indent(row):
-    margin = DEVIN_GLYPH if row.get("backend") == "devin" else "  "
-    return "    " * (row.get("indent") or 0) + margin
-
-
 VS16 = "\ufe0f"
 ICON_CELL_BLANK = "  "
 
@@ -360,10 +355,10 @@ DONE_CELL = icon_cell(DONE_GLYPH)
 
 
 def done_cell(row, hidden=None):
-    """Far-left done column: ✅ or 2 blank cells, plus a gap cell; "" when hidden."""
+    """Far-left done column: ✅ or blank cells, plus the column gap; "" when hidden."""
     if hidden and "done" in hidden:
         return ""
-    return (DONE_CELL if row.get("done") else ICON_CELL_BLANK) + " "
+    return _col_cell(_COLS["done"], DONE_CELL if row.get("done") else "")
 
 
 def _palette_emoji(emoji):
@@ -533,10 +528,15 @@ def icon_for_tag(tag):
     return TAG_ICONS.get(tag or "", "")
 
 
-def icon_cell_for_row(row):
+def _row_icon(row):
     if row.get("kind") == ROW_QUEUED and not row.get("held"):
-        return ICON_CELL_BLANK + " "   # nothing left of a queued row's ↳
-    return icon_cell(icon_for_tag(row.get("category"))) + " "
+        return ICON_CELL_BLANK         # nothing left of a queued row's ↳
+    return icon_cell(icon_for_tag(row.get("category")))
+
+
+def icon_cell_for_row(row):
+    """A row's tag icon (2 cells, blank when it has none) plus the column gap."""
+    return _col_cell(_COLS["icon"], _row_icon(row))
 
 
 TIER_GLYPH_BLANK = "  "
@@ -583,41 +583,82 @@ def read_order(jobs_dir):
     return order if isinstance(order, list) else []
 
 
-# Column-header layout for the job table. Concatenated labels must render the
-# exact header line; the second element is the SORT_MODES key a mouse click on
-# that segment activates (None = not sortable). Header labels and the row
-# fields built by job_row_parts() share these widths — change both together
-# (test: "columns align with their data" in tests/sb-agents/unit.test.ts).
-# Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
-# Run is the time the agent has actually been working (sum of its turns), same
-# 4-char right-aligned shape as Age; jobs with no transcript show "-".
-# Mem is the live process-tree RSS of the job's worker (same source as
-# `sb agents-cli zombies`); jobs with no live worker show "-".
-# Each tuple: (label, sort_key, col_id).  col_id is used for the
-# hide-columns setting; None means the column cannot be hidden.
-HEADER_SEGMENTS = [
-    ("✓  ", None, "done"),                # 2-cell done mark + space
-    ("I  ", None, "icon"),               # 2-cell tag icon + space
-    ("  ", None, None),                  # left margin
-    ("Sel ", None, None),                # space + 1-cell mark + 2 spaces in rows
-    ("ID       ", None, "id"),           # 8-char id + space
-    ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces; always left of State
-    ("State    ", "state", "state"),     # 8-char state + space
-    ("Date/Time      ", "date", "datetime"),  # 14-char yy-mm-dd hh:mm + space
-    (" Age ", "age", "age"),             # 4-char right-aligned age + space
-    (" Run ", "run", "run"),             # 4-char right-aligned working time + space
-    ("  Mem  ", "mem", "mem"),           # 5-char right-aligned RSS + 2 spaces
-    ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
-    ("Opened         ", "opened", "opened"),  # 14-char yy-mm-dd hh:mm + space
-    ("Model      ", None, "model"),      # 10-char model + space
-    ("Effort ", None, "effort"),         # 6-char effort + space
-    ("Category     ", "category", "category"), # 12-char category + space
-    ("Name", "name", None),
-]
+# ── Job-table columns ──────────────────────────────────────────────────────
+# JOB_COLUMNS is the ONLY place a column's order, width, label and alignment
+# are written down. The header, the rows (curses and --render), the click
+# targets and the narrow-pane hiding are all built from it, so they cannot
+# drift apart. To change the layout, change this table and nothing else:
+#   - never write a width, an offset or a padded label anywhere else;
+#     ask column_x() / job_row_cells() instead;
+#   - never draw a cell a second time on top of the row to restyle it: give
+#     the column its own attribute in the one pass that draws the row
+#     (_draw_row_body). A hand-kept offset is what once painted the coloured
+#     model one cell left, over the gap after Opened, and left the last
+#     character of the plain model showing beside it.
+# Tests: tests/sb-agents/test_dash_columns.py.
+#
+# COL_GAP blank cells follow every column, so two neighbours never touch.
+COL_GAP = 2
 
-PRS_COL_CELLS = 8
-MODEL_COL_CELLS = 10
-EFFORT_COL_CELLS = 6
+
+class Col(NamedTuple):
+    """One job-table column. `cells` is the width of its data cell and of its
+    header label, `sort` the SORT_MODES key a click on the header selects,
+    `hide` its id in the hide-columns setting (None = cannot be hidden)."""
+    id: str
+    label: str
+    cells: int
+    sort: Optional[str] = None
+    hide: Optional[str] = None
+    align: str = "<"                # "<" left, ">" right (numbers)
+
+
+JOB_COLUMNS = (
+    Col("done", "✓", 2, hide="done"),                       # ✅ when marked done
+    Col("icon", "I", 2, hide="icon"),                       # tag icon
+    Col("margin", "", 2),             # ⛅ on Devin rows; the tree indent goes in front
+    Col("sel", "Sel", 3),                                   # ● when selected
+    Col("id", "ID", 8, hide="id"),
+    Col("pin", "Pin", 3, hide="pin"),     # 2-cell tier glyph; always left of State
+    Col("state", "State", 8, "state", "state"),   # a queued row's "↳ " + 6 fills it
+    Col("datetime", "Date/Time", 14, "date", "datetime"),   # yy-mm-dd hh:mm
+    Col("age", "Age", 4, "age", "age", ">"),                # fits "12mo"
+    Col("run", "Run", 4, "run", "run", ">"),      # time spent working; "-" = none
+    Col("mem", "Mem", 5, "mem", "mem", ">"),      # live RSS; "-" = no live worker
+    Col("prs", "PRs", 8, "prs", "prs"),                     # "▸ 12 PRs"
+    Col("opened", "Opened", 14, "opened", "opened"),        # yy-mm-dd hh:mm
+    Col("model", "Model", 10, None, "model"),               # "sonnet 5.5"
+    Col("effort", "Effort", 6, None, "effort"),             # "medium"
+    Col("category", "Category", 12, "category", "category"),
+    Col("group", "Group", 14, "group", "group"),            # only with show_group
+    Col("name", "Name", 0, "name"),                         # the rest of the row
+)
+_COLS = {col.id: col for col in JOB_COLUMNS}
+_COL_ORDER = {col.id: i for i, col in enumerate(JOB_COLUMNS)}
+# Drawn dim: the cells left of State.
+LEAD_COLUMNS = frozenset(("done", "icon", "margin", "sel", "id", "pin"))
+ROW_INDENT_CELLS = 4            # one tree level, in front of the margin
+
+PRS_COL_CELLS = _COLS["prs"].cells
+MODEL_COL_CELLS = _COLS["model"].cells
+EFFORT_COL_CELLS = _COLS["effort"].cells
+GROUP_COL_CELLS = _COLS["group"].cells
+
+
+def _header_label(col):
+    """A column's header text: the label padded to the cell, plus the gap."""
+    if col.id == "name":
+        return col.label
+    label = col.label.rjust(col.cells) if col.align == ">" else col.label.ljust(col.cells)
+    return label + " " * COL_GAP
+
+
+# (label, sort_key, hide_id) per column, without Group: the labels joined are
+# the header line. Built from JOB_COLUMNS; see visible_segments().
+HEADER_SEGMENTS = [
+    (_header_label(col), col.sort, col.hide) for col in JOB_COLUMNS if col.id != "group"
+]
+GROUP_SEGMENT = (_header_label(_COLS["group"]), "group", "group")
 
 
 def short_model(name):
@@ -645,8 +686,6 @@ def job_model_effort(job):
     effort = vals.get("effort") or job.get("effort") or ""
     return (short_model(model) if isinstance(model, str) else "",
             effort if isinstance(effort, str) else "")
-GROUP_COL_CELLS = 14
-GROUP_SEGMENT = ("Group          ", "group", "group")
 
 
 def format_pr_count(n, expanded=False):
@@ -673,26 +712,142 @@ HIDEABLE_COLUMNS = [
 ]
 
 
+def visible_columns(hidden=None, show_group=False):
+    """The JOB_COLUMNS drawn with these hidden-column ids, left to right."""
+    hidden = hidden or ()
+    return [
+        col for col in JOB_COLUMNS
+        if (col.id != "group" or show_group) and col.hide not in hidden
+    ]
+
+
 def visible_segments(hidden=None, show_group=False):
-    segs = HEADER_SEGMENTS
-    if show_group:
-        at = next(
-            i for i, seg in enumerate(segs) if seg[2] is None and seg[0] == "Name"
-        )
-        segs = segs[:at] + [GROUP_SEGMENT] + segs[at:]
-    if not hidden:
-        return segs
-    return [seg for seg in segs if seg[2] not in hidden]
+    """(label, sort_key, hide_id) of every visible column: the header line."""
+    return [
+        (_header_label(col), col.sort, col.hide)
+        for col in visible_columns(hidden, show_group)
+    ]
+
+
+def column_x(col_id, hidden=None, show_group=False, indent=0):
+    """Screen x where column `col_id` starts on a row at tree depth `indent`
+    (0 = the header's own x). Counts the visible columns left of it, so it
+    also answers for a hidden column: where that one would start."""
+    x = 0
+    for col in visible_columns(hidden, show_group):
+        if _COL_ORDER[col.id] >= _COL_ORDER[col_id]:
+            break
+        x += col.cells + COL_GAP
+    if _COL_ORDER[col_id] >= _COL_ORDER["margin"]:
+        x += ROW_INDENT_CELLS * indent
+    return x
+
+
+def _col_cell(col, text):
+    """`text` as column `col`'s cell plus the gap after it: always exactly
+    col.cells + COL_GAP cells, so a long value is cut and never pushes the
+    columns to its right."""
+    text = text or ""
+    if text.isascii() and text.isprintable():       # one cell a character
+        text = text[:col.cells]
+        pad = " " * (col.cells - len(text))
+    else:
+        text = fit_cells(text, col.cells)
+        pad = " " * (col.cells - display_width(text))
+    return (pad + text if col.align == ">" else text + pad) + " " * COL_GAP
 
 
 def _cell_pad(text, cells):
-    text = fit_cells(text, cells)
+    """`text` cut and padded to `cells` cells, with no gap. For a job-table
+    column use _col_cell(), which takes the width from JOB_COLUMNS."""
+    text = fit_cells(text or "", cells)
     return text + " " * (cells - display_width(text))
 
 
 def _group_cell(row):
-    cell = fit_cells(row.get("group_name") or "", GROUP_COL_CELLS)
-    return cell + " " * (GROUP_COL_CELLS - display_width(cell) + 1)
+    return _col_cell(_COLS["group"], row.get("group_name"))
+
+
+def _category_text(row):
+    if row.get("kind") == ROW_CHAIN_STEP:
+        return CHAIN_CATEGORY_GLYPH
+    return f"[{row['category']}]" if row.get("category") else ""
+
+
+def _pin_letter(row):
+    return "C" if row.get("current") else ("P" if row.get("pinned") else "")
+
+
+# What each column shows for a row: col id -> text(row, plain). `plain` is the
+# --render form (letters for the done and pin marks).
+_CELL_TEXT = {
+    "done": lambda row, plain: (
+        ("D" if plain else DONE_CELL) if row.get("done") else ""
+    ),
+    "icon": lambda row, plain: _row_icon(row),
+    "margin": lambda row, plain: DEVIN_GLYPH if row.get("backend") == "devin" else "",
+    "sel": lambda row, plain: "●" if row.get("_selected") else "",
+    "id": lambda row, plain: (row.get("id") or "")[:8],
+    "pin": lambda row, plain: _pin_letter(row) if plain else tier_glyph(row),
+    "state": lambda row, plain: row.get("state") or "",
+    "datetime": lambda row, plain: row.get("date_display") or "",
+    "age": lambda row, plain: row.get("age") or "",
+    "run": lambda row, plain: row.get("run") or "-",
+    "mem": lambda row, plain: row.get("mem") or "-",
+    "prs": lambda row, plain: format_pr_count(
+        len(row.get("prs") or []), row.get("prs_expanded", False)
+    ),
+    "opened": lambda row, plain: row.get("opened_display") or "",
+    "model": lambda row, plain: row.get("model") or "",
+    "effort": lambda row, plain: row.get("effort") or "",
+    "category": lambda row, plain: _category_text(row),
+    "group": lambda row, plain: row.get("group_name") or "",
+}
+
+
+def job_row_cells(row, hidden=None, show_group=False, plain=False, width=None):
+    """[(col_id, text)] for every visible column of a job row except Name,
+    left to right: the one description of a row that the curses draw, the
+    --render line and job_row_parts() all use. Each text is the column's
+    cell plus its gap (see _col_cell); the margin's also has the row's tree
+    indent in front. `plain` is the --render form, which has no Sel column.
+    With `width`, cells past that many screen cells are cut."""
+    return _job_row_cells(row, hidden, show_group, plain, width)[0]
+
+
+def _job_row_cells(row, hidden, show_group, plain=False, width=None):
+    """job_row_cells() plus the screen cells they take: (cells, used)."""
+    cells, used = [], 0
+    for col in visible_columns(hidden, show_group):
+        if col.id == "name" or (plain and col.id == "sel"):
+            continue
+        text = _col_cell(col, _CELL_TEXT[col.id](row, plain))
+        cells_w = col.cells + COL_GAP
+        if col.id == "margin":
+            indent = ROW_INDENT_CELLS * (row.get("indent") or 0)
+            text = " " * indent + text
+            cells_w += indent
+        if width is not None and used + cells_w > width:
+            text = fit_cells(text, max(0, width - used))
+            cells_w = display_width(text)
+        cells.append((col.id, text))
+        used += cells_w
+    return cells, used
+
+
+def header_row_lead(row, hidden=None, selected=False, plain=False):
+    """The cells left of the ▾ on a chain or job-group header: a job row's
+    done, icon, margin and Sel cells, with the row's tier glyph in the
+    margin (so it sits where a Devin row has its ⛅). `plain` has no Sel."""
+    hidden = hidden or ()
+    lead = done_cell(row, hidden)
+    if "icon" not in hidden:
+        lead += icon_cell_for_row(row)
+    lead += " " * (ROW_INDENT_CELLS * (row.get("indent") or 0))
+    lead += _col_cell(_COLS["margin"], tier_glyph(row, hidden))
+    if not plain:
+        lead += _col_cell(_COLS["sel"], "●" if selected else "")
+    return lead
 
 
 def sort_key_at_x(x, hidden=None, show_group=False):
@@ -713,62 +868,21 @@ def sort_key_at_x(x, hidden=None, show_group=False):
 
 def job_row_parts(row, width, hidden=None, show_group=False):
     """
-    Build the six drawn parts of a job row - (prefix, state_text, mid,
-    cat_text, group_text, name_text) - with field widths matching
-    HEADER_SEGMENTS so every column lines up under its header. The Pin
-    cell closes the prefix, so it sits just left of the state. Hidden
-    columns are omitted; group_text is empty unless show_group.
+    The six parts of a job row - (prefix, state_text, mid, cat_text,
+    group_text, name_text) - grouped from job_row_cells(), so every column
+    lines up under its header: prefix is the cells left of State (the Pin
+    cell closes it), mid the ones from Date/Time to Effort. Hidden columns
+    are omitted; group_text is empty unless show_group. The parts together
+    never pass `width` cells.
     """
-    if hidden is None:
-        hidden = set()
-    indent = row_indent(row)
-    sel_mark = "●" if row.get("_selected") else " "
+    parts = ["", "", "", "", ""]
+    cells, used = _job_row_cells(row, hidden, show_group, width=width)
+    for col_id, text in cells:
+        parts[_ROW_PART.get(col_id, 0 if col_id in LEAD_COLUMNS else 2)] += text
+    return (*parts, fit_cells(row.get("name") or "", max(0, width - used)))
 
-    icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
-    prefix = done_cell(row, hidden) + icon_part + indent + " " + sel_mark + "  "
-    if "id" not in hidden:
-        prefix += f"{row['id'][:8]} "
-    if "pin" not in hidden:
-        prefix += tier_glyph(row) + "  "
 
-    state_text = f"{row['state']:8s} " if "state" not in hidden else ""
-
-    mid = ""
-    if "datetime" not in hidden:
-        mid += f"{row['date_display']:14s} "
-    if "age" not in hidden:
-        mid += f"{row['age']:>4s} "
-    if "run" not in hidden:
-        mid += f"{(row.get('run') or '-'):>4s} "
-    if "mem" not in hidden:
-        mem = row.get("mem", "") or "-"
-        mid += f"{mem:>5s}  "
-    if "prs" not in hidden:
-        prs = fit_cells(
-            format_pr_count(len(row.get("prs", [])), row.get("prs_expanded", False)),
-            PRS_COL_CELLS,
-        )
-        mid += prs + " " * (PRS_COL_CELLS - display_width(prs) + 1)
-    if "opened" not in hidden:
-        mid += f"{row.get('opened_display', ''):14s} "
-    if "model" not in hidden:
-        mid += _cell_pad(row.get("model") or "", MODEL_COL_CELLS) + " "
-    if "effort" not in hidden:
-        mid += _cell_pad(row.get("effort") or "", EFFORT_COL_CELLS) + " "
-
-    if row.get("kind") == ROW_CHAIN_STEP:
-        cat = CHAIN_CATEGORY_GLYPH
-    else:
-        cat = f"[{row['category']}]" if row["category"] else ""
-    cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
-
-    group_text = _group_cell(row) if show_group and "group" not in hidden else ""
-
-    used = sum(
-        display_width(p) for p in (prefix, state_text, mid, cat_text, group_text)
-    )
-    name_text = fit_cells(row["name"], width - used)
-    return prefix, state_text, mid, cat_text, group_text, name_text
+_ROW_PART = {"state": 1, "category": 3, "group": 4}
 
 
 _STUB_ROW = {
@@ -784,6 +898,66 @@ def _state_col_x(indent, hidden):
     stub = {**_STUB_ROW, "indent": indent}
     parts = job_row_parts(stub, 300, hidden)
     return display_width(parts[0])
+
+
+def _plain_state_col_x(indent, hidden):
+    """_state_col_x for the --render lines, whose lead cells differ from the
+    drawn ones (see _plain_job_parts)."""
+    parts = _plain_job_parts({**_STUB_ROW, "indent": indent}, hidden, False)
+    n_lead = 1 + sum(col not in hidden for col in ("done", "icon", "id", "pin"))
+    return display_width("".join(parts[:n_lead]))
+
+
+# ── Queue header row ───────────────────────────────────────────────────────
+# One left edge for a whole queue: the header's name starts in the first cell
+# of the State column, right above the state of the job the queue hangs off
+# and the ↳ of every queued row. The fold arrow hangs in the two cells left
+# of it, which every row keeps blank (after the Sel mark or the Pin glyph).
+
+QUEUE_ARROW_CELLS = 2          # arrow + space
+QUEUE_NAME_MIN_CELLS = 10      # the name is never cut below this for a note
+
+
+def queue_header_arrow(row):
+    return ("▾" if row.get("expanded") else "▸") + " "
+
+
+def queue_header_x(row, hidden, plain=False):
+    """(arrow_x, name_x) of a queue header row."""
+    col_x = _plain_state_col_x if plain else _state_col_x
+    name_x = max(QUEUE_ARROW_CELLS, col_x(row.get("indent") or 0, hidden))
+    return name_x - QUEUE_ARROW_CELLS, name_x
+
+
+def queue_header_segments(row, room):
+    """The text of a queue header right of its fold arrow, as (text, style)
+    pairs that fit in `room` cells: the name, `(N queued)`, `N failed` when
+    steps failed and, on a folded queue (its rows are hidden), the state of
+    the job at its head. Styles: name / note / failed / state. When the room
+    runs out the name is cut first (with an …, down to QUEUE_NAME_MIN_CELLS),
+    then the notes are dropped, last first."""
+    name = row.get("name") or "Queue"
+    notes = []
+    count = row.get("queue_count", 0)
+    if count:
+        notes.append([(f" ({count} queued)", "note")])
+    failed = row.get("queue_failed", 0)
+    if failed:
+        notes.append([(" · ", "note"), (f"{failed} failed", "failed")])
+    head = row.get("head_state") or ""
+    if head and not row.get("expanded"):
+        notes.append([(" · ", "note"), (head, "state")])
+
+    def cells(groups):
+        return sum(display_width(text) for group in groups for text, _ in group)
+
+    floor = min(display_width(name), QUEUE_NAME_MIN_CELLS)
+    while notes and room - cells(notes) < floor:
+        notes.pop()
+    room = max(0, room - cells(notes))
+    if display_width(name) > room:
+        name = fit_cells(name, room - 1) + "…" if room > 1 else fit_cells(name, room)
+    return [(name, "name")] + [seg for group in notes for seg in group]
 
 
 
@@ -3223,6 +3397,9 @@ def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
         "queue_count": len(entries),
         "qids": [e["id"] for e in entries],
         "queue_failed": sum(1 for e in entries if e.get("error")),
+        # State of the job the queue hangs off: a folded header hides that
+        # job's row, so the header shows it (see queue_header_segments).
+        "head_state": (parent.get("state") or "") if parent else "",
         "expanded": expanded,
         "selectable": True,
         "indent": parent_indent,
@@ -4621,28 +4798,20 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         hidden = set()
     if row["kind"] == ROW_SEPARATOR:
         return "  " + "─" * 80
-    icon_visible = "icon" not in hidden
     if row["kind"] == ROW_GROUP_HEADER:
-        return ("   " if icon_visible else "") + (
-            "   " if "done" not in hidden else ""
-        ) + _group_header_name(row)
+        return " " * column_x("margin", hidden) + _group_header_name(row)
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        icon_part = icon_cell_for_row(row) if icon_visible else ""
-        nest = "    " * (row.get("indent") or 0)
-        return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+        lead = header_row_lead(row, hidden, plain=True)
+        return f"{lead}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        icon_part = icon_cell_for_row(row) if icon_visible else ""
-        nest = "    " * (row.get("indent") or 0)
-        return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+        lead = header_row_lead(row, hidden, plain=True)
+        return f"{lead}{arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUE_HEADER:
-        arrow = "▾" if row.get("expanded") else "▸"
-        count = row.get("queue_count", 0)
-        name = row.get("name", "Queue")
-        sx = _state_col_x(row.get("indent") or 0, hidden)
-        label = f"{arrow} {name} ({count} queued)"
-        return " " * sx + label
+        arrow_x, _ = queue_header_x(row, hidden, plain=True)
+        text = "".join(t for t, _ in queue_header_segments(row, 10 ** 6))
+        return " " * arrow_x + queue_header_arrow(row) + text
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
@@ -4654,62 +4823,34 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
 
 
 def _plain_job_parts(row, hidden, show_group):
-    icon_visible = "icon" not in hidden
-    parts = []
-    if "done" not in hidden:
-        parts.append("D " if row.get("done") else "  ")
-    if icon_visible:
-        parts.append(icon_cell_for_row(row))
-    parts.append(row_indent(row))
-    if "id" not in hidden:
-        parts.append(f"{row['id'][:8]} ")
-    if "pin" not in hidden:
-        pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
-        parts.append(f"{pin} ")
-    if "state" not in hidden:
-        parts.append(f"{row['state']:8s} ")
-    if "datetime" not in hidden:
-        parts.append(f"{row['date_display']:14s} ")
-    if "age" not in hidden:
-        parts.append(f"{row['age']:>4s} ")
-    if "run" not in hidden:
-        parts.append(f"{(row.get('run') or '-'):>4s} ")
-    if "mem" not in hidden:
-        mem = row.get("mem", "") or "-"
-        parts.append(f"{mem:>5s}  ")
-    if "prs" not in hidden:
-        count = format_pr_count(
-            len(row.get("prs", [])), row.get("prs_expanded", False)
-        )
-        parts.append(f"{fit_cells(count, PRS_COL_CELLS):{PRS_COL_CELLS}s} ")
-    if "opened" not in hidden:
-        parts.append(f"{row.get('opened_display', ''):14s} ")
-    if "model" not in hidden:
-        parts.append(_cell_pad(row.get("model") or "", MODEL_COL_CELLS) + " ")
-    if "effort" not in hidden:
-        parts.append(_cell_pad(row.get("effort") or "", EFFORT_COL_CELLS) + " ")
-    if "category" not in hidden:
-        if row.get("kind") == ROW_CHAIN_STEP:
-            cat = CHAIN_CATEGORY_GLYPH
-        else:
-            cat = f"[{row['category']}]" if row["category"] else ""
-        parts.append(f"{cat:12s} ")
-    if show_group and "group" not in hidden:
-        parts.append(_group_cell(row))
-    return parts
+    """The --render cells of a job row, one string per visible column left
+    of Name: the same cells the dashboard draws (job_row_cells), with
+    letters for the done and pin marks and no Sel column."""
+    return [text for _col, text in job_row_cells(row, hidden, show_group, plain=True)]
 
 
 def _plain_queued_row(row, hidden, show_group):
-    """--render line for a queued row: the plain job cells at the parent's
-    indent, with the ↳ under the parent's state (see _queued_shell)."""
-    parts = _plain_job_parts(_queued_shell(row), hidden, show_group)
-    # Cells left of State: done, icon, indent, id, pin (the hidden ones are absent).
+    """--render line for a queued row. Parked rows with a known job keep the
+    full job layout; fresh queued rows use compact datetime + model + effort."""
+    shell = _queued_shell(row)
+    parts = _plain_job_parts(shell, hidden, show_group)
     n_lead = 1 + sum(col not in hidden for col in ("done", "icon", "id", "pin"))
     has_state = "state" not in hidden
     lead, glyph, state_text = _queued_under_state(
         "".join(parts[:n_lead]), parts[n_lead] if has_state else "",
     )
-    rest = "".join(parts[n_lead + has_state:])
+    if row.get("job_known"):
+        rest = "".join(parts[n_lead + has_state:])
+    else:
+        mid = _queued_mid(row, hidden)
+        cat = ""
+        if "category" not in hidden:
+            c = f"[{shell['category']}]" if shell.get("category") else ""
+            cat = _col_cell(_COLS["category"], c)
+        group = ""
+        if show_group and "group" not in hidden:
+            group = _group_cell(shell)
+        rest = mid + cat + group
     label, tail = _queued_label_tail(row, hidden)
     return (lead + glyph + state_text + rest + label + tail).rstrip()
 
@@ -5992,27 +6133,6 @@ def _short_model_color_pair(short_name):
         return C_DEFAULT
     family = short_name.split()[0].lower()
     return MODEL_COLORS.get(family, C_DIM)
-
-
-def _model_offset_in_mid(hidden):
-    """Display-cell offset where the Model column starts within the `mid`
-    string built by job_row_parts().  Returns -1 when model is hidden."""
-    if "model" in hidden:
-        return -1
-    off = 0
-    if "datetime" not in hidden:
-        off += 15
-    if "age" not in hidden:
-        off += 5
-    if "run" not in hidden:
-        off += 5
-    if "mem" not in hidden:
-        off += 6
-    if "prs" not in hidden:
-        off += PRS_COL_CELLS + 1
-    if "opened" not in hidden:
-        off += 15
-    return off
 
 
 def resolve_model(settings_list):
@@ -7855,6 +7975,7 @@ def _queued_shell(row):
         "pinned": False, "name": "",
     }
     if row.get("held") and row.get("job_known"):
+        mdn = model_display_name(row.get("model") or "") if row.get("model") else ""
         shell.update(
             held=True, id=row.get("job_id") or shell["id"],
             run=row.get("run") or "", mem=row.get("mem") or "",
@@ -7862,6 +7983,7 @@ def _queued_shell(row):
             opened_display=row.get("opened_display") or "",
             pinned=bool(row.get("pinned")), current=bool(row.get("current")),
             active=bool(row.get("active")), done=bool(row.get("done")),
+            model=mdn, effort=row.get("effort") or "",
         )
     return shell
 
@@ -7874,6 +7996,22 @@ def _queued_under_state(lead, state_text):
     if state_text:
         return lead, glyph, state_text[len(glyph):]
     return (lead[:-2] if lead.endswith("  ") else lead), glyph, ""
+
+
+def _queued_mid(row, hidden):
+    """Mid cells for a queued row: datetime + model + effort, skipping the
+    blank intermediate columns (age, run, mem, prs, opened) so model/effort
+    sit directly to the right of Date/Time."""
+    mid = ""
+    if "datetime" not in hidden:
+        mid += _col_cell(_COLS["datetime"], row.get("date_display") or "")
+    model_text = model_display_name(row.get("model") or "") if row.get("model") else ""
+    if "model" not in hidden:
+        mid += _col_cell(_COLS["model"], model_text)
+    if "effort" not in hidden:
+        mid += _col_cell(_COLS["effort"], row.get("effort") or "")
+    return mid
+
 
 
 def _queued_label_tail(row, hidden):
@@ -7893,22 +8031,21 @@ def _queued_label_tail(row, hidden):
         tail = f"  · after {row['after_primary'][:8]} (job not found)"
     else:
         tail = ""
-    mtext = _queued_model_text(row)
-    if mtext and not row.get("error"):
-        label = f"[{mtext}] " + label
     return label, tail
 
 
 def queued_row_parts(row, width, hidden=None, show_group=False):
     """(prefix, glyph, state_text, mid, cat_text, group_text, label, tail)
-    for a job queued behind another. The cells are a job row's at the parent's
-    indent, so the ↳ sits under the parent's state whatever the nesting
-    (group member, chain step) or the hidden columns."""
+    for a job queued behind another. The prefix and ↳ come from the shell
+    (same indent as the parent). Fresh queued rows use a compact mid
+    (datetime + model + effort) so the values sit right after Date/Time.
+    Parked rows with a known job keep the full mid (all job columns)."""
     hidden = set() if hidden is None else hidden
-    prefix, state_text, mid, cat_text, group_text, _ = job_row_parts(
+    prefix, state_text, full_mid, cat_text, group_text, _ = job_row_parts(
         _queued_shell(row), width, hidden, show_group,
     )
     prefix, glyph, state_text = _queued_under_state(prefix, state_text)
+    mid = full_mid if row.get("job_known") else _queued_mid(row, hidden)
     label, tail = _queued_label_tail(row, hidden)
     used = sum(
         display_width(p)
@@ -9560,7 +9697,7 @@ def hollow_cursor_x(row, hidden):
     blank on that kind of row, so the marker never covers a glyph."""
     kind = row.get("kind")
     indent = 4 * (row.get("indent") or 0)
-    lead = (0 if "done" in hidden else 3) + (0 if "icon" in hidden else 3)
+    lead = column_x("margin", hidden)      # the done and icon columns
     if kind == ROW_PR_JOB:
         return 3                   # "     ├ " (never indented)
     if kind == ROW_QUEUED:         # laid out as a job row at the parent's indent
@@ -16240,12 +16377,10 @@ class Dashboard:
         hidden = Dashboard._hidden_cols(self)
         if "prs" in hidden:
             return False
-        w = self.scr.getmaxyx()[1]
-        prefix, state_text, mid, *_ = job_row_parts(
-            row, w, hidden, show_group=self._show_group_column()
+        x0 = column_x(
+            "prs", hidden, self._show_group_column(), row.get("indent") or 0
         )
-        end = display_width(prefix) + display_width(state_text) + display_width(mid)
-        return end - PRS_COL_CELLS - 1 <= mx < end
+        return x0 <= mx < x0 + PRS_COL_CELLS
 
     def _handle_search_key(self, ch):
         if ch == 27 and not self._real_escape():
@@ -18384,7 +18519,12 @@ class Dashboard:
                         attr = curses.A_BOLD | curses.A_UNDERLINE
                     else:
                         attr = curses.A_DIM
-                    self._safe_addstr(y, x, label, attr)
+                    # Only the label's own text is marked: the padding and
+                    # the gap around it stay plain.
+                    text = label.strip()
+                    self._safe_addstr(
+                        y, x + len(label) - len(label.lstrip()), text, attr
+                    )
                     x += len(label)
 
             # Separator
@@ -18572,26 +18712,23 @@ class Dashboard:
             return
 
         if kind == ROW_QUEUE_HEADER:
-            expanded = row.get("expanded")
-            arrow = "▾" if expanded else "▸"
-            count = row.get("queue_count", 0)
-            count_text = f" ({count} queued)" if count else ""
-            name = row.get("name", "Queue")
-            nx = _state_col_x(row.get("indent") or 0, hidden)
-            name_text = f"{arrow} {fit_cells(name, max(10, w - nx - 2 - len(count_text)))}"
+            # The name is as strong folded as open: the arrow alone says
+            # which (it was dim when open, and read as a stray line).
+            arrow_x, x = queue_header_x(row, hidden)
             base = curses.A_REVERSE if is_cursor else 0
-            if expanded:
-                attr = base | curses.color_pair(C_DIM)
-                count_attr = attr
-            else:
-                attr = base | curses.color_pair(C_CYAN) | curses.A_BOLD
-                count_attr = base | curses.A_DIM
-            self._safe_addstr(y, nx, name_text[:max(0, w - nx)], attr)
-            self._safe_addstr(
-                y, nx + display_width(name_text),
-                count_text[:max(0, w - nx - display_width(name_text))],
-                count_attr,
-            )
+            name_attr = base | curses.color_pair(C_CYAN) | curses.A_BOLD
+            attrs = {
+                "name": name_attr,
+                "note": base | curses.A_DIM,
+                "failed": base | curses.color_pair(C_RED),
+                "state": base | curses.color_pair(
+                    STATE_COLORS.get(row.get("head_state"), C_DEFAULT)
+                ),
+            }
+            self._safe_addstr(y, arrow_x, queue_header_arrow(row), name_attr)
+            for text, style in queue_header_segments(row, w - x):
+                self._safe_addstr(y, x, text, attrs[style])
+                x += display_width(text)
             return
 
         if kind == ROW_QUEUED:
@@ -18601,34 +18738,72 @@ class Dashboard:
             )
             base = curses.A_REVERSE if is_cursor else 0
             cat_override = category_attr(row.get("category", ""))
-            # A parked row with a known job is a real job: its middle cells
-            # draw like a job row's (not dim); a fresh queued row's are dim.
-            cells = base if row.get("job_known") else base | curses.A_DIM
             state_cp = STATE_COLORS.get(row["state"], C_DEFAULT)
+            # Per-column color attrs shared by both branches.
+            col_attrs = {"group": base | curses.color_pair(C_MAGENTA)}
+            if cat_override is not None:
+                col_attrs["category"] = base | cat_override
+            if row.get("model"):
+                mdn = model_display_name(row["model"])
+                col_attrs["model"] = base | curses.color_pair(
+                    _short_model_color_pair(mdn))
+            if row.get("effort"):
+                col_attrs["effort"] = base | curses.color_pair(
+                    EFFORT_COLORS.get(row["effort"], C_DIM))
+            if row.get("job_known"):
+                # Parked row: full mid from job_row_parts. Draw the mid
+                # cells individually with their colors, like regular jobs.
+                shell = _queued_shell(row)
+                mid_cells = job_row_cells(shell, hidden,
+                                         self._show_group_column())
+                items = [
+                    (prefix, base | curses.A_DIM),
+                    (glyph, base | curses.A_DIM),
+                    (state_text, base | curses.color_pair(state_cp)),
+                ]
+                for col_id, text in mid_cells:
+                    if col_id in LEAD_COLUMNS or col_id == "state":
+                        continue
+                    if col_id == "name":
+                        break
+                    attr = col_attrs.get(col_id, base)
+                    items.append((text, attr))
+                items.extend((
+                    (label, base),
+                    (tail, base | curses.A_DIM),
+                ))
+            else:
+                # Fresh queued row: compact datetime + model + effort.
+                dim = base | curses.A_DIM
+                items = [
+                    (prefix, dim),
+                    (glyph, dim),
+                    (state_text, base | curses.color_pair(state_cp)),
+                ]
+                if "datetime" not in hidden:
+                    items.append((_col_cell(
+                        _COLS["datetime"],
+                        row.get("date_display") or ""), dim))
+                if "model" not in hidden:
+                    mdn = (model_display_name(row["model"])
+                           if row.get("model") else "")
+                    items.append((_col_cell(_COLS["model"], mdn),
+                                  col_attrs.get("model", dim)))
+                if "effort" not in hidden:
+                    eff = row.get("effort") or ""
+                    items.append((_col_cell(_COLS["effort"], eff),
+                                  col_attrs.get("effort", dim)))
+                items.extend((
+                    (cat_text, base if cat_override is None
+                     else base | cat_override),
+                    (group_text, base),
+                    (label, base),
+                    (tail, dim),
+                ))
             x = 0
-            for text, attr in (
-                (prefix, base | curses.A_DIM),
-                (glyph, base | curses.A_DIM),
-                (state_text, base | curses.color_pair(state_cp)),
-                (mid, cells),
-                (cat_text, base if cat_override is None else base | cat_override),
-                (group_text, base),
-                (label, base),
-                (tail, base | curses.A_DIM),
-            ):
+            for text, attr in items:
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
-            mtext = _queued_model_text(row)
-            if mtext:
-                lx = sum(
-                    display_width(p)
-                    for p in (prefix, glyph, state_text, mid, cat_text, group_text)
-                )
-                tag = f"[{mtext}]"
-                self._safe_addstr(
-                    y, lx, tag,
-                    base | curses.color_pair(_short_model_color_pair(mtext)),
-                )
             return
 
         if kind == ROW_PR_JOB:
@@ -18687,9 +18862,7 @@ class Dashboard:
             attr = category_attr(row.get("name", ""))
             if attr is None:
                 attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
-            lead = ("   " if "icon" not in hidden else "") + (
-                "   " if "done" not in hidden else ""
-            )
+            lead = " " * column_x("margin", hidden)
             name = _group_header_name(row)
             if row.get("collapsible") and not row.get("expanded"):
                 attr &= ~curses.A_BOLD
@@ -18701,10 +18874,7 @@ class Dashboard:
         if kind == ROW_CHAIN_HEADER:
             expanded = row.get("expanded")
             arrow = "▾" if expanded else "▸"
-            sel_mark = "●" if is_sel else " "
-            icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
-            nest = "    " * (row.get("indent") or 0)
-            prefix = f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {sel_mark}"
+            prefix = header_row_lead(row, hidden, selected=is_sel)
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -18729,10 +18899,7 @@ class Dashboard:
         if kind == ROW_JOBGROUP_HEADER:
             expanded = row.get("expanded")
             arrow = "▾" if expanded else "▸"
-            sel_mark = "●" if is_sel else " "
-            icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
-            nest = "    " * (row.get("indent") or 0)
-            prefix = f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {sel_mark}"
+            prefix = header_row_lead(row, hidden, selected=is_sel)
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -18753,27 +18920,35 @@ class Dashboard:
 
         state = row["state"]
         state_cp = STATE_COLORS.get(state, C_DEFAULT)
-        line, state_text, mid, cat_text, group_text, name_text = job_row_parts(
-            {**row, "_selected": is_sel}, w, hidden,
-            show_group=self._show_group_column(),
+        cells, cells_end = _job_row_cells(
+            {**row, "_selected": is_sel}, hidden, self._show_group_column(),
+            width=w,
         )
-        state_start = len(line)
 
         base_attr = (curses.A_REVERSE if is_cursor else 0) | (
             curses.A_UNDERLINE if is_open else 0
         )
         cat_override = category_attr(row.get("category", ""))
-        cat_attr = base_attr | cat_override if cat_override is not None else base_attr
-        # The glyphs in prefix/mid are 1 char / 2 cells; display_width tracks
+        # Each column is drawn once, in its own style: no cell is painted
+        # over afterwards (see JOB_COLUMNS). Unlisted columns are plain.
+        col_attrs = {
+            "state": base_attr | curses.color_pair(state_cp),
+            "category": (
+                base_attr if cat_override is None else base_attr | cat_override
+            ),
+            "group": base_attr | curses.color_pair(C_MAGENTA),
+        }
+        if row.get("model"):
+            col_attrs["model"] = base_attr | curses.color_pair(
+                _short_model_color_pair(row["model"])
+            )
+        # The glyphs in the cells are 1 char / 2 cells; display_width tracks
         # cells (_safe_addstr clamps to the screen width).
         button = ""
         if name_lines:
             name_part, button = name_lines[0], "[-]"
         elif self._name_overflows(row, w):
-            room = w - sum(
-                display_width(p)
-                for p in (line, state_text, mid, cat_text, group_text)
-            )
+            room = w - cells_end
             keep = room - BTN_CELLS - 1
             name = row.get("name") or ""
             if keep <= 0:
@@ -18784,26 +18959,22 @@ class Dashboard:
                 name_part = fit_cells(name, keep) + "…"
             button = "[+]"
         else:
-            name_part = name_text
+            name_part = fit_cells(row.get("name") or "", max(0, w - cells_end))
+        # Neighbouring cells in one style go out as one write.
+        runs = []
+        for col_id, text in cells:
+            attr = col_attrs.get(
+                col_id,
+                base_attr | curses.A_DIM if col_id in LEAD_COLUMNS else base_attr,
+            )
+            if runs and runs[-1][1] == attr:
+                runs[-1][0] += text
+            else:
+                runs.append([text, attr])
         x = 0
-        for text, attr in (
-            (line, base_attr | curses.A_DIM),
-            (state_text, base_attr | curses.color_pair(state_cp)),
-            (mid, base_attr),
-            (cat_text, cat_attr),
-            (group_text, base_attr | curses.color_pair(C_MAGENTA)),
-            (name_part, base_attr),
-        ):
+        for text, attr in (*runs, (name_part, base_attr)):
             self._safe_addstr(y, x, text, attr)
             x += display_width(text)
-        model_off = _model_offset_in_mid(hidden)
-        if model_off >= 0 and row.get("model"):
-            mx = display_width(line) + display_width(state_text) + model_off
-            mt = _cell_pad(row.get("model") or "", MODEL_COL_CELLS)
-            self._safe_addstr(
-                y, mx, mt,
-                base_attr | curses.color_pair(_short_model_color_pair(row["model"])),
-            )
         for i, extra in enumerate(name_lines[1:] if name_lines else ()):
             self._safe_addstr(y + 1 + i, name_x, extra, base_attr)
         if button:

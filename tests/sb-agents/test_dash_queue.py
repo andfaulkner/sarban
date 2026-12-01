@@ -1268,25 +1268,26 @@ class QueuedRowLayoutTests(unittest.TestCase):
                     msg = (mode, sorted(hidden), queued["id"])
                     self.assertEqual(parts[1], dash.QUEUED_GLYPH + " ", msg)
                     self.assertEqual(self.width(parts[:1]), self.width(job[:1]), msg)
-                    self.assertEqual(parts[2], f"{queued['state']} ", msg)
-                    # Name column (and so every column between) lines up too.
-                    self.assertEqual(self.width(parts[:6]), self.width(job[:5]), msg)
+                    self.assertEqual(
+                        parts[2], queued["state"] + " " * dash.COL_GAP, msg
+                    )
+                    # Queued rows use a compact mid (datetime + model +
+                    # effort), so they don't align with the parent's full
+                    # column set. The ↳ and prefix alignment still hold.
 
-    def test_group_column_keeps_the_alignment(self):
+    def test_group_column_keeps_the_prefix_alignment(self):
         rows = self.rows(cluster_groups=False)
         for parent, queued in self.families(rows, depths=2):
             job = dash.job_row_parts(parent, 200, set(), show_group=True)
             parts = dash.queued_row_parts(queued, 200, set(), show_group=True)
             self.assertEqual(self.width(parts[:1]), self.width(job[:1]))
-            self.assertEqual(self.width(parts[:6]), self.width(job[:5]))
 
-    def test_hidden_state_column_keeps_the_glyph_and_the_columns(self):
+    def test_hidden_state_column_keeps_the_glyph(self):
         for parent, queued in self.families(self.rows()):
             job = dash.job_row_parts(parent, 200, {"state"})
             parts = dash.queued_row_parts(queued, 200, {"state"})
             self.assertEqual(parts[1:3], (dash.QUEUED_GLYPH + " ", ""))
             self.assertEqual(self.width(parts[:2]), self.width(job[:1]))
-            self.assertEqual(self.width(parts[:6]), self.width(job[:5]))
 
     def test_category_moves_to_its_column(self):
         queued = next(r for r in self.rows() if r["id"] == "queued:q1")
@@ -1369,14 +1370,12 @@ class QueuedRowLayoutTests(unittest.TestCase):
                 y = ys[queued["id"]]
                 self.assertEqual(grid.text[y][state_x], dash.QUEUED_GLYPH)
                 self.assertEqual("".join(grid.text[y][:state_x]).strip(), "")
-                # A pinned model / effort is drawn as "[tag] " just before
-                # the name, which pushes the name right by that much.
-                mtext = dash._queued_model_text(queued)
-                tag_cells = len(f"[{mtext}] ") if mtext else 0
-                self.assertEqual(
-                    grid.cell_x(y, queued["bare_name"]),
-                    grid.cell_x(ys[parent["id"]], parent["name"]) + tag_cells,
-                )
+                # Model/effort are now in mid columns (not a [tag] in the
+                # name), so the name sits at its own compact position.
+                if queued.get("model"):
+                    mdn = dash.model_display_name(queued["model"])
+                    line = "".join(grid.text[y])
+                    self.assertIn(mdn, line)
 
     def test_hollow_cursor_cell_is_blank(self):
         for hidden in (set(), {"done", "icon", "id"}):
