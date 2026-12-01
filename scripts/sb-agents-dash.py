@@ -3531,6 +3531,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "alive": e.get("alive"),
         "paused": e.get("paused", False),
         "updated": e.get("updated", ""),
+        "model": e.get("model") or "",
+        "effort": e.get("effort") or "",
         "prs": e.get("prs", []),
         "prs_text": e.get("prs_text", ""),
         "pr_sources": e.get("pr_sources", {}),
