@@ -3921,6 +3921,9 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
                     step, kind=ROW_CHAIN_STEP, indent=1
                 ))
 
+    if enriched and enriched[0].get("_flat"):
+        # Prioritize is off: a flat list, no lines between tiers.
+        return rows
     return _insert_tier_separators(rows)
 
 

@@ -63,6 +63,13 @@ class PrioritizeTests(unittest.TestCase):
         got = ids(self.rows(current_set={"cccccccc3"}, prioritize=False))
         self.assertEqual(got, ["aaaaaaaa1", "bbbbbbbb2", "cccccccc3"])
 
+    def test_off_has_no_tier_separators(self):
+        kw = {"current_set": {"cccccccc3"}}
+        on = self.rows(**kw)
+        off = self.rows(prioritize=False, **kw)
+        self.assertTrue(any(r["kind"] == dash.ROW_SEPARATOR for r in on))
+        self.assertFalse(any(r["kind"] == dash.ROW_SEPARATOR for r in off))
+
     def test_pref_default_and_bad_value(self):
         self.assertTrue(dash._load_prioritize({}))
         self.assertTrue(dash._load_prioritize({"prioritize": "x"}))
