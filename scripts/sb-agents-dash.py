@@ -17847,34 +17847,44 @@ class Dashboard:
         if groups_on:
             lit.add("_action_toggle_only_groups")
         flat_value = "flat" if flat_on else "grouped"
-        # Listed by priority: when the row is too narrow, the first box that
-        # does not fit and every one after it are skipped, never drawn half.
-        left, right = [], []
+        # Right-side boxes (save/load) are placed at the right edge. Space
+        # for them is reserved before left-side boxes are laid out, so a
+        # left-side overflow does not prevent them from appearing. At very
+        # narrow widths the right side is dropped back to what fits.
+        right_defs = (
+            ("", "save", " ^S", "_action_save_view"),
+            ("", "load", " ^L", "_action_load_view"),
+        )
+        right = []
+        right_used = 0
+        for prefix, value, hint, action in right_defs:
+            inner = len(prefix) + len(value) + len(hint) + 2
+            right.append((prefix, value, hint, action, inner))
+            right_used += inner + 3
+        # Shrink the right side until at least sort + group still fit in
+        # the left budget (their combined width is roughly 40 at most).
+        MIN_LEFT = 40
+        while right and 1 + right_used + MIN_LEFT > len(rule):
+            dropped = right.pop()
+            right_used -= dropped[4] + 3
+        # Left-side boxes by priority: the first that does not fit in the
+        # budget left over and every one after it are skipped.
+        left = []
         used = 1
+        budget = len(rule) - right_used
         for prefix, value, hint, action in (
             ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
             ("group: ", group_name, " g", "_action_pick_group_mode"),
-            # A filter chip, lit while on: only jobs that are not done.
             ("", "active", "", "_action_toggle_hide_done"),
-            # A toggle chip, lit while on: cluster by pinned / current / active tiers.
             ("", "prioritized", "", "_toggle_prioritize"),
-            # Filter chip, lit while on: show only chain steps and the jobs
-            # that launched them. The chain launcher (H) is the ⛓ Chains
-            # button beside ≡ on the Models row.
             ("⛓ ", "chains", "", "_action_toggle_only_chains"),
-            # Flat-view toggle, lit while on: flat list vs grouped headers.
             ("≣ ", flat_value, "", "_toggle_flat_view"),
-            # Saved views: drawn against the right edge (VIEW_RIGHT_ACTIONS).
-            ("", "save", " ^S", "_action_save_view"),
-            ("", "load", " ^L", "_action_load_view"),
-            # Icon legend: last of the left-hand boxes.
             ("", "?", "", "_action_show_legend"),
         ):
             inner = len(prefix) + len(value) + len(hint) + 2
-            if used + inner + 2 > len(rule):
+            if used + inner + 2 > budget:
                 break
-            side = right if action in self.VIEW_RIGHT_ACTIONS else left
-            side.append((prefix, value, hint, action, inner))
+            left.append((prefix, value, hint, action, inner))
             used += inner + 3
         # Screen order, which is also the ←/→ focus order: the left-hand boxes
         # from column 1, then the right-hand ones ending where the rule ends

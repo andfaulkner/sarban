@@ -337,12 +337,12 @@ class ViewBlockTests(TempFiles):
                 self.assertEqual(rows[dash.TABLE_TOP_Y][x1 - 1], "┴")
 
     def test_save_alone_still_sits_at_the_right_end(self):
-        # 120 columns with the widest names: load and the legend do not fit.
-        d, rows = self.draw(120)
+        # 65 columns with short names: save fits but load does not.
+        d, rows = self.draw(65, sort="date", group="none")
         actions = [a for _, _, a in d._view_items]
         self.assertEqual(actions[-1], "_action_save_view")
         self.assertNotIn("_action_load_view", actions)
-        self.assertEqual(d._view_items[-1][1], 119)
+        self.assertEqual(d._view_items[-1][1], 64)
         self.assertEqual(rows[dash.VIEW_Y].rstrip()[-11:], "│ save ^S │")
         self.assertGreater(d._view_items[-1][0], d._view_items[-2][1])
 
