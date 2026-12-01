@@ -148,6 +148,21 @@ class ViewFocusTests(unittest.TestCase):
             self.assertEqual(getattr(d, attr), 0)
             setattr(d, attr, None)
 
+    def test_shift_arrows_on_tabs_row_include_stay_awake_and_clamp(self):
+        d = _make_dash()
+        d._awake_span = (150, 160)
+        d._awake_focus = True
+        d._tab_focus = None
+        cursor = d.cursor
+        self.assertTrue(d._handle_key(curses.KEY_SLEFT))
+        self.assertFalse(d._awake_focus)
+        self.assertEqual(d._tab_focus, 0)  # 4 tabs + awake: 4 - 5 clamps to 0
+        self.assertTrue(d._handle_key(curses.KEY_SRIGHT))
+        self.assertTrue(d._awake_focus)  # 0 + 5 clamps to the Stay Awake stop
+        self.assertTrue(d._handle_key(curses.KEY_SRIGHT))
+        self.assertTrue(d._awake_focus)
+        self.assertEqual(d.cursor, cursor)
+
     def test_raw_shift_arrow_escape_decodes(self):
         self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2D"), curses.KEY_SLEFT)
         self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2C"), curses.KEY_SRIGHT)

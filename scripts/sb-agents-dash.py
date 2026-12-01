@@ -15622,6 +15622,16 @@ class Dashboard:
         self._awake_focus = at == len(TABS)
         self._tab_focus = None if self._awake_focus else at
 
+    def _tabs_row_shift(self, step):
+        """Shift-←/→ on the tabs row: move `step` stops, clamped (no wrap)."""
+        on_awake = getattr(self, "_awake_focus", False)
+        has_awake = on_awake or bool(getattr(self, "_awake_span", None))
+        last = len(TABS) - (0 if has_awake else 1)
+        at = len(TABS) if on_awake else self._tab_focus
+        at = max(0, min(last, at + step))
+        self._awake_focus = at == len(TABS)
+        self._tab_focus = None if self._awake_focus else at
+
     def _handle_prs_key(self, ch):
         nrows = len(self.rows)
         if ch == ord("q"):
@@ -15805,11 +15815,9 @@ class Dashboard:
             elif ch == curses.KEY_LEFT:
                 self._tabs_row_step(-1)
                 return True
-            elif ch == curses.KEY_SLEFT:
-                self._tab_focus = 0
-                return True
-            elif ch == curses.KEY_SRIGHT:
-                self._tab_focus = len(TABS) - 1
+            elif ch in (curses.KEY_SLEFT, curses.KEY_SRIGHT):
+                self._tabs_row_shift(
+                    -BUTTON_JUMP if ch == curses.KEY_SLEFT else BUTTON_JUMP)
                 return True
             elif ch in (10, curses.KEY_ENTER, ord(" ")):
                 name = TABS[self._tab_focus]
@@ -15843,6 +15851,10 @@ class Dashboard:
                 return True
             elif ch == curses.KEY_RIGHT:
                 self._tabs_row_step(1)
+                return True
+            elif ch in (curses.KEY_SLEFT, curses.KEY_SRIGHT):
+                self._tabs_row_shift(
+                    -BUTTON_JUMP if ch == curses.KEY_SLEFT else BUTTON_JUMP)
                 return True
             elif ch == curses.KEY_UP:
                 return True
