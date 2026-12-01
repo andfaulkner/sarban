@@ -14358,20 +14358,6 @@ class Dashboard:
             ("🔥", "Current — job you are working on now"),
             ("📌", "Pinned — kept visible"),
         ]),
-        ("State (colour-coded in the State column)", [
-            ("working", "Agent is running a turn"),
-            ("idle", "Agent is between turns, waiting"),
-            ("blocked", "Agent is waiting on user input"),
-            ("starting", "Job is launching"),
-            ("open", "Session is open (Devin)"),
-            ("running", "Session is running (Devin)"),
-            ("paused", "Job paused by user"),
-            ("parked", "Paused in a queue with its history kept — the queue resumes it"),
-            ("stale", "No recent activity"),
-            ("done", "Job finished successfully"),
-            ("failed", "Job ended with an error"),
-            ("stopped", "Job stopped by user"),
-        ]),
         ("Row glyphs", [
             ("✅", "Done — job marked complete (D)"),
             ("⛓", "Chain header / chain step"),
@@ -14394,6 +14380,20 @@ class Dashboard:
         ("Other", [
             ("☕", "Stay Awake is on (top bar)"),
             ("≡", "Actions menu (top bar)"),
+        ]),
+        ("State (colour-coded in the State column)", [
+            ("working", "Agent is running a turn"),
+            ("idle", "Agent is between turns, waiting"),
+            ("blocked", "Agent is waiting on user input"),
+            ("starting", "Job is launching"),
+            ("open", "Session is open (Devin)"),
+            ("running", "Session is running (Devin)"),
+            ("paused", "Job paused by user"),
+            ("parked", "Paused in a queue with its history kept — the queue resumes it"),
+            ("stale", "No recent activity"),
+            ("done", "Job finished successfully"),
+            ("failed", "Job ended with an error"),
+            ("stopped", "Job stopped by user"),
         ]),
     ]
 
