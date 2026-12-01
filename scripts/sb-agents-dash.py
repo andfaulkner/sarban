@@ -786,6 +786,16 @@ def _state_col_x(indent, hidden):
     return display_width(parts[0])
 
 
+def _after_datetime_col_x(indent, hidden):
+    """X-position right after the datetime column, for queue header names."""
+    x = _state_col_x(indent, hidden)
+    if "state" not in hidden:
+        x += 9   # 8-char state + 1 space
+    if "datetime" not in hidden:
+        x += 15  # 14-char datetime + 1 space
+    return x
+
+
 # Columns a narrow dashboard drops (side panel open), first to last, until
 # the Name column has NAME_MIN_CELLS. Done, icon, state and name always stay.
 AUTO_HIDE_ORDER = ("id", "mem", "effort", "model", "opened", "datetime", "run", "group", "category", "prs", "pin", "age")
@@ -4636,9 +4646,9 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         arrow = "▾" if row.get("expanded") else "▸"
         count = row.get("queue_count", 0)
         name = row.get("name", "Queue")
-        sx = _state_col_x(row.get("indent") or 0, hidden)
+        nx = _after_datetime_col_x(row.get("indent") or 0, hidden)
         label = f"{arrow} {name} ({count} queued)"
-        return " " * sx + label
+        return " " * nx + label
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
@@ -18533,7 +18543,7 @@ class Dashboard:
             count = row.get("queue_count", 0)
             count_text = f" ({count} queued)" if count else ""
             name = row.get("name", "Queue")
-            nx = _state_col_x(row.get("indent") or 0, hidden)
+            nx = _after_datetime_col_x(row.get("indent") or 0, hidden)
             name_text = f"{arrow} {fit_cells(name, max(10, w - nx - 2 - len(count_text)))}"
             base = curses.A_REVERSE if is_cursor else 0
             if expanded:
