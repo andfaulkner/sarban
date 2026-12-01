@@ -397,6 +397,9 @@ def save_pr_links_cache(scan, links=None, abbrevs=None, path=None,
 
 
 LIVE_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-live-cache.json"
+# Bump when the transcript parsers change what they count, so stamps worked
+# out by the old rules are parsed again. 2: away_summary is not output.
+LIVE_CACHE_VERSION = 2
 
 
 def live_cache_path():
@@ -419,6 +422,8 @@ def load_live_cache(path=None):
     cache = LiveCache()
     try:
         data = json.loads((path or live_cache_path()).read_text())
+        if data.get("version") != LIVE_CACHE_VERSION:
+            return cache
         for tpath, (mtime, size, result) in (data.get("last_ts") or {}).items():
             # stamps must be tuples: the parsers compare against (mtime, size)
             dict.__setitem__(cache, tpath, ((mtime, size), result))
@@ -444,7 +449,9 @@ def save_live_cache(cache, path=None):
     tmp = path.with_name(path.name + ".tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps({"last_ts": last_ts, "turns": turns}))
+        tmp.write_text(json.dumps({
+            "version": LIVE_CACHE_VERSION, "last_ts": last_ts, "turns": turns,
+        }))
         os.replace(tmp, path)
     except (OSError, TypeError, ValueError):
         try:
@@ -1699,6 +1706,13 @@ STATE_PARKED = "parked"
 STATE_HELD = STATE_PARKED
 TERMINAL_STATES = {"done", "failed", "stopped"}
 TRANSCRIPT_TAIL_BYTES = 64 * 1024
+# `system` entries Claude Code writes on its own while no turn is running.
+# away_summary is its recap, written minutes (or hours) after a turn ended.
+NON_OUTPUT_SYSTEM_SUBTYPES = {"away_summary"}
+# A state.json that says "turn over" is believed unless the transcript has
+# output this much newer than the file's own updatedAt. The end-of-turn
+# bookkeeping lands about 0.3 s after the file is written.
+STATE_TRUST_SLACK_SECS = 10
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
 FUTURE_TS_SLACK_SECS = 300  # clock skew allowance; later stamps are bogus
 
@@ -1791,10 +1805,18 @@ def _iso_to_epoch(value):
     return dt.timestamp()
 
 
+def _is_output_entry(entry):
+    """False for a transcript entry that is not the agent's work (see
+    NON_OUTPUT_SYSTEM_SUBTYPES): it must not make a finished job look busy."""
+    return not (entry.get("type") == "system"
+                and entry.get("subtype") in NON_OUTPUT_SYSTEM_SUBTYPES)
+
+
 def transcript_last_ts(path, cache=None, now=None):
     """Epoch of the newest top-level entry "timestamp" in the last 64 KiB of a JSONL, or None.
 
-    Nested timestamps (tool results, API payloads) and future-dated ones are ignored.
+    Nested timestamps (tool results, API payloads), future-dated ones and
+    entries that are not output (_is_output_entry) are ignored.
     """
     path = str(path)
     now = time.time() if now is None else now
@@ -1825,7 +1847,7 @@ def transcript_last_ts(path, cache=None, now=None):
             entry = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not _is_output_entry(entry):
             continue
         ts = _iso_to_epoch(entry.get("timestamp"))
         if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
@@ -1951,31 +1973,77 @@ def _read_state_file(path, *, _retries=1):
     return data if isinstance(data, dict) else None
 
 
-def job_blocked_now(job, devin_blocked=None):
+def job_state_now(job):
+    """A Claude job's state.json read now; the job dict, read at the last
+    reload, when the file is missing or unreadable. None for a Devin session."""
+    if is_devin(job):
+        return None
+    if job.get("_dir"):
+        state = _read_state_file(Path(job["_dir"]) / "state.json")
+        if state is not None:
+            return state
+    return job
+
+
+def job_blocked_now(job, devin_blocked=None, state=None):
     """Fresh "waiting on you" signal: Devin from sessions.db (`devin_blocked` =
-    pending | ignored ids, None = not sampled), Claude from its state.json;
-    the job dict's state, read at the last reload, is the fallback."""
+    pending | ignored ids, None = not sampled), Claude from its state.json
+    (`state` = job_state_now(job) when the caller already read it); the job
+    dict's state, read at the last reload, is the fallback."""
     if is_devin(job):
         if devin_blocked is None:
             return job.get("state") == "blocked"
         return job.get("_id") in devin_blocked
-    if job.get("_dir"):
-        state = _read_state_file(Path(job["_dir"]) / "state.json")
-        if state is not None:
-            return state.get("state") == "blocked"
-    return job.get("state") == "blocked"
+    state = job_state_now(job) if state is None else state
+    return state.get("state") == "blocked"
+
+
+def claude_turn_over(state, last_output=None):
+    """True when a Claude state.json says the turn has ended and nothing the
+    job started is still running. This is what stops a finished job from
+    showing as working: recent output, a leftover shell and cpu all outlive
+    the turn.
+
+    `tempo` is the field to read, not `state`. Claude Code writes `active` as
+    a turn starts, before the first transcript entry, and `idle` as it ends or
+    is interrupted; `state` still says `done` for the first seconds of a new
+    turn, and stays `working` after an interrupt. `inFlight.queued` is not
+    read either: it can stay at 1 for days on a finished job, and a message
+    that really is queued flips `tempo` at once.
+
+    A background task, a scheduled wake or an open subagent means the job may
+    start again by itself, so the caller's evidence decides. So does output
+    (`last_output`) newer than the file's own `updatedAt`: the file is behind.
+    """
+    if state.get("tempo") != "idle":
+        return False
+    if not claude_state_settled(state, count_queued=False):
+        return False
+    if last_output is None:
+        return True
+    updated = _iso_to_epoch(state.get("updatedAt"))
+    return updated is not None and last_output <= updated + STATE_TRUST_SLACK_SECS
 
 
 def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
-                 cache=None, mono=None, blocked=None):
-    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, level, paused, blocked)."""
+                 cache=None, mono=None, blocked=None, state=None):
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked).
+
+    `state` is the job's state.json read now (job_state_now), read here when
+    not passed. For a live Claude job it can end the question before any
+    evidence is weighed: blocked, or turn over (claude_turn_over) -> idle."""
     now = time.time() if now is None else now
     mono = time.monotonic() if mono is None else mono
-    blocked = job_blocked_now(job) if blocked is None else bool(blocked)
+    if state is None:
+        state = job_state_now(job)
+    if blocked is None:
+        blocked = job_blocked_now(job, state=state)
     pid = job.get("_pid") if is_devin(job) else roster.get(job.get("_id"))
     alive = bool(pid) and pid in procs
-    blocked = alive and blocked
+    blocked = alive and bool(blocked)
     last_output, bg_active = job_last_output(job, cache, now)
+    turn_over = (alive and state is not None
+                 and claude_turn_over(state, last_output))
     tool_shells = 0
     cpu_secs = None
     cpu_busy = False
@@ -1997,6 +2065,8 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
                  else ACTIVITY_STALE)
     elif blocked:
         level = ACTIVITY_BLOCKED
+    elif turn_over:
+        level = ACTIVITY_IDLE
     else:
         recent = (turn_open if turn_open is not None else
                   last_output is not None
@@ -2005,6 +2075,7 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         level = ACTIVITY_ACTIVE if busy else ACTIVITY_IDLE
     return {
         "turn_open": turn_open,
+        "turn_over": turn_over,
         "alive": alive,
         "pid": pid,
         "last_output": last_output,
@@ -2062,8 +2133,10 @@ def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
         jid = job.get("_id")
         if not jid:
             continue
+        state = job_state_now(job)
         act = job_activity(job, roster, procs, children, prev_cpu, now, cache,
-                           blocked=job_blocked_now(job, devin_blocked))
+                           blocked=job_blocked_now(job, devin_blocked, state),
+                           state=state)
         activity[jid] = act
         if act["alive"]:
             cpu_sample[jid] = (act["cpu_secs"], act["cpu_mono"])
@@ -2131,7 +2204,7 @@ def transcript_turns(path, cache=None, now=None):
             entry = json.loads(raw.decode("utf-8", errors="replace"))
         except ValueError:
             continue
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not _is_output_entry(entry):
             continue
         ts = _iso_to_epoch(entry.get("timestamp"))
         if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
@@ -4028,13 +4101,14 @@ def _as_int(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def claude_state_settled(state):
-    """Nothing left in flight (mirrors claude-chain's job_is_settled)."""
+def claude_state_settled(state, count_queued=True):
+    """Nothing left in flight (mirrors claude-chain's job_is_settled).
+    `count_queued=False` leaves out `inFlight.queued`, for claude_turn_over."""
     if state.get("tempo") == "active":
         return False
     inflight = state.get("inFlight")
     inflight = inflight if isinstance(inflight, dict) else {}
-    if _as_int(inflight.get("queued")) > 0:
+    if count_queued and _as_int(inflight.get("queued")) > 0:
         return False
     if _as_int(inflight.get("tasks")) - _as_int(inflight.get("drainableMonitors")) > 0:
         return False

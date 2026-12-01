@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Unit tests for live job-activity detection (helper + dashboard wiring).
 
-A job's state file is stale, so "working" comes from evidence: output landing
-in the main or subagent transcripts, a live worker tree running tool shells,
-or busy cpu. Covers the process-table parser, transcript tail timestamps,
+A job's state file can say "working" long after the work stopped, so "working"
+comes from evidence: output landing in the main or subagent transcripts, a
+live worker tree running tool shells, or busy cpu. The file is believed in one
+direction only: when it says the job is blocked, or that the turn is over
+(TurnOver). Covers the process-table parser, transcript tail timestamps,
 job_activity levels, effective_state / is_zombie, and the dash wiring.
 
 Run directly:  python3 tests/sb-agents/test_dash_activity.py
@@ -45,6 +47,11 @@ def write_jsonl(path, stamps, trailer=()):
     ]
     lines.extend(trailer)
     Path(path).write_text("\n".join(lines) + "\n")
+
+
+def away_summary_line(epoch):
+    return json.dumps({"type": "system", "subtype": "away_summary",
+                       "timestamp": iso(epoch), "content": "recap"})
 
 
 def proc(ppid, comm="claude", cpu=0.0, rss=1000, stopped=False):
@@ -195,6 +202,18 @@ class TranscriptLastTs(unittest.TestCase):
         write_jsonl(self.path, [NOW])
         with mock.patch("builtins.open", side_effect=OSError):
             self.assertIsNone(self.ts())
+
+    def test_away_summary_is_not_output(self):
+        # Claude Code writes this recap minutes after a turn ended
+        write_jsonl(self.path, [NOW - 1500], trailer=[away_summary_line(NOW - 20)])
+        self.assertAlmostEqual(self.ts(), NOW - 1500, places=3)
+
+    def test_other_system_entries_still_count(self):
+        write_jsonl(self.path, [NOW - 1500], trailer=[json.dumps({
+            "type": "system", "subtype": "api_error",
+            "timestamp": iso(NOW - 20),
+        })])
+        self.assertAlmostEqual(self.ts(), NOW - 20, places=3)
 
 
 class JobActivity(unittest.TestCase):
@@ -626,6 +645,192 @@ class BlockedActivity(unittest.TestCase):
         self.assertIs(a["blocked"], False)
 
 
+class TurnOver(unittest.TestCase):
+    """Claude Code's own "the turn ended" beats the activity evidence, so a
+    finished job never shows as working."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.main = self.root / "proj" / "sess1.jsonl"
+        self.dir = self.root / "jobs" / "job1"
+        self.dir.mkdir(parents=True)
+
+    def state(self, state="done", tempo="idle", updated_age=20, **inflight):
+        flight = {"tasks": 0, "queued": 0, "kinds": [], "drainableMonitors": 0}
+        flight.update(inflight)
+        return {"state": state, "tempo": tempo, "inFlight": flight,
+                "updatedAt": iso(NOW - updated_age)}
+
+    def job(self, on_disk, main_age=21, trailer=(), loaded=None):
+        """A job whose state.json holds `on_disk`; `loaded` is what the last
+        reload read (default: the same)."""
+        write_jsonl(self.main, [NOW - main_age], trailer=trailer)
+        (self.dir / "state.json").write_text(json.dumps(on_disk))
+        job = dict(on_disk if loaded is None else loaded)
+        job.update({"_id": "job1", "_dir": str(self.dir),
+                    "linkScanPath": str(self.main), "sessionId": "sess1"})
+        return job
+
+    def act(self, job, pids=None, prev_cpu=None, **kw):
+        procs, children = table(pids or {50: proc(1)})
+        return helper.job_activity(job, {"job1": 50}, procs, children,
+                                   prev_cpu, now=NOW, cache={}, mono=1000.0,
+                                   **kw)
+
+    def test_done_job_with_recent_output_is_idle(self):
+        job = self.job(self.state())
+        a = self.act(job)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+        self.assertIs(a["turn_over"], True)
+        self.assertEqual(helper.effective_state(job, a), "idle")
+        self.assertAlmostEqual(a["last_output"], NOW - 20, places=3)
+
+    def test_done_job_beats_shell_and_cpu_evidence(self):
+        # a hook or the status line script, and the redraw when a job is opened
+        pids = {50: proc(1, cpu=100.0), 51: proc(50, "/bin/bash")}
+        a = self.act(self.job(self.state(updated_age=4000), main_age=4000),
+                     pids, prev_cpu={"job1": (90.0, 990.0)})
+        self.assertTrue(a["cpu_busy"])
+        self.assertEqual(a["tool_shells"], 1)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+
+    def test_recap_written_long_after_the_turn_keeps_it_idle(self):
+        job = self.job(self.state(updated_age=1500), main_age=1501,
+                       trailer=[away_summary_line(NOW - 20)])
+        a = self.act(job)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+        self.assertAlmostEqual(a["last_output"], NOW - 1500, places=3)
+
+    def test_recap_does_not_restart_the_window_without_a_verdict(self):
+        # an interrupted turn on a state file with no tempo: evidence only
+        on_disk = {"state": "working", "updatedAt": iso(NOW - 1500)}
+        a = self.act(self.job(on_disk, main_age=1500,
+                              trailer=[away_summary_line(NOW - 20)]))
+        self.assertIs(a["turn_over"], False)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+
+    def test_interrupted_turn_is_idle(self):
+        a = self.act(self.job(self.state(state="working")))
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+
+    def test_new_turn_on_a_done_job_is_working(self):
+        # state still says done for the first seconds of the next turn
+        job = self.job(self.state(tempo="active"))
+        a = self.act(job)
+        self.assertIs(a["turn_over"], False)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        self.assertEqual(helper.effective_state(job, a), "working")
+
+    def test_background_task_in_flight_keeps_the_evidence(self):
+        pids = {50: proc(1), 51: proc(50, "/bin/zsh")}
+        a = self.act(self.job(self.state(tasks=1, kinds=["local_bash"]),
+                              main_age=4000), pids)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        monitor = self.state(tasks=1, drainableMonitors=1)
+        self.assertEqual(self.act(self.job(monitor))["level"],
+                         helper.ACTIVITY_IDLE)
+
+    def test_scheduled_wake_and_open_subagent_keep_the_evidence(self):
+        wake = self.state(wake={"at": 1})
+        self.assertEqual(self.act(self.job(wake))["level"],
+                         helper.ACTIVITY_ACTIVE)
+        fan = dict(self.state(), fan=[{"id": "a", "doneAt": None}])
+        self.assertEqual(self.act(self.job(fan))["level"],
+                         helper.ACTIVITY_ACTIVE)
+        closed = dict(self.state(), fan=[{"id": "a", "doneAt": 5}])
+        self.assertEqual(self.act(self.job(closed))["level"],
+                         helper.ACTIVITY_IDLE)
+
+    def test_leftover_queued_count_is_ignored(self):
+        a = self.act(self.job(self.state(queued=1)))
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+
+    def test_output_newer_than_the_state_file_means_the_file_is_behind(self):
+        a = self.act(self.job(self.state(updated_age=300), main_age=20))
+        self.assertIs(a["turn_over"], False)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        slack = helper.STATE_TRUST_SLACK_SECS
+        # the end-of-turn bookkeeping lands just after the file is written
+        near = self.job(self.state(updated_age=50), main_age=50 - slack + 1)
+        self.assertEqual(self.act(near)["level"], helper.ACTIVITY_IDLE)
+
+    def test_state_file_without_tempo_keeps_the_evidence(self):
+        on_disk = {"state": "done", "updatedAt": iso(NOW - 20)}
+        self.assertEqual(self.act(self.job(on_disk))["level"],
+                         helper.ACTIVITY_ACTIVE)
+
+    def test_file_read_now_wins_over_the_last_reload(self):
+        stale = self.state(state="working", tempo="active", updated_age=400)
+        a = self.act(self.job(self.state(), loaded=stale))
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+        fresh = self.state(state="working", tempo="active")
+        a = self.act(self.job(fresh, loaded=self.state(updated_age=400)))
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+
+    def test_unreadable_file_falls_back_to_the_last_reload(self):
+        job = self.job(self.state())
+        (self.dir / "state.json").write_text("{nope")
+        self.assertEqual(self.act(job)["level"], helper.ACTIVITY_IDLE)
+
+    def test_blocked_and_paused_still_win(self):
+        a = self.act(self.job(self.state()), blocked=True)
+        self.assertEqual(a["level"], helper.ACTIVITY_BLOCKED)
+        pids = {50: proc(1), 51: proc(50, "node", stopped=True)}
+        a = self.act(self.job(self.state()), pids)
+        self.assertEqual(a["level"], helper.ACTIVITY_PAUSED)
+
+    def test_dead_worker_keeps_its_own_levels(self):
+        a = self.act(self.job(self.state()), pids={1: proc(0)})
+        self.assertIs(a["turn_over"], False)
+        self.assertEqual(a["level"], helper.ACTIVITY_NONE)
+
+    def test_run_stops_counting_when_the_turn_ends(self):
+        job = self.job(self.state())
+        self.main.write_text("\n".join([
+            user_line(NOW - 500), asst_line(NOW - 20),
+            away_summary_line(NOW - 5),
+        ]) + "\n")
+        a = self.act(job)
+        self.assertEqual(helper.job_run_secs(job, a, {}, NOW), 480.0)
+
+    def test_devin_job_is_never_judged_by_tempo(self):
+        djob = {"_id": "d1", "backend": "devin", "state": "open", "_pid": 77,
+                "tempo": "idle", "updatedAt": iso(NOW)}
+        procs, children = table({40: proc(10, "devin"), 77: proc(40, "devin")})
+        with mock.patch.object(helper, "devin_turn_in_flight",
+                               return_value=None):
+            a = helper.job_activity(djob, {}, procs, children, now=NOW,
+                                    cache={})
+        self.assertIs(a["turn_over"], False)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+
+
+class ClaudeTurnOver(unittest.TestCase):
+    def test_reads_tempo_not_state(self):
+        over = helper.claude_turn_over
+        self.assertTrue(over({"state": "done", "tempo": "idle"}))
+        self.assertTrue(over({"state": "working", "tempo": "idle"}))
+        self.assertFalse(over({"state": "done", "tempo": "active"}))
+        self.assertFalse(over({"state": "blocked", "tempo": "blocked"}))
+        self.assertFalse(over({"state": "done"}))
+
+    def test_settled_still_counts_queued(self):
+        state = {"state": "done", "tempo": "idle", "inFlight": {"queued": 1}}
+        self.assertFalse(helper.claude_state_settled(state))
+        self.assertTrue(helper.claude_turn_over(state))
+
+    def test_output_after_the_file_was_written(self):
+        state = {"state": "done", "tempo": "idle", "updatedAt": iso(NOW - 100)}
+        slack = helper.STATE_TRUST_SLACK_SECS
+        self.assertTrue(helper.claude_turn_over(state, NOW - 100 + slack))
+        self.assertFalse(helper.claude_turn_over(state, NOW - 99 + slack))
+        self.assertTrue(helper.claude_turn_over(state, None))
+        self.assertFalse(helper.claude_turn_over(
+            {"state": "done", "tempo": "idle"}, NOW))
+
+
 class JobBlockedNow(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -758,6 +963,27 @@ class BuildActivityMap(unittest.TestCase):
         self.assertEqual(activity["d2"]["level"], helper.ACTIVITY_ACTIVE)
         sig.assert_called_once()
 
+    def test_state_file_is_read_once_per_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            on_disk = {"state": "done", "tempo": "idle",
+                       "updatedAt": iso(NOW - 5)}
+            (Path(tmp) / "state.json").write_text(json.dumps(on_disk))
+            job = dict(on_disk, _id="job1", _dir=tmp, state="working",
+                       tempo="active")
+            procs, children = table({50: proc(1)})
+            with mock.patch.object(helper, "read_roster",
+                                   return_value={"job1": 50}), \
+                    mock.patch.object(helper, "read_process_table",
+                                      return_value=(procs, children)), \
+                    mock.patch.object(helper, "transcript_path",
+                                      return_value=None), \
+                    mock.patch.object(helper, "_read_state_file",
+                                      wraps=helper._read_state_file) as read:
+                activity, _, _ = helper.build_activity_map(
+                    [job], now=NOW, cache={})
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(activity["job1"]["level"], helper.ACTIVITY_IDLE)
+
     def test_claude_only_skips_devin_signals(self):
         job = {"_id": "job1", "state": "running", "updatedAt": iso(NOW)}
         procs, children = table({50: proc(1)})
@@ -791,6 +1017,11 @@ class TranscriptTurns(unittest.TestCase):
 
     def write(self, lines, tail=""):
         self.path.write_text("\n".join(lines) + "\n" + tail)
+
+    def test_away_summary_does_not_stretch_the_turn(self):
+        self.write([user_line(1000), asst_line(1060), away_summary_line(2500)])
+        self.assertEqual(helper.transcript_turns(self.path, now=NOW),
+                         (0.0, (1000, 1060)))
 
     def test_two_turns_closed_plus_open(self):
         self.write([
@@ -1563,6 +1794,22 @@ class LiveCachePersistence(unittest.TestCase):
         self.assertEqual((dict(loaded), loaded.dirty), ({}, False))
         for junk in ("{not json", "[]", '{"last_ts": {"p": [1]}}'):
             self.cache_file.write_text(junk)
+            loaded = helper.load_live_cache(self.cache_file)
+            self.assertEqual((dict(loaded), loaded.dirty), ({}, False))
+
+    def test_cache_from_an_older_parser_is_dropped(self):
+        # its stamps were worked out with entries that no longer count
+        path = self.transcript()
+        cache = helper.LiveCache()
+        helper.transcript_last_ts(path, cache, NOW)
+        helper.save_live_cache(cache, self.cache_file)
+        data = json.loads(self.cache_file.read_text())
+        self.assertEqual(data["version"], helper.LIVE_CACHE_VERSION)
+        for version in (None, helper.LIVE_CACHE_VERSION - 1):
+            data["version"] = version
+            if version is None:
+                del data["version"]
+            self.cache_file.write_text(json.dumps(data))
             loaded = helper.load_live_cache(self.cache_file)
             self.assertEqual((dict(loaded), loaded.dirty), ({}, False))
 
