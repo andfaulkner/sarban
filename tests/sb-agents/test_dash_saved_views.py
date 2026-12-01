@@ -376,13 +376,15 @@ class ViewBlockTests(TempFiles):
         self.assertIn((dash.VIEW_Y, "save", 0), cells)
         self.assertIn((dash.VIEW_Y, "load", 0), cells)
 
-    def test_focused_save_box_is_reversed(self):
+    def test_focused_save_box_uses_focus_color(self):
         d = make(_view_focus=7)
         cells = []
         d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, text, attr))
         d._draw_view_block(160, "date", "none")
+        # color_pair is mocked to 0, so the focus attr is just A_BOLD; the
+        # real terminal gets C_CYAN added.
         self.assertIn(
-            (dash.VIEW_Y, " save ^S ", curses.A_REVERSE | curses.A_BOLD), cells
+            (dash.VIEW_Y, " save ^S ", curses.A_BOLD), cells
         )
 
     def test_click_inside_each_box_calls_its_action(self):

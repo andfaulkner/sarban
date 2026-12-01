@@ -178,7 +178,7 @@ class StripKeyTests(unittest.TestCase):
 
 
 class DrawTests(unittest.TestCase):
-    def test_focused_tab_label_is_reversed(self):
+    def test_focused_tab_label_uses_focus_color(self):
         import test_dash_jira as tj
 
         d = tj.make_dash(tab=dash.TAB_JOBS)
@@ -187,7 +187,9 @@ class DrawTests(unittest.TestCase):
         calls = [(c.args[0], c.args[2], c.args[-1]) for c in d.scr.addnstr.call_args_list]
         focused = [a for y, t, a in calls if y == tj.dash.TABS_Y and t == " 2:PRs "]
         self.assertEqual(len(focused), 1)
-        self.assertTrue(focused[0] & curses.A_REVERSE)
+        # color_pair is mocked to 0 in draw_texts, so we see A_BOLD;
+        # the real terminal adds C_CYAN.
+        self.assertTrue(focused[0] & curses.A_BOLD)
         texts = [t for y, t, _ in calls if y == tj.dash.TABS_Y]
         self.assertNotIn("│ 2:PRs │", texts)
         self.assertIn("│ 1:Jobs │", texts)

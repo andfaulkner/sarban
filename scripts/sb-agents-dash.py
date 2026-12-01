@@ -17794,9 +17794,14 @@ class Dashboard:
             self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
             if self._view_focus == i:
+                if action in lit:
+                    focus_attr = (curses.color_pair(C_CYAN)
+                                  | curses.A_REVERSE | curses.A_BOLD)
+                else:
+                    focus_attr = (curses.color_pair(C_CYAN) | curses.A_BOLD)
                 self._safe_addstr(
                     VIEW_Y, x + 1, f" {prefix}{value}{hint} ",
-                    curses.A_REVERSE | curses.A_BOLD,
+                    focus_attr,
                 )
             elif action in lit:
                 self._safe_addstr(
@@ -17884,7 +17889,7 @@ class Dashboard:
                     self._safe_addstr(TABS_Y, x + inner + 1, "│", attr)
                     self._safe_addstr(
                         TABS_Y, x + 1, f" {label} ",
-                        curses.A_REVERSE | curses.A_BOLD,
+                        curses.color_pair(C_CYAN) | curses.A_BOLD,
                     )
                 else:
                     self._safe_addstr(TABS_Y, x, f"│ {label} │", attr)
@@ -18089,7 +18094,10 @@ class Dashboard:
                 x0, x1, _ = topbar[tf]
                 try:
                     text = self.scr.instr(MODELS_Y, x0, x1 - x0).decode("utf-8", "replace")
-                    self._safe_addstr(MODELS_Y, x0, text, curses.A_UNDERLINE | curses.A_BOLD)
+                    self._safe_addstr(
+                        MODELS_Y, x0, text,
+                        curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD,
+                    )
                 except curses.error:
                     pass
 
