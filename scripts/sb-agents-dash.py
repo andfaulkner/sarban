@@ -20613,9 +20613,9 @@ class Dashboard:
             return "" if row.get("pid") else MOVE_NOT_LIVE_MSG
         if row.get("alive") and row.get("pid"):
             return ""
-        if row.get("state") in ("stopped", _helper.STATE_STALE) or (
-            row.get("raw_state") == "stopped"
-        ):
+        if row.get("state") in (
+            "stopped", _helper.STATE_STALE, _helper.STATE_PAUSED,
+        ) or row.get("raw_state") == "stopped":
             return ""
         return MOVE_NOT_LIVE_MSG
 

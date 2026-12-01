@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from datetime import datetime, timezone
@@ -2635,6 +2636,23 @@ class ParkJobTests(TempDirCase):
         self.assertEqual(self.park(job_id="nope", backend="claude"),
                          (None, "job not found"))
         self.assertEqual(self.devin.call_count, 1)
+
+    def test_transient_state_read_failure_retries(self):
+        path = Path(self.jobs_dir) / "j3" / "state.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{bad json")
+        calls = {"n": 0}
+        orig_sleep = time.sleep
+
+        def counting_sleep(secs):
+            calls["n"] += 1
+            path.write_text('{"state": "working"}')
+
+        with mock.patch("time.sleep", side_effect=counting_sleep):
+            result = helper._read_state_file(path)
+        self.assertIsInstance(result, dict)
+        self.assertEqual(result["state"], "working")
+        self.assertEqual(calls["n"], 1)
 
     def test_pause_not_confirmed_is_undone(self):
         write_state(self.jobs_dir, "j3", state="working")

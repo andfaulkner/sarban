@@ -235,6 +235,13 @@ class RefusalTests(MoveBase):
                            "name": "[C] Build it [1/3] plan"})
         self.assertEqual(msg, "A chain step can't be moved to a queue")
 
+    def test_paused_job_with_dead_process_is_allowed(self):
+        row = {"kind": dash.ROW_JOB, "id": "j3", "state": "paused",
+               "raw_state": "working", "alive": False, "pid": None,
+               "backend": "claude", "name": "Job j3"}
+        result = self.d._park_refusal(row)
+        self.assertEqual(result, "")
+
     def test_finished_job(self):
         msg = self.run_on({"kind": dash.ROW_JOB, "id": "j2", "state": "done",
                            "raw_state": "done", "alive": False, "pid": None})

@@ -1933,11 +1933,14 @@ def devin_turn_in_flight(pid, logs_dir=DEVIN_LOGS_DIR, state=None):
     return verdict
 
 
-def _read_state_file(path):
+def _read_state_file(path, *, _retries=1):
     try:
         with open(path) as f:
             data = json.load(f)
     except (json.JSONDecodeError, OSError):
+        if _retries > 0:
+            time.sleep(0.05)
+            return _read_state_file(path, _retries=_retries - 1)
         return None
     return data if isinstance(data, dict) else None
 
