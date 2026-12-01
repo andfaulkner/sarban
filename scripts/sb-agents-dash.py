@@ -786,14 +786,6 @@ def _state_col_x(indent, hidden):
     return display_width(parts[0])
 
 
-def _after_datetime_col_x(indent, hidden):
-    """X-position right after the datetime column, for queue header names."""
-    x = _state_col_x(indent, hidden)
-    if "state" not in hidden:
-        x += 9   # 8-char state + 1 space
-    if "datetime" not in hidden:
-        x += 15  # 14-char datetime + 1 space
-    return x
 
 
 # Columns a narrow dashboard drops (side panel open), first to last, until
@@ -2833,7 +2825,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
     run_secs = activity.get("run_secs") if activity else None
     meta = sidecar.get(jid, {})
     name = _helper.display_name(job, meta) or "(unnamed)"
-    backend = job.get("backend", "claude")
+    # Not job["backend"]: Claude Code writes its own value there ("daemon").
+    backend = _helper.job_backend(job)
     cat = _helper.job_category(job, meta)
     job_sources = (pr_sources or {}).get(jid, {})
     prs = pr_links_at_least(
@@ -3181,7 +3174,8 @@ def _copy_held_job_fields(row, job):
     row["session_id"] = job.get("sessionId" if raw else "session_id") or ""
     row["cwd"] = job.get("cwd") or row.get("cwd") or ""
     row["pid"] = job.get("_pid" if raw else "pid")
-    row["backend"] = job.get("backend") or row["backend"]
+    if job.get("backend"):
+        row["backend"] = _helper.job_backend(job)
     row["alive"] = job.get("alive")
     row["intent"] = job.get("intent") or ""
     row["job_known"] = True
@@ -4646,9 +4640,9 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         arrow = "▾" if row.get("expanded") else "▸"
         count = row.get("queue_count", 0)
         name = row.get("name", "Queue")
-        nx = _after_datetime_col_x(row.get("indent") or 0, hidden)
+        sx = _state_col_x(row.get("indent") or 0, hidden)
         label = f"{arrow} {name} ({count} queued)"
-        return " " * nx + label
+        return " " * sx + label
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
@@ -10465,6 +10459,7 @@ class Dashboard:
         self._sync_chain_groups()
         self._sync_queue_groups()
         # Unbound call: test fakes bind reload() without the other methods.
+        Dashboard._carry_queue_view_state(self)
         held_ids = _helper.held_job_ids(self.queue)
         self.total_jobs = sum(
             1 for j in Dashboard._scoped_jobs(self) if j["_id"] not in held_ids
@@ -14520,6 +14515,45 @@ class Dashboard:
             else:
                 break
 
+    def _carry_queue_view_state(self):
+        """A queue's name and collapsed state are stored under the job it
+        hangs off. When that job finishes and the queue's first step
+        launches, the queue hangs off the new job: move both along, or the
+        name is gone and the queue opens again each time it moves on.
+        Follows the launches recorded in queue-gone.json, so it also catches
+        up on the ones made while no dashboard was open."""
+        names = getattr(self, "queue_names", None)
+        collapsed = getattr(self, "collapsed_queues", None)
+        keyed = set(names or ()) | set(collapsed or ())
+        if not keyed:
+            return
+        queue = getattr(self, "queue", None) or []
+        by_id = {e["id"]: e for e in queue}
+        roots = {_helper.queue_root_job(e, by_id) for e in queue}
+        left = keyed - roots
+        if not left:
+            return
+        heirs = _helper.queue_heirs(_helper.read_queue_gone(self.jobs_dir))
+        new_names = new_collapsed = False
+        for old in sorted(left):
+            if old not in heirs:
+                continue
+            new = _helper.queue_heir(old, heirs, roots)
+            if names and old in names:
+                names.setdefault(new, names.pop(old))
+                new_names = True
+            if collapsed and old in collapsed:
+                collapsed.discard(old)
+                collapsed.add(new)
+                new_collapsed = True
+        try:
+            if new_names:
+                _save_queue_names(names)
+            if new_collapsed:
+                _save_collapsed_queues(collapsed)
+        except OSError:
+            pass
+
     def _scoped_queue(self):
         """Queued rows follow their parent: an entry waiting behind a job the
         scope hides (or behind such an entry) is hidden too, so it never
@@ -18543,7 +18577,7 @@ class Dashboard:
             count = row.get("queue_count", 0)
             count_text = f" ({count} queued)" if count else ""
             name = row.get("name", "Queue")
-            nx = _after_datetime_col_x(row.get("indent") or 0, hidden)
+            nx = _state_col_x(row.get("indent") or 0, hidden)
             name_text = f"{arrow} {fit_cells(name, max(10, w - nx - 2 - len(count_text)))}"
             base = curses.A_REVERSE if is_cursor else 0
             if expanded:
@@ -20841,13 +20875,20 @@ class Dashboard:
             name = name[len(prefix):].lstrip()
         return name
 
-    @staticmethod
-    def _park_target_line(t):
+    # Cells of a picker line the box shows: 76 wide, 74 inside, 1 indent.
+    PARK_LINE_CELLS = 73
+
+    @classmethod
+    def _park_target_line(cls, t):
         if t.get("new"):
             return f"after {fit_cells(t['root_name'], 50)}  (starts a queue)"
-        return (f"{fit_cells(t['name'], 40)}  —  after "
-                f"{fit_cells(t['root_name'], 30)}  ({t['steps']} step"
-                f"{'' if t['steps'] == 1 else 's'})")
+        # The head job's name and the step count always show; the queue's
+        # name gets the cells that are left (a queue with no name of its own
+        # shows its first step's, which is often long).
+        root = fit_cells(t["root_name"], 30)
+        tail = f"  —  after {root}  ({t['steps']} step{'' if t['steps'] == 1 else 's'})"
+        room = cls.PARK_LINE_CELLS - display_width(tail)
+        return fit_cells(t["name"], max(8, min(40, room))) + tail
 
     def _action_move_to_queue(self):
         """Q: park the cursor's job, or every selected job, at the end of a
