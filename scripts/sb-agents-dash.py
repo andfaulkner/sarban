@@ -5169,17 +5169,16 @@ VIEW_NEW_ENTRY = {"name": "＋ New view…", "new": True}
 
 
 def view_typed_entry(query, views):
-    """The Save picker's row for a name typed into its filter line: a new view
-    with that name. None when nothing is typed or a view already has the name
-    (that view is in the list); `bad` marks a name that cannot be saved."""
+    """The Save picker's first row for a name typed into its filter line: a
+    new view with that name, or the view that already has the name (the same
+    object as in `views`). None when nothing is typed; `bad` marks a name
+    that cannot be saved."""
     if not query.strip():
         return None
     name = _views.clean_name(query)
     if name is None:
         return {"name": " ".join(query.split()), "typed": True, "bad": True}
-    if _views.find_view(views, name) is not None:
-        return None
-    return {"name": name, "typed": True}
+    return _views.find_view(views, name) or {"name": name, "typed": True}
 
 
 def view_saved_when(saved_at):
@@ -14503,8 +14502,9 @@ class Dashboard:
         return s
 
     def _pick_saved_view(self, title, entries, footer, typed=None):
-        """`typed(query)` may add one row, after the matches, for the text
-        typed into the filter line (the Save picker: a new view's name)."""
+        """`typed(query)` may give the first row for the text typed into the
+        filter line (the Save picker: the name to save under), so Enter on
+        a typed name saves that name and never a view it merely filters to."""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
 
         def label(v):
@@ -14525,7 +14525,7 @@ class Dashboard:
 
         return self._fuzzy_pick(
             title, entries, label, lambda v: v["name"], footer=footer, modal=True,
-            synthetic=typed, synthetic_last=True,
+            synthetic=typed,
         )
 
     @staticmethod
@@ -21927,10 +21927,11 @@ class Dashboard:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None, modal=None, synthetic_last=False):
+                    on_sort=None, modal=None):
         """Fuzzy picker: a centred box over the live dashboard (full
         screen when `modal` is False). `synthetic(query)` may return an extra
-        entry shown first (last with `synthetic_last`). `fetch(query)` (debounced, one in flight) appends
+        entry shown first (one of `items` is moved there, not shown twice).
+        `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
         returns text or a list of (text, attr) segments. With `sort_modes`,
         Tab cycles them: `sorter(items, mode)` sets the base order and
@@ -21977,11 +21978,9 @@ class Dashboard:
                 )
             seen = {ident(m) for m in matches} if ident else set()
             remote = [f for f in fetched if ident is None or ident(f) not in seen]
-            extras = [extra] if extra else []
-            if synthetic_last:
-                entries = matches + remote + extras
-            else:
-                entries = extras + matches + remote
+            if extra is not None:
+                matches = [m for m in matches if m is not extra]
+            entries = ([extra] if extra else []) + matches + remote
             cursor = max(0, min(cursor, len(entries) - 1))
             if relocate is not None:
                 for i, e in enumerate(entries):

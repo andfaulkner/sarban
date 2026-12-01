@@ -156,3 +156,22 @@ pressing Enter. Nothing matched, so the box closed with no message and nothing w
   a `Name too long` row and Enter flashes the usual message. The Load picker is unchanged.
 - Tests: `TypedNameTests` in `test_dash_saved_views.py` drive the real picker with keys. Checked in
   `ht` too: one view, type `By state`, Enter, and the file and both pickers list two.
+
+## Status — 2026-12-01 — second report: the typed name is now the first row
+
+Report, about 11 hours after the fix above: Save still shows one view after several saves, and
+Load lists one. The views file still held one view, last written at 00:03, before that fix.
+
+- Cause: all four open dashboards were started before the fix was committed (03:16; the newest
+  at 03:04), and a running dashboard keeps the code it started with. The code from before the
+  fix, run under `ht`, saves nothing for a typed name; the current code saves each one. So the
+  fix works but had not reached any open dashboard. Quit and reopen `./sb agents` to get it.
+- One gap was left in the fix and is now closed: the typed name's row came after the matching
+  views, so a new name whose letters also matched a view (`open` against `Last opened`, or
+  `view` against `＋ New view…`) put Enter on the old view. The typed name is now the first row.
+  A name that is exactly a saved view's name puts that view first (`_fuzzy_pick` moves a
+  synthetic entry that is one of the items to the top instead of listing it twice), so Enter
+  never lands on a newer view that only contains the name. `synthetic_last` is gone.
+- Tests: four more in `TypedNameTests`. Checked in `ht`: with `Last opened` saved, typing `open`
+  and Enter saves a second view, and both pickers list every view.
+- Not done: nothing tells an open dashboard that its code is out of date.

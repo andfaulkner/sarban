@@ -295,17 +295,41 @@ class TypedNameTests(TempFiles):
         d._input_prompt.assert_not_called()
         d._confirm.assert_not_called()
 
-    def test_typed_entry_comes_after_the_matching_views(self):
-        # "open" also filters to "Last opened": that stays first, so Enter still
-        # overwrites (after the warning) and the new name is one row down.
+    def test_typed_new_name_wins_over_a_view_it_also_filters_to(self):
+        # "open" also filters to "Last opened". Enter saves a new view "open";
+        # the old view is one row down and still asks before it is replaced.
         d = typing(make(), "open", ENTER)
-        d._action_save_view()
-        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
-        self.assertEqual(self.names(), ["Last opened"])
-        d = typing(make(), "open", curses.KEY_DOWN, ENTER)
         d._action_save_view()
         d._confirm.assert_not_called()
         self.assertEqual(self.names(), ["Last opened", "open"])
+        self.assertEqual(d.flash_msg, 'Saved view "open"')
+        d = typing(make(), "last", curses.KEY_DOWN, ENTER)
+        d._action_save_view()
+        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
+        self.assertEqual(self.names(), ["Last opened", "open"])
+
+    def test_typed_new_name_wins_over_the_new_view_row(self):
+        # "view" filters to the "＋ New view…" row; Enter must not open its prompt.
+        d = typing(make(), "view", ENTER)
+        d._action_save_view()
+        d._input_prompt.assert_not_called()
+        self.assertEqual(self.names(), ["Last opened", "view"])
+
+    def test_typed_existing_name_puts_that_view_first(self):
+        # A newer view whose name merely contains the typed one must not be
+        # the row Enter lands on.
+        dash._views.save_view(
+            "Last opened by me", SETTINGS_A, now=dash.datetime.datetime(2026, 2, 1)
+        )
+        d = typing(make(), "last opened", ENTER)
+        d._action_save_view()
+        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
+        self.assertEqual(self.names(), ["Last opened", "Last opened by me"])
+
+    def test_typed_existing_name_lists_that_view_once(self):
+        d = typing(make(), "last opened", curses.KEY_DOWN, ENTER)
+        d._action_save_view()
+        self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
 
     def test_typed_existing_name_offers_no_new_entry(self):
         d = typing(make(), "last OPENED", curses.KEY_DOWN, ENTER)
@@ -330,7 +354,7 @@ class TypedNameTests(TempFiles):
         views = self.views()
         self.assertIsNone(dash.view_typed_entry("", views))
         self.assertIsNone(dash.view_typed_entry("   ", views))
-        self.assertIsNone(dash.view_typed_entry(" last  opened ", views))
+        self.assertIs(dash.view_typed_entry(" last  opened ", views), views[0])
         self.assertEqual(
             dash.view_typed_entry("  By   state ", views), {"name": "By state", "typed": True}
         )
