@@ -22484,6 +22484,8 @@ class Dashboard:
             return list(row["step_ids"])
         if row["kind"] == ROW_JOBGROUP_HEADER:
             return list(row["member_ids"])
+        if row["kind"] == ROW_QUEUE_HEADER:
+            return [row["parent_id"]]
         return [row["id"]]
 
     def _move_target_row(self, delta):
@@ -22539,9 +22541,17 @@ class Dashboard:
             return
         if not row.get("indent", 0):
             tier = 2 if row.get("current") else 1 if row.get("pinned") else 0
-            target_tier = (
-                2 if target.get("current") else 1 if target.get("pinned") else 0
-            )
+            if target["kind"] == ROW_QUEUE_HEADER:
+                pid = target["parent_id"]
+                target_tier = (
+                    2 if pid in self.current_set
+                    else 1 if pid in self.pin_set else 0
+                )
+            else:
+                target_tier = (
+                    2 if target.get("current")
+                    else 1 if target.get("pinned") else 0
+                )
             if tier != target_tier:
                 self.flash_msg = (
                     f"{self.TIER_NAMES[tier].capitalize()} jobs stay "

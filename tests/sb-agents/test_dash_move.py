@@ -349,5 +349,80 @@ class GroupMoveTests(MoveBase):
         )
 
 
+helper = dash._helper
+
+
+def queue_entry(qid, after, **kw):
+    return {
+        "id": qid, "after": [after] if isinstance(after, str) else list(after),
+        "backend": "claude", "category": "", "name": f"name {qid}",
+        "prompt": f"prompt {qid}", "cwd": "/tmp", "group_id": "",
+        "created": "2026-01-01T00:00:00.000Z", **kw,
+    }
+
+
+class QueueBypassMoveTests(MoveBase):
+    """Jobs that aren't in a queue can move past queue headers."""
+
+    JOBS = [
+        job("j1", "One", "2026-01-01T01:00:00Z"),
+        job("j2", "Two", "2026-01-01T02:00:00Z"),
+        job("j3", "Three", "2026-01-01T03:00:00Z"),
+    ]
+    PINS = []
+    CURRENT = []
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            queue_entry("q1", after="j2", name="Queued step"),
+        ])
+        self._watcher = mock.patch.object(helper, "ensure_queue_watcher")
+        self._watcher.start()
+        self.d.reload()
+
+    def tearDown(self):
+        self._watcher.stop()
+        super().tearDown()
+
+    def test_move_down_past_queue(self):
+        d = self.d
+        # Default sort is newest first: j3, [queue header for j2], j2, q1, j1.
+        d.goto(dash.ROW_JOB, id="j3")
+        d._action_move(1)
+        order = self.order()
+        self.assertLess(order.index("j2"), order.index("j3"))
+        self.assertEqual(d.rows[d.cursor]["id"], "j3")
+        self.assertIn("Moved down", d.flash_msg)
+
+    def test_move_up_past_queue(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_move(-1)
+        order = self.order()
+        self.assertLess(order.index("j1"), order.index("j2"))
+        self.assertEqual(d.rows[d.cursor]["id"], "j1")
+
+    def test_tier_check_uses_queue_parent_tier(self):
+        """A standard job can't move past a collapsed queue whose parent is
+        pinned. When a queue is collapsed, only the header shows (the parent
+        job's row is hidden) and the header carries pinned=False. The fix
+        resolves the parent's actual tier from pin_set."""
+        (self.jobs_dir / "pins.json").write_text(json.dumps(["j2"]))
+        self.d.collapsed_queues = {"j2"}
+        self.d.reload()
+        d = self.d
+        # Collapsed queue header sits above j3 and j1 (standard). The
+        # separator that _insert_tier_separators would put between pinned
+        # and standard is not there because the queue header does not set
+        # a tier. So j3 scanning up hits the header directly.
+        d.goto(dash.ROW_JOB, id="j3")
+        before = d.ids()
+        d._action_move(-1)
+        self.assertEqual(d.flash_msg, "Standard jobs stay below pinned ones")
+        self.assertFalse(self.order_file.exists())
+        self.assertEqual(d.ids(), before)
+
+
 if __name__ == "__main__":
     unittest.main()
