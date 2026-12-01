@@ -95,6 +95,18 @@ dashboard learned by breaking. Reference implementation:
   (`⛅` works, `☁️` drifts), append VS16 only to W/F bases, and use text
   presentation (no VS16) for 1-cell glyphs (`⛓`, `▣`). Check any new glyph
   in the real terminal, not just in Python.
+- Tables: write each column's width, label and alignment once, in one
+  table (`JOB_COLUMNS`), with one gap constant after every column
+  (`COL_GAP`). Build the header, the row cells, the plain output and the
+  click targets from it (`job_row_cells`, `column_x`). A width or offset
+  copied anywhere else goes stale the next time a column changes. Cut and
+  pad every value to its cell (`_col_cell`) so a long one cannot push the
+  columns after it.
+- Style a cell in the pass that draws it: one write per run of cells, each
+  with its own attribute. Never draw the row and then write a coloured
+  copy of one cell on top at a computed x: when the x is off by one, the
+  copy eats the gap on its left and the last character of the first write
+  shows on its right in the wrong colour.
 - Too-small state: below the minimum (`h < ROWS_Y + 2 or w < 40`) draw one
   line and keep processing keys so `q` still works.
 
@@ -137,3 +149,5 @@ dashboard learned by breaking. Reference implementation:
 5. New glyphs are W/F-class or text-presentation, verified in the terminal.
 6. UTF-8 and paste are assembled from bytes before any key dispatch.
 7. Behaviour has a `Dashboard.__new__` test, not only a manual check.
+8. A table change touches the column table only, and no cell of a row is
+   written twice (`test_dash_columns.py`).

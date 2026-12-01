@@ -27,6 +27,7 @@ const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_DONE_TESTS = join(__dirname, "test_dash_done.py");
+const DASH_COLUMNS_TESTS = join(__dirname, "test_dash_columns.py");
 const DASH_PRIORITIZE_TESTS = join(__dirname, "test_dash_prioritize.py");
 const DASH_SCOPE_TESTS = join(__dirname, "test_dash_scope.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
@@ -1128,6 +1129,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("job table column layout unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_COLUMNS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("prioritize toggle unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_PRIORITIZE_TESTS]);
@@ -2201,23 +2208,31 @@ spec.loader.exec_module(mod)
 hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
 print("HEADER=" + hdr)
 checks = [
-    (0, None), (1, None), (13, None),  # Done / Icon / Sel / ID: not sortable
-    (22, None),                    # Pin (left of State) not sortable
-    (26, "state"), (35, "date"),
-    (50, "age"), (55, "run"), (61, "mem"),  # Age, Run and Mem sortable
-    (66, "prs"),                   # PRs sorts by first PR
-    (75, "opened"),                # Opened sorts by last opened time
-    (90, None), (101, None),        # Model and Effort: not sortable
-    (108, "category"), (121, "name"),
-    (200, "name"),                 # far right falls into Name
+    (0, None), (4, None), (9, None), (15, None),  # Done / Icon / Sel / ID: not sortable
+    (25, None),                    # Pin (left of State) not sortable
+    (29, "state"), (39, "date"),
+    (55, "age"), (61, "run"), (67, "mem"),  # Age, Run and Mem sortable
+    (74, "prs"),                   # PRs sorts by first PR
+    (84, "opened"),                # Opened sorts by last opened time
+    (100, None), (112, None),      # Model and Effort: not sortable
+    (120, "category"), (134, "name"),
+    (250, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
+# Every x in a column's label, its padding and its gap maps to that column.
+at = {col.id: mod.column_x(col.id) for col in mod.JOB_COLUMNS if col.id != "group"}
+print("HIT_TABLE=" + str(all(
+    mod.sort_key_at_x(at[col.id] + dx) == col.sort
+    for col in mod.JOB_COLUMNS if col.id not in ("group", "name")
+    for dx in range(col.cells + mod.COL_GAP)
+)))
 `]);
     expect(stdout).toContain(
-      "HEADER=✓  I    Sel ID       Pin State    Date/Time       Age  Run   Mem  PRs      Opened         Model      Effort Category     Name",
+      "HEADER=✓   I   Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs       Opened          Model       Effort  Category      Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
+    expect(stdout).toContain("HIT_TABLE=True");
   });
 
   it("job rows align every field under its column header", async () => {
@@ -2236,7 +2251,7 @@ row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
        "age": "<1d", "run": "1h05", "mem": "42M", "category": "PROJ",
        "pinned": False, "name": "Some job", "indent": 0,
        "opened_display": "26-11-29 15:00"}
-prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 140)
+prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 200)
 full = prefix + state_text + mid + cat_text + name_text
 ok = (
     len(prefix) == offs["State"]
@@ -2256,7 +2271,7 @@ for hidden in (set(), {"id"}, {"done", "icon", "id"}):
     for label, _key, _col in mod.visible_segments(hidden):
         hoffs[label.strip() or "margin"] = hpos
         hpos += len(label)
-    pre, st, mid, *_ = mod.job_row_parts(dict(row, pinned=True), 140, hidden)
+    pre, st, mid, *_ = mod.job_row_parts(dict(row, pinned=True), 200, hidden)
     ok = (
         hoffs["Pin"] < hoffs["State"]
         and mod.display_width(pre[:pre.index(PIN)]) == hoffs["Pin"]
@@ -2264,8 +2279,8 @@ for hidden in (set(), {"id"}, {"done", "icon", "id"}):
         and PIN not in st + mid
     )
     print("PIN_LEFT_OF_STATE=" + str(ok))
-plain = mod._plain_job_parts(dict(row, pinned=True), set(), False)
-print("PLAIN_PIN_LEFT=" + str(plain.index("P ") < plain.index("done     ")))
+plain = [cell.strip() for cell in mod._plain_job_parts(dict(row, pinned=True), set(), False)]
+print("PLAIN_PIN_LEFT=" + str(plain.index("P") < plain.index("done")))
 `]);
     expect(stdout).toContain("ROW_ALIGN=True");
     expect(stdout.match(/PIN_LEFT_OF_STATE=True/g)).toHaveLength(3);
@@ -2291,13 +2306,15 @@ cp = mod.job_row_parts(cla, 120)
 dind = mod.job_row_parts(dict(dev, indent=1), 120)[0]
 dplain = mod.format_row_plain(dev)
 cplain = mod.format_row_plain(cla)
-print("A=" + str(dp[0].startswith("      " + G)))
+# The done and icon columns, then the blank Sel mark and its blank: the glyph.
+LEAD = " " * (mod.column_x("sel") + mod.SEL_GLYPH_OFFSET)
+print("A=" + str(dp[0].startswith(LEAD + G)))
 print("B=" + str(mod.display_width(dp[0]) == mod.display_width(cp[0])))
 print("C=" + str(dp[1:] == cp[1:]))
-print("D=" + str(dplain.startswith("     " + G) and cplain.startswith("       ") and mod.display_width(dplain) == mod.display_width(cplain)))
-print("E=" + str(dind.startswith("      " + "    " + G)))
-print("H=" + str(mod.job_row_parts(dev, 120, {"icon", "done"})[0].startswith(G)
-                 and mod.format_row_plain(dev, hidden={"icon", "done"}).startswith(G)))
+print("D=" + str(dplain.startswith(LEAD + G) and cplain.startswith(LEAD + "  ") and mod.display_width(dplain) == mod.display_width(cplain)))
+print("E=" + str(dind.startswith(LEAD + "    " + G)))
+print("H=" + str(mod.job_row_parts(dev, 120, {"icon", "done"})[0].startswith("  " + G)
+                 and mod.format_row_plain(dev, hidden={"icon", "done"}).startswith("  " + G)))
 print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 and mod.display_width("  ") == 2))
 `]);
     for (const k of ["A", "B", "C", "D", "E", "F", "H"]) expect(stdout).toContain(k + "=True");
@@ -2385,7 +2402,7 @@ chain = {"kind": mod.ROW_CHAIN_HEADER, "category": "FOO", "name": "x", "expanded
          "step_count": 2, "total": 2, "summary": "done"}
 print("CHAIN=" + str(mod.format_row_plain(chain, hidden={"done"}).startswith(rocket)))
 group = {"kind": mod.ROW_GROUP_HEADER, "name": "Today"}
-print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == "   Today"
+print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == " " * (2 + mod.COL_GAP) + "Today"
                      and mod.format_row_plain(group, hidden={"icon", "done"}) == "Today"))
 `]);
     for (const k of ["PARTS", "PARTS_HIDDEN", "PLAIN", "PLAIN_HIDDEN", "CHAIN", "GROUP"]) {
@@ -2402,7 +2419,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
 print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[1][0] == "icon"))
-print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I  ", None, "icon")))
+print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I " + " " * mod.COL_GAP, None, "icon")))
 `]);
     for (const k of ["MENU", "HIDEABLE", "SEGMENT"]) expect(stdout).toContain(k + "=True");
   });
@@ -2507,7 +2524,7 @@ fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
 # Click x=125 (Name column) on the header row
-fake._on_mouse(125, mod.HEADER_Y, curses.BUTTON1_CLICKED)
+fake._on_mouse(mod.column_x("name") + 2, mod.HEADER_Y, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))

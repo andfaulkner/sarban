@@ -616,8 +616,9 @@ class Col(NamedTuple):
 JOB_COLUMNS = (
     Col("done", "✓", 2, hide="done"),                       # ✅ when marked done
     Col("icon", "I", 2, hide="icon"),                       # tag icon
-    Col("margin", "", 2),             # ⛅ on Devin rows; the tree indent goes in front
-    Col("sel", "Sel", 3),                                   # ● when selected
+    # ● when selected, a blank, then the 2-cell row glyph (⛅ on a Devin row,
+    # the tier glyph on a chain / group header). The tree indent goes in front.
+    Col("sel", "Sel", 4),
     Col("id", "ID", 8, hide="id"),
     Col("pin", "Pin", 3, hide="pin"),     # 2-cell tier glyph; always left of State
     Col("state", "State", 8, "state", "state"),   # a queued row's "↳ " + 6 fills it
@@ -636,8 +637,8 @@ JOB_COLUMNS = (
 _COLS = {col.id: col for col in JOB_COLUMNS}
 _COL_ORDER = {col.id: i for i, col in enumerate(JOB_COLUMNS)}
 # Drawn dim: the cells left of State.
-LEAD_COLUMNS = frozenset(("done", "icon", "margin", "sel", "id", "pin"))
-ROW_INDENT_CELLS = 4            # one tree level, in front of the margin
+LEAD_COLUMNS = frozenset(("done", "icon", "sel", "id", "pin"))
+ROW_INDENT_CELLS = 4            # one tree level, in front of the Sel cell
 
 PRS_COL_CELLS = _COLS["prs"].cells
 MODEL_COL_CELLS = _COLS["model"].cells
@@ -738,7 +739,7 @@ def column_x(col_id, hidden=None, show_group=False, indent=0):
         if _COL_ORDER[col.id] >= _COL_ORDER[col_id]:
             break
         x += col.cells + COL_GAP
-    if _COL_ORDER[col_id] >= _COL_ORDER["margin"]:
+    if _COL_ORDER[col_id] >= _COL_ORDER["sel"]:
         x += ROW_INDENT_CELLS * indent
     return x
 
@@ -774,6 +775,14 @@ def _category_text(row):
     return f"[{row['category']}]" if row.get("category") else ""
 
 
+def _sel_text(selected, glyph):
+    """The Sel cell: the selection mark, a blank, then the row's 2-cell glyph."""
+    return ("●" if selected else " ") + " " + glyph
+
+
+SEL_GLYPH_OFFSET = 2            # cells from the start of the Sel cell to its glyph
+
+
 def _pin_letter(row):
     return "C" if row.get("current") else ("P" if row.get("pinned") else "")
 
@@ -785,8 +794,9 @@ _CELL_TEXT = {
         ("D" if plain else DONE_CELL) if row.get("done") else ""
     ),
     "icon": lambda row, plain: _row_icon(row),
-    "margin": lambda row, plain: DEVIN_GLYPH if row.get("backend") == "devin" else "",
-    "sel": lambda row, plain: "●" if row.get("_selected") else "",
+    "sel": lambda row, plain: _sel_text(
+        row.get("_selected"), DEVIN_GLYPH if row.get("backend") == "devin" else ""
+    ),
     "id": lambda row, plain: (row.get("id") or "")[:8],
     "pin": lambda row, plain: _pin_letter(row) if plain else tier_glyph(row),
     "state": lambda row, plain: row.get("state") or "",
@@ -809,9 +819,10 @@ def job_row_cells(row, hidden=None, show_group=False, plain=False, width=None):
     """[(col_id, text)] for every visible column of a job row except Name,
     left to right: the one description of a row that the curses draw, the
     --render line and job_row_parts() all use. Each text is the column's
-    cell plus its gap (see _col_cell); the margin's also has the row's tree
-    indent in front. `plain` is the --render form, which has no Sel column.
-    With `width`, cells past that many screen cells are cut."""
+    cell plus its gap (see _col_cell); the Sel cell also has the row's tree
+    indent in front. `plain` is the --render form: the same cells, with
+    letters for the done and pin marks. With `width`, cells past that many
+    screen cells are cut."""
     return _job_row_cells(row, hidden, show_group, plain, width)[0]
 
 
@@ -819,11 +830,11 @@ def _job_row_cells(row, hidden, show_group, plain=False, width=None):
     """job_row_cells() plus the screen cells they take: (cells, used)."""
     cells, used = [], 0
     for col in visible_columns(hidden, show_group):
-        if col.id == "name" or (plain and col.id == "sel"):
+        if col.id == "name":
             continue
         text = _col_cell(col, _CELL_TEXT[col.id](row, plain))
         cells_w = col.cells + COL_GAP
-        if col.id == "margin":
+        if col.id == "sel":
             indent = ROW_INDENT_CELLS * (row.get("indent") or 0)
             text = " " * indent + text
             cells_w += indent
@@ -837,17 +848,15 @@ def _job_row_cells(row, hidden, show_group, plain=False, width=None):
 
 def header_row_lead(row, hidden=None, selected=False, plain=False):
     """The cells left of the ▾ on a chain or job-group header: a job row's
-    done, icon, margin and Sel cells, with the row's tier glyph in the
-    margin (so it sits where a Devin row has its ⛅). `plain` has no Sel."""
+    done, icon and Sel cells, with the row's tier glyph as the Sel cell's
+    glyph (so it sits where a Devin row has its ⛅). `plain` is the --render
+    form, which is the same."""
     hidden = hidden or ()
     lead = done_cell(row, hidden)
     if "icon" not in hidden:
         lead += icon_cell_for_row(row)
     lead += " " * (ROW_INDENT_CELLS * (row.get("indent") or 0))
-    lead += _col_cell(_COLS["margin"], tier_glyph(row, hidden))
-    if not plain:
-        lead += _col_cell(_COLS["sel"], "●" if selected else "")
-    return lead
+    return lead + _col_cell(_COLS["sel"], _sel_text(selected, tier_glyph(row, hidden)))
 
 
 def sort_key_at_x(x, hidden=None, show_group=False):
@@ -4799,7 +4808,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     if row["kind"] == ROW_SEPARATOR:
         return "  " + "─" * 80
     if row["kind"] == ROW_GROUP_HEADER:
-        return " " * column_x("margin", hidden) + _group_header_name(row)
+        return " " * column_x("sel", hidden) + _group_header_name(row)
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         lead = header_row_lead(row, hidden, plain=True)
@@ -4825,7 +4834,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
 def _plain_job_parts(row, hidden, show_group):
     """The --render cells of a job row, one string per visible column left
     of Name: the same cells the dashboard draws (job_row_cells), with
-    letters for the done and pin marks and no Sel column."""
+    letters for the done and pin marks."""
     return [text for _col, text in job_row_cells(row, hidden, show_group, plain=True)]
 
 
@@ -9697,11 +9706,11 @@ def hollow_cursor_x(row, hidden):
     blank on that kind of row, so the marker never covers a glyph."""
     kind = row.get("kind")
     indent = 4 * (row.get("indent") or 0)
-    lead = column_x("margin", hidden)      # the done and icon columns
+    lead = column_x("sel", hidden)         # the done and icon columns
     if kind == ROW_PR_JOB:
         return 3                   # "     ├ " (never indented)
     if kind == ROW_QUEUED:         # laid out as a job row at the parent's indent
-        return lead + 4 * queued_col_indent(row) + 2
+        return lead + 4 * queued_col_indent(row) + 1
     if kind == ROW_JOB_PR:
         return indent + 3          # inside the blank run before ├
     if kind == ROW_QUEUE_HEADER:
@@ -9710,7 +9719,8 @@ def hollow_cursor_x(row, hidden):
         return lead + 1            # between the lead and the section name
     if kind == ROW_PR:
         return 2                   # the selection mark cell (● when selected)
-    return lead + indent + 2       # job, chain and group rows: before Sel
+    return lead + indent + 1       # job, chain and group rows: between the
+                                   # Sel mark and the row glyph
 
 
 def load_open_mode(prefs=None):
@@ -18862,7 +18872,7 @@ class Dashboard:
             attr = category_attr(row.get("name", ""))
             if attr is None:
                 attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
-            lead = " " * column_x("margin", hidden)
+            lead = " " * column_x("sel", hidden)
             name = _group_header_name(row)
             if row.get("collapsible") and not row.get("expanded"):
                 attr &= ~curses.A_BOLD

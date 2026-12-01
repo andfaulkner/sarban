@@ -1073,8 +1073,8 @@ class HeaderTierGlyphTests(unittest.TestCase):
         cur = next(l for l in out if "Cur job" in l)
         other = next(l for l in out if "Other job" in l)
         # The pin mark sits just left of the state.
-        self.assertRegex(cur, r" C done ")
-        self.assertNotRegex(other, r" C done ")
+        self.assertRegex(cur, r" C +done ")
+        self.assertNotRegex(other, r" C +done ")
         self.assertRegex(other, r"   done ")
 
     def test_render_group_column_follows_clustering_pref(self):
@@ -2526,7 +2526,9 @@ class GroupColumnTests(unittest.TestCase):
         self.assertEqual(len(parts), 6)
         self.assertEqual(parts[4], "")
         parts = dash.job_row_parts(self.ROW, 170, show_group=True)
-        self.assertEqual(dash.display_width(parts[4]), dash.GROUP_COL_CELLS + 1)
+        self.assertEqual(
+            dash.display_width(parts[4]), dash.GROUP_COL_CELLS + dash.COL_GAP
+        )
         self.assertTrue(parts[4].startswith("Grp"))
         offs, pos = {}, 0
         for label, _k, _c in dash.visible_segments(show_group=True):
@@ -2537,12 +2539,14 @@ class GroupColumnTests(unittest.TestCase):
         self.assertEqual(full.index("Some job"), offs["Name"])
 
     def test_row_parts_hidden_and_truncated(self):
-        parts = dash.job_row_parts(self.ROW, 140, {"group"}, show_group=True)
+        parts = dash.job_row_parts(self.ROW, 200, {"group"}, show_group=True)
         self.assertEqual(parts[4], "")
         long_row = dict(self.ROW, group_name="G" * 30)
-        cell = dash.job_row_parts(long_row, 140, show_group=True)[4]
+        cell = dash.job_row_parts(long_row, 200, show_group=True)[4]
         self.assertEqual(cell.rstrip(), "G" * dash.GROUP_COL_CELLS)
-        self.assertEqual(dash.display_width(cell), dash.GROUP_COL_CELLS + 1)
+        self.assertEqual(
+            dash.display_width(cell), dash.GROUP_COL_CELLS + dash.COL_GAP
+        )
 
     def test_format_row_plain(self):
         row = dict(self.ROW, kind=dash.ROW_JOB)
@@ -2621,10 +2625,11 @@ class DateGroupingTests(unittest.TestCase):
         )
         open_header = next(r for r in rows if r["id"] == f"group:{DATE_B}")
         self.assertTrue(open_header["expanded"])
+        lead = " " * dash.column_x("sel")       # the done and icon columns
         self.assertTrue(
-            dash.format_row_plain(header).startswith("      ▸ ──"), dash.format_row_plain(header)
+            dash.format_row_plain(header).startswith(lead + "▸ ──"), dash.format_row_plain(header)
         )
-        self.assertTrue(dash.format_row_plain(open_header).startswith("      ▾ ──"))
+        self.assertTrue(dash.format_row_plain(open_header).startswith(lead + "▾ ──"))
 
     def test_state_headers_collapsible(self):
         jobs = DATE_JOBS + [job("w1", "Busy", DAY_B[0], state="working")]

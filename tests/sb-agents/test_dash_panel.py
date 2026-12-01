@@ -1053,7 +1053,7 @@ class AutoHiddenColumnsTests(unittest.TestCase):
 
     def test_drops_in_order_until_the_name_fits(self):
         eff, name = self.name_cells(100)
-        self.assertEqual(eff, {"id", "mem", "effort", "model", "opened"})
+        self.assertEqual(eff, {"id", "mem", "effort", "model", "opened", "datetime"})
         self.assertGreaterEqual(name, dash.NAME_MIN_CELLS)
         eff, name = self.name_cells(60)
         self.assertEqual(eff, {"id", "mem", "effort", "model", "opened", "datetime", "run", "category", "prs"})
@@ -1078,7 +1078,8 @@ class AutoHiddenColumnsTests(unittest.TestCase):
         self.assertEqual(hidden, {"category"})
         self.assertTrue(hidden < eff)
         # A column the user already hid frees its room without another drop.
-        self.assertNotIn("prs", dash.auto_hidden_columns(70, {"category"}, False))
+        self.assertIn("category", dash.auto_hidden_columns(72, set(), False))
+        self.assertNotIn("prs", dash.auto_hidden_columns(72, {"category"}, False))
 
     def test_dashboard_uses_it_only_in_the_host(self):
         d = frame_dash(w=60, hosted=False)
@@ -1107,9 +1108,12 @@ class AutoHiddenColumnsTests(unittest.TestCase):
         d = frame_dash(w=60)
         self.assertFalse(d._x_in_prs_cell(d.rows[0], 40))
         d = frame_dash(w=200)
-        prefix, state, mid, *_ = dash.job_row_parts(d.rows[0], 200, set())
-        end = sum(dash.display_width(p) for p in (prefix, state, mid))
-        self.assertTrue(d._x_in_prs_cell(d.rows[0], end - 2))
+        x0 = dash.column_x("prs")
+        self.assertTrue(d._x_in_prs_cell(d.rows[0], x0))
+        self.assertTrue(d._x_in_prs_cell(d.rows[0], x0 + dash.PRS_COL_CELLS - 1))
+        # Not the gap after the cell, and not a later column (Effort).
+        self.assertFalse(d._x_in_prs_cell(d.rows[0], x0 + dash.PRS_COL_CELLS))
+        self.assertFalse(d._x_in_prs_cell(d.rows[0], dash.column_x("effort")))
 
 
 class StickyAndFooterPureTests(unittest.TestCase):

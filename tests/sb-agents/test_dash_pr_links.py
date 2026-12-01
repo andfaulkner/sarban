@@ -301,8 +301,8 @@ class ColumnTests(unittest.TestCase):
             offs[label.strip() or "margin"] = pos
             pos += len(label)
         prs_seg = next(s for s in dash.HEADER_SEGMENTS if s[2] == "prs")
-        self.assertEqual(len(prs_seg[0]), 9)
-        parts = dash.job_row_parts(self.ROW, 140)
+        self.assertEqual(len(prs_seg[0]), dash.PRS_COL_CELLS + dash.COL_GAP)
+        parts = dash.job_row_parts(self.ROW, 200)
         full = "".join(parts)
         self.assertEqual(full.index("▸ 2 PRs"), offs["PRs"])
         self.assertEqual(full.index("[PROJ]"), offs["Category"])
@@ -314,15 +314,15 @@ class ColumnTests(unittest.TestCase):
         self.assertEqual(dash.format_pr_count(0), "")
         self.assertEqual(dash.format_pr_count(1), "▸ 1 PR")
         self.assertEqual(dash.format_pr_count(3, True), "▾ 3 PRs")
-        empty = "".join(dash.job_row_parts(dict(self.ROW, prs=[]), 140)[:3])
-        filled = "".join(dash.job_row_parts(self.ROW, 140)[:3])
-        self.assertEqual(
-            empty[len(filled) - dash.PRS_COL_CELLS - 1:][:dash.PRS_COL_CELLS + 1],
-            " " * (dash.PRS_COL_CELLS + 1),
-        )
+        x0 = dash.column_x("prs")
+        x1 = x0 + dash.PRS_COL_CELLS + dash.COL_GAP
+        empty = "".join(dash.job_row_parts(dict(self.ROW, prs=[]), 200))
+        filled = "".join(dash.job_row_parts(self.ROW, 200))
+        self.assertEqual(empty[x0:x1], " " * (x1 - x0))
+        self.assertEqual(filled[x0:x1], "▸ 2 PRs".ljust(x1 - x0))
 
     def test_hidden(self):
-        parts = dash.job_row_parts(self.ROW, 140, {"prs"})
+        parts = dash.job_row_parts(self.ROW, 200, {"prs"})
         full = "".join(parts)
         self.assertNotIn("PRs", full)
         offs_hidden, pos_h = {}, 0
