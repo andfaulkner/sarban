@@ -779,11 +779,11 @@ _STUB_ROW = {
 }
 
 
-def _name_col_x(indent, width, hidden, show_group=False):
-    """X-position where the Name column starts for a job row at *indent*."""
+def _state_col_x(indent, hidden):
+    """X-position where the State column starts for a job row at *indent*."""
     stub = {**_STUB_ROW, "indent": indent}
-    parts = job_row_parts(stub, width, hidden, show_group)
-    return sum(display_width(p) for p in parts[:-1])
+    parts = job_row_parts(stub, 300, hidden)
+    return display_width(parts[0])
 
 
 # Columns a narrow dashboard drops (side panel open), first to last, until
@@ -4636,9 +4636,9 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         arrow = "▾" if row.get("expanded") else "▸"
         count = row.get("queue_count", 0)
         name = row.get("name", "Queue")
-        name_x = _name_col_x(row.get("indent") or 0, 300, hidden, show_group)
+        sx = _state_col_x(row.get("indent") or 0, hidden)
         label = f"{arrow} {name} ({count} queued)"
-        return " " * name_x + label
+        return " " * sx + label
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
@@ -18533,10 +18533,7 @@ class Dashboard:
             count = row.get("queue_count", 0)
             count_text = f" ({count} queued)" if count else ""
             name = row.get("name", "Queue")
-            nx = _name_col_x(
-                row.get("indent") or 0, w, hidden,
-                show_group=self._show_group_column(),
-            )
+            nx = _state_col_x(row.get("indent") or 0, hidden)
             name_text = f"{arrow} {fit_cells(name, max(10, w - nx - 2 - len(count_text)))}"
             base = curses.A_REVERSE if is_cursor else 0
             if expanded:
