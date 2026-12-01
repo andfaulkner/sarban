@@ -5863,7 +5863,8 @@ def _get_rate_limits() -> list:
 # precedence as Claude Code: project-local, then project, then user settings;
 # within a file, modelSettings[<model>].effortLevel beats effortLevel.
 
-# Same colours as the effort badge in .claude/statusline.sh. Plain text
+# Same colours as the effort badge in .claude/statusline.sh, also used for
+# the Effort column of job rows. Plain text
 # rather than its ⚡ glyph: wide glyphs break the title row's cursor math.
 EFFORT_COLORS = {
     "low": C_GREEN,
@@ -18894,7 +18895,12 @@ class Dashboard:
                 col_attrs["model"] = base | curses.color_pair(
                     _short_model_color_pair(queued_model_cell(row))
                 )
-            col_attrs["effort"] = base
+            if row.get("effort") in EFFORT_COLORS:
+                col_attrs["effort"] = base | curses.color_pair(
+                    EFFORT_COLORS[row["effort"]]
+                )
+            else:
+                col_attrs["effort"] = base
             x = 0
             for col, text in cells:
                 attr = dim if col in LEAD_COLUMNS else col_attrs.get(col, plain_attr)
@@ -19040,6 +19046,10 @@ class Dashboard:
         if row.get("model"):
             col_attrs["model"] = base_attr | curses.color_pair(
                 _short_model_color_pair(row["model"])
+            )
+        if row.get("effort") in EFFORT_COLORS:
+            col_attrs["effort"] = base_attr | curses.color_pair(
+                EFFORT_COLORS[row["effort"]]
             )
         # The glyphs in the cells are 1 char / 2 cells; display_width tracks
         # cells (_safe_addstr clamps to the screen width).

@@ -416,7 +416,9 @@ class DrawnRowTests(unittest.TestCase):
             self.assertEqual(ex, x1 + dash.COL_GAP)
             self.assertEqual(cells(x1, ex), " " * dash.COL_GAP)
             self.assertEqual(cells(ex, ex + 6), "medium")
-            self.assertNotIn(want, set(scr.attrs[0][ex:ex + 6]))
+            self.assertEqual(
+                set(scr.attrs[0][ex:ex + 6]), {dash.EFFORT_COLORS["medium"] << 8}
+            )
 
     def test_columns_keep_their_own_style(self):
         scr = draw_row(dict(FULL, category=""))
@@ -431,8 +433,10 @@ class DrawnRowTests(unittest.TestCase):
                 self.assertEqual(
                     attrs, {dash.STATE_COLORS.get("disabled", dash.C_DEFAULT) << 8}
                 )
-            if col_id in ("datetime", "opened", "effort"):
+            if col_id in ("datetime", "opened"):
                 self.assertEqual(attrs, {0})
+            if col_id == "effort":
+                self.assertEqual(attrs, {dash.EFFORT_COLORS["medium"] << 8})
 
     def test_a_narrow_row_stays_inside_its_width(self):
         for w in (40, 60, 80, 100, 137, 140):
