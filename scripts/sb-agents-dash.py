@@ -18355,6 +18355,12 @@ class Dashboard:
                     row_y, w, row, is_cursor, is_sel,
                     name_lines=lines, name_x=name_x,
                 )
+                nxt = self.rows[ri + 1] if ri + 1 < len(self.rows) else None
+                if (row["kind"] == ROW_QUEUED
+                        and not (nxt and nxt["kind"] == ROW_QUEUED)):
+                    Dashboard._underline_queue_end(
+                        self, row_y + max(1, len(lines)) - 1, w, row,
+                    )
                 row_y += max(1, len(lines))
                 ri += 1
 
@@ -18369,6 +18375,25 @@ class Dashboard:
 
         if flush:
             self.scr.refresh()
+
+    def _underline_queue_end(self, y, w, row):
+        """Underline the last row of a queue from its State cell to the right
+        edge (a faint rule closing the queue). Keeps each cell's colour."""
+        try:
+            hidden = Dashboard._hidden_cols(self)
+            prefix, glyph = queued_row_parts(
+                row, w, hidden, show_group=self._show_group_column(),
+            )[:2]
+            x0 = display_width(prefix)
+            keep = ~(curses.A_CHARTEXT | curses.A_COLOR)
+            for x in range(x0, max(x0, w - 1)):
+                cell = self.scr.inch(y, x)
+                self.scr.chgat(
+                    y, x, 1, (cell & keep) | curses.A_UNDERLINE | curses.A_DIM,
+                    curses.pair_number(cell),
+                )
+        except (curses.error, TypeError, ValueError):
+            pass
 
     def _draw_sticky_open(self, y, w):
         """`▶ open: <state> <name>   o = go to it` on the last table line,
