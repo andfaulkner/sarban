@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """sbagents-install: build the single-file `sbagents` and install it.
 
+Also creates a `sarban` symlink so the dashboard is available as either command.
+
 Usage:
   ./sb agents-install [--bin-dir DIR] [--force]      build, then copy to <bin-dir>/sbagents
   ./sb agents-install --build-only [--output PATH]   build only (default: tmp/sbagents/sbagents)
@@ -34,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 NAME = "sbagents"
+ALIASES = ["sarban"]
 FORMAT = 1
 SHEBANG = b"#!/usr/bin/env python3\n"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
@@ -205,9 +208,28 @@ def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
     data, m = build_bytes(source_root)
     write_atomic(target, data)
     print(f"  installed {target} (version {m['version']})")
+    for alias in ALIASES:
+        link = bin_dir / alias
+        try:
+            if os.path.lexists(link):
+                if os.path.islink(link) and os.readlink(link) == NAME:
+                    print(f"  alias    {link} -> {NAME} (already exists)")
+                    continue
+                if not force:
+                    print(f"  skipped  {link} exists and is not our symlink; "
+                          "pass --force to move it aside")
+                    continue
+                backup = link.with_name(f"{alias}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+                os.rename(link, backup)
+                print(f"  moved    {link} -> {backup}")
+            os.symlink(NAME, link)
+            print(f"  alias    {link} -> {NAME}")
+        except OSError as exc:
+            print(f"  warning  could not create alias {link}: {exc}", file=sys.stderr)
     path_note(bin_dir)
     print("")
-    print(f"Done. From any folder: {NAME}, {NAME} cli <cmd>, {NAME} --where.")
+    aliases = ", ".join(ALIASES)
+    print(f"Done. From any folder: {NAME} (or {aliases}), {NAME} cli <cmd>, {NAME} --where.")
     return 0
 
 
@@ -226,6 +248,14 @@ def do_status(source_root: Path, bin_dir: Path) -> int:
     print(f"  version  {m.get('version')} (built {m.get('built_at', '-')}, "
           f"commit {m.get('commit') or '-'}{' dirty' if m.get('dirty') else ''})")
     print(f"  source   {m.get('source_root') or '-'}")
+    for alias in ALIASES:
+        link = bin_dir / alias
+        if os.path.islink(link) and os.readlink(link) == NAME:
+            print(f"  alias    {link} -> {NAME}")
+        elif os.path.lexists(link):
+            print(f"  alias    {link} exists but is not our symlink")
+        else:
+            print(f"  alias    {link} missing (run ./sb agents-install to create)")
     path_note(bin_dir)
     if m.get("version") == now:
         print("  up to date with this checkout")
@@ -242,6 +272,11 @@ def do_uninstall(bin_dir: Path) -> int:
     if bundle_manifest(target) is None:
         print(f"  skipped  {target} is not an sbagents bundle", file=sys.stderr)
         return 1
+    for alias in ALIASES:
+        link = bin_dir / alias
+        if os.path.islink(link) and os.readlink(link) == NAME:
+            os.remove(link)
+            print(f"  removed  {link} (alias)")
     os.remove(target)
     print(f"  removed  {target}")
     return 0
