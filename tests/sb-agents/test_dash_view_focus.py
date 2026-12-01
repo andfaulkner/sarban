@@ -128,6 +128,26 @@ class ViewFocusTests(unittest.TestCase):
         d._handle_key(curses.KEY_SLEFT)
         self.assertEqual(d._topbar_focus, 0)
 
+    def test_shift_left_right_move_five_buttons_without_wrapping(self):
+        d = _make_dash()
+        n = 14
+        d._topbar_items = tuple((i * 8, i * 8 + 7, "a") for i in range(n))
+        d._view_items = d._topbar_items
+        for attr in ("_topbar_focus", "_view_focus"):
+            setattr(d, attr, 1)
+            d._handle_key(curses.KEY_SRIGHT)
+            self.assertEqual(getattr(d, attr), 6)
+            d._handle_key(curses.KEY_SRIGHT)
+            self.assertEqual(getattr(d, attr), 11)
+            d._handle_key(curses.KEY_SRIGHT)
+            self.assertEqual(getattr(d, attr), n - 1)
+            d._handle_key(curses.KEY_SLEFT)
+            self.assertEqual(getattr(d, attr), n - 6)
+            setattr(d, attr, 3)
+            d._handle_key(curses.KEY_SLEFT)
+            self.assertEqual(getattr(d, attr), 0)
+            setattr(d, attr, None)
+
     def test_raw_shift_arrow_escape_decodes(self):
         self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2D"), curses.KEY_SLEFT)
         self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2C"), curses.KEY_SRIGHT)

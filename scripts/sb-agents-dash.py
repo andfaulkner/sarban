@@ -265,6 +265,7 @@ def state_rank(state):
 # How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
 # rather than half-a-screen so the distance is the same on every terminal.
 JUMP_ROWS = 5
+BUTTON_JUMP = 5  # Shift-←/→ in a button row moves focus this many buttons
 
 
 def menu_nav(ch, sel, count, page, vi=False):
@@ -15592,10 +15593,12 @@ class Dashboard:
                 )
                 return True
             elif ch == curses.KEY_SLEFT:
-                self._topbar_focus = 0
+                self._topbar_focus = max(0, self._topbar_focus - BUTTON_JUMP)
                 return True
             elif ch == curses.KEY_SRIGHT:
-                self._topbar_focus = len(self._topbar_items) - 1
+                self._topbar_focus = min(
+                    len(self._topbar_items) - 1,
+                    self._topbar_focus + BUTTON_JUMP)
                 return True
             elif ch in (10, curses.KEY_ENTER):
                 _, _, action = self._topbar_items[self._topbar_focus]
@@ -15628,10 +15631,12 @@ class Dashboard:
                 self._view_focus = (self._view_focus - 1) % len(self._view_items)
                 return True
             elif ch == curses.KEY_SLEFT:
-                self._view_focus = 0
+                self._view_focus = max(0, self._view_focus - BUTTON_JUMP)
                 return True
             elif ch == curses.KEY_SRIGHT:
-                self._view_focus = len(self._view_items) - 1
+                self._view_focus = min(
+                    len(self._view_items) - 1,
+                    self._view_focus + BUTTON_JUMP)
                 return True
             elif ch in (10, curses.KEY_ENTER):
                 focus = self._view_focus
