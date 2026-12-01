@@ -566,6 +566,44 @@ class LeftTheQueueTests(QueueTickTests):
         helper.enqueue(self.jobs_dir, {**claimed, "error": "boom"})
         self.assertNotIn("a", helper.read_queue_gone(self.jobs_dir))
 
+    def test_launched_entry_records_what_it_waited_behind(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        helper.claim_queue_entry(self.jobs_dir, "a")
+        gone = helper.read_queue_gone(self.jobs_dir)
+        self.assertEqual((gone["a"]["to"], gone["a"]["after"]), (None, ["j1"]))
+        helper.settle_queue_dependents(self.jobs_dir, "a", "new1")
+        gone = helper.read_queue_gone(self.jobs_dir)
+        self.assertEqual((gone["a"]["to"], gone["a"]["after"]), (["new1"], ["j1"]))
+        # A step that was taken out, not launched, records no parents.
+        helper.remove_queue_entry(self.jobs_dir, "b")
+        self.assertNotIn("after", helper.read_queue_gone(self.jobs_dir)["b"])
+
+    def test_queue_heirs_and_heir(self):
+        gone = {
+            "a": {"at": 1, "to": ["n1"], "lost": False, "after": ["j1"]},
+            "b": {"at": 3, "to": ["n2"], "lost": False, "after": ["n1"]},
+            "c": {"at": 2, "to": ["n9"], "lost": False, "after": ["n1"]},
+            # not launches: taken out, still launching, lost, no parents kept
+            "d": {"at": 4, "to": ["j5"], "lost": False},
+            "e": {"at": 4, "to": None, "lost": False, "after": ["j6"]},
+            "f": {"at": 4, "to": None, "lost": True, "after": ["j7"]},
+            "g": {"at": 4, "to": ["queued:x"], "lost": False, "after": ["j8"]},
+        }
+        heirs = helper.queue_heirs(gone)
+        self.assertEqual(heirs, {"j1": ["n1"], "n1": ["n2", "n9"]})
+        # Followed to the job that heads a queue now, over several launches.
+        self.assertEqual(helper.queue_heir("j1", heirs, {"n9"}), "n9")
+        self.assertEqual(helper.queue_heir("j1", heirs, {"n1"}), "n1")
+        # No queue left: the newest launch at each hop.
+        self.assertEqual(helper.queue_heir("j1", heirs, set()), "n2")
+        # A job that still heads a queue, or never did, stays itself.
+        self.assertEqual(helper.queue_heir("j1", heirs, {"j1"}), "j1")
+        self.assertEqual(helper.queue_heir("zz", heirs, set()), "zz")
+        self.assertEqual(
+            helper.queue_heir("x", {"x": ["y"], "y": ["x"]}, set()), "y")
+
     def test_gone_file_is_capped_and_survives_garbage(self):
         helper.write_queue(self.jobs_dir, [
             entry(f"q{i}", after="j1")
@@ -2150,6 +2188,76 @@ class QueueGroupSyncTests(DashBase):
         self.assertEqual(d.flash_msg, "Select a job first")
 
 
+class QueueViewStateFollowsTests(DashBase):
+    """A queue's name and collapsed state are stored under the job it hangs
+    off. When that job finishes and the first step launches, the queue
+    hangs off the new job, and both have to move with it."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        d = self.d
+        d.queue_names = {"j1": "Nightly"}
+        dash._save_queue_names(d.queue_names)
+        d.collapsed_queues = {"j1"}
+        d._persist_collapsed_queues()
+        d.reload()
+
+    def header(self):
+        return next(r for r in self.d.rows if r["kind"] == dash.ROW_QUEUE_HEADER)
+
+    def advance(self, qid="a", jid="new1"):
+        helper.claim_queue_entry(self.jobs_dir, qid)
+        write_state(self.jobs_dir, jid, name=f"Job {jid}", state="working")
+        helper.settle_queue_dependents(self.jobs_dir, qid, jid)
+
+    def test_name_and_collapse_follow_the_queue(self):
+        d = self.d
+        self.assertEqual((self.header()["name"], self.header()["expanded"]),
+                         ("Nightly", False))
+        self.advance()
+        d.reload()
+        h = self.header()
+        self.assertEqual((h["parent_id"], h["name"], h["expanded"]),
+                         ("new1", "Nightly", False))
+        self.assertEqual(d.queue_names, {"new1": "Nightly"})
+        self.assertEqual(dash._load_queue_names(), {"new1": "Nightly"})
+        self.assertEqual(dash._load_collapsed_queues(), {"new1"})
+        [target] = [t for t in d._move_targets({"j3"}) if not t["new"]]
+        self.assertEqual((target["root"], target["name"]), ("new1", "Nightly"))
+
+    def test_waits_while_the_step_is_still_launching(self):
+        helper.claim_queue_entry(self.jobs_dir, "a")
+        self.d.reload()
+        self.assertEqual(self.d.queue_names, {"j1": "Nightly"})
+        write_state(self.jobs_dir, "new1", name="Job new1", state="working")
+        helper.settle_queue_dependents(self.jobs_dir, "a", "new1")
+        self.d.reload()
+        self.assertEqual(self.d.queue_names, {"new1": "Nightly"})
+
+    def test_several_launches_while_the_dashboard_was_closed(self):
+        self.advance("a", "new1")
+        self.advance("b", "new2")
+        helper.enqueue(self.jobs_dir, entry("c", after="new2"))
+        self.d.reload()
+        self.assertEqual(self.d.queue_names, {"new2": "Nightly"})
+        self.assertEqual(self.header()["name"], "Nightly")
+
+    def test_stays_while_the_job_still_heads_a_queue(self):
+        helper.enqueue(self.jobs_dir, entry("side", after="j1"))
+        self.advance()
+        self.d.reload()
+        self.assertEqual(self.d.queue_names, {"j1": "Nightly"})
+
+    def test_does_not_replace_a_name_the_new_queue_already_has(self):
+        self.advance()
+        self.d.queue_names["new1"] = "Mine"
+        self.d.reload()
+        self.assertEqual(self.d.queue_names, {"new1": "Mine"})
+
+
 class QueueHeaderDeleteTests(DashBase):
     def setUp(self):
         super().setUp()
@@ -2636,6 +2744,17 @@ class ParkJobTests(TempDirCase):
         self.assertEqual(self.park(job_id="nope", backend="claude"),
                          (None, "job not found"))
         self.assertEqual(self.devin.call_count, 1)
+
+    def test_claude_codes_own_backend_value_is_a_claude_job(self):
+        """Claude Code writes its own "backend" into state.json ("daemon")."""
+        self.assertEqual(helper.job_backend({"backend": "daemon"}), "claude")
+        self.assertEqual(helper.job_backend({}), "claude")
+        self.assertEqual(helper.job_backend({"backend": "devin"}), "devin")
+        write_state(self.jobs_dir, "j3", state="working", backend="daemon")
+        e, err = self.park(backend="daemon")
+        self.assertEqual(err, "")
+        self.assertEqual((e["job_id"], e["backend"]), ("j3", "claude"))
+        self.devin.assert_not_called()
 
     def test_transient_state_read_failure_retries(self):
         path = Path(self.jobs_dir) / "j3" / "state.json"

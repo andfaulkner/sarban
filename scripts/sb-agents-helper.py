@@ -1247,6 +1247,12 @@ def is_devin(job):
     return job.get("backend") == "devin"
 
 
+def job_backend(job):
+    """"devin" or "claude" for a job dict. Claude Code writes a "backend" of
+    its own into state.json ("daemon"): that is still a Claude job here."""
+    return "devin" if is_devin(job) else "claude"
+
+
 def job_category(job, meta):
     """Sidecar category, else auto-detected from the display name."""
     return meta.get("category") or auto_categorize(display_name(job, meta))
@@ -1980,8 +1986,7 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         if prev:
             elapsed = max(mono - prev[1], 1)
             cpu_busy = (cpu_secs - prev[0]) / elapsed >= ACTIVITY_CPU_BUSY
-    paused = alive and job_paused(
-        job.get("backend", "claude"), pid, procs, children)
+    paused = alive and job_paused(job_backend(job), pid, procs, children)
     turn_open = None
     if alive and is_devin(job) and not blocked:
         turn_open = devin_turn_in_flight(pid)
@@ -2431,7 +2436,7 @@ def cmd_list(args):
     if args.backend != "all":
         jobs = [
             j for j in jobs
-            if j.get("backend", "claude") == args.backend
+            if job_backend(j) == args.backend
         ]
 
     if not jobs:
@@ -2495,7 +2500,7 @@ def cmd_list(args):
             last_out = act["last_output"] if act else None
             output.append({
                 "id": job["_id"],
-                "backend": job.get("backend", "claude"),
+                "backend": job_backend(job),
                 "name": display_name(job, meta),
                 "nameSource": job.get("nameSource", ""),
                 "state": job.get("state", ""),
@@ -3312,6 +3317,10 @@ def read_queue_gone(jobs_dir):
         if isinstance(at, bool) or not isinstance(at, (int, float)):
             at = 0
         gone[qid] = {"at": at, "to": to, "lost": bool(rec.get("lost"))}
+        after = rec.get("after")
+        if (isinstance(after, list) and after
+                and all(isinstance(a, str) and a for a in after)):
+            gone[qid]["after"] = after
     return gone
 
 
@@ -3325,10 +3334,15 @@ def _write_queue_gone(jobs_dir, gone):
     os.replace(tmp, path)
 
 
-def _note_gone(jobs_dir, qid, to=None, lost=False):
-    """Record what queued id `qid` became. The caller holds queue_lock."""
+def _note_gone(jobs_dir, qid, to=None, lost=False, after=None):
+    """Record what queued id `qid` became. The caller holds queue_lock.
+    `after` is what a launched entry waited behind (see queue_heirs); a later
+    note for the same id keeps it."""
     gone = read_queue_gone(jobs_dir)
+    after = after or (gone.get(qid) or {}).get("after")
     gone[qid] = {"at": time.time(), "to": to, "lost": lost}
+    if after:
+        gone[qid]["after"] = list(after)
     _write_queue_gone(jobs_dir, gone)
 
 
@@ -3337,6 +3351,39 @@ def _forget_gone(jobs_dir, qid):
     gone = read_queue_gone(jobs_dir)
     if gone.pop(qid, None) is not None:
         _write_queue_gone(jobs_dir, gone)
+
+
+def queue_heirs(gone):
+    """{job: [job, ...]}: for each job a launched step waited behind, the
+    jobs those steps became, newest launch first. A queue hangs off its root
+    job, so when the root finishes and the first step launches, the queue
+    hangs off that new job: this is how to find it again. Steps taken out,
+    still launching or lost are left out."""
+    heirs = {}
+    for rec in sorted(gone.values(), key=lambda r: r["at"], reverse=True):
+        after, to = rec.get("after") or [], rec.get("to") or []
+        if rec.get("lost") or not after or len(to) != 1:
+            continue
+        old, new = after[0], to[0]
+        if old == new or old.startswith(QUEUE_PREFIX) or new.startswith(QUEUE_PREFIX):
+            continue
+        heirs.setdefault(old, []).append(new)
+    return heirs
+
+
+def queue_heir(job_id, heirs, roots):
+    """The job the queue that hung off job_id hangs off now: followed through
+    queue_heirs until a job in `roots` (the jobs that head a queue now). With
+    no such job, the newest launch at each hop. job_id itself when it still
+    heads a queue or nothing was launched from behind it."""
+    cur, seen = job_id, {job_id}
+    while cur not in roots:
+        options = [j for j in heirs.get(cur, []) if j not in seen]
+        if not options:
+            break
+        cur = next((j for j in options if j in roots), options[0])
+        seen.add(cur)
+    return cur
 
 
 def _follow_gone(after, live, gone):
@@ -3487,9 +3534,11 @@ def park_job(jobs_dir, job_id, target_root, *, sidecar_path=None, group_id="",
     no signal. The dashboard and `queue --park` both come through here."""
     state = None
     sess = None
-    if backend in ("", "claude"):
+    # Only "claude" and "devin" narrow the lookup; anything else (a row that
+    # still carries Claude Code's own "daemon") means work it out.
+    if backend != "devin":
         state = _read_state_file(Path(jobs_dir) / job_id / "state.json")
-    if state is None and backend in ("", "devin"):
+    if state is None and backend != "claude":
         sess = devin_session_by_id(job_id)
     if state is None and sess is None:
         return None, "job not found"
@@ -3800,7 +3849,7 @@ def claim_queue_entry(jobs_dir, qid):
         claimed = next((e for e in entries if e["id"] == qid), None)
         if claimed is None:
             return None
-        _note_gone(jobs_dir, qid)
+        _note_gone(jobs_dir, qid, after=entry_parents(claimed))
         write_queue(jobs_dir, [e for e in entries if e["id"] != qid])
         return claimed
 

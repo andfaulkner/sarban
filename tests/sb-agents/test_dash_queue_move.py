@@ -492,6 +492,42 @@ class ParkTests(MoveBase):
         self.assertEqual((e["hold"]["pid"], e["hold"]["mid_turn"]), (50, True))
         self.resume.assert_not_called()
 
+    def test_queue_line_fits_the_picker_box(self):
+        """The picker box shows 73 cells of a line. A long queue name must
+        not push the head job's name and the step count out of it."""
+        line = self.d._park_target_line({
+            "name": "SB AGENTS: in queued items, make the column and effort",
+            "root_name": "JOBS TAB: paused jobs STILL can't be moved onto queues",
+            "steps": 12, "new": False,
+        })
+        self.assertLessEqual(dash.display_width(line), 73)
+        self.assertTrue(line.endswith("  (12 steps)"), line)
+        self.assertIn("  —  after JOBS TAB: paused jobs STILL ca  ", line)
+        self.assertTrue(line.startswith("SB AGENTS: in queued"), line)
+        short = self.d._park_target_line({
+            "name": "Nightly", "root_name": "Job j1", "steps": 1, "new": False})
+        self.assertEqual(short, "Nightly  —  after Job j1  (1 step)")
+
+    def test_job_whose_state_file_names_the_daemon_backend(self):
+        """Every real Claude job: Claude Code writes "backend": "daemon"
+        into state.json. That is not the dashboard's claude / devin."""
+        write_state(self.jobs_dir, "j3", name="Job j3", state="working",
+                    backend="daemon", sessionId="sess-j3", cwd=os.getcwd(),
+                    intent="Do the j3 thing",
+                    createdAt="2026-01-01T03:00:00Z",
+                    updatedAt="2026-01-01T03:00:00Z")
+        self.d.reload()
+        row = self.row("j3")
+        self.assertEqual(row["backend"], "claude")
+        row.update(alive=True, pid=50, state="paused", paused=True)
+        self.frozen.add(50)
+        self.d.goto(dash.ROW_JOB, id="j3")
+        self.act()
+        self.assertTrue(self.d.flash_msg.startswith("Parked"), self.d.flash_msg)
+        e = self.held_entry()
+        self.assertEqual((e["job_id"], e["backend"]), ("j3", "claude"))
+        self.pause.assert_not_called()
+
     def test_park_job_gets_what_the_action_works_out(self):
         calls = self.fake_park()
         helper.write_groups(self.jobs_dir, [

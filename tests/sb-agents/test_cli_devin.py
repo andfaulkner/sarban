@@ -202,6 +202,12 @@ class TestList(CliTestCase):
         rows = json.loads(self.run_cmd("list", "--json", "--backend", "claude")[0])
         self.assertEqual([r["id"] for r in rows], ["cccc0000"])
 
+    def test_claude_codes_own_backend_value_counts_as_claude(self):
+        self.make_claude_job("cccc0000", backend="daemon")
+        rows = json.loads(self.run_cmd("list", "--json", "--backend", "claude")[0])
+        self.assertEqual([(r["id"], r["backend"]) for r in rows],
+                         [("cccc0000", "claude")])
+
     def test_state_filter_over_merged_set(self):
         rows = json.loads(self.run_cmd("list", "--json", "--state", "open")[0])
         self.assertEqual([r["id"] for r in rows], [OPEN_ID])

@@ -231,6 +231,20 @@ class HeldRowPureTests(unittest.TestCase):
                          (50, True, "devin", "s3", "/w"))
         self.assertNotIn("j3", [r["id"] for r in rows])
 
+    def test_claude_codes_own_backend_value_does_not_reach_the_rows(self):
+        """Claude Code writes "backend": "daemon" into every state.json."""
+        jobs = [self.raw_job("j1", backend="daemon"),
+                self.raw_job("j3", backend="daemon", sessionId="s3")]
+        rows = dash.prepare_rows(
+            jobs, {}, set(), queue=[held("h3", after="j1")])
+        parked = next(r for r in rows if r.get("held"))
+        head = next(r for r in rows if r["id"] == "j1")
+        self.assertEqual((parked["backend"], head["backend"]), ("claude", "claude"))
+        # From a raw job too (a parked job the screen has no row for).
+        row = dict(parked, backend="claude")
+        dash._copy_held_job_fields(row, jobs[1])
+        self.assertEqual(row["backend"], "claude")
+
     def test_unknown_job_still_renders(self):
         rows = dash.prepare_rows(
             [self.raw_job("j1")], {}, set(),
