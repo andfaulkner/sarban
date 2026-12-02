@@ -22510,7 +22510,9 @@ class Dashboard:
     def _action_done(self):
         """D: toggle the done mark (✅) on the cursor/selected job(s). A chain or
         group header marks every step / member; a single step marks only itself.
-        When every target is already done the mark is cleared, else all are marked."""
+        When every target is already done the mark is cleared, else all are marked.
+        Marking a job done also takes it off the pinned / current / active tiers
+        (see _done_unpin_ids); clearing the mark does not put them back, undo does."""
         ids = [
             i for i in self._resolve_ids(self._get_action_ids())
             if not i.startswith(("chain:", "group:", "jobgroup:", "queued:"))
@@ -22526,9 +22528,24 @@ class Dashboard:
             else:
                 meta.pop("done", None)
         self._save_sidecar()
+        unpinned = self._done_unpin_ids(ids) if mark else set()
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._rebuild_rows()
+        if unpinned:
+            new_pins = [i for i in self.pins if i not in unpinned]
+            new_current = [i for i in self.current if i not in unpinned]
+            new_active = [i for i in self.active if i not in unpinned]
+            if new_pins != self.pins:
+                self._write_pins(new_pins)
+            if new_current != self.current:
+                self._write_current(new_current)
+            if new_active != self.active:
+                self._write_active(new_active)
+            self._apply_state(
+                pins=new_pins, current=new_current, active=new_active
+            )
+        else:
+            self._rebuild_rows()
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -22539,6 +22556,23 @@ class Dashboard:
         self.flash_msg = (
             f"Marked {n} job(s) done" if mark else f"Cleared done on {n} job(s)"
         )
+        if unpinned:
+            self.flash_msg += f", unpinned {len(unpinned)}"
+
+    def _done_unpin_ids(self, ids):
+        """The jobs among `ids` (just marked done) to take off the pinned /
+        current / active tiers: each one that is on a tier. A chain holds its
+        tier as a whole (_sync_chain_tiers would pin a lone step again), so
+        its steps come off only once every step of the chain is done."""
+        tiered = self.pin_set | self.current_set | self.active_set
+        if not tiered:
+            return set()
+        out = set()
+        for i in ids:
+            unit = self._chain_ids_for_step(i)
+            if all(self.sidecar.get(s, {}).get("done") for s in unit):
+                out.update(s for s in unit if s in tiered)
+        return out
 
     # Importance tiers, lowest to highest. A job is "active" (3) when in
     # active.json, "current" (2) when in current.json, "pinned" (1) when
@@ -23929,7 +23963,9 @@ class Dashboard:
             ("!", "Toggle active (⭐, highest priority, sorts above current)"),
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
-            ("D", "Toggle done (✅ in the far-left column; a chain / group header marks every step / member; stored as done in aiw-agents-meta.json)"),
+            ("D", "Toggle done (✅ in the far-left column; a chain / group header marks every step / member; "
+                  "stored as done in aiw-agents-meta.json). Marking a job done also unpins it: it comes "
+                  "off pinned, current and active (a chain once every step is done)"),
             ("+ / -", "Promote / demote: regular → pinned → current → active"),
             ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),

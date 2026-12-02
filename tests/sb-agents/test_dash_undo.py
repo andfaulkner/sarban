@@ -404,6 +404,73 @@ class DoneTests(Base):
         d._action_undo()
         self.assertNotIn("j2", self.sidecar())
 
+    def tiers(self):
+        return tuple(self.read(f, []) for f in ("pins.json", "current.json", "active.json"))
+
+    def test_done_takes_the_job_off_every_tier(self):
+        d = self.d.on("j1")
+        d._action_active()  # active keeps it current and pinned too
+        d.on("j2")._action_pin()
+        self.assertEqual(self.tiers(), (["j1", "j2"], ["j1"], ["j1"]))
+        d.on("j1")._action_done()
+        self.assertEqual(self.tiers(), (["j2"], [], []))
+        self.assertEqual((d.pins, d.current, d.active), (["j2"], [], []))
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done, unpinned 1")
+        row = next(r for r in d.rows if r["id"] == "j1")
+        self.assertTrue(row["done"])
+        self.assertFalse(row["pinned"] or row.get("current") or row.get("active"))
+
+    def test_done_and_unpin_are_one_undo_step(self):
+        d = self.d.on("j1")
+        d._action_active()
+        steps = len(d._undo_stacks()[0])
+        d.on("j1")._action_done()
+        self.assertEqual(len(d._undo_stacks()[0]), steps + 1)
+        d._action_undo()
+        self.assertEqual(self.tiers(), (["j1"], ["j1"], ["j1"]))
+        self.assertNotIn("j1", self.sidecar())
+        d._action_redo()
+        self.assertEqual(self.tiers(), ([], [], []))
+        self.assertTrue(self.sidecar()["j1"]["done"])
+
+    def test_clearing_done_leaves_the_tiers_alone(self):
+        d = self.d.on("j1")
+        d._action_done()
+        d.on("j1")._action_pin()
+        d.on("j1")._action_done()  # clears the mark
+        self.assertNotIn("done", self.sidecar().get("j1", {}))
+        self.assertEqual(self.tiers()[0], ["j1"])
+        self.assertEqual(d.flash_msg, "Cleared done on 1 job(s)")
+
+    def test_chain_keeps_its_pin_until_every_step_is_done(self):
+        d = self.d
+        d.expanded_chains = {"Chain"}
+        d._rebuild_rows()
+        d.goto(dash.ROW_CHAIN_STEP, id="c1")
+        d._action_pin()  # pins the whole chain
+        self.assertEqual(set(self.tiers()[0]), {"c1", "c2"})
+        d.goto(dash.ROW_CHAIN_STEP, id="c1")
+        d._action_done()
+        self.assertEqual(set(self.tiers()[0]), {"c1", "c2"})
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done")
+        d.reload()  # _sync_chain_tiers must not change anything either
+        self.assertEqual(set(self.tiers()[0]), {"c1", "c2"})
+        d.goto(dash.ROW_CHAIN_STEP, id="c2")
+        d._action_done()
+        self.assertEqual(self.tiers()[0], [])
+        self.assertEqual(d.pins, [])
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done, unpinned 2")
+
+    def test_chain_header_done_unpins_the_chain(self):
+        d = self.d
+        d.goto(dash.ROW_CHAIN_HEADER)
+        d._action_pin()
+        self.assertEqual(set(self.tiers()[0]), {"c1", "c2"})
+        d.goto(dash.ROW_CHAIN_HEADER)
+        d._action_done()
+        self.assertEqual(self.tiers()[0], [])
+        self.assertEqual(d.flash_msg, "Marked 2 job(s) done, unpinned 2")
+
 
 class MoveTests(Base):
     def test_move_restores_order_and_sort(self):

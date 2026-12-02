@@ -160,7 +160,8 @@ class RowModelTests(unittest.TestCase):
         self.assertTrue(plain.startswith("      ") or plain.startswith("   "))
 
 
-def make_dash(rows, cursor=0, selected=(), sidecar=None):
+def make_dash(rows, cursor=0, selected=(), sidecar=None, pins=(),
+              current=(), active=()):
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
     d.scr.getmaxyx.return_value = (40, 100)
@@ -170,6 +171,12 @@ def make_dash(rows, cursor=0, selected=(), sidecar=None):
     d.selected = set(selected)
     d.flash_msg = ""
     d.sidecar = {} if sidecar is None else sidecar
+    d.jobs = []
+    d.pins, d.current, d.active = list(pins), list(current), list(active)
+    d.pin_set, d.current_set, d.active_set = set(pins), set(current), set(active)
+    for name in ("_write_pins", "_write_current", "_write_active",
+                 "_sync_chain_groups", "_sync_queue_groups"):
+        setattr(d, name, mock.Mock())
     d._save_sidecar = mock.Mock()
     d._rebuild_rows = mock.Mock()
     d._clamp_scroll = mock.Mock()
@@ -230,6 +237,74 @@ class ActionTests(unittest.TestCase):
         d._action_done()
         self.assertEqual(d.rows[d.cursor]["id"], "j2")
         d._clamp_scroll.assert_called_once_with()
+
+
+class UnpinOnDoneTests(unittest.TestCase):
+    """Marking a job done takes it off the pinned / current / active tiers."""
+
+    def test_done_drops_all_three_tiers(self):
+        d = make_dash(job_rows(), pins=["j1", "j2"], current=["j1"], active=["j1"])
+        d._action_done()
+        d._write_pins.assert_called_once_with(["j2"])
+        d._write_current.assert_called_once_with([])
+        d._write_active.assert_called_once_with([])
+        self.assertEqual((d.pins, d.current, d.active), (["j2"], [], []))
+        self.assertEqual((d.pin_set, d.current_set, d.active_set),
+                         ({"j2"}, set(), set()))
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done, unpinned 1")
+        d._rebuild_rows.assert_called_once_with()
+
+    def test_only_the_files_that_change_are_written(self):
+        d = make_dash(job_rows(), pins=["j1"], current=["j2"])
+        d._action_done()
+        d._write_pins.assert_called_once_with([])
+        d._write_current.assert_not_called()
+        d._write_active.assert_not_called()
+        self.assertEqual(d.current, ["j2"])
+
+    def test_unpinned_job_writes_no_tier_file(self):
+        d = make_dash(job_rows(), pins=["j2"])
+        d._action_done()
+        d._write_pins.assert_not_called()
+        self.assertEqual(d.pins, ["j2"])
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done")
+
+    def test_selection_unpins_only_the_pinned_ones(self):
+        d = make_dash(job_rows(), selected=["j1", "j2"], pins=["j2"], current=["j2"])
+        d._action_done()
+        d._write_pins.assert_called_once_with([])
+        d._write_current.assert_called_once_with([])
+        self.assertEqual(d.flash_msg, "Marked 2 job(s) done, unpinned 1")
+
+    def test_clearing_done_keeps_the_pin(self):
+        d = make_dash(job_rows(), pins=["j1"], sidecar={"j1": {"done": True}})
+        d._action_done()
+        d._write_pins.assert_not_called()
+        self.assertEqual(d.pins, ["j1"])
+        self.assertEqual(d.flash_msg, "Cleared done on 1 job(s)")
+
+    def chain_dash(self, sidecar=None):
+        rows = [row(id="c1", name="Chain [1/2] a"), row(id="c2", name="Chain [2/2] b")]
+        d = make_dash(rows, pins=["c1", "c2"], active=["c1", "c2"], sidecar=sidecar)
+        d.jobs = [raw_job("c1", "Chain [1/2] a", "2026-01-01T05:00:00Z"),
+                  raw_job("c2", "Chain [2/2] b", "2026-01-01T06:00:00Z")]
+        return d
+
+    def test_one_chain_step_done_keeps_the_chain_pinned(self):
+        d = self.chain_dash()
+        d._action_done()
+        d._write_pins.assert_not_called()
+        d._write_active.assert_not_called()
+        self.assertEqual(d.pins, ["c1", "c2"])
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done")
+
+    def test_last_chain_step_done_unpins_the_whole_chain(self):
+        d = self.chain_dash(sidecar={"c2": {"done": True}})
+        d._action_done()
+        d._write_pins.assert_called_once_with([])
+        d._write_active.assert_called_once_with([])
+        self.assertEqual((d.pins, d.active), ([], []))
+        self.assertEqual(d.flash_msg, "Marked 1 job(s) done, unpinned 2")
 
 
 class MenuAndKeyTests(unittest.TestCase):
