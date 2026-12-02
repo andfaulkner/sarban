@@ -624,3 +624,16 @@ python3 $D/tools/timing.py scripts $D/final/timing.txt                         #
 ```
 
 For check 2's raw differences: `python3 $D/tools/bytecode_cmp.py $D/base/scripts/sb-agents-dash.py scripts/sb-agents-dash.py <names from final/fp-compare-raw.txt>`. Checks 7 and 8 are short shell runs. Copy `scripts/` to a temp folder and add a `raise` to a part (7). Run the four read-only commands with each copy's `sb-agents-dash.py` and diff the output (8).
+
+## Status — 2026-12-02 — after the chain: the text-reading tests
+
+The three tests that read `sb-agents-dash.py` as text were layout pins this plan missed. They are fixed in `23167a53 test(agents): read the dashboard's parts in the tests that scan its source`:
+
+- `tests/sb-agents/test_dash_panel.py`: a `dash_source()` helper (the entry file, then `dash.PART_FILES` in load order) feeds `test_every_key_reader_goes_through_getch` and `test_main_writes_it_only_in_the_host`. The first now also asserts that the scan found the three allowed readers, so it can no longer pass on a source with no readers in it.
+- `tests/sb-agents/unit.test.ts` "Ctrl-C: raw ETX…": counts the `_getch` loops over the entry file plus the parts.
+
+Rechecked after that commit:
+
+- `check_split.py scripts`: all checks pass. Largest file `vim_editor.py`, 950 lines.
+- Fingerprint (`--normalize`) against the baseline: the same 45 allowed differences.
+- `run_tests.sh tmp/dash-split/final2/tests` against `baseline/tests/`: Python 4215 tests in 91 files → 4228 in 92, 11 failing files before and after (the same ones). Vitest 375 (361 passed, 14 failed) → 376 (362 passed, 14 failed). The only differences are the new tests. Nothing that passed before the split fails now.
