@@ -3686,9 +3686,20 @@ def _recency(e):
     return _helper._iso_to_epoch(e.get("updated")) or 0
 
 
+def _opened_key(e):
+    """When a job was last opened; a job never opened counts from creation."""
+    return e.get("opened_at") or e["created"]
+
+
 def _sort_enriched(items, sort_key, manual_order=None):
     """Sort enriched jobs; current > pinned > unpinned. Within a tier the
-    date/age/mem sorts put blocked, then working, then idle jobs first."""
+    date/age/mem sorts put blocked, then working, then idle jobs first.
+    Jobs that tie on the chosen sort (no memory, same category, same state)
+    are listed newest-opened first: every sort below is stable and starts
+    from that order, never from the order the job folders were read in.
+    The prs, manual and group sorts break ties by creation date instead."""
+    items = sorted(items, key=_opened_key, reverse=True)
+
     def by_attention(ordered):
         if items and items[0].get("_flat"):
             return ordered
@@ -3709,11 +3720,8 @@ def _sort_enriched(items, sort_key, manual_order=None):
             items, key=lambda e: (-_tier(e), e["category"].lower())
         )
     if sort_key == "state":
-        by_opened = sorted(
-            items, key=lambda e: e.get("opened_at") or e["created"], reverse=True,
-        )
         return sorted(
-            by_opened, key=lambda e: (-_tier(e), state_rank(e["state"]))
+            items, key=lambda e: (-_tier(e), state_rank(e["state"]))
         )
     if sort_key == "age":
         return by_attention(sorted(items, key=_recency, reverse=True))
@@ -3730,9 +3738,7 @@ def _sort_enriched(items, sort_key, manual_order=None):
         by_date = sorted(items, key=lambda e: e["created"], reverse=True)
         return sorted(by_date, key=_prs_sort_key)
     if sort_key == "opened":
-        return by_attention(
-            sorted(items, key=lambda e: e.get("opened_at") or e["created"], reverse=True)
-        )
+        return by_attention(items)
     if sort_key == "manual":
         # unlisted (new) jobs rank -1: top of their tier, newest first
         rank = {jid: i for i, jid in enumerate(manual_order or [])}
