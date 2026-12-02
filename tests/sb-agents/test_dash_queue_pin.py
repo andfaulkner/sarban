@@ -55,7 +55,7 @@ class QueueHeaderMarkTests(tq.DashBase):
         self.on_header()
         self.d._action_active()
         self.assertIn("j1", self.d.active_set)
-        self.assertIn("j1", self.d.pin_set)
+        self.assertNotIn("j1", self.d.pin_set)
 
 
 if __name__ == "__main__":

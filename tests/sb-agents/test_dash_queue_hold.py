@@ -496,7 +496,7 @@ class ParkedCellsTests(unittest.TestCase):
         self.assertFalse(mid & dash.curses.A_DIM)
         fmid = next(a for t, a in fresh_calls
                     if fresh["date_display"] and fresh["date_display"] in t)
-        self.assertTrue(fmid & dash.curses.A_DIM)
+        self.assertTrue(fmid & (0xff << 8))
 
 
 class RenderCliTests(unittest.TestCase):

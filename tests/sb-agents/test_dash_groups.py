@@ -665,6 +665,8 @@ class PrefsTests(unittest.TestCase):
 class FakeScr:
     def getmaxyx(self):
         return (30, 100)
+    def erase(self):
+        pass
 
 
 class FakeDash(dash.Dashboard):

@@ -584,7 +584,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_columns = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 19 + [10, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 24 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
@@ -915,7 +915,7 @@ class ViewBlockDrawTests(unittest.TestCase):
         self.assertNotIn("sort:", tabs_row)
         self.assertNotIn("group:", tabs_row)
 
-    def test_focused_box_is_reversed(self):
+    def test_focused_box_is_highlighted(self):
         d = make_dash(tab=dash.TAB_JOBS)
         d._view_focus = 1
         draw_texts(d)
@@ -924,7 +924,7 @@ class ViewBlockDrawTests(unittest.TestCase):
             if c.args[0] == dash.VIEW_Y and "group:" in c.args[2]
         ]
         self.assertTrue(attrs)
-        self.assertTrue(attrs[0] & curses.A_REVERSE)
+        self.assertTrue(attrs[0] & curses.A_BOLD)
 
     def test_prs_tab_has_no_view_block(self):
         d = make_dash(tab=dash.TAB_PRS)

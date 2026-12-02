@@ -148,9 +148,9 @@ class DecodeCsiArrowTest(unittest.TestCase):
     def test_alt_arrow_without_shift_is_not_decoded(self):
         self.assertIsNone(dash.Dashboard.decode_csi_arrow("[1;3B"))
 
-    def test_left_right_are_not_decoded(self):
-        self.assertIsNone(dash.Dashboard.decode_csi_arrow("[1;2C"))
-        self.assertIsNone(dash.Dashboard.decode_csi_arrow("[1;2D"))
+    def test_shift_left_right_are_decoded(self):
+        self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2C"), curses.KEY_SRIGHT)
+        self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2D"), curses.KEY_SLEFT)
 
     def test_ctrl_letter_sequence_is_not_decoded(self):
         self.assertIsNone(dash.Dashboard.decode_csi_arrow("[114;5u"))
