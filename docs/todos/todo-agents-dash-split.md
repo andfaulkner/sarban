@@ -571,3 +571,56 @@ Nothing wrong was found in a part. Still open:
 
 - "Passes" for the `sbagents` project means no failure beyond the baseline.
 - The part table's "Holds" column is each part's header line without the final full stop. The table sits at the end of the code map so it does not split the notes below the main table.
+
+## Status — 2026-12-02 — step 4: final check
+
+All eleven checks were run on the committed tree (`2f2b8b20`), comparing the old code (`tmp/dash-split/base/scripts`) with the new (`scripts`). Every comparison of behaviour matched: fingerprint, renders, TUI frames, real-data renders, panel host, crash traceback and start-up time. Check 3 does not fully pass. Two tests that read `sb-agents-dash.py` as text fail because that code now lives in the parts. This step was not allowed to change tests, so the dashboard is not reported as "runs as before" without that caveat. No code was changed in this step.
+
+### Checks
+
+| # | Check | Result | Numbers |
+|---|---|---|---|
+| 1 | Clean tree, `check_split.py scripts`, sizes | pass | No uncommitted changes. All checks pass: 53 parts = `PARTS`, 1312 functions and classes have equal twins, 892 `Dashboard` statements in order. 54 files; the largest is `vim_editor.py` at 950 lines, the entry file 284. |
+| 2 | Fingerprint against the baseline | pass | `--normalize`: 45 differences, all on the allowed list (as in step 2). Raw: 306 differences. Besides the allowed ones, 261 functions show the call-form bytecode change step 2 found. A separate check (`tools/bytecode_cmp.py`) dropped only `PUSH_NULL` / `NULL\|self` and jump labels, and found 261 of 261 equal. The base, rerun now, equals `baseline/fingerprint-normalized.json` (0 differences). |
+| 3 | Tests, file by file and test by test | **fail (2 tests)** | Python: 4215 tests in 91 files → 4228 in 92 (+8 `test_dash_parts.py`, +5 `test_dash_restart.py`). Failing files: 11 → 12 (`test_dash_panel.py`); the other 11 fail the same tests as in the baseline. Vitest: 375 (361 passed, 14 failed) → 376 (359 passed, 17 failed). The 3 new failures are below. Nothing that passed went missing. |
+| 4 | `renders.sh` against `baseline/renders/` | pass | 87 of 87 identical. The base rerun now is identical to the baseline too. |
+| 5 | `tui_tour.py` against `baseline/tui/` | pass | 179 of 179 frames identical, text (`.txt`) and colours (`.ansi`). 116 distinct frames. Read by eye: slash completion, PR diff, Jira modal, tag colours, 80x24 resize, chain launcher, queue editor and quit confirm all show their screens. The base tour rerun now is identical as well. |
+| 6 | Panel host by hand (`tools/panel_check.py`) | pass | Old and new: the dashboard draws through `scripts/sb-agents dash`. Enter opens the job in the side panel (`THREAD VIEW` in pane `%1`) and ← closes it. A change to `sb-agents-dash/prefs.py` brings up `⟳ new code: restart`. A click restarts into a new process, which wrote the probe file the changed part adds, and no chip shows after. |
+| 7 | A crash names the part | pass | `raise RuntimeError("probe")` in `prepare_rows` gives a traceback through `sb-agents-dash.py:284` → `sb-agents-dash/cli.py:299` → `sb-agents-dash/job_rows.py:223`, the probe line (`final/crash-probe.txt`). |
+| 8 | Real data, read-only | pass | `--render` (183 lines), `--render-json` (7425), `--tab prs --prs-from-cache --expand-prs` (10) and `--tab jira --jira-from-cache` (94), old and new back to back: identical stdout and stderr, all exit 0. |
+| 9 | Start-up time | pass | Median of 10 runs, two rounds each. Old: `--help` 0.228 / 0.229 s, `--render` 0.228 / 0.229 s. New: `--help` 0.212 / 0.214 s, `--render` 0.207 / 0.210 s. The new code is about 0.02 s faster. Step 1 baseline: 0.224 / 0.220 s. |
+| 10 | Result against the plan | pass | The 53 parts on disk are the layout's 53, in the same order as `PARTS`. Code map lists every part and the new `CODE_FILES` and payload text, `CLAUDE.md` and the curses-tui skill name `scripts/sb-agents-dash/`. Test files changed since the base: the three named, the new `test_dash_parts.py`, and `tests/sbagents/sbagents.test.ts` (named in the plan's "Other files" table). No other test changed. |
+| 11 | Clean up | done | Removed `tmp/dash-split/stage` and `tmp/dash-split/bundle`. Kept `base/`, `baseline/`, `final/`, `tools/`, and step 2's `after-step2/` (not on either list). |
+
+### What does not pass
+
+1. **`test_dash_panel.py` `test_main_writes_it_only_in_the_host`** (and its wrapper, `panel.test.ts` "dashboard panel behaviour unit tests pass"). It searches the entry file's text for `def main():`, which is now in `cli.py`.
+2. **`unit.test.ts` "Ctrl-C: raw ETX raises KeyboardInterrupt; main reinstalls SIGINT and exits 130"**. It counts `ch = self._getch()` and `ch = self.scr.getch()` in the entry file's text only.
+3. `test_dash_panel.py` `test_every_key_reader_goes_through_getch` passes, but it checks nothing now: it too reads only the entry file, which has no key readers.
+
+These three tests pin the old file's text, not its behaviour. Run on the entry file plus the parts in `PARTS` order, their logic gives the same answers as on the base (`final/text-pin-substitute.txt`): `main` has the host check, 38 `_getch` loops, 1 direct `scr.getch()`, 3 `scr.getch()` sites and no offenders. No code-side change can make them pass without going against the Design. The fix belongs in the tests: read `sb-agents-dash.py` plus `dash.PART_FILES` instead of the entry file alone. In `test_dash_panel.py` that means a `dash_source()` helper used at lines 869 and 1377. In `unit.test.ts:1965`, `''.join(open(p).read() for p in ('${SB_AGENTS_DASH}', *mod.PART_FILES))`.
+
+Not caused by the split:
+
+- `unit.test.ts` "dash SGR mouse decoding" failed in this run and in a direct run of `test_dash_sgr_mouse.py`. `ht send` exited 3, the flake step 1 recorded. Its end-to-end test was run 8 times on old and new code in mirrored trees, alternating: 1 failure in 8 on each side, both on the first, cold run (`final/sgr-mirror/results.tsv`).
+- `sbagents.test.ts` "installer installs…" and the 11 Python files and 12 `unit.test.ts` / `queue-layout.test.ts` entries listed in step 1 fail as they did in the baseline.
+- The PTY and tmux suites whose wrappers also accept `SKIP` were run directly (`tools/run_integration.sh`). `integration_panel.py`, `integration_saved_views.py`, `integration_queue_park.py` and `integration_attach.py` print ALL PASS, `test_dash_jira_frames.py` prints OK, and none printed SKIP.
+- Still open from step 3: comments in `sb-agents-chains.py`, `sb-agents-helper.py` and `.claude/skills/rename-job/bulk-rename.md` say a name is "in `sb-agents-dash.py`". It is still on the loaded module, so they are not wrong, only less precise. Left alone: not in the plan.
+
+### Rerun the checks (from the repo root; sandbox off for all but the first three)
+
+```bash
+D=tmp/dash-split
+python3 $D/tools/check_split.py scripts                                        # 1
+$D/tools/fingerprint.py --normalize scripts/sb-agents-dash.py $D/final/fingerprint-normalized.json
+$D/tools/fingerprint.py --compare $D/baseline/fingerprint-normalized.json $D/final/fingerprint-normalized.json   # 2
+$D/tools/run_tests.sh $D/final/tests                                           # 3, ~4 min, background
+python3 $D/tools/compare_tests.py $D/baseline/tests $D/final/tests
+$D/tools/run_integration.sh $D/final/integration                               # 3, PTY suites run directly
+$D/tools/renders.sh scripts $D/final/renders && diff -r $D/baseline/renders $D/final/renders     # 4
+python3 $D/tools/tui_tour.py scripts $D/final/tui && diff -r $D/baseline/tui $D/final/tui       # 5, ~3 min
+python3 $D/tools/panel_check.py            # 6 (add --base to run the old code)
+python3 $D/tools/timing.py scripts $D/final/timing.txt                         # 9
+```
+
+For check 2's raw differences: `python3 $D/tools/bytecode_cmp.py $D/base/scripts/sb-agents-dash.py scripts/sb-agents-dash.py <names from final/fp-compare-raw.txt>`. Checks 7 and 8 are short shell runs. Copy `scripts/` to a temp folder and add a `raise` to a part (7). Run the four read-only commands with each copy's `sb-agents-dash.py` and diff the output (8).
