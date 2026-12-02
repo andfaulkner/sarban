@@ -1346,7 +1346,7 @@ class QueuedRowLayoutTests(unittest.TestCase):
             self.assertEqual(line.index(dash.QUEUED_GLYPH), date_x - 2)
             self.assertEqual(line[:date_x].strip(), dash.QUEUED_GLYPH)
 
-    def draw(self, rows, hidden=frozenset(), w=170):
+    def draw(self, rows, hidden=frozenset(), w=170, is_sel=False):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = Grid(len(rows) + 1, w)
         d.hidden_columns = set(hidden)
@@ -1358,7 +1358,7 @@ class QueuedRowLayoutTests(unittest.TestCase):
         d.panel_job = None
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             for y, row in enumerate(rows):
-                d._draw_row(y, w, row, False, False)
+                d._draw_row(y, w, row, False, is_sel)
         return d.scr
 
     def test_drawn_glyph_is_under_the_drawn_state(self):
@@ -1377,6 +1377,20 @@ class QueuedRowLayoutTests(unittest.TestCase):
                     line = "".join(grid.text[y])
                     self.assertIn(f"  {dash.short_model(queued['model'])}  ", line)
                     self.assertIn(f"  {queued['effort']}  ", line)
+
+    def test_selected_queue_header_shows_the_dot_in_the_sel_cell(self):
+        headers = [r for r in self.rows() if r["kind"] == dash.ROW_QUEUE_HEADER]
+        self.assertTrue(headers)
+        for hidden in (set(), {"id", "pin"}, {"done", "icon", "state"}):
+            plain = self.draw(headers, hidden)
+            grid = self.draw(headers, hidden, is_sel=True)
+            for y, row in enumerate(headers):
+                x = dash.column_x("sel", hidden, indent=row.get("indent") or 0)
+                self.assertEqual(grid.text[y][x], "●")
+                self.assertEqual(plain.text[y][x], " ")
+                # Nothing else on the row moves or is covered.
+                self.assertEqual(grid.text[y][:x], plain.text[y][:x])
+                self.assertEqual(grid.text[y][x + 1:], plain.text[y][x + 1:])
 
     def test_hollow_cursor_cell_is_blank(self):
         for hidden in (set(), {"done", "icon", "id"}):

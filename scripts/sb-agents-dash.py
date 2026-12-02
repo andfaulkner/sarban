@@ -19065,6 +19065,9 @@ class Dashboard:
                     STATE_COLORS.get(row.get("head_state"), C_DEFAULT)
                 ),
             }
+            if is_sel:      # in the Sel cell, which a header leaves blank
+                sel_x = column_x("sel", hidden, indent=row.get("indent") or 0)
+                self._safe_addstr(y, sel_x, "●", base)
             self._safe_addstr(y, arrow_x, queue_header_arrow(row), name_attr)
             for text, style in queue_header_segments(row, w - x):
                 self._safe_addstr(y, x, text, attrs[style])
