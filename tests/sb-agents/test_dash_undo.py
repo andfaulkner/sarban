@@ -343,11 +343,12 @@ class PinTests(Base):
 
     def test_active_toggle_is_one_step(self):
         d = self.d.on("j3")
-        d._action_active()  # also pins and marks current
+        d._action_active()  # only active — exclusive pin types
         self.assertEqual(self.read("active.json"), ["j3"])
+        self.assertEqual(self.read("pins.json", []), [])
+        self.assertEqual(self.read("current.json", []), [])
         d._action_undo()
-        for name in ("pins.json", "current.json", "active.json"):
-            self.assertEqual(self.read(name), [], name)
+        self.assertEqual(self.read("active.json"), [])
         self.assertEqual(len(d._undo_stacks()[1]), 1)
 
     def test_pin_made_elsewhere_survives_undo(self):
@@ -409,9 +410,9 @@ class DoneTests(Base):
 
     def test_done_takes_the_job_off_every_tier(self):
         d = self.d.on("j1")
-        d._action_active()  # active keeps it current and pinned too
+        d._action_active()  # exclusive: only active, not pinned/current
         d.on("j2")._action_pin()
-        self.assertEqual(self.tiers(), (["j1", "j2"], ["j1"], ["j1"]))
+        self.assertEqual(self.tiers(), (["j2"], [], ["j1"]))
         d.on("j1")._action_done()
         self.assertEqual(self.tiers(), (["j2"], [], []))
         self.assertEqual((d.pins, d.current, d.active), (["j2"], [], []))
@@ -427,7 +428,7 @@ class DoneTests(Base):
         d.on("j1")._action_done()
         self.assertEqual(len(d._undo_stacks()[0]), steps + 1)
         d._action_undo()
-        self.assertEqual(self.tiers(), (["j1"], ["j1"], ["j1"]))
+        self.assertEqual(self.tiers(), ([], [], ["j1"]))
         self.assertNotIn("j1", self.sidecar())
         d._action_redo()
         self.assertEqual(self.tiers(), ([], [], []))

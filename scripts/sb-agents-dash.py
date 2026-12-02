@@ -11058,6 +11058,10 @@ class Dashboard:
         would sit on the regular tier, and a later pin toggle on the chain
         would pin it while unpinning its siblings.
 
+        Only the highest-priority pin type found in the chain is propagated
+        (active > current > pinned), so chains never end up with members in
+        multiple pin lists.
+
         Runs on every reload, so a step that appears between refreshes is
         picked up as soon as it shows. Write failures are swallowed - the
         in-memory sets are still corrected, so the display is right even
@@ -11071,21 +11075,25 @@ class Dashboard:
         current, current_set = list(self.current), set(self.current)
         active, active_set = list(self.active), set(self.active)
         for ids in chains.values():
-            if any(i in pin_set for i in ids):
-                for i in ids:
-                    if i not in pin_set:
-                        pins.append(i)
-                        pin_set.add(i)
-            if any(i in current_set for i in ids):
-                for i in ids:
-                    if i not in current_set:
-                        current.append(i)
-                        current_set.add(i)
-            if any(i in active_set for i in ids):
+            has_active = any(i in active_set for i in ids)
+            has_current = not has_active and any(i in current_set for i in ids)
+            has_pinned = (not has_active and not has_current
+                          and any(i in pin_set for i in ids))
+            if has_active:
                 for i in ids:
                     if i not in active_set:
                         active.append(i)
                         active_set.add(i)
+            elif has_current:
+                for i in ids:
+                    if i not in current_set:
+                        current.append(i)
+                        current_set.add(i)
+            elif has_pinned:
+                for i in ids:
+                    if i not in pin_set:
+                        pins.append(i)
+                        pin_set.add(i)
 
         if len(pins) != len(self.pins):
             self.pins, self.pin_set = pins, pin_set
@@ -21682,7 +21690,9 @@ class Dashboard:
     def _action_current(self):
         """c: toggle current-task on the cursor/selected job(s). A chain
         step (cursor or selected) always acts on its whole chain. A group
-        header toggles the group's own current flag, not its members."""
+        header toggles the group's own current flag, not its members.
+        Only one pin type at a time: marking current removes any
+        active/pinned status; unmarking current fully unpins."""
         ids = [
             i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:", "jobgroup:"))
@@ -21702,13 +21712,16 @@ class Dashboard:
             )
             if turn_on:
                 new_groups = [
-                    {**g, "current": True} if g["id"] == gid else g
+                    {k: v for k, v in ({**g, "current": True}).items()
+                     if k not in ("active", "pinned")}
+                    if g["id"] == gid else g
                     for g in self.groups
                 ]
                 to_remove, to_add = [], []
             else:
                 new_groups = [
-                    {k: v for k, v in g.items() if k != "current"}
+                    {k: v for k, v in g.items()
+                     if k not in ("current", "active", "pinned")}
                     if g["id"] == gid else g
                     for g in self.groups
                 ]
@@ -21724,9 +21737,21 @@ class Dashboard:
         if new_current != self.current:
             self._write_current(new_current)
 
+        ids_set = set(ids)
+        new_pins = [p for p in self.pins if p not in ids_set]
+        new_active = [a for a in self.active if a not in ids_set]
+        if not group:
+            if new_pins != self.pins:
+                self._write_pins(new_pins)
+            if new_active != self.active:
+                self._write_active(new_active)
+
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(current=new_current, groups=new_groups)
+        self._apply_state(
+            pins=new_pins, current=new_current, active=new_active,
+            groups=new_groups,
+        )
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -21756,8 +21781,8 @@ class Dashboard:
         """!: toggle active (highest-priority) status on the cursor/selected
         job(s). A chain step (cursor or selected) always acts on its whole
         chain. A group header toggles the group's own active flag, not its
-        members. Marking a job active also keeps it current and pinned;
-        unmarking it only drops the active flag."""
+        members. Only one pin type at a time: marking active removes any
+        current/pinned status; unmarking active fully unpins."""
         ids = [
             i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:", "jobgroup:"))
@@ -21777,7 +21802,8 @@ class Dashboard:
             )
             if turn_on:
                 new_groups = [
-                    {**g, "active": True, "current": True, "pinned": True}
+                    {k: v for k, v in ({**g, "active": True}).items()
+                     if k not in ("current", "pinned")}
                     if g["id"] == gid else g
                     for g in self.groups
                 ]
@@ -21799,20 +21825,17 @@ class Dashboard:
             to_add = [i for i in ids if i not in self.active_set]
         new_active = [c for c in self.active if c not in to_remove] + to_add
 
-        new_pins = list(self.pins)
-        new_current = list(self.current)
         if not group:
-            for jid in to_add:
-                if jid not in new_pins:
-                    new_pins.append(jid)
-                if jid not in new_current:
-                    new_current.append(jid)
-
-        if not group:
+            ids_set = set(ids)
+            new_pins = [p for p in self.pins if p not in ids_set]
+            new_current = [c for c in self.current if c not in ids_set]
             if new_pins != self.pins:
                 self._write_pins(new_pins)
             if new_current != self.current:
                 self._write_current(new_current)
+        else:
+            new_pins = self.pins
+            new_current = self.current
         if new_active != self.active:
             self._write_active(new_active)
 
@@ -22646,6 +22669,8 @@ class Dashboard:
         selected) always acts on its whole chain — chains pin/unpin as a
         group, never one step at a time. A group header toggles the
         group's own pinned flag in groups.json; member jobs are untouched.
+        Only one pin type at a time: pinning removes any current/active
+        status; unpinning fully unpins.
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
@@ -22667,12 +22692,15 @@ class Dashboard:
             )
             if to_pin:
                 new_groups = [
-                    {**g, "pinned": True} if g["id"] == gid else g
+                    {k: v for k, v in ({**g, "pinned": True}).items()
+                     if k not in ("current", "active")}
+                    if g["id"] == gid else g
                     for g in self.groups
                 ]
             else:
                 new_groups = [
-                    {k: v for k, v in g.items() if k != "pinned"}
+                    {k: v for k, v in g.items()
+                     if k not in ("pinned", "current", "active")}
                     if g["id"] == gid else g
                     for g in self.groups
                 ]
@@ -22686,9 +22714,24 @@ class Dashboard:
             new_pins = [p for p in self.pins if p not in to_unpin] + to_pin
             self._write_pins(new_pins)
 
+        if not group:
+            all_ids = set(ids)
+            new_current = [c for c in self.current if c not in all_ids]
+            new_active = [a for a in self.active if a not in all_ids]
+            if new_current != self.current:
+                self._write_current(new_current)
+            if new_active != self.active:
+                self._write_active(new_active)
+        else:
+            new_current = self.current
+            new_active = self.active
+
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(pins=new_pins, groups=new_groups)
+        self._apply_state(
+            pins=new_pins, current=new_current, active=new_active,
+            groups=new_groups,
+        )
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -22919,9 +22962,8 @@ class Dashboard:
     def _action_tier(self, delta):
         """
         +/-: promote or demote the cursor/selected job(s) one importance
-        tier (standard → pinned → current → active, and back). A current
-        job is also kept pinned, and an active job is also kept current
-        and pinned, so demoting it lands on the next tier down. A
+        tier (standard → pinned → current → active, and back). Only one
+        pin type at a time: each tier sets its own flag exclusively. A
         chain step (cursor or selected) always acts on its whole chain —
         chains move between tiers as a group, never one step at a time.
         On a group header only the group's own active/current/pinned
@@ -22946,17 +22988,12 @@ class Dashboard:
                 self.flash_msg = f"Already {self.TIER_NAMES[top]}"
                 return
             gid = group["group_id"]
-            drop = (
-                {"active", "current", "pinned"} if target == 0 else
-                {"active", "current"} if target == 1 else
-                {"active"} if target == 2 else
-                set()
-            )
+            drop = {"active", "current", "pinned"}
             flags = (
                 {} if target == 0 else
                 {"pinned": True} if target == 1 else
-                {"current": True, "pinned": True} if target == 2 else
-                {"active": True, "current": True, "pinned": True}
+                {"current": True} if target == 2 else
+                {"active": True}
             )
             new_groups = [
                 {**{k: v for k, v in g.items() if k not in drop}, **flags}
@@ -22977,18 +23014,18 @@ class Dashboard:
             new = max(0, min(3, old + delta))
             if new == old:
                 continue
-            if new >= 1 and jid not in pins:
-                pins.append(jid)
-            if new == 0 and jid in pins:
+            if jid in pins:
                 pins.remove(jid)
-            if new >= 2 and jid not in current:
-                current.append(jid)
-            if new < 2 and jid in current:
+            if jid in current:
                 current.remove(jid)
-            if new == 3 and jid not in active:
-                active.append(jid)
-            if new < 3 and jid in active:
+            if jid in active:
                 active.remove(jid)
+            if new == 1:
+                pins.append(jid)
+            elif new == 2:
+                current.append(jid)
+            elif new == 3:
+                active.append(jid)
             changed[self.TIER_NAMES[new]] += 1
 
         if not group and not changed:
