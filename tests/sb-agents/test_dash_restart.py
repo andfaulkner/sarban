@@ -34,14 +34,21 @@ class TempDir(unittest.TestCase):
 
 class CodeFilesTests(unittest.TestCase):
     def test_code_files_are_the_dash_and_the_modules_it_loads(self):
-        names = {p.name for p in dash.CODE_FILES}
-        self.assertEqual(names, {
+        top = {p.name for p in dash.CODE_FILES if p.parent == SCRIPTS_DIR}
+        self.assertEqual(top, {
             "sb-agents-dash.py", "sb-agents-helper.py", "sb-agents-jira.py",
             "sb-agents-docker.py", "sb-agents-chains.py", "sb-agents-views.py",
             "sb-agents-awake.py", "sb-agents-panel.py",
         })
         for path in dash.CODE_FILES:
             self.assertTrue(path.is_file(), path)
+
+    def test_every_dash_part_is_a_code_file(self):
+        parts = {p.resolve() for p in (SCRIPTS_DIR / "sb-agents-dash").glob("*.py")}
+        self.assertTrue(parts)
+        self.assertLessEqual(parts, set(dash.CODE_FILES))
+        # Nothing else: the eight files above plus the parts.
+        self.assertEqual(len(dash.CODE_FILES), 8 + len(parts))
 
     def test_nothing_is_stale_right_after_start(self):
         self.assertEqual(dash.stale_code_files(), [])
@@ -69,6 +76,52 @@ class StaleTests(TempDir):
         good, bad = self.file("good.py"), self.file("bad.py", "def (:\n")
         missing = self.dir / "gone.py"
         self.assertEqual(dash.broken_code_files([good, bad, missing]), ["bad.py", "gone.py"])
+
+
+class PartNameTests(TempDir):
+    """A part is named by its path below SCRIPT_DIR (sb-agents-dash/x.py), so
+    code_edit_in_progress asks git about a file that exists."""
+
+    def part(self):
+        return next(p for p in dash.CODE_FILES if p.parent.name == "sb-agents-dash")
+
+    def test_a_changed_part_is_named_by_its_path_below_the_scripts_dir(self):
+        part = self.part()
+        start = dash.code_stamp()
+        now = dict(start)
+        now[str(part)] = (start[str(part)] or 0) + 1
+        self.assertEqual(dash.stale_code_files(start, now), ["sb-agents-dash/" + part.name])
+
+    def test_a_changed_entry_file_keeps_its_bare_name(self):
+        entry = (SCRIPTS_DIR / "sb-agents-dash.py").resolve()
+        start = dash.code_stamp()
+        now = dict(start)
+        now[str(entry)] = (start[str(entry)] or 0) + 1
+        self.assertEqual(dash.stale_code_files(start, now), ["sb-agents-dash.py"])
+
+    def test_in_progress_is_asked_about_the_part_file_itself(self):
+        part = self.part()
+        start = dash.code_stamp()
+        now = dict(start)
+        now[str(part)] = (start[str(part)] or 0) + 1
+        names = dash.stale_code_files(start, now)
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            return mock.Mock(returncode=0)
+
+        dash.code_edit_in_progress(names, run=run)
+        asked = Path(calls[-1][-1])
+        self.assertEqual(asked, dash.SCRIPT_DIR / "sb-agents-dash" / part.name)
+        self.assertTrue(asked.is_file(), asked)
+
+    def test_a_broken_part_is_named_by_its_path_below_the_scripts_dir(self):
+        (self.dir / "sb-agents-dash").mkdir()
+        bad = self.file("sb-agents-dash/bad.py", "def (:\n")
+        good = self.file("good.py")
+        with mock.patch.object(dash, "SCRIPT_DIR", self.dir):
+            self.assertEqual(dash.broken_code_files([good, bad]), ["sb-agents-dash/bad.py"])
 
 
 def make(resume_file=None):
@@ -130,7 +183,7 @@ class InProgressTests(unittest.TestCase):
     def test_real_git_on_the_checkout(self):
         # Whatever state the checkout is in, a file that matches HEAD reads
         # as not in progress and the answer agrees with git itself.
-        for name in ("sb-agents-views.py", "sb-agents-dash.py"):
+        for name in ("sb-agents-views.py", "sb-agents-dash.py", "sb-agents-dash/prefs.py"):
             rc = dash.subprocess.run(
                 ["git", "-C", str(dash.SCRIPT_DIR), "diff", "--quiet", "HEAD", "--",
                  str(dash.SCRIPT_DIR / name)], capture_output=True).returncode

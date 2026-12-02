@@ -103,7 +103,8 @@ class Dash:
             "TMPDIR": str(self.root / "state"),
         })
         # own_code: run a private copy of the dashboard's code, so a test can
-        # change a code file on disk without touching the checkout.
+        # change a code file on disk without touching the checkout. The
+        # sb-agents-dash/ folder holds the dashboard's parts.
         self.scripts = REPO / "scripts"
         if own_code:
             self.scripts = self.root / "ws" / "scripts"
@@ -111,6 +112,8 @@ class Dash:
             for src in (REPO / "scripts").glob("sb-agents*"):
                 if src.is_file():
                     shutil.copy2(src, self.scripts / src.name)
+                elif src.is_dir():
+                    shutil.copytree(src, self.scripts / src.name)
         self.env = env
         self.client = SizedPty(
             ["bash", str(self.scripts / "sb-agents"), "dash",
@@ -442,6 +445,34 @@ def scenario_restart_into_new_code():
         d.type(ENTER)
         check("restart: saving works in the restarted dashboard",
               d.views() == ["Last opened", "After restart"], d.views())
+    finally:
+        d.close()
+
+
+def scenario_restart_after_a_part_changes():
+    """A change to one of the dashboard's parts (scripts/sb-agents-dash/)
+    brings up the notice too, and the restart runs the changed part."""
+    d = Dash(views=[LAST_OPENED], own_code=True)
+    try:
+        check("part restart: dashboard is up in the panel host", d.up, d.screen()[-400:])
+        check("part restart: no notice while the code is unchanged",
+              "new code: restart" not in d.screen())
+        before = d.dash_pids()
+        part = d.scripts / "sb-agents-dash" / "constants.py"
+        check("part restart: the private copy has the parts", part.is_file(), str(part))
+        part.write_text(part.read_text() + "\nPART_CHANGED_BY_TEST = True\n")
+        check("part restart: the notice shows once a part changes on disk",
+              d.wait_for("new code: restart", 12), d.screen()[:700])
+        pos = d.find("new code: restart")
+        if pos is None:
+            return
+        d.click(pos[0] + 2, pos[1])
+        check("part restart: the dashboard comes back",
+              bool(wait(lambda: d.dash_pids() and d.dash_pids() != before
+                        and "ALPHA job" in d.screen(), 15)), d.screen()[-600:])
+        time.sleep(1.0)
+        check("part restart: it now runs the code on disk (no notice)",
+              "code: restart" not in d.screen(), d.screen()[:700])
     finally:
         d.close()
 

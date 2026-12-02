@@ -55,6 +55,7 @@ const VIEWS_DATA_TESTS = join(__dirname, "test_views.py");
 const DASH_SAVED_VIEWS_TESTS = join(__dirname, "test_dash_saved_views.py");
 const DASH_UNDO_TESTS = join(__dirname, "test_dash_undo.py");
 const DASH_RESTART_TESTS = join(__dirname, "test_dash_restart.py");
+const DASH_PARTS_TESTS = join(__dirname, "test_dash_parts.py");
 const DASH_CHAIN_LAUNCHER_TESTS = join(__dirname, "test_dash_chain_launcher.py");
 const DASH_CHAIN_ENTRY_TESTS = join(__dirname, "test_dash_chain_entry.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
@@ -1291,6 +1292,12 @@ describe("dash", () => {
   it("new code: restart notice unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_RESTART_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("dashboard part layout (sb-agents-dash/, at most 1000 lines a file) tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_PARTS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
