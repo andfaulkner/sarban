@@ -41,7 +41,7 @@ class DashLegendScrollMixin:
             ("starting", "Job is launching"),
             ("open", "Session is open (Devin)"),
             ("running", "Session is running (Devin)"),
-            ("paused", "Job paused by user"),
+            ("paused", "Job paused by user; on a queue row, the queue skips it until p again"),
             ("parked", "Paused in a queue with its history kept — the queue resumes it"),
             ("stale", "No recent activity"),
             ("done", "Job finished successfully"),

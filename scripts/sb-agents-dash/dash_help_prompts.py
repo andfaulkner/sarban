@@ -220,6 +220,7 @@ class DashHelpPromptsMixin:
             ("Space (on a queued row)", "Select it for a bulk pause / remove"),
             ("Enter / → / v (on a parked row)", "A parked row is a job moved onto the queue with Q, its history kept (state parked): open its transcript, read-only"),
             ("Z (on a parked row)", "Resume it now, ahead of the queue (asks first) — the same session carries on; on a failed one, try again"),
+            ("p (on a parked row)", "Pause it in the queue (state paused): the queue will not resume it at its turn, and the steps behind it wait. p again and the queue resumes it at its turn; Z resumes it now"),
             ("x (on a parked row)", "Take it out of the queue — a live job stays paused, Z resumes it"),
             ("", "Queued rows are flat and sequential: each runs after the one above it finishes, all at one level under their parent job"),
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway). A multi-parent row waits for all its parents"),

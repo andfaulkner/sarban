@@ -339,14 +339,11 @@ def chain_tree_nodes(root_id, root_label, root_state, queue):
         name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
         error = entry.get("error") or ""
         held = _helper.entry_is_held(entry)
-        paused = bool(entry.get("paused")) and not held
+        paused = bool(entry.get("paused"))
         nodes.append({
             "kind": "queued", "id": f"queued:{entry['id']}",
             "qid": entry["id"], "depth": 1, "label": name,
-            "state": (
-                "failed" if error else _helper.STATE_PARKED if held
-                else "paused" if paused else "queued"
-            ),
+            "state": _helper.queue_entry_state(entry),
             "backend": entry.get("backend", "claude"),
             "after": list(entry["after"]), "paused": paused, "error": error,
             "model": entry.get("model") or "", "effort": entry.get("effort") or "",

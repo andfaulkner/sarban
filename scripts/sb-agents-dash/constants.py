@@ -91,7 +91,6 @@ PENDING_ROW_MSG = "Still starting — try again in a moment (x removes it)"
 # shown with state `parked`. The code keeps the name "held".
 HELD_ROW_MSG = "Parked in a queue — Z resumes it now, x takes it out"
 HELD_EDIT_MSG = "A parked job can't be edited — take it out of the queue first"
-HELD_PAUSE_MSG = "A parked job is already paused"
 HELD_STOP_MSG = "Parked job — x takes it out of the queue first"
 MOVE_NOT_LIVE_MSG = "Only an unfinished job can be moved to a queue"
 

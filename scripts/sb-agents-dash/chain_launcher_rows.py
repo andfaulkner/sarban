@@ -169,6 +169,9 @@ def job_action_entries(row, n_selected):
         return [
             ("Open transcript (read-only)", "Enter", "_enter_job", ()),
             ("Resume now (ahead of the queue)…", "Z", "_action_pause", ()),
+            # p flags the entry, as on any queue row: the job stays parked.
+            ("Unpause (the queue resumes it at its turn)" if row.get("paused")
+             else "Pause (the queue will skip it)", "p", "_action_pin", ()),
             ("View original prompt", "i", "_action_view_prompt", ()),
             ("Move up among siblings", "<", "_action_move", (-1,)),
             ("Move down among siblings", ">", "_action_move", (1,)),

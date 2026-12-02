@@ -197,16 +197,26 @@ class DashQueueOpenMixin:
 
     def _pause_queued_rows(self, rows):
         """p: pause every row when any is running, else resume them all.
-        Held rows are skipped: a held job is already frozen."""
-        rows = [r for r in rows if not r.get("held")]
-        if not rows:
-            self.flash_msg = HELD_PAUSE_MSG
-            return
+        A parked row is paused like any other: parked means the queue
+        resumes the job at its turn, paused means it will not until p
+        again. Only the entry is flagged; the job stays frozen either way."""
         pause = any(not r["paused"] for r in rows)
         n = _helper.set_queue_paused(self.jobs_dir, [r["qid"] for r in rows], pause)
+        parked = sum(1 for r in rows if r.get("held"))
         keep = self.rows[self.cursor]["id"]
         self._queued_reload_to(keep)
-        self.flash_msg = f"{'Paused' if pause else 'Resumed'} {n}"
+        if not parked:
+            self.flash_msg = f"{'Paused' if pause else 'Resumed'} {n}"
+        elif pause:
+            self.flash_msg = (
+                f"Paused {n} — the queue will skip the parked "
+                f"{'job' if parked == 1 else 'jobs'} until p again"
+            )
+        else:
+            self.flash_msg = (
+                f"Unpaused {n} — the queue resumes the parked "
+                + ("job at its turn" if parked == 1 else "jobs at their turn")
+            )
 
     @_undoable
     def _action_pin(self):
@@ -465,9 +475,6 @@ class DashQueueOpenMixin:
             return sel_id
         if node.get("held") and ch in (ord("r"), ord("e"), ord("i"), ord("b")):
             self.flash_msg = HELD_EDIT_MSG
-            return sel_id
-        if node.get("held") and ch == ord("p"):
-            self.flash_msg = HELD_PAUSE_MSG
             return sel_id
         if ch == ord("<"):
             self._queued_move(qid, -1)

@@ -13,6 +13,8 @@ What it covers, with state.json files shaped like Claude Code's (they carry
   - the watcher launches each queued step, then resumes each parked job as
     the same process (the stopped one is woken with --resume), in order
   - the queue keeps its name each time it moves on to a new head job
+  - p pauses a parked job: the row shows paused, the queue reaches it and
+    does not resume it, the watcher stays up, and after p again it is resumed
 
 Run directly:  python3 tests/sb-agents/integration_queue_park.py
 Needs a PTY, so not inside the Bash sandbox. Prints SKIP and exits 0 when `ht`
@@ -411,12 +413,47 @@ try:
     ok = wait_for(lambda: not any(e.get("job_id") == "late0007" for e in queue()) and running("late0007"))
     check("J the job parked after the queue moved on was resumed", ok and roster().get("late0007") == pid_before)
 
-    # ── K. the second queue (started by a park) ─────────────────────────
+    # ── K. the second queue (started by a park): p pauses its parked job ─
     check("K the other queue's parked job is still frozen", frozen("extr0006"))
     pid_before = roster()["extr0006"]
+    send("r")
+    time.sleep(2.5)
+    goto("extr0006")
+    send("p")
+    time.sleep(1.5)
+    frame = view()
+    show("after p on the parked row", frame, ROWS + ["Paused", "paused"])
+    check("K p on a parked row is not refused", "already paused" not in frame)
+    check("K p says the queue will skip the parked job",
+          "Paused 1 — the queue will skip the parked job until p again" in frame)
+    check("K the row shows paused, not parked",
+          any("extr0006" in l and "↳ paused" in l for l in frame.splitlines()))
+    held = next((e for e in queue() if e.get("job_id") == "extr0006"), {})
+    check("K the entry is flagged paused and is still a parked entry",
+          held.get("paused") is True and held.get("after") == ["lone0005"], str(held))
+    check("K the paused parked job is still frozen", frozen("extr0006"))
     finish("lone0005")
+    # The queue reaches it now. A parked job would be resumed within a pass
+    # or two (5 s each): a paused one must not be.
+    time.sleep(20)
+    check("K the queue reached it and did not resume it",
+          any(e.get("job_id") == "extr0006" for e in queue()) and frozen("extr0006"))
+    log = (root / "jobs/queue-watch.log").read_text()
+    check("K the watcher logged no resume of it", "resumed extr0006" not in log, log[-300:])
+    check("K the watcher stays up for the paused parked job",
+          watcher.exists() and hf.sh("kill", "-0", watcher.read_text().strip()).returncode == 0)
+    send("r")
+    time.sleep(2.5)
+    goto("extr0006")
+    send("p")
+    time.sleep(1.5)
+    frame = view()
+    check("K p again says the queue resumes it at its turn",
+          "Unpaused 1 — the queue resumes the parked job at its turn" in frame,
+          "\n".join(l for l in frame.splitlines() if "npaused" in l or "Resumed" in l))
     ok = wait_for(lambda: not any(e.get("job_id") == "extr0006" for e in queue()) and running("extr0006"))
-    check("K it was resumed when its head job finished", ok and roster().get("extr0006") == pid_before)
+    check("K once un-paused it was resumed, as the same process",
+          ok and roster().get("extr0006") == pid_before)
     check("the queue is empty at the end", queue() == [], str(queue()))
     send("r")
     time.sleep(2.5)

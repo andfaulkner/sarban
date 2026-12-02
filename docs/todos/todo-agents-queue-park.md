@@ -1166,3 +1166,29 @@ nothing could wake the parked job. Its log stayed empty.
   restarted. Opening a job and coming back relaunches it too.
 
 I did not stop or restart either.
+
+## 2026-12-02: `p` pauses a parked job
+
+The plan above refused `p` on a parked row with `A parked job is already paused`.
+That was wrong: parked and paused are different. A parked job resumes by itself
+when the queue reaches it. A paused one does not.
+
+Now `p` works on a parked row as on any queue row (also in the queue editor and
+with `sb agents-cli queue --pause <id>` / `--resume <id>`):
+
+| Row | Status | At its turn |
+|-----|--------|-------------|
+| A job moved onto the queue | `parked` | The same session continues |
+| The same, paused with `p` | `paused` | Nothing until `p` again; the steps behind it wait |
+
+- No new status. `paused` on a queue row already meant "nothing until `p` again".
+  The row keeps the job's own columns, so it still reads as a parked job.
+- `p` only sets the entry's `paused` flag (`set_queue_paused`). No signal is sent:
+  the job stays frozen and parked. `Z` still resumes it now, `x` still takes it out.
+- `queue_entry_state` in the helper is the one place that picks a queue entry's
+  state (`failed`, `paused`, `parked`, `queued`). The table row, the queue editor,
+  `sb agents-cli queue` and `sb agents-cli list` use it or follow it.
+- The watcher used to exit when nothing was pending. A paused parked job is not
+  pending, so the watcher now also stays up for one (`queue_needs_watcher`): it is
+  what re-freezes a parked job that something resumed (`enforce_holds`).
+- `HELD_PAUSE_MSG` is gone.

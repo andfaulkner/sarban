@@ -293,6 +293,15 @@ class HeldRowPureTests(unittest.TestCase):
         self.assertFalse(other["held"])
         self.assertEqual(other["state"], "queued")
 
+    def test_queue_editor_node_of_a_paused_parked_job(self):
+        queue = [held("h3", after="j1", paused=True)]
+        node = dash.chain_tree_nodes("j1", "Job j1", "working", queue)[1]
+        self.assertEqual((node["state"], node["held"], node["paused"]),
+                         ("paused", True, True))
+        failed = [held("h3", after="j1", paused=True, error="boom")]
+        node = dash.chain_tree_nodes("j1", "Job j1", "working", failed)[1]
+        self.assertEqual(node["state"], "failed")
+
 
 class ParkedCellsTests(unittest.TestCase):
     """The parked row is drawn with the job's own cells (queued_row_parts,
@@ -442,10 +451,27 @@ class ParkedCellsTests(unittest.TestCase):
             held("h3", after="j1", paused=True),
             job={"id": "j3", "name": "J", "paused": True, "session_id": "s"},
         )
-        # A parked entry is never "paused" in the p sense.
+        # p paused the entry: the queue will not resume it at its turn.
+        self.assertTrue(row["paused"])
+        self.assertTrue(row["job_paused"])
+        self.assertEqual(row["state"], "paused")
+        self.assertTrue(row["held"])
+        self.assertIn("↳ paused", dash.format_row_plain(row))
+
+    def test_a_frozen_process_alone_does_not_make_the_row_paused(self):
+        # The job's process is frozen (SIGSTOP) while it is parked: that is
+        # not the entry's pause flag, so the queue still resumes it.
+        row = dash.queued_row(
+            held("h3", after="j1"),
+            job={"id": "j3", "name": "J", "paused": True, "session_id": "s"},
+        )
         self.assertFalse(row["paused"])
         self.assertTrue(row["job_paused"])
         self.assertEqual(row["state"], "parked")
+
+    def test_a_failed_paused_parked_row_shows_failed(self):
+        row = dash.queued_row(held("h3", after="j1", paused=True, error="boom"))
+        self.assertEqual(row["state"], "failed")
 
     def test_draw_colours_the_state_magenta(self):
         parked, fresh = self.rows()
@@ -698,18 +724,85 @@ class HeldGuardTests(HeldDashBase):
         d._action_kill()
         self.assertFalse(any("parked" in i for i in self.asked[0][1]))
 
-    def test_p_refuses(self):
-        self.d._action_pin()
-        self.assertEqual(self.d.flash_msg, dash.HELD_PAUSE_MSG)
-        self.assertFalse(self.entry("h3").get("paused"))
+    def test_p_pauses_a_parked_row(self):
+        d = self.d
+        d._action_pin()
+        self.assertTrue(self.entry("h3").get("paused"))
+        row = d.rows[d.cursor]
+        self.assertEqual((row["id"], row["state"], row["paused"], row["held"]),
+                         ("queued:h3", "paused", True, True))
+        self.assertEqual(
+            d.flash_msg,
+            "Paused 1 — the queue will skip the parked job until p again",
+        )
+        # The entry is flagged; the job's process is not signalled.
+        self.pause_tree.assert_not_called()
+        self.resume_tree.assert_not_called()
 
-    def test_p_skips_held_in_a_mixed_selection(self):
+    def test_p_again_lets_the_queue_resume_it(self):
+        d = self.d
+        d._action_pin()
+        d._action_pin()
+        self.assertNotIn("paused", self.entry("h3"))
+        row = d.rows[d.cursor]
+        self.assertEqual((row["id"], row["state"], row["paused"]),
+                         ("queued:h3", "parked", False))
+        self.assertEqual(
+            d.flash_msg,
+            "Unpaused 1 — the queue resumes the parked job at its turn",
+        )
+        # Still parked: nothing resumes the job itself.
+        self.resume_tree.assert_not_called()
+
+    def test_p_on_a_mixed_selection_pauses_both(self):
         d = self.d
         d.selected = {"queued:h3", "queued:q2"}
         d._action_pin()
         self.assertTrue(self.entry("q2").get("paused"))
-        self.assertFalse(self.entry("h3").get("paused"))
-        self.assertIn("Paused 1", d.flash_msg)
+        self.assertTrue(self.entry("h3").get("paused"))
+        self.assertEqual(
+            d.flash_msg,
+            "Paused 2 — the queue will skip the parked job until p again",
+        )
+
+    def test_p_on_two_parked_rows_names_them_in_the_plural(self):
+        write_state(self.jobs_dir, "j5", name="Job j5", state="working",
+                    sessionId="sess-j5", cwd=os.getcwd())
+        helper.write_queue(self.jobs_dir, self.queue() + [
+            held("h5", after="queued:q4", job_id="j5", name="Job j5"),
+        ])
+        d = self.d
+        d.reload()
+        d.selected = {"queued:h3", "queued:h5"}
+        d._action_pin()
+        self.assertEqual(
+            d.flash_msg,
+            "Paused 2 — the queue will skip the parked jobs until p again",
+        )
+        d.selected = {"queued:h3", "queued:h5"}
+        d._action_pin()
+        self.assertEqual(
+            d.flash_msg,
+            "Unpaused 2 — the queue resumes the parked jobs at their turn",
+        )
+
+    def test_p_on_fresh_rows_keeps_its_wording(self):
+        d = self.d
+        d.goto(dash.ROW_QUEUED, qid="q2")
+        d._action_pin()
+        self.assertEqual(d.flash_msg, "Paused 1")
+        d._action_pin()
+        self.assertEqual(d.flash_msg, "Resumed 1")
+
+    def test_z_resumes_a_paused_parked_row_now(self):
+        d = self.d
+        d._action_pin()
+        with mock.patch.object(helper, "launch_queued",
+                               return_value=("j3", "")) as launch:
+            d._action_pause()
+        self.assertEqual(launch.call_args[0][0]["id"], "h3")
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+        self.assertEqual(d.flash_msg, "Resumed: Job j3")
 
     def test_k_refuses(self):
         with mock.patch.object(dash.subprocess, "run") as run:
@@ -748,8 +841,7 @@ class HeldGuardTests(HeldDashBase):
         node = next(n for n in dash.chain_tree_nodes(
             "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
         for key, msg in (("e", dash.HELD_EDIT_MSG), ("i", dash.HELD_EDIT_MSG),
-                         ("b", dash.HELD_EDIT_MSG), ("r", dash.HELD_EDIT_MSG),
-                         ("p", dash.HELD_PAUSE_MSG)):
+                         ("b", dash.HELD_EDIT_MSG), ("r", dash.HELD_EDIT_MSG)):
             d.flash_msg = ""
             d._queue_editor_key(ord(key), node, node["id"])
             self.assertEqual(d.flash_msg, msg, key)
@@ -758,6 +850,19 @@ class HeldGuardTests(HeldDashBase):
         e = self.entry("h3")
         self.assertFalse(e.get("paused"))
         self.assertEqual(e["backend"], "claude")
+
+    def test_queue_editor_p_pauses_and_unpauses(self):
+        d = self.d
+        node = next(n for n in dash.chain_tree_nodes(
+            "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
+        d.flash_msg = ""
+        d._queue_editor_key(ord("p"), node, node["id"])
+        self.assertTrue(self.entry("h3").get("paused"))
+        self.assertEqual(d.flash_msg, "")
+        d._queue_editor_key(ord("p"), node, node["id"])
+        self.assertNotIn("paused", self.entry("h3"))
+        self.pause_tree.assert_not_called()
+        self.resume_tree.assert_not_called()
 
     def test_queue_editor_enter_resumes(self):
         node = next(n for n in dash.chain_tree_nodes(
@@ -832,13 +937,14 @@ class HeldGuardTests(HeldDashBase):
         entries = dash.job_action_entries(row, 0)
         methods = [m for _, _, m, _ in entries]
         for refused in ("_action_queued_model_effort", "_action_rename",
-                        "_action_pin", "_action_queued_backend"):
+                        "_action_queued_backend"):
             self.assertNotIn(refused, methods)
         self.assertEqual(
             [(label, key, method) for label, key, method, _ in entries],
             [
                 ("Open transcript (read-only)", "Enter", "_enter_job"),
                 ("Resume now (ahead of the queue)…", "Z", "_action_pause"),
+                ("Pause (the queue will skip it)", "p", "_action_pin"),
                 ("View original prompt", "i", "_action_view_prompt"),
                 ("Move up among siblings", "<", "_action_move"),
                 ("Move down among siblings", ">", "_action_move"),
@@ -851,6 +957,16 @@ class HeldGuardTests(HeldDashBase):
         )
         self.assertFalse(any("held" in label.lower() for label, *_ in entries))
 
+    def test_menu_offers_unpause_on_a_paused_parked_row(self):
+        d = self.d
+        d._action_pin()
+        entries = dash.job_action_entries(d.rows[d.cursor], 0)
+        self.assertIn(
+            ("Unpause (the queue resumes it at its turn)", "p", "_action_pin"),
+            [(label, key, method) for label, key, method, _ in entries],
+        )
+        self.assertIn("_action_pause", [m for _, _, m, _ in entries])
+
     def test_menu_resume_entry_resumes(self):
         d = self.d
         with mock.patch.object(helper, "launch_queued", return_value=("j3", "")):
@@ -862,7 +978,8 @@ class HeldGuardTests(HeldDashBase):
                          "Parked in a queue — Z resumes it now, x takes it out")
         self.assertEqual(dash.HELD_STOP_MSG,
                          "Parked job — x takes it out of the queue first")
-        self.assertEqual(dash.HELD_PAUSE_MSG, "A parked job is already paused")
+        # p pauses a parked row like any queue row: there is no refusal.
+        self.assertFalse(hasattr(dash, "HELD_PAUSE_MSG"))
         self.assertEqual(
             dash.HELD_EDIT_MSG,
             "A parked job can't be edited — take it out of the queue first",
@@ -882,16 +999,19 @@ class HeldGuardTests(HeldDashBase):
         d._edit_text.assert_not_called()
         d._action_pick_job_model_effort.assert_not_called()
 
-    def test_k_and_p_keys_refused(self):
+    def test_k_key_refused(self):
         d = self.d
         with mock.patch.object(dash.subprocess, "run") as run:
             d._handle_key(ord("K"))
         run.assert_not_called()
         self.assertEqual(d.flash_msg, dash.HELD_STOP_MSG)
-        d.flash_msg = ""
+
+    def test_p_key_pauses(self):
+        d = self.d
         d._handle_key(ord("p"))
-        self.assertEqual(d.flash_msg, dash.HELD_PAUSE_MSG)
-        self.assertFalse(self.entry("h3").get("paused"))
+        self.assertTrue(self.entry("h3").get("paused"))
+        self.assertNotIn("already paused", d.flash_msg)
+        self.assertEqual(d.rows[d.cursor]["state"], "paused")
 
     def test_transcript_footer_says_parked(self):
         d = self.d
@@ -914,7 +1034,7 @@ class ParkedHelpTests(unittest.TestCase):
         self.assertEqual(
             keys,
             ["Enter / → / v (on a parked row)", "Z (on a parked row)",
-             "x (on a parked row)"],
+             "p (on a parked row)", "x (on a parked row)"],
         )
         every = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "")
         self.assertFalse(
@@ -933,6 +1053,10 @@ class ParkedHelpTests(unittest.TestCase):
             "Paused in a queue with its history kept — the queue resumes it",
         )
         self.assertNotIn("held", states)
+        self.assertEqual(
+            states["paused"],
+            "Job paused by user; on a queue row, the queue skips it until p again",
+        )
 
 
 if __name__ == "__main__":

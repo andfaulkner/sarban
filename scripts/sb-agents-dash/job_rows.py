@@ -366,7 +366,8 @@ def _queued_model_text(row):
 
 def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
     """One ↳ row for a queue entry. A held entry (a job parked as a queue
-    step) gets state `parked`, the `held` flag, its `job_id` and, from `job`
+    step) gets state `parked` (`paused` once p pauses it: the queue then
+    skips it at its turn), the `held` flag, its `job_id` and, from `job`
     (an enriched row or a raw job) when known, the job's own fields: its
     cells, its name and what the read-only views need (see
     _copy_held_job_fields)."""
@@ -374,7 +375,7 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
     name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
     error = entry.get("error") or ""
     held = _helper.entry_is_held(entry)
-    paused = bool(entry.get("paused")) and not held
+    paused = bool(entry.get("paused"))
     after = _helper.entry_parents(entry)
     if parent is not None:
         indent = (parent.get("indent") or 0) + 1
@@ -388,10 +389,7 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
         "prompt": entry["prompt"], "error": error, "orphan": orphan,
         "model": entry.get("model") or "", "effort": entry.get("effort") or "",
         "selectable": True, "indent": indent,
-        "state": (
-            "failed" if error else _helper.STATE_PARKED if held
-            else "paused" if paused else "queued"
-        ),
+        "state": _helper.queue_entry_state(entry),
         # Date/Time and Age count from when the entry was queued (a parked
         # row with a known job shows the job's own instead).
         "date_display": _helper.format_date(created) if created else "",

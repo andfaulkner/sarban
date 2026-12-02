@@ -730,6 +730,18 @@ class EnsureWatcherTests(TempDirCase):
         )
         return spawned, spawn
 
+    def test_spawns_for_a_paused_parked_job(self):
+        helper.write_queue(self.jobs_dir, [held("h3", after="j1", paused=True)])
+        spawned, spawn = self.call()
+        self.assertTrue(spawned)
+        self.assertIn("queue-watch", spawn.call_args[0][0])
+
+    def test_does_not_spawn_for_a_paused_fresh_step_alone(self):
+        helper.write_queue(self.jobs_dir, [entry("a", paused=True)])
+        spawned, spawn = self.call()
+        self.assertFalse(spawned)
+        spawn.assert_not_called()
+
     def test_spawns_when_pending_and_no_pidfile(self):
         helper.write_queue(self.jobs_dir, [entry("a")])
         spawned, spawn = self.call()
@@ -2328,6 +2340,26 @@ class HeldBasicsTests(unittest.TestCase):
             helper.listed_state(job, {"level": helper.ACTIVITY_IDLE}, {"j3"}),
             "parked")
 
+    def test_listed_state_shows_paused_for_a_paused_parked_job(self):
+        idle = {"level": helper.ACTIVITY_IDLE}
+        job = {"_id": "j3", "state": "running"}
+        parked = helper.held_job_ids([held()])
+        paused = helper.held_job_ids([held(paused=True)])
+        self.assertEqual(helper.listed_state(job, idle, parked), "parked")
+        self.assertEqual(helper.listed_state(job, idle, paused), "paused")
+        self.assertEqual(helper.listed_state(job, None, paused), "paused")
+
+    def test_queue_entry_state(self):
+        for e, state in (
+            (entry("a"), "queued"),
+            (entry("a", paused=True), "paused"),
+            (held(), "parked"),
+            (held(paused=True), "paused"),
+            (entry("a", error="x"), "failed"),
+            (held(paused=True, error="x"), "failed"),
+        ):
+            self.assertEqual(helper.queue_entry_state(e), state, e)
+
     def test_state_color(self):
         self.assertEqual(helper.state_color("parked"), helper.MAGENTA)
         self.assertEqual(helper.state_color("held"), "")
@@ -3036,13 +3068,60 @@ class HeldQueueTickTests(TempDirCase):
         self.resume.assert_not_called()
 
 
+    def test_a_paused_parked_job_is_not_resumed_at_its_turn(self):
+        helper.write_queue(self.jobs_dir, [
+            held("h3", after="j1", paused=True), entry("q4", after="queued:h3"),
+        ])
+        # j1 has finished: it is h3's turn, but p paused it.
+        self.assertEqual(self.tick({"j1": "finished"}), [])
+        self.resume.assert_not_called()
+        self.run.assert_not_called()
+        # It stays in the queue, and the step behind it waits.
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("h3", ["j1"]), ("q4", ["queued:h3"])])
+
+    def test_an_unpaused_parked_job_is_resumed_at_the_next_pass(self):
+        helper.write_queue(self.jobs_dir, [
+            held("h3", after="j1", paused=True), entry("q4", after="queued:h3"),
+        ])
+        self.assertEqual(self.tick({"j1": "finished"}), [])
+        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["h3"], False), 1)
+        self.assertEqual(self.tick({"j1": "finished"}), [("h3", "resumed", "j3")])
+        self.resume.assert_called_once()
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("q4", ["j3"])])
+
+    def test_refreezes_a_paused_parked_job_that_something_resumed(self):
+        helper.job_paused.return_value = False
+        helper.write_queue(self.jobs_dir, [held("h3", after="j1", paused=True)])
+        self.assertEqual(self.tick({"j1": "finished"}), [("h3", "re-held", "j3")])
+        self.pause.assert_called_once()
+        self.resume.assert_not_called()
+
+
 class HeldStorageTests(TempDirCase):
-    def test_set_queue_paused_skips_held_entries(self):
+    def test_set_queue_paused_flags_held_entries_too(self):
         helper.write_queue(self.jobs_dir, [entry("a"), held("h3", after="j1")])
-        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "h3"], True), 1)
+        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "h3"], True), 2)
         by_id = {e["id"]: e for e in self.queue()}
         self.assertTrue(by_id["a"]["paused"])
-        self.assertNotIn("paused", by_id["h3"])
+        self.assertTrue(by_id["h3"]["paused"])
+        # Still a parked entry: the job id and the hold stay.
+        self.assertTrue(helper.entry_is_held(by_id["h3"]))
+        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["h3"], False), 1)
+        self.assertNotIn("paused", {e["id"]: e for e in self.queue()}["h3"])
+
+    def test_watcher_is_needed_for_a_paused_parked_job(self):
+        # Nothing is pending, but the watcher is what keeps a parked job
+        # frozen (enforce_holds), so it has to stay up.
+        self.assertFalse(helper.queue_needs_watcher([]))
+        self.assertTrue(helper.queue_needs_watcher([entry("a")]))
+        self.assertFalse(helper.queue_needs_watcher([entry("a", paused=True)]))
+        self.assertFalse(helper.queue_needs_watcher([entry("a", error="x")]))
+        self.assertTrue(helper.queue_needs_watcher([held()]))
+        self.assertTrue(helper.queue_needs_watcher([held(paused=True)]))
+        self.assertFalse(
+            helper.queue_needs_watcher([held(paused=True, error="x")]))
 
 
 class HeldCliTests(TempDirCase):
@@ -3053,6 +3132,18 @@ class HeldCliTests(TempDirCase):
         out = self.run_cli("queue").stdout
         self.assertRegex(out, r"h3  parked  claude  j1")
         self.assertTrue(out.rstrip().endswith("job j3abcdef"))
+
+    def test_queue_pause_and_resume_work_on_a_parked_job(self):
+        helper.write_queue(self.jobs_dir, [held("h3", after="j1", job_id="j3abcdefgh")])
+        self.assertIn("Paused queued job h3",
+                      self.run_cli("queue", "--pause", "h3").stdout)
+        self.assertTrue(self.queue()[0]["paused"])
+        out = self.run_cli("queue").stdout
+        self.assertRegex(out, r"h3  paused  claude  j1")
+        self.assertTrue(out.rstrip().endswith("job j3abcdef"))
+        self.run_cli("queue", "--resume", "h3")
+        self.assertNotIn("paused", self.queue()[0])
+        self.assertRegex(self.run_cli("queue").stdout, r"h3  parked  claude  j1")
 
     def test_doctor_flags_and_fixes_a_lost_held_job(self):
         write_state(self.jobs_dir, "j1")
@@ -3192,6 +3283,27 @@ class WatcherLoopTests(TempDirCase):
             with self.assertRaises(Exec):
                 helper.cmd_queue_watch(self.args)
         self.assertEqual(order, ["check", "tick", "check"])
+
+    def test_keeps_watching_while_a_paused_parked_job_waits(self):
+        # Nothing is pending, yet the loop goes on: it keeps the job frozen.
+        passes = []
+
+        class Stop(BaseException):
+            pass
+
+        def tick(*a, **k):
+            passes.append(1)
+            if len(passes) == 3:
+                raise Stop
+            return []
+
+        helper.write_queue(self.jobs_dir, [held("h3", after="j1", paused=True)])
+        with mock.patch.object(helper, "watcher_should_restart", return_value=False), \
+                mock.patch.object(helper, "queue_tick", side_effect=tick), \
+                mock.patch.object(helper.time, "sleep"):
+            with self.assertRaises(Stop):
+                helper.cmd_queue_watch(self.args)
+        self.assertEqual(len(passes), 3)
 
     def test_failed_execv_keeps_watching(self):
         with mock.patch.object(helper, "watcher_should_restart", return_value=True), \

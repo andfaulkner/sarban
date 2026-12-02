@@ -2122,9 +2122,12 @@ def effective_state(job, activity=None):
 
 def listed_state(job, activity, held=()):
     """effective_state, with every job parked in a queue (a held entry names
-    it) as `parked`, whatever its process is doing."""
-    if job.get("_id") in held:
-        return STATE_PARKED
+    it) as `parked`, whatever its process is doing, or `paused` when its
+    entry is paused. `held` is held_job_ids(), or just the job ids."""
+    jid = job.get("_id")
+    if jid in held:
+        entry = held.get(jid) if isinstance(held, dict) else None
+        return STATE_PAUSED if entry and entry.get("paused") else STATE_PARKED
     return effective_state(job, activity)
 
 
@@ -2527,10 +2530,10 @@ def cmd_list(args):
         return
 
     activity_map = {}
-    held = set()
+    held = {}
     if not args.archived:
         activity_map = build_activity_map(jobs)[0]
-        held = set(held_job_ids(read_queue(jobs_dir)))
+        held = held_job_ids(read_queue(jobs_dir))
 
     def state_of(job):
         return listed_state(job, activity_map.get(job["_id"]), held)
@@ -3526,9 +3529,24 @@ def queue_root_job(entry, by_id):
 # The optional "hold" object records what the job was doing when parked:
 # {"pid": <process then, 0 = none>, "mid_turn": bool, "at": <stamp>}. An
 # entry without one counts as {"pid": 0, "mid_turn": true}.
+#
+# Parked is not paused. "paused" on a held entry means what it means on any
+# entry: the watcher skips it, so the job is not resumed at its turn and the
+# steps behind it wait, until the flag is cleared. The job stays frozen and
+# parked the whole time.
 
 def entry_is_held(entry):
     return bool(entry.get("job_id"))
+
+
+def queue_entry_state(entry):
+    """The state a queue entry is shown with: `failed`, `paused` (skipped
+    until un-paused, a parked job too), `parked` or `queued`."""
+    if entry.get("error"):
+        return "failed"
+    if entry.get("paused"):
+        return STATE_PAUSED
+    return STATE_PARKED if entry_is_held(entry) else "queued"
 
 
 def held_job_ids(entries):
@@ -3955,6 +3973,15 @@ def queue_pending(entries):
     return [e for e in entries if not e.get("error") and not e.get("paused")]
 
 
+def queue_needs_watcher(entries):
+    """True while the watcher has work: an entry to launch or resume, or a
+    paused parked job, which only the watcher keeps frozen (enforce_holds)."""
+    return bool(queue_pending(entries)) or any(
+        entry_is_held(e) and e.get("paused") and not e.get("error")
+        for e in entries
+    )
+
+
 QUEUE_EDITABLE_FIELDS = ("name", "prompt", "backend", "category", "paused", "after",
                          "model", "effort")
 
@@ -3982,14 +4009,13 @@ def update_queue_entry(jobs_dir, qid, **fields):
 
 
 def set_queue_paused(jobs_dir, qids, paused):
-    """Pause or resume entries; returns how many changed."""
+    """Pause or resume entries; returns how many changed. On a parked job
+    this is the entry's flag only: its process is not signalled."""
     qids = set(qids)
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
         changed = 0
         for e in entries:
-            if entry_is_held(e):
-                continue  # a held job is already frozen; never flag it
             if e["id"] in qids and bool(e.get("paused")) != bool(paused):
                 if paused:
                     e["paused"] = True
@@ -4492,8 +4518,9 @@ def _queue_watcher_alive(jobs_dir, ignore_pid=0):
 
 def ensure_queue_watcher(jobs_dir, sidecar_path, archive_dir,
                          spawn=subprocess.Popen):
-    """Start the detached watcher when entries are pending and none is running."""
-    if not queue_pending(read_queue(jobs_dir)) or _queue_watcher_alive(jobs_dir):
+    """Start the detached watcher when it has work (queue_needs_watcher) and
+    none is running."""
+    if not queue_needs_watcher(read_queue(jobs_dir)) or _queue_watcher_alive(jobs_dir):
         return False
     argv = [
         sys.executable, str(HELPER_PATH),
@@ -4594,7 +4621,7 @@ def cmd_queue_watch(args):
                     _queue_log(jobs_dir, f"{qid} {outcome} {detail}")
             except Exception as exc:  # keep watching through a bad tick
                 _queue_log(jobs_dir, f"- tick-error {exc}")
-            if not queue_pending(read_queue(jobs_dir)):
+            if not queue_needs_watcher(read_queue(jobs_dir)):
                 return
             time.sleep(args.poll)
     finally:
@@ -4647,8 +4674,7 @@ def cmd_queue(args):
     for e in entries:
         label = f"[{e['category']}] {e.get('name', '')}" if e.get("category") else e.get("name", "")
         tail = f"  {c(RED, '(' + e['error'] + ')')}" if e.get("error") else ""
-        state = ("failed" if e.get("error") else STATE_PARKED if entry_is_held(e)
-                 else "paused" if e.get("paused") else "queued")
+        state = queue_entry_state(e)
         after = ",".join(a[:8] for a in e["after"])
         job = f"  job {e['job_id'][:8]}" if entry_is_held(e) else ""
         print(f"{e['id']}  {state:6s}  {e.get('backend', 'claude'):6s}  {after:8s}  "

@@ -797,7 +797,7 @@ STATE_COLORS = {
     "stale": C_DIM,
     "queued": C_DIM,
     "paused": C_BLUE,
-    "parked": C_MAGENTA,  # a job paused in a queue; the queue resumes it
+    "parked": C_MAGENTA,  # a job frozen in a queue; the queue resumes it
 }
 
 # Per-category colour for the Category column; categories not listed here
