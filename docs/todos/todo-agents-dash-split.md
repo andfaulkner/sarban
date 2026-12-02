@@ -510,3 +510,64 @@ No split that follows the Design can pass these tests unchanged, so they are lay
 - The plan says "52 parts", but its tables list 18 + 33 + `dashboard.py` + `cli.py` = 53. All 53 were made.
 - Part headers use the "Holds" text from the layout tables, without backticks, with `<->` for `↔`. The `dashboard.py` header line is 97 characters long.
 - `_code_name` is placed just before `stale_code_files`.
+
+## Status — 2026-12-02 — step 3: Bundle, callers and docs
+
+Done and committed. No dashboard code changed. One check does not fully hold: the `sbagents` project still has one failure that was already in the baseline.
+
+Commits on `refactor-sb-agents-dash`:
+
+- `0257a264 build(agents): ship the dashboard parts in the sbagents bundle`: the payload glob, and in the test a fake checkout with the parts plus asserts that `constants.py` and `cli.py` are in the manifest and the zip.
+- `e4bb43bb docs(agents): map the dashboard parts`: the code map, `CLAUDE.md`, the curses-tui skill line.
+
+### Tests
+
+- `sbagents`: 17 of 18 pass. "renders and lists the repo's job from the bundle copy" (broken after step 2) passes again. Still failing: "installer installs, reports status, notices a change and uninstalls". It is in `baseline/tests/summary.txt` too: it expects only `sbagents` in the bin dir, but the installer also makes a `sarban` link. Not changed.
+- `what-next`: 23 of 23 pass.
+
+### Real bundle (temp dirs under `tmp/dash-split/bundle/`)
+
+- Version `b9f47ebdd8bc1ba2`, built from `0257a264`: 71 payload files (73 zip entries). All 53 parts are under `payload/scripts/sb-agents-dash/`.
+- Unpacked to `tmp/dash-split/bundle/cache/v-b9f47ebdd8bc1ba2/`. Its `scripts/sb-agents-dash/` holds all 53 parts, identical to the tree.
+- `--version`, `--where`, `prs`, `jira`, `cli list` ran with `SBAGENTS_SOURCE=bundle` and a temp `HOME`, cache and config dir. `prs` and `jira` reported no cache; `cli list` found no jobs.
+- Proof it runs the unpacked parts: a `raise` added to the unpacked `cli.py` gave a traceback naming the cache path. The file was then restored.
+
+`--where` from the bundle (`<repo>` = this checkout):
+
+```
+launcher:  <repo>/tmp/dash-split/bundle/sbagents
+kind:      bundle
+runs:      <repo>/tmp/dash-split/bundle/cache/v-b9f47ebdd8bc1ba2
+because:   bundle copy (SBAGENTS_SOURCE=bundle)
+
+code_root:       <repo>/tmp/dash-split/bundle/cache/v-b9f47ebdd8bc1ba2
+mode:            bundle
+bundle_version:  b9f47ebdd8bc1ba2
+source_root:     <repo>
+env_file:        <repo>/.env
+categories_file: <repo>/tmp/dash-split/bundle/cache/v-b9f47ebdd8bc1ba2/.claude/agent-categories.txt
+project:         <a temp folder under $TMPDIR>
+project_tmp_dir: <that folder>/.sarban
+config_dir:      <repo>/tmp/dash-split/bundle/config
+```
+
+`env_file` is the checkout's `.env` because the source checkout still exists. That is unchanged behaviour.
+
+### Callers
+
+- `./sb prs` (10 lines) and `./sb jira` (94 lines): exit 0, nothing on stderr.
+- `what-next.py --offline --json`: exit 0. Offline does not load the dashboard, so its refresh path was checked by loading the file the same way: `fetch_all_prs` and `save_prs_cache` are there.
+- `bash scripts/sb-agents dash --render` on a temp job store: prints the job.
+
+### For step 4
+
+Nothing wrong was found in a part. Still open:
+
+- The two text-reading tests from step 2 (`test_dash_panel.py` `test_main_writes_it_only_in_the_host`, `unit.test.ts` "Ctrl-C: raw ETX…"), and `test_every_key_reader_goes_through_getch`, which now checks nothing.
+- Some pointers still say a name is in `sb-agents-dash.py` when it is now in a part: comments in `sb-agents-chains.py` (`TERMINAL_STATES` is in `constants.py`, `list_chain_files` in `pr_links.py`, the sort mode mirror) and `sb-agents-helper.py` (`CATEGORY_COLORS` is in `prefs.py`), and `.claude/skills/rename-job/bulk-rename.md` (`CATEGORY_COLORS`). Left alone: the plan lists none of these files.
+- `tmp/dash-split/bundle/` is left for step 4 to remove.
+
+### Assumptions
+
+- "Passes" for the `sbagents` project means no failure beyond the baseline.
+- The part table's "Holds" column is each part's header line without the final full stop. The table sits at the end of the code map so it does not split the notes below the main table.
