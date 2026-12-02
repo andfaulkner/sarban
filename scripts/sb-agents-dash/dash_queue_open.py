@@ -18,6 +18,9 @@ class DashQueueOpenMixin:
         if is_pending_id(row["id"]):
             self.flash_msg = PENDING_ROW_MSG
             return
+        if row.get("_pending"):
+            self.flash_msg = "This step hasn't started yet — the chain will launch it"
+            return
         if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER,
                            ROW_QUEUE_HEADER):
             self._toggle_expand()
@@ -515,6 +518,9 @@ class DashQueueOpenMixin:
         row = self.rows[self.cursor]
         if is_pending_id(row["id"]):
             self.flash_msg = PENDING_ROW_MSG
+            return
+        if row.get("_pending"):
+            self.flash_msg = "This step hasn't started yet — the chain will launch it"
             return
         if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER):
             self._toggle_expand()

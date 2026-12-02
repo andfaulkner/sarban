@@ -119,6 +119,10 @@ def job_action_entries(row, n_selected):
             ("Prompt history…", "I", "_action_prompt_history", ()),
         ]
     kind = row.get("kind")
+    if kind in JOB_ROW_KINDS and row.get("_pending"):
+        return [
+            ("This step hasn't started yet", "", "", ()),
+        ]
     if n_selected > 0:
         return [
             ("Link to a PR…", "L", "_action_link_pr", ()),

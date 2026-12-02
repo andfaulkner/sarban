@@ -36,11 +36,82 @@ def _cluster_chains(enriched):
     return clusters, standalone
 
 
-def _chain_header_row(cname, cl, expanded_chains):
-    counts = Counter(s["state"] for s in cl["steps"])
+def _pending_chain_step(cname, step_num, total, step_name):
+    """Synthetic enriched-job entry for a chain step not yet launched."""
+    return {
+        "id": f"chain_pending:{cname}:{step_num}",
+        "name": f"{cname} [{step_num}/{total}] {step_name}",
+        "full_name": f"{cname} [{step_num}/{total}] {step_name}",
+        "state": "queued",
+        "raw_state": "queued",
+        "date_display": "",
+        "age": "",
+        "run": "",
+        "run_secs": None,
+        "mem": "",
+        "mem_kb": None,
+        "category": "",
+        "pinned": False,
+        "current": False,
+        "active": False,
+        "done": False,
+        "created": "",
+        "updated": "",
+        "intent": "",
+        "activity": "",
+        "bg_active": 0,
+        "last_output": None,
+        "opened_at": "",
+        "opened_display": "",
+        "tags": [],
+        "session_id": "",
+        "cwd": "",
+        "backend": "claude",
+        "pid": None,
+        "alive": None,
+        "paused": False,
+        "model": "",
+        "effort": "",
+        "prs": [],
+        "prs_text": "",
+        "pr_sources": {},
+        "group_name": "",
+        "_step_num": step_num,
+        "_pending": True,
+    }
+
+
+def _augment_chain_pending(cl, pending_names):
+    """Add synthetic pending entries for chain steps not yet launched.
+
+    Returns ``cl["steps"]`` unchanged when the chain is complete (every step
+    in a terminal state) or has all its steps already. When steps are
+    missing and the chain is still running, synthetic entries with
+    ``state="queued"`` are appended in step-number order."""
+    steps = cl["steps"]
+    total = cl["total"]
+    if len(steps) >= total:
+        return steps
+    if not steps or all(s["state"] in TERMINAL_STATES for s in steps):
+        return steps
+    existing = {s["_step_num"] for s in steps}
+    cname = cl["name"]
+    names = pending_names.get(cname) or []
+    pending = []
+    for n in range(1, total + 1):
+        if n not in existing:
+            sname = names[n - 1] if n <= len(names) else f"step-{n}"
+            pending.append(_pending_chain_step(cname, n, total, sname))
+    return list(steps) + pending
+
+
+def _chain_header_row(cname, cl, expanded_chains, pending_chain_names=None):
+    all_steps = _augment_chain_pending(cl, pending_chain_names or {})
+    real_steps = [s for s in all_steps if not s.get("_pending")]
+    counts = Counter(s["state"] for s in all_steps)
     summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
-    dates = [s["created"] for s in cl["steps"] if s["created"]]
-    updates = [s["updated"] for s in cl["steps"] if s["updated"]]
+    dates = [s["created"] for s in real_steps if s["created"]]
+    updates = [s["updated"] for s in real_steps if s["updated"]]
     expanded = cname in expanded_chains
 
     return {
@@ -51,25 +122,27 @@ def _chain_header_row(cname, cl, expanded_chains):
         "date_display": _helper.format_date(min(dates)) if dates else "",
         "age": _helper.format_age(max(updates)) if updates else "",
         "run": _helper.format_duration_short(
-            sum(s["run_secs"] for s in cl["steps"] if s.get("run_secs")) or None
+            sum(s["run_secs"] for s in real_steps if s.get("run_secs")) or None
         ),
         "mem": format_mem_short(
-            sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
+            sum(s["mem_kb"] for s in real_steps if s.get("mem_kb"))
             or None
         ),
-        "category": cl["steps"][0]["category"] if cl["steps"] else "",
-        "active": any(s.get("active") for s in cl["steps"]),
-        "current": any(s.get("current") for s in cl["steps"]),
-        "pinned": any(s["pinned"] for s in cl["steps"]),
-        "done": bool(cl["steps"]) and all(s.get("done") for s in cl["steps"]),
-        "all_done": all(s["state"] in TERMINAL_STATES for s in cl["steps"]),
+        "category": real_steps[0]["category"] if real_steps else "",
+        "active": any(s.get("active") for s in real_steps),
+        "current": any(s.get("current") for s in real_steps),
+        "pinned": any(s["pinned"] for s in real_steps),
+        "done": bool(all_steps) and all(s.get("done") for s in all_steps),
+        "all_done": all(s["state"] in TERMINAL_STATES for s in all_steps),
         "selectable": True,
         "indent": 0,
         "expanded": expanded,
-        "step_count": len(cl["steps"]),
+        "step_count": len(all_steps),
         "total": cl["total"],
         "summary": summary,
-        "step_ids": [s["id"] for s in cl["steps"]],
+        "step_ids": [s["id"] for s in real_steps],
+        "pending_count": sum(1 for s in all_steps if s.get("_pending")),
+        "_all_steps": all_steps,
     }
 
 
@@ -91,6 +164,14 @@ def _chain_header_text(row):
     return text
 
 
+CHAIN_PENDING_PREFIX = "chain_pending:"
+
+
+def _pop_all_steps(header):
+    """Remove and return _all_steps from a chain header row."""
+    return header.pop("_all_steps", header.get("steps", []))
+
+
 def rename_chain_step(name, new_chain):
     """
     Rewrite the chain-title part of a step name, keeping the step marker
@@ -103,7 +184,8 @@ def rename_chain_step(name, new_chain):
     return new_chain + name[m.end(1):]
 
 
-def _member_rows(members, expanded_chains, children=(), expanded_groups=(), indent=1):
+def _member_rows(members, expanded_chains, children=(), expanded_groups=(),
+                 indent=1, pending_chain_names=None):
     """Rows under an expanded group header: plain members at `indent`; a
     chain's steps stay together under a nested chain header (at `indent`,
     steps one deeper when that chain is expanded), placed where the chain's
@@ -138,19 +220,21 @@ def _member_rows(members, expanded_chains, children=(), expanded_groups=(), inde
         if cname in emitted:
             continue
         emitted.add(cname)
-        header = _chain_header_row(cname, clusters[cname], expanded_chains)
+        header = _chain_header_row(cname, clusters[cname], expanded_chains,
+                                   pending_chain_names=pending_chain_names)
+        all_steps = _pop_all_steps(header)
         header["indent"] = indent
         rows.append(header)
         if header["expanded"]:
             rows.extend(
                 _make_job_row(s, kind=ROW_CHAIN_STEP, indent=indent + 1)
-                for s in clusters[cname]["steps"]
+                for s in all_steps
             )
     return rows
 
 
 def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=(),
-                         children=(), indent=0):
+                         children=(), indent=0, pending_chain_names=None):
     counts = Counter(m["state"] for m in members)
     summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
     updates = [m["updated"] for m in members if m["updated"]]
@@ -187,7 +271,8 @@ def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=(),
         "summary": summary,
         "created": created,
         "member_rows": (
-            _member_rows(members, expanded_chains, children, expanded_groups, indent + 1)
+            _member_rows(members, expanded_chains, children, expanded_groups,
+                         indent + 1, pending_chain_names=pending_chain_names)
             if expanded else []
         ),
     }
@@ -264,7 +349,7 @@ def _jobgroup_ownership(enriched, groups):
 
 
 def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
-                    hoist_attention=True):
+                    hoist_attention=True, pending_chain_names=None):
     """
     Return (ungrouped_enriched, header_at) where header_at maps the id of
     each group's first (highest-sorted) member present in `enriched` to the
@@ -307,6 +392,7 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
             members = _hoist_attention_members(members, subgroup_tier)
         header_at[first_id] = _jobgroup_header_row(
             g, members, expanded_groups, expanded_chains, children=kids,
+            pending_chain_names=pending_chain_names,
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
@@ -319,10 +405,10 @@ def _jobgroup_rows(header):
 
 
 def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=None,
-                      hoist_attention=True):
+                      hoist_attention=True, pending_chain_names=None):
     enriched, header_at = _fold_jobgroups(
         enriched, groups, expanded_groups or set(), expanded_chains,
-        hoist_attention,
+        hoist_attention, pending_chain_names=pending_chain_names,
     )
     clusters, standalone = _cluster_chains(enriched)
 
@@ -330,10 +416,12 @@ def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=No
     for header in header_at.values():
         rows.extend(_jobgroup_rows(header))
     for cname, cl in clusters.items():
-        header = _chain_header_row(cname, cl, expanded_chains)
+        header = _chain_header_row(cname, cl, expanded_chains,
+                                   pending_chain_names=pending_chain_names)
+        all_steps = _pop_all_steps(header)
         rows.append(header)
         if header["expanded"]:
-            for step in cl["steps"]:
+            for step in all_steps:
                 rows.append(_make_job_row(
                     step, kind=ROW_CHAIN_STEP, indent=1
                 ))
@@ -344,7 +432,7 @@ def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=No
 
 
 def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=None,
-                     hoist_attention=True):
+                     hoist_attention=True, pending_chain_names=None):
     """
     Default ("none" grouping) rows: preserves the sorted job order, but
     collapses each chain's steps into a single accordion header shown at
@@ -353,7 +441,7 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
     """
     ungrouped, header_at = _fold_jobgroups(
         enriched, groups, expanded_groups or set(), expanded_chains,
-        hoist_attention,
+        hoist_attention, pending_chain_names=pending_chain_names,
     )
     clusters, _ = _cluster_chains(ungrouped)
     ungrouped_ids = {e["id"] for e in ungrouped}
@@ -376,10 +464,12 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
             continue
         emitted.add(cname)
         cl = clusters[cname]
-        header = _chain_header_row(cname, cl, expanded_chains)
+        header = _chain_header_row(cname, cl, expanded_chains,
+                                   pending_chain_names=pending_chain_names)
+        all_steps = _pop_all_steps(header)
         rows.append(header)
         if header["expanded"]:
-            for step in cl["steps"]:
+            for step in all_steps:
                 rows.append(_make_job_row(
                     step, kind=ROW_CHAIN_STEP, indent=1
                 ))
@@ -457,7 +547,8 @@ def _split_nested_chains(enriched, parents):
     return remaining, nested
 
 
-def _attach_nested_chains(rows, nested, expanded_chains):
+def _attach_nested_chains(rows, nested, expanded_chains,
+                          pending_chain_names=None):
     """Insert each nested chain right after its parent's row (the first
     ROW_JOB / ROW_JOBGROUP_MEMBER row with that id): the header one level
     deeper than the parent, its steps two deeper when the chain is expanded.
@@ -476,13 +567,15 @@ def _attach_nested_chains(rows, nested, expanded_chains):
         attached.add(pid)
         base = row.get("indent") or 0
         for cl in nested[pid]:
-            header = _chain_header_row(cl["name"], cl, expanded_chains)
+            header = _chain_header_row(cl["name"], cl, expanded_chains,
+                                       pending_chain_names=pending_chain_names)
+            all_steps = _pop_all_steps(header)
             header["indent"] = base
             header["nested_under"] = pid
             out.append(header)
             if not header["expanded"]:
                 continue
-            for step in cl["steps"]:
+            for step in all_steps:
                 step_row = _make_job_row(step, kind=ROW_CHAIN_STEP, indent=base + 1)
                 step_row["nested_under"] = pid
                 out.append(step_row)
@@ -613,7 +706,7 @@ def _file_stamp(path):
 
 def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
                         collapsed_sections=None, expanded_chains=(),
-                        hoist_attention=True):
+                        hoist_attention=True, pending_chain_names=None):
     collapsed_sections = collapsed_sections or set()
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
@@ -628,7 +721,7 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
     else:
         ungrouped, header_at = _fold_jobgroups(
             enriched, groups, expanded_groups or set(), expanded_chains,
-            hoist_attention,
+            hoist_attention, pending_chain_names=pending_chain_names,
         )
     ungrouped_ids = {e["id"] for e in ungrouped}
 
@@ -700,7 +793,7 @@ def pr_group_label(url, abbrevs, pr_by_url=None):
 
 def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
                          abbrevs, pr_by_url=None, expanded_chains=(),
-                         hoist_attention=True):
+                         hoist_attention=True, pending_chain_names=None):
     """
     "pr" grouping: one collapsible header per linked PR url (a job linked
     to several PRs is listed under each), followed by a "No PR" section.
@@ -739,6 +832,7 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
         header = _jobgroup_header_row(
             pseudo, _hoist_attention_members(members) if hoist_attention else members,
             expanded, expanded_chains,
+            pending_chain_names=pending_chain_names,
         )
         header["pr_url"] = url
         rows.extend(_jobgroup_rows(header))
@@ -747,7 +841,7 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
     if no_pr:
         ungrouped, header_at = _fold_jobgroups(
             no_pr, groups, expanded_groups or set(), expanded_chains,
-            hoist_attention,
+            hoist_attention, pending_chain_names=pending_chain_names,
         )
         ungrouped_ids = {e["id"] for e in ungrouped}
         rows.append(_section_header_row(PR_GROUP_NONE, len(no_pr)))

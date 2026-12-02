@@ -52,6 +52,7 @@ class DashReloadMixin:
             1 for j in Dashboard._scoped_jobs(self) if j["_id"] not in held_ids
         )
         self._recompute_pr_links()
+        self._chain_pending_names = self._build_chain_pending_names()
         self._rebuild_rows()
         if landed_id:
             self._select_by_id(landed_id)
@@ -320,6 +321,20 @@ class DashReloadMixin:
         self._sync_chain_groups()
         self._sync_queue_groups()
         self._rebuild_rows()
+
+    def _build_chain_pending_names(self):
+        """Build {chain_title: [step_name_1, ...]} for chains with files."""
+        try:
+            repo_root = _chains.project_root()
+            chains = _chains.collect_chains(repo_root, self.jobs)
+            result = {}
+            for c in chains:
+                names = c.get("all_step_names")
+                if names:
+                    result[c["title"]] = names
+            return result
+        except Exception:
+            return {}
 
     def _sync_chain_tiers(self):
         """

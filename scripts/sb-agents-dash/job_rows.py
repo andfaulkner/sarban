@@ -215,7 +215,7 @@ def prepare_rows(
     collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
     jira_keys=None, cluster_groups=True, manual_order=None, name_display="name",
     queue=None, collapsed_queues=None, queue_names=None, held_pool=None,
-    prioritize=True,
+    prioritize=True, pending_chain_names=None,
 ):
     """Build display rows from raw job data. `held_pool` is where a held
     job's own fields are looked up (default `jobs`; the dashboard passes
@@ -272,10 +272,11 @@ def prepare_rows(
             [j for j in shown if j["_id"] not in nested_ids]
         )
 
+    pnames = pending_chain_names or {}
     if group_mode == "chain":
         rows = _build_chain_rows(
             enriched, expanded_chains, folded_groups, expanded_groups,
-            hoist_attention=hoist,
+            hoist_attention=hoist, pending_chain_names=pnames,
         )
     elif group_mode == "pr":
         rows = _build_pr_group_rows(
@@ -283,19 +284,22 @@ def prepare_rows(
             expanded_groups,
             pr_abbrevs or {}, pr_by_url=pr_by_url,
             expanded_chains=expanded_chains, hoist_attention=hoist,
+            pending_chain_names=pnames,
         )
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
             enriched, group_mode, folded_groups, expanded_groups,
             collapsed_sections or set(),
             expanded_chains=expanded_chains, hoist_attention=hoist,
+            pending_chain_names=pnames,
         )
     else:
         rows = _build_none_rows(
             enriched, expanded_chains, folded_groups, expanded_groups,
-            hoist_attention=hoist,
+            hoist_attention=hoist, pending_chain_names=pnames,
         )
-    rows = _attach_nested_chains(rows, nested, expanded_chains)
+    rows = _attach_nested_chains(rows, nested, expanded_chains,
+                                 pending_chain_names=pnames)
     rows = attach_job_pr_rows(
         rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
     )
@@ -813,4 +817,5 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "prs": e.get("prs", []),
         "prs_text": e.get("prs_text", ""),
         "pr_sources": e.get("pr_sources", {}),
+        "_pending": e.get("_pending", False),
     }

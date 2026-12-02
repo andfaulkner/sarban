@@ -135,6 +135,7 @@ class DashRowsViewsMixin:
                 queue_names=getattr(self, "queue_names", {}),
                 held_pool=self.jobs,
                 prioritize=getattr(self, "prioritize", True),
+                pending_chain_names=getattr(self, "_chain_pending_names", {}),
             )
         self._settle_cursor()
         self._clamp_scroll()

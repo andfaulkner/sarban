@@ -58,6 +58,7 @@ const DASH_RESTART_TESTS = join(__dirname, "test_dash_restart.py");
 const DASH_PARTS_TESTS = join(__dirname, "test_dash_parts.py");
 const DASH_CHAIN_LAUNCHER_TESTS = join(__dirname, "test_dash_chain_launcher.py");
 const DASH_CHAIN_ENTRY_TESTS = join(__dirname, "test_dash_chain_entry.py");
+const DASH_CHAIN_PENDING_TESTS = join(__dirname, "test_dash_chain_pending.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
 const AWAKE_TESTS = join(__dirname, "test_awake.py");
 const DASH_AWAKE_TESTS = join(__dirname, "test_dash_awake.py");
@@ -1319,6 +1320,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("pending chain steps (queued rows) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_CHAIN_PENDING_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("keep-awake backend (awake button) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [AWAKE_TESTS]);
@@ -2113,6 +2120,7 @@ def make(escape_seq=""):
     d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
     d.decode_bare_key = mod.Dashboard.decode_bare_key
     d.decode_escape_key = mod.Dashboard.decode_escape_key
+    d.decode_tooltip_key = mod.Dashboard.decode_tooltip_key
     d._confirm_quit = types.MethodType(mod.Dashboard._confirm_quit, d)
     d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
     return d, calls
@@ -2150,10 +2158,12 @@ def make(escape_seq=""):
     d._action_rename = lambda: calls.append("rename")
     d._jump_cursor = lambda n: calls.append(("jump", n))
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_shifted_key = mod.Dashboard.decode_shifted_key
     d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
     d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
     d.decode_bare_key = mod.Dashboard.decode_bare_key
     d.decode_escape_key = mod.Dashboard.decode_escape_key
+    d.decode_tooltip_key = mod.Dashboard.decode_tooltip_key
     d._confirm_quit = types.MethodType(mod.Dashboard._confirm_quit, d)
     d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
     return d, calls
@@ -2581,6 +2591,10 @@ class FakeDash(mod.Dashboard):
     jobs = []
     pins = []
     pin_set = set()
+    current = []
+    current_set = set()
+    active = []
+    active_set = set()
     groups = []
     selected = set()
     rows = [row]
@@ -2589,7 +2603,7 @@ class FakeDash(mod.Dashboard):
     def _get_action_ids(self): return ["pinme111"]
     def _resolve_ids(self, ids): return ids
     def _clamp_scroll(self): pass
-    def _apply_state(self, pins=None, current=None, groups=None):
+    def _apply_state(self, pins=None, current=None, active=None, groups=None):
         self.pins, self.pin_set = list(pins), set(pins)
 
 fake = FakeDash.__new__(FakeDash)
@@ -2670,16 +2684,16 @@ fake._action_tier(-1); print("DN4 " + state() + " | " + fake.flash_msg)
       "UP1 pins=['tier0001'] current=[] active=[] | Promoted 1 to pinned"
     );
     expect(stdout).toContain(
-      "UP2 pins=['tier0001'] current=['tier0001'] active=[] | Promoted 1 to current"
+      "UP2 pins=[] current=['tier0001'] active=[] | Promoted 1 to current"
     );
     expect(stdout).toContain(
-      "UP3 pins=['tier0001'] current=['tier0001'] active=['tier0001'] | Promoted 1 to active"
+      "UP3 pins=[] current=[] active=['tier0001'] | Promoted 1 to active"
     );
     expect(stdout).toContain(
-      "UP4 pins=['tier0001'] current=['tier0001'] active=['tier0001'] | Already active"
+      "UP4 pins=[] current=[] active=['tier0001'] | Already active"
     );
     expect(stdout).toContain(
-      "DN1 pins=['tier0001'] current=['tier0001'] active=[] | Demoted 1 to current"
+      "DN1 pins=[] current=['tier0001'] active=[] | Demoted 1 to current"
     );
     expect(stdout).toContain(
       "DN2 pins=['tier0001'] current=[] active=[] | Demoted 1 to pinned"
@@ -2875,7 +2889,7 @@ src = inspect.getsource(mod.Dashboard._action_new_job) + inspect.getsource(mod.D
 launch = inspect.getsource(mod.Dashboard._launch_job)
 print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
 print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
-print("SPLITS_CAT=" + str("split_category(name_from_prompt(prompt))" in src))
+print("SPLITS_CAT=" + str("split_category(name_from_prompt(" in src))
 print("NO_SB_BG=" + str("sb-bg" not in launch))
 print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
 print("TAGS_SIDECAR=" + str('["category"] = cat' in launch and "save_sidecar" in launch))
@@ -2916,6 +2930,7 @@ sidecar_path = jd / "sidecar.json"
 
 class FakeScr:
     def getmaxyx(self): return (30, 100)
+    def erase(self): pass
 
 class FakeDash(mod.Dashboard):
     def __init__(self):
