@@ -447,6 +447,18 @@ class PinTests(TempFiles):
         self.assertEqual(self.prefs()["pinned_views"], [])
         self.assertEqual(d.flash_msg, 'Loaded view "Old"')
 
+    def test_right_click_pins_the_clicked_view(self):
+        d = typing(make(), "", curses.KEY_MOUSE, 27)
+
+        def click():
+            # Second row of the list: "Mid".
+            return (0, d._modal_box[1] + 3, d._pick_list_y + 1, 0, curses.BUTTON3_PRESSED)
+
+        d._safe_addstr = lambda *a, **k: None
+        with mock.patch.object(curses, "getmouse", side_effect=click):
+            d._action_load_view()
+        self.assertEqual(dash._load_pinned_views(), ["Mid"])
+
     def test_plain_p_still_filters(self):
         self.load(ord("p"), 27)
         self.assertEqual(dash._load_pinned_views(), [])

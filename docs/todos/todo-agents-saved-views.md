@@ -216,3 +216,10 @@ Changes:
   `1 match(es)` in Load, one view saved) and on the Ctrl-S loss.
 - Not recoverable: a second view lost to the original typed-name bug on 2026-12-01 was never
   written, so it has to be saved again.
+
+## Status — 2026-12-02 — pinned favourites in the load box
+
+In the load box, Ctrl-P or a right click pins or unpins the highlighted view. Pinned views show ★
+and are listed first, in pin order. Plain `p` still types into the filter. Pins are the dash pref
+`pinned_views` (view names, matched case-insensitively), so they survive overwriting a view.
+The save box is unchanged.
