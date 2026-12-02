@@ -2502,14 +2502,15 @@ class GroupColumnTests(unittest.TestCase):
         out = dash._sort_enriched([a, b, c, d, p], "group")
         self.assertEqual(out[0]["name"], "P")
 
-    def test_state_mode_rows_sorted_by_group(self):
+    def test_state_mode_rows_sorted_by_opened(self):
+        """State sections always sort by opened_at desc, regardless of column sort."""
         rows = rows_for(
             groups=[group("g1", "Zed", ["j1"]), group("g2", "Alpha", ["j3"])],
             group_mode="state", sort_key="group",
         )
         ids = [r["id"] for r in rows if r.get("kind") == "job"]
         done = [i for i in ids if i != "j2"]
-        self.assertEqual(done, ["j3", "j1", "j5", "j4"])
+        self.assertEqual(done, ["j5", "j4", "j3", "j1"])
 
     def test_next_sort_mode(self):
         self.assertEqual(dash.next_sort_mode("prs", False), "opened")
