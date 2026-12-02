@@ -1989,12 +1989,21 @@ def job_blocked_now(job, devin_blocked=None, state=None):
     """Fresh "waiting on you" signal: Devin from sessions.db (`devin_blocked` =
     pending | ignored ids, None = not sampled), Claude from its state.json
     (`state` = job_state_now(job) when the caller already read it); the job
-    dict's state, read at the last reload, is the fallback."""
+    dict's state, read at the last reload, is the fallback.
+
+    For Claude jobs, `tempo` is the primary signal: Claude Code writes
+    `tempo: "blocked"` as soon as the job blocks and `tempo: "active"` as
+    soon as the user answers, before it updates the `state` field.  Reading
+    `state` alone leaves a window where the job is working again but the
+    dashboard still shows "blocked" because `state` lags."""
     if is_devin(job):
         if devin_blocked is None:
             return job.get("state") == "blocked"
         return job.get("_id") in devin_blocked
     state = job_state_now(job) if state is None else state
+    tempo = state.get("tempo")
+    if tempo is not None:
+        return tempo == "blocked"
     return state.get("state") == "blocked"
 
 

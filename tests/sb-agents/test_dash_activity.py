@@ -843,6 +843,23 @@ class JobBlockedNow(unittest.TestCase):
 
     def test_claude_file_wins_over_dict(self):
         self.assertTrue(helper.job_blocked_now(
+            self.job('{"state": "blocked", "tempo": "blocked"}', "working")))
+        self.assertFalse(helper.job_blocked_now(
+            self.job('{"state": "working", "tempo": "active"}', "blocked")))
+
+    def test_tempo_wins_over_state_field(self):
+        # tempo active + state blocked = not blocked (state lags behind tempo)
+        self.assertFalse(helper.job_blocked_now(
+            self.job('{"state": "blocked", "tempo": "active"}', "working")))
+        # tempo blocked + state working = blocked
+        self.assertTrue(helper.job_blocked_now(
+            self.job('{"state": "working", "tempo": "blocked"}', "working")))
+        # tempo idle + state blocked = not blocked
+        self.assertFalse(helper.job_blocked_now(
+            self.job('{"state": "blocked", "tempo": "idle"}', "working")))
+
+    def test_no_tempo_falls_back_to_state(self):
+        self.assertTrue(helper.job_blocked_now(
             self.job('{"state": "blocked"}', "working")))
         self.assertFalse(helper.job_blocked_now(
             self.job('{"state": "working"}', "blocked")))
