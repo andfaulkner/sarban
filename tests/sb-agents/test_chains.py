@@ -376,5 +376,157 @@ class TestRender(ChainTestBase):
         self.assertRegex(ch.format_run_date(NOW), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 
 
+class ParseStepNamesTests(unittest.TestCase):
+    def test_basic_chain(self):
+        text = "# My Chain\n\n## Step A\nprompt\n-----[NEXT_PROMPT]-----\n## Step B\nprompt"
+        self.assertEqual(ch.parse_step_names(text), ["Step A", "Step B"])
+
+    def test_three_steps(self):
+        text = (
+            "# Chain\n\n## Plan\ndo plan\n-----[NEXT_PROMPT]-----\n"
+            "## Build\ndo build\n-----[NEXT_PROMPT]-----\n## Test\ndo test"
+        )
+        self.assertEqual(ch.parse_step_names(text), ["Plan", "Build", "Test"])
+
+    def test_missing_heading_gets_fallback(self):
+        text = "# Chain\n\nprompt body\n-----[NEXT_PROMPT]-----\n## Named\nprompt"
+        names = ch.parse_step_names(text)
+        self.assertEqual(names, ["step-1", "Named"])
+
+    def test_empty_text(self):
+        self.assertEqual(ch.parse_step_names(""), [])
+        self.assertEqual(ch.parse_step_names(None), [])
+
+    def test_single_step_no_separator(self):
+        text = "# Chain\n\n## Only Step\nprompt text"
+        self.assertEqual(ch.parse_step_names(text), ["Only Step"])
+
+    def test_metadata_between_h1_and_h2(self):
+        text = "# Chain\n\neffort: low\npermissions: auto\n\n## First\nprompt"
+        self.assertEqual(ch.parse_step_names(text), ["First"])
+
+    def test_header_only_no_steps(self):
+        self.assertEqual(ch.parse_step_names("# Chain\n\neffort: low"), [])
+
+    def test_bare_text_after_header_is_one_step(self):
+        text = "# Chain\n\njust a prompt"
+        self.assertEqual(ch.parse_step_names(text), ["step-1"])
+
+    def test_step_names_included_in_list_chain_files(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            prompts = os.path.join(tmp, "docs", "prompts")
+            os.makedirs(prompts)
+            Path(os.path.join(prompts, "a-prompt.md")).write_text(
+                "# My Chain\n\n## Alpha\np\n-----[NEXT_PROMPT]-----\n## Beta\np"
+            )
+            items = ch.list_chain_files(tmp)
+            self.assertEqual(items[0]["step_names"], ["Alpha", "Beta"])
+        finally:
+            import shutil
+            shutil.rmtree(tmp)
+
+
+class ReadStateStepsTests(unittest.TestCase):
+    def test_basic_state_file(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".state", delete=False) as f:
+            f.write("#chain\t/path\tabc\t3\n")
+            f.write("1\tdone\t1234\tPlan\n")
+            f.write("2\tpending\t1234\tBuild\n")
+            f.write("3\tpending\t1234\tTest\n")
+            f.flush()
+            steps = ch.read_state_steps(f.name)
+        os.unlink(f.name)
+        self.assertEqual(len(steps), 3)
+        self.assertEqual(steps[0], {"step": 1, "status": "done", "name": "Plan"})
+        self.assertEqual(steps[1], {"step": 2, "status": "pending", "name": "Build"})
+        self.assertEqual(steps[2], {"step": 3, "status": "pending", "name": "Test"})
+
+    def test_missing_file(self):
+        self.assertEqual(ch.read_state_steps("/no/such/file"), [])
+
+    def test_missing_name_column(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".state", delete=False) as f:
+            f.write("1\tdone\n")
+            f.flush()
+            steps = ch.read_state_steps(f.name)
+        os.unlink(f.name)
+        self.assertEqual(steps, [{"step": 1, "status": "done", "name": ""}])
+
+
+class PendingStepsTests(ChainTestBase):
+    def chain_with_headings(self, name, title, step_names):
+        path = Path(self.root) / "docs" / "prompts" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = f"# {title}\n\n"
+        parts = []
+        for sn in step_names:
+            parts.append(f"## {sn}\nprompt for {sn}")
+        body += "\n-----[NEXT_PROMPT]-----\n".join(parts)
+        path.write_text(body)
+        return str(path)
+
+    def test_running_chain_has_pending_steps(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test"])
+        jobs = run_jobs("Alpha", 3, ["done", "working"])
+        c = self.one(jobs)
+        self.assertEqual(c["status"], "running")
+        self.assertEqual(len(c["pending_steps"]), 1)
+        p = c["pending_steps"][0]
+        self.assertEqual(p["step"], 3)
+        self.assertEqual(p["total"], 3)
+        self.assertEqual(p["name"], "Test")
+        self.assertEqual(p["state"], "queued")
+
+    def test_done_chain_has_no_pending(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test"])
+        jobs = run_jobs("Alpha", 3, ["done", "done", "done"])
+        c = self.one(jobs)
+        self.assertEqual(c["status"], "done")
+        self.assertEqual(c["pending_steps"], [])
+
+    def test_never_run_chain_has_no_pending(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test"])
+        c = self.one([])
+        self.assertEqual(c["status"], "never")
+        self.assertEqual(c["pending_steps"], [])
+
+    def test_running_chain_first_step_only(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test", "Deploy"])
+        jobs = run_jobs("Alpha", 4, ["working"])
+        c = self.one(jobs)
+        self.assertEqual(len(c["pending_steps"]), 3)
+        self.assertEqual([p["step"] for p in c["pending_steps"]], [2, 3, 4])
+        self.assertEqual([p["name"] for p in c["pending_steps"]],
+                         ["Build", "Test", "Deploy"])
+
+    def test_all_step_names_on_every_chain(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test"])
+        c = self.one([])
+        self.assertEqual(c["all_step_names"], ["Plan", "Build", "Test"])
+
+    def test_render_includes_pending(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test"])
+        chains = self.collect(run_jobs("Alpha", 3, ["working"]))
+        text = ch.render(chains)
+        self.assertIn("queued", text)
+        self.assertIn("Build", text)
+        self.assertIn("Test", text)
+
+    def test_failed_chain_has_no_pending(self):
+        self.chain_with_headings("a-prompt.md", "Alpha",
+                                 ["Plan", "Build", "Test"])
+        jobs = run_jobs("Alpha", 3, ["done", "failed"])
+        c = self.one(jobs)
+        self.assertEqual(c["status"], "failed")
+        self.assertEqual(c["pending_steps"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

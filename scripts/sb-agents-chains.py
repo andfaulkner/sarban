@@ -82,11 +82,80 @@ def list_chain_files(repo_root):
             "title": title,
             "date": m.group(1) if m else "",
             "steps": text.count(STEP_SEPARATOR) + 1,
+            "step_names": parse_step_names(text),
         })
     items.sort(key=lambda it: it["rel"])
     items.sort(key=lambda it: it["date"], reverse=True)
     items.sort(key=lambda it: it["date"] == "")
     return items
+
+
+def parse_step_names(text):
+    """Extract step names from a chain markdown file's text.
+
+    Reads ## headings (step names) from the chain format; steps without
+    a heading get a fallback ``step-N`` name.  Returns one name per step,
+    in file order."""
+    names = []
+    current_name = ""
+    in_header = True  # between H1 and the first step content
+    has_content = False  # whether the current step has any non-meta content
+    for line in (text or "").splitlines():
+        if in_header:
+            if line.startswith("# "):
+                continue
+            if line.startswith("## "):
+                current_name = line[3:].strip()
+                in_header = False
+                continue
+            if line == STEP_SEPARATOR:
+                # A separator in the header area: the text before it was
+                # the first step (no ## heading).
+                names.append(f"step-{len(names) + 1}")
+                in_header = False
+                continue
+            # Detect non-metadata lines: metadata is `key: value`.
+            stripped = line.strip()
+            if stripped and not re.match(r"^[a-z_]+:\s", stripped):
+                in_header = False
+                has_content = True
+            continue
+        if line == STEP_SEPARATOR:
+            names.append(current_name or f"step-{len(names) + 1}")
+            current_name = ""
+            has_content = False
+            continue
+        if line.startswith("## "):
+            current_name = line[3:].strip()
+            continue
+        if line.strip():
+            has_content = True
+    # Finalize the last step
+    if not in_header and (current_name or has_content):
+        names.append(current_name or f"step-{len(names) + 1}")
+    return names
+
+
+def read_state_steps(state_file):
+    """Parse the runner's state file into a list of step dicts.
+
+    Each dict has ``step`` (int), ``status`` (str) and ``name`` (str).
+    Returns an empty list when the file is missing or corrupt."""
+    try:
+        lines = Path(state_file).read_text().splitlines()
+    except OSError:
+        return []
+    steps = []
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].isdigit():
+            name = parts[3] if len(parts) >= 4 else ""
+            steps.append({
+                "step": int(parts[0]),
+                "status": parts[1],
+                "name": name,
+            })
+    return steps
 
 
 def chain_run_paths(repo_root, chain_file):
@@ -289,11 +358,16 @@ def collect_chains(repo_root, jobs, now=None):
     """One dict per chain file:
 
         path, rel, title, date (from the file name), steps (in the file),
+        step_names    step names parsed from the chain file's ## headings,
         status   one of STATUSES,
         last_run  "YYYY-MM-DD HH:MM" of the latest run, "" if never run,
         last_run_ts  the same as epoch seconds (0.0 if never run),
         jobs     the latest run's jobs in step order, each
-                 {id, step, total, name, state, backend, created}.
+                 {id, step, total, name, state, backend, created},
+        all_step_names  the chain file's step names (same as step_names),
+        pending_steps   steps not yet launched, each
+                 {step, total, name, state: "queued"}; non-empty only
+                 when the chain is running.
 
     `jobs` is the dashboard's job list (Claude state.json dicts and Devin
     sessions as the helper maps them). Jobs match a file when their chain
@@ -328,12 +402,28 @@ def collect_chains(repo_root, jobs, now=None):
             run_ts = first_step["created"] or started or 0.0
         else:
             run_ts = started or 0.0
+        all_names = item.get("step_names") or []
+        total = item["steps"]
+        pending = []
+        if status == "running":
+            existing = {j["step"] for j in run_jobs}
+            for step_num in range(1, total + 1):
+                if step_num not in existing:
+                    name = all_names[step_num - 1] if step_num <= len(all_names) else f"step-{step_num}"
+                    pending.append({
+                        "step": step_num,
+                        "total": total,
+                        "name": name,
+                        "state": "queued",
+                    })
         chains.append({
             **item,
             "status": status,
             "last_run": format_run_date(run_ts),
             "last_run_ts": run_ts,
             "jobs": run_jobs,
+            "all_step_names": all_names,
+            "pending_steps": pending,
         })
     return chains
 
@@ -348,6 +438,8 @@ def render(chains):
                      f"{c['steps']} steps  {c['title']}  ({c['rel']})")
         for j in c["jobs"]:
             lines.append(f"           {j['step']}/{j['total']} {j['state']:<8} {j['name']}")
+        for p in c.get("pending_steps") or []:
+            lines.append(f"           {p['step']}/{p['total']} {p['state']:<8} {p['name']}")
     return "\n".join(lines)
 
 
