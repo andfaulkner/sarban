@@ -175,3 +175,44 @@ Load lists one. The views file still held one view, last written at 00:03, befor
 - Tests: four more in `TypedNameTests`. Checked in `ht`: with `Last opened` saved, typing `open`
   and Enter saves a second view, and both pickers list every view.
 - Not done: nothing tells an open dashboard that its code is out of date.
+
+## Status — 2026-12-02 — fourth report: the boxes disagreed about the count
+
+Report: Save shows 1 view when 2 are saved, and Load says there is only 1. Three earlier fixes had
+not changed what the user saw.
+
+What was checked this time, and what it showed:
+
+- The views file still held one view, last written 2026-12-01 00:03. Nothing had saved since.
+- Not stale code this time: `tmux list-clients` showed the three pre-fix dashboards untouched
+  since early on the 1st; the ones in use were started after both fixes.
+- Not the environment: the live dashboards run with the real `HOME` and no `SB_AGENTS_VIEWS`.
+- Saving works in the fixed code, in the side panel host (real tmux, which no earlier run had
+  used: they all ran `ht` with `SB_AGENTS_PANEL=0`): `＋ New view…`, a typed name, mouse, fast
+  clicks, a double click, keys encoded the iTerm2 way. It also works in a live dashboard: a probe
+  view typed into an idle one with `tmux send-keys` landed in the file and both boxes listed two
+  (the probe was deleted again).
+- What was wrong is what the boxes said. With one view saved, Save read `2 match(es)` (it counted
+  the `＋ New view…` row) and listed one view, and Load read `1 match(es)`. That is the report,
+  word for word, and nothing on disk was ever wrong.
+- One real silent loss was still there: Ctrl-S in the `New view name` prompt stashed the name
+  (emptied the box), and the blank Enter after it closed the prompt with no message.
+
+Changes:
+
+- Both boxes count saved views beside the filter line (`1 saved view`, `2 saved views`,
+  `1 of 2 saved views match`, `no saved views yet`). Other pickers keep `N match(es)`.
+- A save reads the file back and says `Saved view "<name>" (N views saved)`, or `Updated view …`
+  for an overwrite. A view that is not in the file after the write is reported as not saved.
+- Every way out of Save that writes nothing says so: `Save cancelled: no view saved`,
+  `No name given: view not saved`.
+- Ctrl-S in the name prompt saves.
+- A dashboard older than its code on disk shows `⟳ new code: restart` on the tabs row; a click
+  (or the ≡ menu) restarts it in place. This closes the "nothing tells an open dashboard that its
+  code is out of date" gap from the second report.
+- Tests: `test_dash_saved_views.py` (52), `test_dash_restart.py` (19), and
+  `integration_saved_views.py`, 82 checks on the real dashboard in the panel host. Run against the
+  commit before this one, the end-to-end test fails on the counts (`2 match(es)` in Save,
+  `1 match(es)` in Load, one view saved) and on the Ctrl-S loss.
+- Not recoverable: a second view lost to the original typed-name bug on 2026-12-01 was never
+  written, so it has to be saved again.

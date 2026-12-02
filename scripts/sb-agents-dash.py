@@ -125,6 +125,77 @@ _panel_spec = importlib.util.spec_from_file_location(
 _panel = importlib.util.module_from_spec(_panel_spec)
 _panel_spec.loader.exec_module(_panel)
 
+# ── Code on disk newer than the code running ───────────────────────────────
+# A dashboard keeps the code it started with, and one in the side panel host
+# stays open for days, so a fix on disk does not reach it until it restarts.
+# These say which of its own files changed since it started; the tabs row
+# then shows RESTART_LABEL and a click (or the Actions menu) relaunches it.
+CODE_FILES = (Path(__file__).resolve(),) + tuple(
+    Path(m.__file__).resolve()
+    for m in (_helper, _jira, _docker, _chains, _views, _awake, _panel)
+)
+CODE_CHECK_SECS = 5.0
+RESTART_LABEL = " ⟳ new code: restart "
+
+
+def code_stamp(files=None):
+    """{path: mtime in ns} of the dashboard's code files (a missing one: None)."""
+    stamp = {}
+    for path in files or CODE_FILES:
+        try:
+            stamp[str(path)] = os.stat(path).st_mtime_ns
+        except OSError:
+            stamp[str(path)] = None
+    return stamp
+
+
+CODE_STAMP_AT_START = code_stamp()
+
+
+def stale_code_files(start=None, now=None):
+    """Names of the code files that changed on disk since `start` (default:
+    since this process loaded them), in CODE_FILES order."""
+    start = CODE_STAMP_AT_START if start is None else start
+    now = code_stamp([Path(p) for p in start]) if now is None else now
+    return [Path(p).name for p in start if now.get(p) != start[p]]
+
+
+def code_edit_in_progress(names, run=None):
+    """True when one of these code files (names in SCRIPT_DIR) differs from
+    HEAD: a job is still editing it, so the restart notice waits for the
+    commit. False when they match HEAD, and when git cannot say (no git, not
+    a checkout), where the file on disk is all there is."""
+    run = run or subprocess.run
+    # No optional locks: every open dashboard asks this while it is stale,
+    # and none of them may hold the index against a job's commit.
+    git = ["git", "--no-optional-locks", "-C", str(SCRIPT_DIR)]
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+             "stderr": subprocess.DEVNULL, "timeout": 5}
+    try:
+        # Outside a work tree `git diff` compares its two arguments as plain
+        # paths and exits 1, which would read as "differs from HEAD".
+        if run(git + ["rev-parse", "--is-inside-work-tree"], **quiet).returncode != 0:
+            return False
+        proc = run(
+            git + ["diff", "--quiet", "HEAD", "--", *[str(SCRIPT_DIR / n) for n in names]],
+            **quiet,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return proc.returncode == 1
+
+
+def broken_code_files(files=None):
+    """Names of the code files that do not compile right now (a job may be
+    half way through an edit), so a restart would not come back up."""
+    bad = []
+    for path in files or CODE_FILES:
+        try:
+            compile(Path(path).read_bytes(), str(path), "exec")
+        except (OSError, SyntaxError, ValueError):
+            bad.append(Path(path).name)
+    return bad
+
 # ── Constants ──────────────────────────────────────────────────────────────
 
 DEVIN_BIN = _helper.DEVIN_BIN
@@ -5205,6 +5276,31 @@ def view_typed_entry(query, views):
     return _views.find_view(views, name) or {"name": name, "typed": True}
 
 
+def is_saved_view(entry):
+    """True for a picker row that is a view on disk, not `＋ New view…` or
+    the row for a name being typed."""
+    return isinstance(entry, dict) and isinstance(entry.get("settings"), dict)
+
+
+def saved_views_count_text(shown, total, filtering=False):
+    """The count beside a view picker's filter line. It counts saved views
+    only, so the Save box (which also lists `＋ New view…`) and the Load box
+    give the same number for the same file."""
+    if total == 0:
+        return "no saved views yet"
+    noun = "saved view" if total == 1 else "saved views"
+    if filtering:
+        return f"{shown} of {total} {noun} match"
+    return f"{total} {noun}"
+
+
+def view_saved_message(name, total, replaced=False):
+    """Flash line after a save: the name and how many views are on disk now."""
+    verb = "Updated" if replaced else "Saved"
+    noun = "view" if total == 1 else "views"
+    return f'{verb} view "{name}" ({total} {noun} saved)'
+
+
 def view_saved_when(saved_at):
     """A view's `saved_at` (ISO, UTC) as local "YYYY-MM-DD HH:MM"; the raw
     text when it does not parse, "unknown" when empty."""
@@ -9849,7 +9945,10 @@ def global_action_entries(tab, all_projects, panel=None):
 
 
 def _global_tab_entries(tab, all_projects):
-    tail = [("Help", "?", "_show_help", ())]
+    tail = [
+        ("Restart dashboard (load new code)", "", "_action_restart_dashboard", ()),
+        ("Help", "?", "_show_help", ()),
+    ]
     settings = ("Settings", "S", "_action_settings", ())
     if tab == TAB_JIRA:
         return [
@@ -10192,6 +10291,8 @@ class Dashboard:
     # Keep-awake button (left of the clock): span, arrow-key focus, cached
     # status, and the first-run check / install threads' results.
     _awake_span = None
+    _restart_span = None
+    _stale_code_cache = (0.0, ())
     MENU_LABEL = " ≡ "
     _menu_span = None  # ≡ button, right end of the Models row
     prioritize = True
@@ -14512,6 +14613,44 @@ class Dashboard:
             else "All jobs (queues filter off)"
         )
 
+    # ── Restart into the code on disk ──────────────────────────────────
+
+    def _stale_code(self):
+        """The dashboard's code files that changed on disk since it started
+        and are committed (a file a job is still editing does not count
+        yet). Read at most once per CODE_CHECK_SECS, so drawing does no
+        file work per frame."""
+        at, names = self._stale_code_cache
+        now = time.monotonic()
+        if not at or now - at >= CODE_CHECK_SECS:
+            try:
+                names = tuple(stale_code_files())
+                if names and code_edit_in_progress(names):
+                    names = ()
+            except Exception:
+                names = ()
+            self._stale_code_cache = (now, names)
+        return names
+
+    def _action_restart_dashboard(self):
+        """Start the dashboard again so it runs the code now on disk. The
+        wrapper (scripts/sb-agents) relaunches it after a hand-off, on the
+        same row, with the undo steps and any side panel kept."""
+        if not getattr(self, "resume_file", None):
+            self.flash_msg = "Cannot restart from here: quit (q) and run ./sb agents again"
+            return
+        bad = broken_code_files()
+        if bad:
+            self.flash_msg = (
+                f"Not restarting: {bad[0]} does not compile right now "
+                "(a job may be editing it). Try again shortly."
+            )
+            return
+        with open(self.resume_file, "w") as f:
+            f.write(":\n")  # nothing to run in between
+            f.write((self._cursor_row_id() or "") + "\n")
+        self.handoff_exit = True
+
     # ── Saved views: the save / load boxes in the view block ───────────
     # Data layer: sb-agents-views.py. Plan: docs/todos/todo-agents-saved-views.md.
 
@@ -14587,9 +14726,17 @@ class Dashboard:
                  f"{view_settings_summary(v['settings'])}", dim),
             ]
 
+        total = sum(1 for v in entries if is_saved_view(v))
+
+        def count(shown, query):
+            return saved_views_count_text(
+                sum(1 for v in shown if is_saved_view(v)), total,
+                filtering=bool(query.strip()),
+            )
+
         return self._fuzzy_pick(
             title, entries, label, lambda v: v["name"], footer=footer, modal=True,
-            synthetic=typed,
+            synthetic=typed, count=count,
         )
 
     @staticmethod
@@ -14608,6 +14755,7 @@ class Dashboard:
             typed=lambda query: view_typed_entry(query, views),
         )
         if choice is None:
+            self.flash_msg = "Save cancelled: no view saved"
             return
         if choice.get("bad"):
             self.flash_msg = too_long
@@ -14616,8 +14764,14 @@ class Dashboard:
             existing = None
             name = choice["name"]
         elif choice.get("new"):
-            raw = self._input_prompt(f"New view name (1-{_views.MAX_NAME_LEN} characters)")
+            # Ctrl-S opened this box, so here it saves too (elsewhere it
+            # stashes the text, which would empty the name without a word).
+            raw = self._input_prompt(
+                f"New view name (1-{_views.MAX_NAME_LEN} characters, Enter saves)",
+                also_submit=(19,),
+            )
             if raw is None:
+                self.flash_msg = "No name given: view not saved"
                 return
             name = _views.clean_name(raw)
             if name is None:
@@ -14642,7 +14796,18 @@ class Dashboard:
         except (OSError, ValueError) as e:
             self.flash_msg = f"Could not save view: {e}"
             return
-        self.flash_msg = f'Saved view "{entry["name"]}"'
+        # Read the file back: the message counts what is on disk now, and a
+        # view that did not land there is reported, never assumed saved.
+        on_disk = _views.load_views()
+        if _views.find_view(on_disk, entry["name"]) is None:
+            self.flash_msg = (
+                f'Could not save view "{entry["name"]}": '
+                f"it is not in {_views.views_path()}"
+            )
+            return
+        self.flash_msg = view_saved_message(
+            entry["name"], len(on_disk), replaced=existing is not None
+        )
 
     def _action_load_view(self):
         """The load box: pick a saved view and apply it at once."""
@@ -16275,6 +16440,10 @@ class Dashboard:
             span = getattr(self, "_awake_span", None)
             if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
                 self._awake_menu()
+                return
+            span = getattr(self, "_restart_span", None)
+            if my == TABS_Y and span and span[0] <= mx < span[1]:
+                self._action_restart_dashboard()
                 return
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
@@ -18299,6 +18468,7 @@ class Dashboard:
         h, w = self.scr.getmaxyx()
         self._tab_spans = []
         self._awake_span = None
+        self._restart_span = None
         self._view_items = ()
         self._cursor_y = None
         lay = self._layout()
@@ -18438,6 +18608,18 @@ class Dashboard:
             self._safe_addstr(TABS_Y, opts_x, ram_seg, dark_attr())
             opts_x += display_width(ram_seg)
         self._safe_addstr(TABS_Y, opts_x, opts, dim)
+        # This dashboard is older than its code on disk: say so, as a chip
+        # that restarts it when clicked.
+        restart_x = opts_x + display_width(opts) + 2
+        if (
+            not self.zombie_mode and Dashboard._stale_code(self)
+            and restart_x + display_width(RESTART_LABEL) < w - 1
+        ):
+            self._safe_addstr(
+                TABS_Y, restart_x, RESTART_LABEL,
+                curses.color_pair(C_YELLOW) | curses.A_REVERSE | curses.A_BOLD,
+            )
+            self._restart_span = (restart_x, restart_x + display_width(RESTART_LABEL))
         if self.tab == TAB_JIRA and self._jira_cache_is_stale():
             start = opts.find("cached ")
             end = opts.find(" ago", start) + 4
@@ -19255,17 +19437,20 @@ class Dashboard:
             if ch == ord("n") or ch == ord("N"):
                 return False
 
-    def _input_prompt(self, prompt_text, allow_empty=False, initial="", mask=False):
+    def _input_prompt(self, prompt_text, allow_empty=False, initial="", mask=False,
+                      also_submit=()):
         """
         Single-line text input (used by actions like tag). Returns the
         entered string, or None on Esc. A blank Enter returns None unless
         allow_empty is set (then it returns "" so callers can tell
         "skipped" apart from "cancelled"). Plain editing is forced: these
         are one-line field edits where vim NORMAL mode just gets in the way.
+        `also_submit` names more keys that submit, like Enter.
         """
+        extra = {"also_submit": also_submit} if also_submit else {}
         return self._edit_text(
             prompt_text, allow_empty=allow_empty, initial=initial,
-            editor_mode="normal", mask=mask,
+            editor_mode="normal", mask=mask, **extra,
         )
 
     # ── Keep-awake button, menu and first-run check ────────────────────
@@ -19509,7 +19694,7 @@ class Dashboard:
         required=False, confirm_cancel=False, hint="", initial="",
         complete_slash=False, allow_images=False, history=None,
         cancel_title="Cancel this new job?", editor_mode=None, mask=False,
-        allow_templates=False,
+        allow_templates=False, also_submit=(),
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -19546,6 +19731,8 @@ class Dashboard:
           inserts the chosen template's text at the cursor.
         - Ctrl-S stashes the text (clears the box); on an empty box it
           restores the stash, like Claude Code. Kept for the dashboard's life.
+        - also_submit: more key codes that submit like Enter (the view-name
+          prompt passes Ctrl-S, so the save hotkey saves there too).
         - Ctrl-Y copies the whole text to the clipboard. Mouse reporting
           is off while the editor is open, so dragging over the box
           selects text the normal terminal way and Cmd-C copies it.
@@ -19589,6 +19776,7 @@ class Dashboard:
             self._push_kitty_keys()
             self._keylog("multiline editor start (nonl)")
         submit_keys = (13, curses.KEY_ENTER) if multiline else (9, 10, 13, curses.KEY_ENTER)
+        submit_keys += tuple(also_submit)  # checked before the keys' usual meaning
 
         def insert_at(text):
             nonlocal buf, cur
@@ -22020,10 +22208,12 @@ class Dashboard:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None, modal=None):
+                    on_sort=None, modal=None, count=None):
         """Fuzzy picker: a centred box over the live dashboard (full
         screen when `modal` is False). `synthetic(query)` may return an extra
         entry shown first (one of `items` is moved there, not shown twice).
+        `count(entries, query)` gives the text beside the filter line in
+        place of "N match(es)", for a list whose rows are not all matches.
         `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
         returns text or a list of (text, attr) segments. With `sort_modes`,
@@ -22126,8 +22316,9 @@ class Dashboard:
             put(1, 0, "─" * min(inner, 60), curses.A_DIM)
             bar = f" > {query}"
             put(2, 0, bar, curses.color_pair(C_GREEN))
+            counted = count(entries, query) if count else f"{len(entries)} match(es)"
             put(
-                2, display_width(bar), f"  {len(entries)} match(es)",
+                2, display_width(bar), f"  {counted}",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             if sort_modes:
@@ -23886,7 +24077,8 @@ class Dashboard:
             ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
-            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one"),
+            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one. Both boxes count the saved views beside the filter line, and every save says how many are on disk; a save that wrote nothing says so. In the name prompt Enter or Ctrl-S saves"),
+            ("click ⟳ new code: restart", "Shown on the tabs row when this dashboard is older than its code on disk (a fix was committed since it started): restarts it in place, on the same row, keeping undo and the side panel. Also in the ≡ Actions menu as Restart dashboard"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
             ("↑ / ↓", "Move cursor"),

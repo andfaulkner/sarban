@@ -182,7 +182,7 @@ class SaveTests(TempFiles):
         [view] = self.views()
         self.assertEqual(view["name"], "My view")
         self.assertEqual(view["settings"], d._current_view_settings())
-        self.assertEqual(d.flash_msg, 'Saved view "My view"')
+        self.assertEqual(d.flash_msg, 'Saved view "My view" (1 view saved)')
 
     def test_save_list_is_new_then_newest_first(self):
         dash._views.save_view("old", {}, now=dash.datetime.datetime(2026, 1, 1))
@@ -207,6 +207,27 @@ class SaveTests(TempFiles):
         d._input_prompt = mock.Mock(return_value=None)
         d._action_save_view()
         self.assertFalse(self.views_file.exists())
+        # Said out loud: a closed prompt must not look like a save.
+        self.assertEqual(d.flash_msg, "No name given: view not saved")
+
+    def test_ctrl_s_saves_from_the_name_prompt(self):
+        # Ctrl-S opened the box; in the name prompt it must not fall back to
+        # its usual meaning there (stash: empty the box without a word).
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value="x")
+        d._action_save_view()
+        self.assertEqual(d._input_prompt.call_args[1]["also_submit"], (19,))
+
+    def test_a_view_missing_from_the_file_after_the_write_is_reported(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value="Ghost")
+        with mock.patch.object(dash._views, "save_view",
+                               return_value={"name": "Ghost", "saved_at": "", "settings": {}}):
+            d._action_save_view()
+        self.assertIn('Could not save view "Ghost"', d.flash_msg)
+        self.assertIn(str(self.views_file), d.flash_msg)
 
     def existing(self):
         dash._views.save_view("Work", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1))
@@ -235,7 +256,7 @@ class SaveTests(TempFiles):
         [view] = self.views()
         self.assertEqual(view["name"], "Work")
         self.assertEqual(view["settings"], d._current_view_settings())
-        self.assertEqual(d.flash_msg, 'Saved view "Work"')
+        self.assertEqual(d.flash_msg, 'Updated view "Work" (1 view saved)')
 
     def test_typed_existing_name_takes_the_same_path(self):
         before = self.existing()
@@ -259,6 +280,7 @@ class SaveTests(TempFiles):
         d._action_save_view()
         d._input_prompt.assert_not_called()
         self.assertFalse(self.views_file.exists())
+        self.assertEqual(d.flash_msg, "Save cancelled: no view saved")
 
 
 def typing(d, text, *more):
@@ -292,7 +314,7 @@ class TypedNameTests(TempFiles):
         d._action_save_view()
         self.assertEqual(self.names(), ["Last opened", "By state"])
         self.assertEqual(self.views()[1]["settings"], d._current_view_settings())
-        self.assertEqual(d.flash_msg, 'Saved view "By state"')
+        self.assertEqual(d.flash_msg, 'Saved view "By state" (2 views saved)')
         d._input_prompt.assert_not_called()
         d._confirm.assert_not_called()
 
@@ -303,7 +325,7 @@ class TypedNameTests(TempFiles):
         d._action_save_view()
         d._confirm.assert_not_called()
         self.assertEqual(self.names(), ["Last opened", "open"])
-        self.assertEqual(d.flash_msg, 'Saved view "open"')
+        self.assertEqual(d.flash_msg, 'Saved view "open" (2 views saved)')
         d = typing(make(), "last", curses.KEY_DOWN, ENTER)
         d._action_save_view()
         self.assertEqual(d._confirm.call_args[0][0], 'Overwrite view "Last opened"?')
@@ -514,6 +536,148 @@ class ViewBlockTests(TempFiles):
         d._action_load_view = mock.Mock()
         d._handle_key(10)
         d._action_load_view.assert_called_once_with()
+
+
+def picker_text(d, action, text="", *keys):
+    """Run `action` with the real picker, typing `text` then `keys` (Esc
+    closes it), and return everything the last frame drew, as one string."""
+    frames = [[]]
+    d = typing(d, text, *keys, 27)
+    d._safe_addstr = lambda y, x, t, attr=0: frames[-1].append(t)
+    d.scr.refresh = lambda: frames.append([])
+    getattr(d, action)()
+    return "\n".join(frames[-2])
+
+
+class CountTests(TempFiles):
+    """The line beside the filter counts saved views. It used to count rows:
+    the Save box said "2 match(es)" with one view saved (it counted
+    `＋ New view…`) while the Load box said "1 match(es)" for the same file."""
+
+    def save(self, *names):
+        for i, name in enumerate(names):
+            dash._views.save_view(name, SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1 + i))
+
+    def test_count_text(self):
+        text = dash.saved_views_count_text
+        self.assertEqual(text(0, 0), "no saved views yet")
+        self.assertEqual(text(1, 1), "1 saved view")
+        self.assertEqual(text(2, 2), "2 saved views")
+        self.assertEqual(text(1, 3, filtering=True), "1 of 3 saved views match")
+        self.assertEqual(text(0, 1, filtering=True), "0 of 1 saved view match")
+
+    def test_only_rows_with_settings_are_saved_views(self):
+        self.assertFalse(dash.is_saved_view(dash.VIEW_NEW_ENTRY))
+        self.assertFalse(dash.is_saved_view({"name": "x", "typed": True}))
+        self.assertTrue(dash.is_saved_view({"name": "x", "saved_at": "", "settings": {}}))
+
+    def test_one_saved_view_reads_the_same_in_save_and_load(self):
+        self.save("Last opened")
+        for action in ("_action_save_view", "_action_load_view"):
+            shown = picker_text(make(), action)
+            self.assertIn("1 saved view", shown, action)
+            self.assertNotIn("match(es)", shown, action)
+            self.assertNotIn("2 saved", shown, action)
+
+    def test_two_saved_views_read_as_two_in_both(self):
+        self.save("Last opened", "By state")
+        for action in ("_action_save_view", "_action_load_view"):
+            shown = picker_text(make(), action)
+            self.assertIn("2 saved views", shown, action)
+            self.assertIn("Last opened", shown, action)
+            self.assertIn("By state", shown, action)
+
+    def test_no_saved_views_in_the_save_box(self):
+        shown = picker_text(make(), "_action_save_view")
+        self.assertIn("no saved views yet", shown)
+        self.assertIn("＋ New view…", shown)
+
+    def test_typed_name_is_not_counted_as_a_saved_view(self):
+        self.save("Last opened", "By state")
+        shown = picker_text(make(), "_action_save_view", "state")
+        self.assertIn('＋ Save as new view "state"', shown)
+        self.assertIn("1 of 2 saved views match", shown)
+
+    def test_other_pickers_keep_the_match_count(self):
+        d = typing(make(), "", 27)
+        drawn = []
+        d._safe_addstr = lambda y, x, t, attr=0: drawn.append(t)
+        d._fuzzy_pick("Pick", ["a", "b"], str, str, modal=True)
+        self.assertIn("  2 match(es)", "\n".join(drawn))
+
+
+class SavedMessageTests(unittest.TestCase):
+    def test_messages(self):
+        msg = dash.view_saved_message
+        self.assertEqual(msg("A", 1), 'Saved view "A" (1 view saved)')
+        self.assertEqual(msg("B", 2), 'Saved view "B" (2 views saved)')
+        self.assertEqual(msg("B", 2, replaced=True), 'Updated view "B" (2 views saved)')
+
+
+class SecondViewTests(TempFiles):
+    """The report this file exists for: save a second view, then both boxes
+    list two. Every way of naming the second view, with the real picker."""
+
+    def setUp(self):
+        super().setUp()
+        dash._views.save_view("Last opened", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1))
+
+    def both_boxes_list(self, *names):
+        for action in ("_action_save_view", "_action_load_view"):
+            shown = picker_text(make(), action)
+            self.assertIn(f"{len(names)} saved views", shown, action)
+            for name in names:
+                self.assertIn(name, shown, action)
+
+    def test_new_view_row_then_a_name(self):
+        d = typing(make(), "", ENTER)
+        d._input_prompt = mock.Mock(return_value="By state")
+        d._action_save_view()
+        self.assertEqual(d.flash_msg, 'Saved view "By state" (2 views saved)')
+        self.both_boxes_list("Last opened", "By state")
+
+    def test_name_typed_into_the_box(self):
+        d = typing(make(), "By state", ENTER)
+        d._action_save_view()
+        self.assertEqual(d.flash_msg, 'Saved view "By state" (2 views saved)')
+        self.both_boxes_list("Last opened", "By state")
+
+    def test_a_third_view_and_an_overwrite_keep_the_count_right(self):
+        typing(make(), "By state", ENTER)._action_save_view()
+        typing(make(), "Third", ENTER)._action_save_view()
+        d = typing(make(), "third", ENTER)
+        d._confirm = mock.Mock(return_value=True)
+        d._action_save_view()
+        self.assertEqual(d.flash_msg, 'Updated view "Third" (3 views saved)')
+        self.both_boxes_list("Last opened", "By state", "Third")
+
+
+class NamePromptKeyTests(unittest.TestCase):
+    """The real one-line editor: Ctrl-S (19) stashes the text everywhere
+    else, and submits it in a prompt that names it in also_submit."""
+
+    def run_prompt(self, keys, **kw):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.flash_msg = ""
+        d._paste_buf = None
+        d._ac_expand = True
+        d._draw_editor = lambda *a, **k: None
+        d._keylog = lambda *a, **k: None
+        d._read_escape_seq = lambda: ""
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        with mock.patch.object(curses, "curs_set"), mock.patch.object(curses, "mousemask"), \
+                mock.patch.object(curses, "flushinp"):
+            return d, d._input_prompt("New view name", **kw)
+
+    def test_ctrl_s_submits_the_view_name(self):
+        _, name = self.run_prompt([ord(c) for c in "By state"] + [19], also_submit=(19,))
+        self.assertEqual(name, "By state")
+
+    def test_ctrl_s_still_stashes_in_other_prompts(self):
+        d, name = self.run_prompt([ord(c) for c in "abc"] + [19, 10])
+        self.assertIsNone(name)  # the box was emptied, then a blank Enter
+        self.assertEqual(d._prompt_stash, ("abc", 3))
 
 
 class HotkeyTests(TempFiles):
