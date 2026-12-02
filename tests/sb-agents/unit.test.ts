@@ -1962,7 +1962,7 @@ main_src = inspect.getsource(mod.main)
 print("SIGINT_RESET=" + str("signal.signal(signal.SIGINT, signal.default_int_handler)" in main_src))
 print("EXIT_130=" + str("sys.exit(130)" in main_src))
 # every interactive key loop reads through _getch (raw-ETX safe)
-cls_src = open('${SB_AGENTS_DASH}').read()
+cls_src = "".join(open(p).read() for p in ('${SB_AGENTS_DASH}', *mod.PART_FILES))
 loops = cls_src.count("ch = self._getch()")
 direct = cls_src.count("ch = self.scr.getch()")
 print("LOOPS_USE_GETCH=" + str(loops >= 4 and direct == 1))  # the 1 is inside _getch itself

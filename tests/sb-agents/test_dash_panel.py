@@ -27,6 +27,12 @@ _spec.loader.exec_module(dash)
 P = dash._panel
 PanelState = P.PanelState
 
+
+def dash_source():
+    """The dashboard's source: the entry file, then its parts in load order."""
+    files = (SCRIPTS_DIR / "sb-agents-dash.py", *dash.PART_FILES)
+    return "".join(Path(p).read_text() for p in files)
+
 ESC = 27
 
 
@@ -866,17 +872,22 @@ class FocusReportReaderTests(PanelCase):
     def test_every_key_reader_goes_through_getch(self):
         """Focus reports are decoded in _getch only, so nothing else may read
         the screen directly."""
-        src = (SCRIPTS_DIR / "sb-agents-dash.py").read_text()
+        src = dash_source()
         allowed = {"_getch", "_deliver_sgr_mouse", "_burst_codes"}
         func = None
         offenders = []
+        readers = set()
         for line in src.splitlines():
             m = re.match(r"\s*def (\w+)\(", line)
             if m:
                 func = m.group(1)
-            if re.search(r"\bscr\.getch\(\)", line) and func not in allowed:
-                offenders.append(func)
+            if re.search(r"\bscr\.getch\(\)", line):
+                readers.add(func)
+                if func not in allowed:
+                    offenders.append(func)
         self.assertEqual(offenders, [])
+        # The scan must reach the code: a source with no reader proves nothing.
+        self.assertEqual(readers, allowed)
 
     def test_focus_reports_asked_for_only_in_the_host(self):
         for hosted, want in ((True, "\x1b[?1004h\x1b[?1004l"), (False, "")):
@@ -1374,7 +1385,7 @@ class CrashNoteTests(unittest.TestCase):
         dash.write_panel_note("")  # must not raise
 
     def test_main_writes_it_only_in_the_host(self):
-        src = (SCRIPTS_DIR / "sb-agents-dash.py").read_text()
+        src = dash_source()
         body = src[src.index("def main():"):]
         self.assertIn("if hosted:\n            write_panel_note(", body)
 
