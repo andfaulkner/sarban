@@ -6,6 +6,7 @@ Hand mechanical work to the `sidekick` agent (Agent tool, `subagent_type: "sidek
 
 Delegate:
 - Searching many files and reporting what is where
+- Repo audits and surveys. Use `sidekick` for these, not `fork`: a fork copies this whole conversation and runs on the session model
 - Running tests, lint or builds and reporting the result
 - Bulk or repetitive edits with a clear spec
 - Reading long logs, diffs or PR threads and summarising them
