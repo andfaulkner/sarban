@@ -2594,6 +2594,19 @@ def section_headers(rows):
     return [r for r in rows if r["kind"] == dash.ROW_GROUP_HEADER]
 
 
+class EffectiveGroupModeTests(unittest.TestCase):
+    def test_grouped_view_uses_the_chosen_mode(self):
+        for mode in dash.GROUP_MODES:
+            self.assertEqual(dash.effective_group_mode(mode, False), mode)
+
+    def test_flat_view_keeps_section_modes_only(self):
+        self.assertEqual(
+            {m: dash.effective_group_mode(m, True) for m in dash.GROUP_MODES},
+            {"none": "none", "chain": "none", "pr": "none",
+             "category": "category", "date": "date", "state": "state"},
+        )
+
+
 class DateGroupingTests(unittest.TestCase):
     def date_rows(self, **kw):
         return rows_for(DATE_JOBS, group_mode="date", **kw)
@@ -2847,6 +2860,59 @@ class DashboardSectionGroupTests(unittest.TestCase):
         self.assertEqual(d.collapsed_sections, set())
         self.assertEqual(self.stored(), [])
         self.assertEqual(len(d.job_ids()), 6)
+
+    def flat_dash(self, group_mode):
+        jobs = DATE_JOBS + [job("w1", "Busy", DAY_B[0], state="working")]
+        d = SectionDash(jobs=jobs, group_mode=group_mode)
+        d.flat_view = True
+        d._rebuild_rows()
+        return d
+
+    def test_flat_view_keeps_state_section_titles(self):
+        d = self.flat_dash("state")
+        self.assertEqual(
+            [h["id"] for h in section_headers(d.rows)],
+            ["group:working", "group:done"],
+        )
+        self.assertEqual(d.rows[0]["id"], "group:working")
+        self.assertEqual(d.rows[1]["id"], "w1")
+        self.assertEqual(len(d.job_ids()), 6)
+
+    def test_flat_view_state_title_folds_like_other_accordions(self):
+        d = self.flat_dash("state")
+        d.cursor = next(
+            i for i, r in enumerate(d.rows) if r["id"] == "group:done"
+        )
+        d._handle_key(dash.curses.KEY_LEFT)
+        self.assertEqual(d.collapsed_sections, {"state:done"})
+        self.assertEqual(d.job_ids(), ["w1"])
+        self.assertEqual(d.rows[d.cursor]["id"], "group:done")
+        d._handle_key(dash.curses.KEY_RIGHT)
+        self.assertEqual(d.collapsed_sections, set())
+        self.assertEqual(len(d.job_ids()), 6)
+        self.click(d, "working")
+        self.assertEqual(d.collapsed_sections, {"state:working"})
+        self.assertNotIn("w1", d.job_ids())
+
+    def test_flat_view_keeps_category_and_date_section_titles(self):
+        for mode in ("category", "date"):
+            with self.subTest(mode=mode):
+                self.assertTrue(section_headers(self.flat_dash(mode).rows))
+
+    def test_flat_view_still_drops_nesting_groupings(self):
+        for mode in ("none", "chain", "pr"):
+            with self.subTest(mode=mode):
+                d = self.flat_dash(mode)
+                self.assertEqual(section_headers(d.rows), [])
+                self.assertEqual(len(d.job_ids()), 6)
+
+    def test_flat_view_sorted_ids_follow_the_section_grouping(self):
+        d = self.flat_dash("state")
+        with mock.patch.object(
+            dash, "sorted_enriched_jobs", wraps=dash.sorted_enriched_jobs
+        ) as spy:
+            d._sorted_job_ids("date")
+        self.assertEqual(spy.call_args.args[9], "state")
 
     def test_expand_all_toggles_sections(self):
         d = SectionDash()

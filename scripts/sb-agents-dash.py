@@ -227,6 +227,16 @@ PR_GROUP_NONE = "No PR"
 SECTION_GROUP_MODES = ("category", "date", "state")
 NO_DATE_SECTION = "(no date)"
 
+
+def effective_group_mode(group_mode, flat):
+    """The grouping the Jobs tab builds its rows with. Flat view drops the
+    groupings that nest jobs under a header (chain, pr). A section grouping
+    only puts a foldable title above each run of jobs, so it stays."""
+    if flat and group_mode not in SECTION_GROUP_MODES:
+        return "none"
+    return group_mode
+
+
 # `prefix:value` words the filter box understands; everything else is fuzzy
 # free text.
 FILTER_TOKEN_PREFIXES = ("pr", "jira")
@@ -14384,7 +14394,9 @@ class Dashboard:
             self.rows = prepare_rows(
                 filtered, self.sidecar, self.pin_set,
                 sort_key=SORT_MODES[self.sort_idx],
-                group_mode="none" if flat else GROUP_MODES[self.group_idx],
+                group_mode=effective_group_mode(
+                    GROUP_MODES[self.group_idx], flat
+                ),
                 filter_query=self.search,
                 expanded_chains=self.expanded_chains,
                 current_set=self.current_set,
@@ -14424,7 +14436,7 @@ class Dashboard:
                 self.jobs, self.sidecar, self.pin_set, sort_key, "",
                 self.current_set, self.active_set, self.mem_map,
                 self._groups_for_rows(),
-                "none" if flat else GROUP_MODES[self.group_idx],
+                effective_group_mode(GROUP_MODES[self.group_idx], flat),
                 self.pr_links_by_job,
                 self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                 self.activity_map, self.pr_by_url, self.jira_keys_by_job,
@@ -24125,7 +24137,7 @@ class Dashboard:
             ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
             ("click ⛓ Chains (beside ≡)", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
             ("click queues", "Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)"),
-            ("click ≣ grouped/flat", "Toggle flat view (or Settings): removes all grouping and shows a plain list with a Group column; the column can be hidden in Settings → Hide/show columns"),
+            ("click ≣ grouped/flat", "Toggle flat view (or Settings): no job groups, chain or PR grouping, just a plain list with a Group column (hide it in Settings → Hide/show columns); the category, date and state groupings keep their foldable section titles"),
         ]),
         ("Section headers", [
             ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),
@@ -27309,10 +27321,16 @@ class Dashboard:
         self.selected.clear()
         self._rebuild_rows()
         self.flash_msg = (
-            "Flat view: all jobs in a plain list with a Group column"
+            self._flat_view_flash()
             if self.flat_view else
             "Grouped view restored"
         )
+
+    def _flat_view_flash(self):
+        mode = GROUP_MODES[self.group_idx]
+        if effective_group_mode(mode, True) == mode and mode != "none":
+            return f"Flat view: a plain list under each {mode} title"
+        return "Flat view: all jobs in a plain list with a Group column"
 
     def _settings_flat_view(self):
         self._toggle_flat_view()
@@ -29424,7 +29442,7 @@ def main():
             current_set=set(read_current(jobs_dir)),
             active_set=set(read_active(jobs_dir)),
             sort_key=args.sort,
-            group_mode="none" if flat else args.group,
+            group_mode=effective_group_mode(args.group, flat),
             filter_query=args.filter,
             manual_order=read_order(jobs_dir),
             prioritize=_load_prioritize(),
