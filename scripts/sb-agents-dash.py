@@ -18886,6 +18886,10 @@ class Dashboard:
                 ),
                 "group": base | curses.color_pair(C_MAGENTA),
             }
+            if queued_row_is_compact(row):
+                # Readable, but a step below a job row's plain stamp: the
+                # grey pair without A_DIM.
+                col_attrs["datetime"] = base | curses.color_pair(C_DIM)
             cat_override = category_attr(row.get("category", ""))
             if cat_override is not None:
                 col_attrs["category"] = base | cat_override
