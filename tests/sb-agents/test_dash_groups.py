@@ -2610,6 +2610,52 @@ class EffectiveGroupModeTests(unittest.TestCase):
         )
 
 
+class OpenedSortInStateSectionsTests(unittest.TestCase):
+    """`sort: opened` with `group: state` in flat view: every state section
+    lists its jobs newest-opened first. A job never opened counts from its
+    creation time, and `stopped` jobs sit among the `done` ones."""
+
+    STOPPED = job("j6", "Six", "2026-01-01T04:30:00Z", state="stopped")
+    SIDECAR = {
+        "j1": {"opened_at": "2026-01-01T09:00:00.000000Z"},
+        "j3": {"opened_at": "2026-01-01T06:00:00.000000Z"},
+    }
+
+    def sections(self, pins=(), **kw):
+        rows = dash.prepare_rows(
+            JOBS + [self.STOPPED], self.SIDECAR, set(pins),
+            sort_key="opened",
+            group_mode=dash.effective_group_mode("state", True),
+            cluster_groups=False, **kw
+        )
+        out, name = {}, None
+        for r in rows:
+            if r["kind"] == dash.ROW_GROUP_HEADER:
+                name = r["group_id"]
+                out[name] = []
+            elif r["kind"] == dash.ROW_JOB:
+                out[name].append(r["id"])
+        return out
+
+    def test_each_section_is_newest_opened_first(self):
+        for prioritize in (True, False):
+            self.assertEqual(
+                self.sections(prioritize=prioritize),
+                {"state:working": ["j2"],
+                 "state:done": ["j1", "j3", "j5", "j6", "j4"]},
+            )
+
+    def test_pinned_job_leads_its_section_only_when_prioritized(self):
+        self.assertEqual(
+            self.sections(pins=["j4"], prioritize=True)["state:done"],
+            ["j4", "j1", "j3", "j5", "j6"],
+        )
+        self.assertEqual(
+            self.sections(pins=["j4"], prioritize=False)["state:done"],
+            ["j1", "j3", "j5", "j6", "j4"],
+        )
+
+
 class DateGroupingTests(unittest.TestCase):
     def date_rows(self, **kw):
         return rows_for(DATE_JOBS, group_mode="date", **kw)
