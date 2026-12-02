@@ -29,6 +29,8 @@ const SCRIPTS = join(REPO_ROOT, "scripts");
 const LAUNCHER = join(SCRIPTS, "sbagents.py");
 const INSTALL = join(SCRIPTS, "sbagents-install.py");
 const MARKER = ".sbagents-bundle.json";
+// The dashboard's code, one folder below scripts/.
+const PARTS_DIR = "sb-agents-dash";
 
 // The bundle's input files, as the installer's PAYLOAD_GLOBS lists them.
 const PAYLOAD_RE = /^(sb-agents|sb-agents-.*\.(py|conf|sh)|claude-chain|chain-watch\.py)$/;
@@ -55,6 +57,11 @@ function fakeCheckout(): string {
   for (const name of readdirSync(SCRIPTS)) {
     if (PAYLOAD_RE.test(name) || name === "sbagents.py") {
       copyKeepingMode(join(SCRIPTS, name), join(root, "scripts", name));
+    }
+  }
+  for (const name of readdirSync(join(SCRIPTS, PARTS_DIR))) {
+    if (name.endsWith(".py")) {
+      copyKeepingMode(join(SCRIPTS, PARTS_DIR, name), join(root, "scripts", PARTS_DIR, name));
     }
   }
   for (const rel of PAYLOAD_EXTRA) copyKeepingMode(join(REPO_ROOT, rel), join(root, rel));
@@ -174,6 +181,8 @@ describe("build", () => {
       "scripts/sb-agents",
       "scripts/sb-agents-helper.py",
       "scripts/sb-agents-dash.py",
+      `scripts/${PARTS_DIR}/constants.py`,
+      `scripts/${PARTS_DIR}/cli.py`,
       "scripts/sb-agents-jira.py",
       "scripts/sb-agents-tmux.conf",
       "scripts/sb-agents-panel.conf",

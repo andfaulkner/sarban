@@ -47,6 +47,7 @@ THIS_CHECKOUT = Path(__file__).resolve().parent.parent
 PAYLOAD_GLOBS = [
     "scripts/sb-agents",
     "scripts/sb-agents-*.py",
+    "scripts/sb-agents-dash/*.py",
     "scripts/sb-agents-*.conf",
     "scripts/sb-agents-*.sh",
     "scripts/claude-chain",
