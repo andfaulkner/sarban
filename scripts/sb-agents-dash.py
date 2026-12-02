@@ -4451,19 +4451,6 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
         sections = OrderedDict(
             sorted(sections.items(), key=lambda kv: state_rank(kv[0]))
         )
-        for section in sections.values():
-            # newest-opened first (stable, so equal opened_at keeps input order)
-            section["rows"].sort(
-                key=lambda r: r.get("opened_at") or "", reverse=True,
-            )
-            # then by tier: current > pinned > active > rest (stable preserves opened)
-            section["rows"].sort(
-                key=lambda r: -(
-                    3 if r.get("current") else
-                    2 if r.get("pinned") else
-                    1 if r.get("active") else 0
-                ),
-            )
 
     rows = []
     for gname, section in sections.items():
