@@ -5395,6 +5395,22 @@ def _save_pinned_sort_modes(modes):
     _save_dash_prefs(prefs)
 
 
+def _load_pinned_views(prefs=None):
+    """Names of the pinned saved views, in pin order."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("pinned_views", [])
+    if not isinstance(stored, list):
+        return []
+    return list(dict.fromkeys(n for n in stored if isinstance(n, str)))
+
+
+def _save_pinned_views(names):
+    prefs = _load_dash_prefs()
+    prefs["pinned_views"] = list(names)
+    _save_dash_prefs(prefs)
+
+
 JIRA_SORT_MODE_DESCRIPTIONS = {
     "rank": "Jira board rank (the order on your board)",
     "priority": "Blocker first, then Critical, Major, …",
@@ -14727,10 +14743,13 @@ class Dashboard:
             self._select_by_id(keep)
         return s
 
-    def _pick_saved_view(self, title, entries, footer, typed=None):
+    def _pick_saved_view(self, title, entries, footer, typed=None,
+                         pinned=None, on_pin=None):
         """`typed(query)` may give the first row for the text typed into the
         filter line (the Save picker: the name to save under), so Enter on
-        a typed name saves that name and never a view it merely filters to."""
+        a typed name saves that name and never a view it merely filters to.
+        With `pinned` (a list of names, kept current by `on_pin`), each view
+        gets a ★ column."""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
 
         def label(v):
@@ -14743,8 +14762,13 @@ class Dashboard:
                 return [(f'＋ Save as new view "{v["name"]}"', curses.A_BOLD)]
             if v.get("new"):
                 return [(v["name"], curses.A_BOLD)]
+            star = ""
+            if pinned is not None:
+                star = "★ " if v["name"].casefold() in {
+                    n.casefold() for n in pinned
+                } else "  "
             return [
-                (v["name"], 0),
+                (star + v["name"], 0),
                 (f"  {view_saved_when(v['saved_at'])}  "
                  f"{view_settings_summary(v['settings'])}", dim),
             ]
@@ -14759,7 +14783,7 @@ class Dashboard:
 
         return self._fuzzy_pick(
             title, entries, label, lambda v: v["name"], footer=footer, modal=True,
-            synthetic=typed, count=count,
+            synthetic=typed, count=count, on_pin=on_pin,
         )
 
     @staticmethod
@@ -14833,14 +14857,37 @@ class Dashboard:
         )
 
     def _action_load_view(self):
-        """The load box: pick a saved view and apply it at once."""
+        """The load box: pick a saved view and apply it at once. Pinned
+        views (★, Ctrl-P or right click) are listed first, in pin order."""
         views = _views.load_views()
         if not views:
             self.flash_msg = "No saved views yet (use Save)"
             return
+        newest = self._views_newest_first(views)
+        pinned = _load_pinned_views()
+
+        def ordered():
+            rank = {n.casefold(): i for i, n in enumerate(pinned)}
+            return sorted(
+                newest, key=lambda v: rank.get(v["name"].casefold(), len(rank))
+            )
+
+        def toggle_pin(view):
+            key = view["name"].casefold()
+            kept = [n for n in pinned if n.casefold() != key]
+            if len(kept) == len(pinned):
+                kept.append(view["name"])
+            pinned[:] = kept
+            try:
+                _save_pinned_views(pinned)
+            except OSError:
+                pass
+            return ordered()
+
         choice = self._pick_saved_view(
-            "Load view", self._views_newest_first(views),
-            " Type to filter  ↑/↓=move  Enter=load  Esc=cancel",
+            "Load view", ordered(),
+            " Type to filter  ↑/↓=move  Enter=load  ^P=★ pin  Esc=cancel",
+            pinned=pinned, on_pin=toggle_pin,
         )
         if choice is None:
             return
@@ -22249,7 +22296,7 @@ class Dashboard:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None, modal=None, count=None):
+                    on_sort=None, modal=None, count=None, on_pin=None):
         """Fuzzy picker: a centred box over the live dashboard (full
         screen when `modal` is False). `synthetic(query)` may return an extra
         entry shown first (one of `items` is moved there, not shown twice).
@@ -22259,8 +22306,10 @@ class Dashboard:
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
         returns text or a list of (text, attr) segments. With `sort_modes`,
         Tab cycles them: `sorter(items, mode)` sets the base order and
-        `on_sort(mode)` is told the new mode. Returns the chosen entry, or
-        None on Esc."""
+        `on_sort(mode)` is told the new mode. With `on_pin`, Ctrl-P or a
+        right click calls `on_pin(entry)`, which returns the reordered
+        `items`; the cursor stays on that entry. Returns the chosen entry,
+        or None on Esc."""
         if modal is None:
             modal = self.MODAL_MENUS
         query = ""
@@ -22432,13 +22481,20 @@ class Dashboard:
                     if not (by <= my < by + bh and bx <= mx < bx + bw_):
                         return None
                     idx = self._pick_scroll + my - self._pick_list_y
-                    if (
+                    on_row = (
                         my >= self._pick_list_y
                         and idx < min(len(entries), self._pick_scroll + self._pick_avail)
-                        and bst & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
-                                   | curses.BUTTON1_DOUBLE_CLICKED)
+                    )
+                    if on_row and bst & (
+                        curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+                        | curses.BUTTON1_DOUBLE_CLICKED
                     ):
                         return entries[idx]
+                    if on_row and on_pin and bst & (
+                        curses.BUTTON3_CLICKED | curses.BUTTON3_PRESSED
+                    ):
+                        relocate = entries[idx]
+                        items = on_pin(relocate)
                 continue
             if ch == curses.KEY_DOWN:
                 cursor = min(cursor + 1, len(entries) - 1)
@@ -22456,6 +22512,9 @@ class Dashboard:
                 cursor = 0
             elif ch == curses.KEY_END:
                 cursor = max(0, len(entries) - 1)
+            elif ch == 16 and on_pin and entries:  # Ctrl-P
+                relocate = entries[cursor]
+                items = on_pin(relocate)
             elif ch == 9 and sort_modes:
                 relocate = entries[cursor] if entries else None
                 sort_mode = next_sort
@@ -24132,7 +24191,7 @@ class Dashboard:
             ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
-            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one. Both boxes count the saved views beside the filter line, and every save says how many are on disk; a save that wrote nothing says so. In the name prompt Enter or Ctrl-S saves"),
+            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one. In the load box Ctrl-P or a right click pins a favourite (★): pinned views are listed first, in pin order. Both boxes count the saved views beside the filter line, and every save says how many are on disk; a save that wrote nothing says so. In the name prompt Enter or Ctrl-S saves"),
             ("click ⟳ new code: restart", "Shown on the tabs row when this dashboard is older than its code on disk (a fix was committed since it started): restarts it in place, on the same row, keeping undo and the side panel. Also in the ≡ Actions menu as Restart dashboard"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),

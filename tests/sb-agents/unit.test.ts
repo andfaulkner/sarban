@@ -29,6 +29,7 @@ const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_DONE_TESTS = join(__dirname, "test_dash_done.py");
 const DASH_COLUMNS_TESTS = join(__dirname, "test_dash_columns.py");
 const DASH_PRIORITIZE_TESTS = join(__dirname, "test_dash_prioritize.py");
+const DASH_SORT_TIEBREAK_TESTS = join(__dirname, "test_dash_sort_tiebreak.py");
 const DASH_SCOPE_TESTS = join(__dirname, "test_dash_scope.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const DASH_EDITOR_HISTORY_TESTS = join(__dirname, "test_dash_editor_history.py");
@@ -1139,6 +1140,12 @@ describe("dash", () => {
   it("prioritize toggle unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_PRIORITIZE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("sort tiebreak (newest opened first) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_SORT_TIEBREAK_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

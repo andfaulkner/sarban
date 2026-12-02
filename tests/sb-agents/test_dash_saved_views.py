@@ -412,6 +412,50 @@ class LoadTests(TempFiles):
         self.assertFalse(self.prefs_file.exists())
 
 
+class PinTests(TempFiles):
+    """Ctrl-P in the Load box pins a favourite; pinned views are listed first."""
+
+    def setUp(self):
+        super().setUp()
+        for month, name in enumerate(("Old", "Mid", "New"), 1):
+            dash._views.save_view(
+                name, SETTINGS_A, now=dash.datetime.datetime(2026, month, 1)
+            )
+
+    def load(self, *keys):
+        d = typing(make(), "", *keys)
+        d._action_load_view()
+        return d
+
+    def test_ctrl_p_pins_and_cursor_follows_the_view(self):
+        d = self.load(curses.KEY_DOWN, curses.KEY_DOWN, 16, ENTER)
+        self.assertEqual(d.flash_msg, 'Loaded view "Old"')
+        self.assertEqual(self.prefs()["pinned_views"], ["Old"])
+
+    def test_pinned_views_come_first_in_pin_order(self):
+        dash._save_pinned_views(["Old", "Mid"])
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: None)
+        d._action_load_view()
+        self.assertEqual(
+            [v["name"] for v in d._fuzzy_pick.calls[0][1]], ["Old", "Mid", "New"]
+        )
+
+    def test_ctrl_p_again_unpins(self):
+        dash._save_pinned_views(["old"])
+        d = self.load(16, ENTER)
+        self.assertEqual(self.prefs()["pinned_views"], [])
+        self.assertEqual(d.flash_msg, 'Loaded view "Old"')
+
+    def test_plain_p_still_filters(self):
+        self.load(ord("p"), 27)
+        self.assertEqual(dash._load_pinned_views(), [])
+
+    def test_bad_pref_is_ignored(self):
+        self.assertEqual(dash._load_pinned_views({"pinned_views": "x"}), [])
+        self.assertEqual(dash._load_pinned_views({"pinned_views": ["a", 1, "a"]}), ["a"])
+
+
 class HelperTests(unittest.TestCase):
     def test_summary(self):
         self.assertEqual(
