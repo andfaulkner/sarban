@@ -472,9 +472,10 @@ class QueuedRowCompactTests(unittest.TestCase):
         self.assertFalse(grid.attrs[y][grid.cell_x(y, "opus 4.8")] & dim)
         self.assertFalse(grid.attrs[y][grid.cell_x(y, "high")] & dim)
         self.assertFalse(grid.attrs[y][grid.cell_x(y, "beta two")] & dim)
-        # The date a step was queued is secondary: dim.
+        # The date a step was queued is secondary: the grey pair, but
+        # readable (no A_DIM).
         date_x = grid.cell_x(y, "↳") + dash._COLS["state"].cells + dash.COL_GAP
-        self.assertTrue(grid.attrs[y][date_x] & dim)
+        self.assertFalse(grid.attrs[y][date_x] & dim)
 
     def test_selected_row_shows_the_mark(self):
         rows = self.rows()
