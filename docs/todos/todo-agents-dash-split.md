@@ -331,3 +331,73 @@ Leaves committed: this doc's final status, plus any small fix.
 - **Open dashboards** will show `⟳ new code: restart` once the split is committed. That is expected and is the user's to click.
 
 ## Status
+
+## Status — 2026-12-02 — step 1: Baseline and comparison tools
+
+No code changed. Everything below is under `tmp/dash-split/` (gitignored).
+
+**Base commit:** `f2d978ea931e5f8499b3c49de4a4a581a7eee206`. Its `sb-agents-dash.py` is the same blob as in `3cc6f36a` (`a4ac0f52`), so the planned layout still holds.
+
+**The base commit is in `tmp/dash-split/BASE_COMMIT`, not `BASE`.** This disk ignores case, so a `BASE` file clashes with the `base/` folder. Read `$(cat tmp/dash-split/BASE_COMMIT)` where the plan says `BASE`.
+
+### Test baseline (`baseline/tests/`, second run in `baseline/tests-run2/`)
+
+108 test files: 91 Python and 17 Vitest.
+
+| Suite | Tests | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| Python, run directly | 4215 | 4198 | 17 (11 failures, 6 errors) | 0 |
+| Vitest, first run | 375 | 361 | 14 | 0 |
+| Vitest, second run | 375 | 360 | 15 | 0 |
+
+- Python files that fail (11): `test_dash_chain_entry`, `test_dash_hide_done`, `test_dash_jira`, `test_dash_jira_board`, `test_dash_jira_change`, `test_dash_jira_edit`, `test_dash_nav`, `test_dash_queue_hold`, `test_dash_queue_pin`, `test_dash_sort_picker`, `test_dash_tooltip`.
+- `test_notification_open.py` prints `ALL PASS` with no test count, so it is not in the 4215.
+- Vitest failures (14): 12 wrappers in `unit.test.ts`, 1 in `queue-layout.test.ts`, and the installer test in `sbagents.test.ts`. Names are in `baseline/tests/summary.txt`.
+- **Flaky:** `unit.test.ts` "dash SGR mouse decoding" passed once and failed once (an `ht send` in `test_dash_sgr_mouse.py`).
+- None of these were investigated or fixed.
+
+### Comparison outputs from the base
+
+- `baseline/fingerprint.json`: 863 globals, 507 functions, 9 own classes, 891 attributes on `Dashboard`. Two runs were identical.
+- `baseline/renders/`: 87 renders. Two runs were identical.
+- `baseline/tui/`: 179 frames, each as `.txt` and `.ansi` (colours). Two runs were identical.
+- `baseline/timing.txt`: median of 10 runs, `--help` 0.224 s, `--render` 0.220 s.
+
+The working tree, which still has no code changes, gives the same renders and frames as the base. Its only fingerprint difference is `CODE_STAMP_AT_START` (file times). Expect that one every time.
+
+### What is masked
+
+- Frames: the age in "synced / fetched / cached N ago", the seconds in "tickets… Ns" and "retry in Ns", and the fake Jira port.
+- Renders: the fake Jira port only.
+- Fingerprint: temp paths and memory addresses.
+- The clock is not masked. `tools/frozen.py` freezes it at 2026-12-01 12:00 UTC, and cans RAM and `ps` figures. So ages, run times and the top-right clock are fixed.
+
+### Commands (from the repo root)
+
+```bash
+D=tmp/dash-split
+$D/tools/run_tests.sh $D/after/tests                       # sandbox off, run in background
+$D/tools/fingerprint.py scripts/sb-agents-dash.py $D/after/fingerprint.json
+$D/tools/fingerprint.py --compare $D/baseline/fingerprint.json $D/after/fingerprint.json
+$D/tools/renders.sh scripts $D/after/renders               # sandbox off
+diff -r $D/baseline/renders $D/after/renders
+$D/tools/tui_tour.py scripts $D/after/tui                  # sandbox off, about 3 minutes
+diff -r $D/baseline/tui $D/after/tui
+$D/tools/timing.py scripts $D/after/timing.txt             # sandbox off
+```
+
+For the base copy, pass `$D/base/scripts` instead of `scripts` (`$D/base/scripts/sb-agents-dash.py` for the fingerprint). `run_tests.sh` always tests the working tree.
+
+### Notes for later steps
+
+- `tui_tour.py` exits 1 if a step does not reach its screen. The steps are in `tools/tour_steps.py`.
+- `renders.sh`, `tui_tour.py` and `timing.py` share one fixture root, `/private/tmp/claude/sbdash-fx`, built by `tools/fixture.py`. A lock makes them run one at a time. They need the sandbox off because the fake Jira server opens a local port.
+- The fixture copies every `scripts/sb-agents*` file and folder, `claude-chain` and `chain-watch.py`, so a new parts folder is picked up.
+- The fixture also uses `jira_seed.py`, `fake_jira.py`, `fixtures/` and `shims/` from `tests/sb-agents/`. If a later step changes any of these, rerun the base copy before comparing.
+- After `Dashboard` is split into mixins, expect the fingerprint to report new classes and changed `Dashboard` bases, MRO and own names. Changed or removed attributes are real differences.
+- The Docker info screen in the tour shows "docker inspect failed", because the fake `docker` has no `inspect`.
+
+### Assumptions
+
+- `run_tests.sh` uses a fresh temp `HOME` that trusts only this repo, so results do not depend on the real `~/.claude`. With the real `HOME`, a few more tests failed.
+- The tour is a list of steps that each wait for named text, then save the screen.
