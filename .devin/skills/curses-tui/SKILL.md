@@ -20,6 +20,7 @@ Layout, hierarchy and interaction design belong to the `tui-design` skill
 the ncurses behaviours that are not in the Python docs and that the agents
 dashboard learned by breaking. Reference implementation:
 `scripts/sb-agents-dash.py` (`Dashboard` class) and `tests/sb-agents/test_dash_*.py`.
+The dashboard's code is in `scripts/sb-agents-dash/`; the entry file only loads those parts.
 
 ## Lifecycle
 

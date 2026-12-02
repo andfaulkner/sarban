@@ -53,7 +53,7 @@ Run `./sb help` for the full command list.
 
 ### Where the `./sb agents` code lives
 
-The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace code under `scripts/` (`sb-agents`, `sb-agents-*.py`, `sb-bg`), not in any repo under `repos/`; its tests are the `sb-agents` Vitest project in `tests/sb-agents/`. Before touching any of it, read `docs/reference/sb-agents-code-map.md` — the per-file role table plus every runtime-state location (`~/.claude/jobs`, caches, dash prefs, `SB_AGENTS_*` env overrides, Devin working/idle detection). Do not search for these files or guess the paths.
+The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace code under `scripts/` (`sb-agents`, `sb-agents-*.py`, `sb-bg`), not in any repo under `repos/`; its tests are the `sb-agents` Vitest project in `tests/sb-agents/`. The dashboard's own code is split into files of at most 1000 lines in `scripts/sb-agents-dash/`; `sb-agents-dash.py` only loads them. Before touching any of it, read `docs/reference/sb-agents-code-map.md` — the per-file role table plus every runtime-state location (`~/.claude/jobs`, caches, dash prefs, `SB_AGENTS_*` env overrides, Devin working/idle detection). Do not search for these files or guess the paths.
 
 ### Chains from any repo
 
@@ -155,6 +155,7 @@ sarban/
 │   ├── sbagents.py             # sbagents launcher: the dashboard from any folder
 │   ├── sbagents-install.py     # Builds / installs the sbagents bundle (./sb agents-install)
 │   ├── sb-agents*, sb-agents-*.py   # ./sb agents dashboard (see the code map)
+│   ├── sb-agents-dash/         # The dashboard's code, loaded by sb-agents-dash.py
 │   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs (and the older .sh version)
 ├── .claude/
 │   ├── agents/                 # Claude Code agent definitions
