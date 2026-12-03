@@ -58,5 +58,59 @@ class QueueHeaderMarkTests(tq.DashBase):
         self.assertNotIn("j1", self.d.pin_set)
 
 
+class QueueHeaderGlyphTests(tq.DashBase):
+    """The queue header row shows pin/current/active glyphs."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [entry("q1", after="j1", name="Next")])
+
+    def _header_row(self):
+        self.d.reload()
+        for r in self.d.rows:
+            if r["kind"] == dash.ROW_QUEUE_HEADER and r.get("parent_id") == "j1":
+                return r
+        self.fail("queue header not found")
+
+    def test_pinned_header_has_glyph(self):
+        self.d._write_pins(["j1"])
+        row = self._header_row()
+        self.assertTrue(row["pinned"])
+        self.assertEqual(dash.tier_glyph(row), "📌")
+
+    def test_current_header_has_glyph(self):
+        self.d._write_current(["j1"])
+        row = self._header_row()
+        self.assertTrue(row["current"])
+        self.assertEqual(dash.tier_glyph(row), "🔥")
+
+    def test_active_header_has_glyph(self):
+        self.d._write_active(["j1"])
+        row = self._header_row()
+        self.assertTrue(row["active"])
+        self.assertEqual(dash.tier_glyph(row), "⭐")
+
+    def test_unpinned_header_blank_glyph(self):
+        row = self._header_row()
+        self.assertFalse(row["pinned"])
+        self.assertFalse(row["current"])
+        self.assertFalse(row.get("active"))
+        self.assertEqual(dash.tier_glyph(row).strip(), "")
+
+    def test_plain_render_shows_pin_letter(self):
+        self.d._write_pins(["j1"])
+        row = self._header_row()
+        plain = dash.format_row_plain(row, hidden=set())
+        pin_x = dash.column_x("pin", set())
+        self.assertEqual(plain[pin_x], "P")
+
+    def test_plain_render_shows_current_letter(self):
+        self.d._write_current(["j1"])
+        row = self._header_row()
+        plain = dash.format_row_plain(row, hidden=set())
+        pin_x = dash.column_x("pin", set())
+        self.assertEqual(plain[pin_x], "C")
+
+
 if __name__ == "__main__":
     unittest.main()

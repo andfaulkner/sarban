@@ -486,7 +486,10 @@ def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
         "state": "",
         "date_display": "",
         "age": "", "run": "", "mem": "",
-        "category": "", "pinned": False, "current": False,
+        "category": "",
+        "pinned": parent.get("pinned", False) if parent else False,
+        "current": parent.get("current", False) if parent else False,
+        "active": parent.get("active", False) if parent else False,
         "group_name": "", "prs": [],
     }
 

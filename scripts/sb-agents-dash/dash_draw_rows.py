@@ -155,6 +155,10 @@ class DashDrawRowsMixin:
             if is_sel:      # in the Sel cell, which a header leaves blank
                 sel_x = column_x("sel", hidden, indent=row.get("indent") or 0)
                 self._safe_addstr(y, sel_x, "●", base)
+            glyph = tier_glyph(row, hidden)
+            if glyph.strip():
+                pin_x = column_x("pin", hidden, indent=row.get("indent") or 0)
+                self._safe_addstr(y, pin_x, glyph, base)
             self._safe_addstr(y, arrow_x, queue_header_arrow(row), name_attr)
             for text, style in queue_header_segments(row, w - x):
                 self._safe_addstr(y, x, text, attrs[style])
