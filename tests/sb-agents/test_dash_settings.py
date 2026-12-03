@@ -32,11 +32,12 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 
-def _run_settings(keys, size=(40, 100), esc=""):
+def _run_settings(keys, size=(40, 100), esc="", tab=None):
     """Run _action_settings with `keys` replayed; returns (sub-screen calls, keys consumed)."""
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
     d.scr.getmaxyx.return_value = size
+    d.tab = tab if tab is not None else dash.TAB_JOBS
     _run_settings.last = d
     d._read_escape_seq = lambda: esc
     d.consumed = []
@@ -182,7 +183,8 @@ class SettingsFilterUiTests(unittest.TestCase):
         self.assertIn(" > jq", _drawn_text(_run_settings.last))
 
     def test_enter_keeps_filter(self):
-        calls, consumed = _run_settings(_typed("notify") + [10, 10, 27, 27])
+        calls, consumed = _run_settings(_typed("notify") + [10, 10, 27, 27],
+                                        tab=dash.TAB_JIRA)
         self.assertEqual(calls, ["jira_notify", "jira_notify"])
         self.assertEqual(len(consumed), 10)
 
@@ -210,8 +212,9 @@ class SettingsMenuTests(unittest.TestCase):
     def test_short_terminal_scrolls_selected_item_into_view(self):
         # 20 rows: the menu is taller than the screen. Every highlighted row
         # must land above the footer, and the last item must be reachable.
+        # On the Jira tab the Jira section is included, so the list is long.
         downs = [curses.KEY_DOWN] * 34
-        _run_settings(downs + [27], size=(20, 100))
+        _run_settings(downs + [27], size=(20, 100), tab=dash.TAB_JIRA)
         d = _run_settings.last
         highlighted = [
             (c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list
@@ -221,7 +224,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
         self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
         # scrolling back up brings the first item back on screen
-        _run_settings(downs + [curses.KEY_UP] * 34 + [27], size=(20, 100))
+        _run_settings(downs + [curses.KEY_UP] * 34 + [27], size=(20, 100), tab=dash.TAB_JIRA)
         d = _run_settings.last
         last_hl = [
             c.args[2] for c in d.scr.addnstr.call_args_list
@@ -242,14 +245,14 @@ class SettingsMenuTests(unittest.TestCase):
 
     def test_end_and_home_jump_to_last_and_first(self):
         keys = [curses.KEY_END, 10, curses.KEY_HOME, 10, 27]
-        calls, _ = _run_settings(keys)
+        calls, _ = _run_settings(keys, tab=dash.TAB_JIRA)
         self.assertEqual(calls, ["jira_notify", "username"])
 
     def test_shift_arrows_move_by_five_and_clamp(self):
         keys = [curses.KEY_SF, 10, curses.KEY_SR, 10, curses.KEY_SR, 10, 27]
         calls, _ = _run_settings(keys)
         self.assertEqual(calls, ["group_cycle", "username", "username"])
-        calls, _ = _run_settings([curses.KEY_SF] * 10 + [10, 27])
+        calls, _ = _run_settings([curses.KEY_SF] * 10 + [10, 27], tab=dash.TAB_JIRA)
         self.assertEqual(calls, ["jira_notify"])
 
     def test_shift_arrow_escape_sequence_is_decoded(self):
@@ -260,12 +263,13 @@ class SettingsMenuTests(unittest.TestCase):
         keys = [curses.KEY_NPAGE, 10, curses.KEY_PPAGE, 10, 27]
         calls, _ = _run_settings(keys, size=(20, 100))
         self.assertEqual(calls, ["templates", "username"])
-        calls, _ = _run_settings([curses.KEY_NPAGE] * 5 + [10, 27], size=(20, 100))
+        calls, _ = _run_settings([curses.KEY_NPAGE] * 5 + [10, 27], size=(20, 100),
+                                 tab=dash.TAB_JIRA)
         self.assertEqual(calls, ["jira_notify"])
 
     def test_paging_keys_with_filter_active(self):
         keys = _typed("jira") + [curses.KEY_END, 10, curses.KEY_HOME, 10, 27, 27]
-        calls, _ = _run_settings(keys)
+        calls, _ = _run_settings(keys, tab=dash.TAB_JIRA)
         self.assertEqual(len(calls), 2)
         self.assertNotEqual(calls[0], calls[1])
 
@@ -288,6 +292,7 @@ class SettingsMenuTests(unittest.TestCase):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = mock.Mock()
         d.scr.getmaxyx.return_value = (40, 100)
+        d.tab = dash.TAB_JOBS
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
         d.pinned_group_modes = []
@@ -319,6 +324,7 @@ class SettingsMenuTests(unittest.TestCase):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = mock.Mock()
         d.scr.getmaxyx.return_value = (40, 100)
+        d.tab = dash.TAB_JOBS
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
         d.pinned_group_modes = []
@@ -340,11 +346,31 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertEqual(values[-1], "on")
         self.assertTrue(d.open_new_jobs)
 
-    def test_sections_are_drawn_as_headers(self):
+    def test_sections_are_drawn_as_headers_jobs_tab(self):
         drawn = []
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = mock.Mock()
         d.scr.getmaxyx.return_value = (40, 100)
+        d.tab = dash.TAB_JOBS
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
+        d._settings_editor_mode_value = lambda: "normal"
+        d._getch = iter([ord("q")]).__next__
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_settings()
+        texts = [t for _, t in drawn]
+        self.assertIn("── General ──", texts)
+        self.assertIn("── Model ──", texts)
+        self.assertNotIn("── PRs ──", texts)
+        self.assertNotIn("── Jira ──", texts)
+
+    def test_sections_prs_tab_includes_prs(self):
+        drawn = []
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d.tab = dash.TAB_PRS
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
@@ -354,14 +380,26 @@ class SettingsMenuTests(unittest.TestCase):
         d._getch = iter([ord("q")]).__next__
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
-        self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((26, "── PRs ──"), drawn)
-        self.assertIn((27, " Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env) "), drawn)
-        self.assertIn((28, " Slack review channels "), drawn)
-        self.assertIn((29, " Min PR link confidence "), drawn)
-        self.assertIn((32, "── Jira ──"), drawn)
-        self.assertIn((34, " Columns "), drawn)
-        self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
+        texts = [t for _, t in drawn]
+        self.assertIn("── PRs ──", texts)
+        self.assertNotIn("── Jira ──", texts)
+
+    def test_sections_jira_tab_includes_jira(self):
+        drawn = []
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d.tab = dash.TAB_JIRA
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
+        d._settings_editor_mode_value = lambda: "normal"
+        d._getch = iter([ord("q")]).__next__
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_settings()
+        texts = [t for _, t in drawn]
+        self.assertIn("── Jira ──", texts)
+        self.assertNotIn("── PRs ──", texts)
 
 
 class ReviewChannelsScreenTests(unittest.TestCase):

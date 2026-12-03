@@ -7,6 +7,7 @@ class DashSettingsModelsMixin:
 
     def _action_settings(self):
         self._slack_signin_status = None
+        tab = getattr(self, "tab", TAB_JOBS)
         SECTIONS = [
             ("General", [
                 ("Username (GitHub / Slack handle)", self._settings_username,
@@ -50,15 +51,18 @@ class DashSettingsModelsMixin:
                 ("Devin model", self._settings_devin_model,
                  self._settings_devin_model_value),
             ]),
-            ("PRs", [
+        ]
+        if tab == TAB_PRS:
+            SECTIONS.append(("PRs", [
                 ("Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env)",
                  self._settings_slack_signin, self._settings_slack_signin_value),
                 ("Slack review channels", self._settings_review_channels,
                  self._settings_review_channels_value),
                 ("Min PR link confidence", self._settings_pr_confidence),
                 ("Repo abbreviations", self._settings_repo_abbrevs),
-            ]),
-            ("Jira", [
+            ]))
+        if tab == TAB_JIRA:
+            SECTIONS.append(("Jira", [
                 ("Credentials (JIRA_EMAIL / JIRA_API_TOKEN in .env)",
                  self._settings_jira_credentials,
                  self._settings_jira_credentials_value),
@@ -87,8 +91,7 @@ class DashSettingsModelsMixin:
                  self._settings_jira_sprint_join_value),
                 ("Notify on watched/pinned ticket changes", self._settings_jira_notify,
                  self._settings_jira_notify_value),
-            ]),
-        ]
+            ]))
         # Items may carry a third element: a callable returning the current
         # value, drawn dimmed after the label and re-read on every repaint so
         # a toggle shows its new state without leaving the menu.
