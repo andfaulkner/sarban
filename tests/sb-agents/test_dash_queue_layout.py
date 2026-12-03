@@ -322,9 +322,9 @@ class QueueHeaderLayoutTests(unittest.TestCase):
                     self.assertTrue(line.endswith("…"), (w, line))
 
 
-class QueuedRowCompactTests(unittest.TestCase):
-    """Fresh queued rows: no blank run between the date and the name, the
-    same gap between cells as the job table, one name edge per queue."""
+class QueuedRowColumnTests(unittest.TestCase):
+    """Fresh queued rows use the full job-column layout so their Name,
+    Model and Effort line up with parked and regular job rows."""
 
     JOBS = QueueHeaderLayoutTests.JOBS
     GAP = " " * dash.COL_GAP
@@ -374,22 +374,32 @@ class QueuedRowCompactTests(unittest.TestCase):
         self.assertEqual(by_id["queued:b3"]["queue_cols"], ("model", "effort"))
         self.assertEqual(by_id["queued:c2"]["queue_cols"], ("effort",))
 
-    def test_name_is_right_beside_the_date_when_no_step_sets_a_model(self):
+    def test_name_lines_up_with_the_parent_job(self):
         rows, grid, ys = self.drawn()
-        for qid, name in (("queued:a1", "alpha one"), ("queued:a2", "alpha two")):
-            date = next(r for r in rows if r["id"] == qid)["date_display"]
-            self.assertIn(f"{date}{self.GAP}{name}", self.line(grid, ys[qid]))
+        by_id = {r["id"]: r for r in rows}
+        name_x = grid.cell_x(ys["job1aaaa"], "One")
+        for qid in ("queued:a1", "queued:a2"):
+            self.assertEqual(
+                grid.cell_x(ys[qid], by_id[qid].get("bare_name") or by_id[qid]["name"]),
+                name_x, qid,
+            )
+
+    def test_model_and_effort_line_up_with_the_parent_job(self):
+        rows, grid, ys = self.drawn()
+        head_y = ys["job2bbbb"]
+        head_model_x = dash.column_x("model", indent=grid.cell_x(head_y, "working") == dash.column_x("state"))
+        head_effort_x = dash.column_x("effort", indent=0)
+        y = ys["queued:b2"]
+        self.assertEqual(grid.cell_x(y, "opus 4.8"), dash.column_x("model"))
+        self.assertEqual(grid.cell_x(y, "high"), dash.column_x("effort"))
 
     def test_every_cell_is_followed_by_the_column_gap(self):
-        # Nothing pressed together: state, date, model, effort and name each
-        # start a full gap after the cell before.
         rows, grid, ys = self.drawn()
-        date = next(r for r in rows if r["id"] == "queued:b2")["date_display"]
-        self.assertIn(
-            f"↳ queued{self.GAP}{date}{self.GAP}{'opus 4.8':10s}{self.GAP}"
-            f"{'high':6s}{self.GAP}beta two",
-            self.line(grid, ys["queued:b2"]),
-        )
+        y = ys["queued:b2"]
+        line = self.line(grid, y)
+        self.assertIn(f"↳ queued{self.GAP}", line)
+        self.assertIn(f"{'opus 4.8':10s}{self.GAP}", line)
+        self.assertIn(f"{'high':6s}{self.GAP}", line)
         self.assertIn(f"↳ paused{self.GAP}", self.line(grid, ys["queued:a2"]))
 
     def test_names_of_one_queue_share_a_left_edge(self):
@@ -397,25 +407,11 @@ class QueuedRowCompactTests(unittest.TestCase):
         for names in (
             (("queued:a1", "alpha one"), ("queued:a2", "alpha two")),
             (("queued:b1", "beta one"), ("queued:b2", "beta two"),
-             ("queued:b3", "[FOO] beta three")),
+             ("queued:b3", "beta three")),
             (("queued:c1", "gamma one"), ("queued:c2", "gamma two")),
         ):
             xs = {grid.cell_x(ys[qid], name) for qid, name in names}
             self.assertEqual(len(xs), 1, names)
-
-    def test_only_the_columns_a_queue_uses_take_room(self):
-        _, grid, ys = self.drawn()
-        date_w = dash._COLS["datetime"].cells + dash.COL_GAP
-        model_w = dash._COLS["model"].cells + dash.COL_GAP
-        effort_w = dash._COLS["effort"].cells + dash.COL_GAP
-        for qid, name, extra in (
-            ("queued:a1", "alpha one", 0),
-            ("queued:b1", "beta one", model_w + effort_w),
-            ("queued:c2", "gamma two", effort_w),
-        ):
-            y = ys[qid]
-            date_x = grid.cell_x(y, "↳") + dash._COLS["state"].cells + dash.COL_GAP
-            self.assertEqual(grid.cell_x(y, name), date_x + date_w + extra, qid)
 
     def test_cells_stay_under_the_job_columns_they_share(self):
         # The ↳ under State and the date under Date/Time, at every depth.
@@ -440,28 +436,20 @@ class QueuedRowCompactTests(unittest.TestCase):
             dash.queued_model_cell({"model": fusion}), dash.model_display_name(fusion)
         )
 
-    def test_hidden_model_and_date_columns_are_left_out(self):
+    def test_hidden_model_column_is_left_out(self):
         rows, grid, ys = self.drawn(hidden={"model"})
         line = self.line(grid, ys["queued:b2"])
         self.assertNotIn("opus", line)
-        date = next(r for r in rows if r["id"] == "queued:b2")["date_display"]
-        self.assertIn(f"{date}{self.GAP}{'high':6s}{self.GAP}beta two", line)
-        _, grid, ys = self.drawn(hidden={"datetime", "effort"})
-        self.assertIn(
-            f"↳ queued{self.GAP}{'opus 4.8':10s}{self.GAP}beta two",
-            self.line(grid, ys["queued:b2"]),
-        )
 
-    def test_plain_render_has_the_same_cells(self):
-        by_id = {r["id"]: r for r in self.rows()}
-        date = by_id["queued:b2"]["date_display"]
-        self.assertTrue(dash.format_row_plain(by_id["queued:b2"]).endswith(
-            f"↳ queued{self.GAP}{date}{self.GAP}{'opus 4.8':10s}{self.GAP}"
-            f"{'high':6s}{self.GAP}beta two"
-        ))
-        self.assertTrue(dash.format_row_plain(by_id["queued:a1"]).endswith(
-            f"↳ queued{self.GAP}{by_id['queued:a1']['date_display']}{self.GAP}alpha one"
-        ))
+    def test_plain_render_name_is_at_the_name_column(self):
+        rows = self.rows()
+        by_id = {r["id"]: r for r in rows}
+        head = by_id["job1aaaa"]
+        head_line = dash.format_row_plain(head)
+        name_x = head_line.index("One")
+        for qid, name in (("queued:a1", "alpha one"), ("queued:b2", "beta two")):
+            line = dash.format_row_plain(by_id[qid])
+            self.assertEqual(line.index(name), name_x, qid)
 
     def test_colours_match_a_job_row(self):
         _, grid, ys = self.drawn()
@@ -472,8 +460,6 @@ class QueuedRowCompactTests(unittest.TestCase):
         self.assertFalse(grid.attrs[y][grid.cell_x(y, "opus 4.8")] & dim)
         self.assertFalse(grid.attrs[y][grid.cell_x(y, "high")] & dim)
         self.assertFalse(grid.attrs[y][grid.cell_x(y, "beta two")] & dim)
-        # The date a step was queued is secondary: the grey pair, but
-        # readable (no A_DIM).
         date_x = grid.cell_x(y, "↳") + dash._COLS["state"].cells + dash.COL_GAP
         self.assertFalse(grid.attrs[y][date_x] & dim)
 
@@ -494,44 +480,31 @@ class QueuedRowCompactTests(unittest.TestCase):
             d._draw_row(y + 1, 170, rows[y + 1], False, False)
         self.assertIn("●", self.line(d.scr, y))
         self.assertNotIn("●", self.line(d.scr, y + 1))
-        # The mark sits in the Sel column and moves nothing.
         self.assertEqual(d.scr.cell_x(y, "●"), dash.column_x("sel"))
         self.assertEqual(d.scr.cell_x(y, "↳"), d.scr.cell_x(y + 1, "↳"))
 
-    def test_narrow_screen_gives_up_cells_before_the_name(self):
-        # Effort goes first, then Model, then the date, until the name has
-        # QUEUED_NAME_MIN_CELLS; every row of the queue gives up the same.
-        narrow = QueueHeaderLayoutTests.NARROW
-        for w, kept in (
-            (120, f"25-12-31 19:00{self.GAP}{'opus 4.8':10s}{self.GAP}{'high':6s}{self.GAP}beta two"),
-            (80, f"25-12-31 19:00{self.GAP}{'opus 4.8':10s}{self.GAP}beta two"),
-            (60, f"↳ queued{self.GAP}beta two"),
-        ):
-            rows, grid, ys = self.drawn(hidden=narrow, w=w)
-            date = next(r for r in rows if r["id"] == "queued:b2")["date_display"]
-            line = self.line(grid, ys["queued:b2"]).rstrip()
-            self.assertLessEqual(dash.display_width(line), w)
-            self.assertTrue(line.endswith(kept.replace("25-12-31 19:00", date)), (w, line))
-            xs = {
-                grid.cell_x(ys[qid], name) for qid, name in (
-                    ("queued:b1", "beta one"), ("queued:b2", "beta two"),
-                    ("queued:b3", "[FOO] beta three"),
-                )
-            }
-            self.assertEqual(len(xs), 1, w)
-            self.assertGreaterEqual(w - xs.pop(), dash.QUEUED_NAME_MIN_CELLS, w)
-
     def test_long_name_is_cut_at_the_screen_edge(self):
         queue = [entry("a1", after="job1aaaa", name="n" * 300)]
-        for w in (40, 60, 100):
+        narrow = QueueHeaderLayoutTests.NARROW
+        for w in (100, 140, 200):
             rows = self.rows(queue=queue)
-            grid = self.draw(rows, QueueHeaderLayoutTests.NARROW, w=w)
+            grid = self.draw(rows, narrow, w=w)
             y = [r["id"] for r in rows].index("queued:a1")
             self.assertEqual(dash.display_width(self.line(grid, y).rstrip()), w)
 
+    def test_category_in_its_column_not_the_name(self):
+        _, grid, ys = self.drawn()
+        line = self.line(grid, ys["queued:b3"])
+        cat_x = dash.column_x("category")
+        self.assertEqual(line[cat_x:cat_x + 5], "[FOO]")
+        name_x = dash.column_x("name")
+        self.assertTrue(line[name_x:].startswith("beta three"))
 
-class ParkedRowKeepsTheJobColumnsTests(unittest.TestCase):
-    def test_parked_job_name_is_in_the_name_column(self):
+
+class QueuedRowAlignmentTests(unittest.TestCase):
+    """Fresh queued rows and parked rows share the same column positions."""
+
+    def test_fresh_and_parked_names_line_up(self):
         jobs = [
             {"_id": "j1aaaaaa", "name": "Root job", "state": "working",
              "createdAt": "2026-01-01T01:00:00Z", "updatedAt": "2026-01-01T01:00:00Z"},
@@ -550,7 +523,7 @@ class ParkedRowKeepsTheJobColumnsTests(unittest.TestCase):
         ys = {r["id"]: y for y, r in enumerate(rows)}
         name_x = grid.cell_x(ys["j1aaaaaa"], "Root job")
         self.assertEqual(grid.cell_x(ys["queued:h3"], "Parked job"), name_x)
-        self.assertLess(grid.cell_x(ys["queued:q4"], "Fresh prompt"), name_x)
+        self.assertEqual(grid.cell_x(ys["queued:q4"], "Fresh prompt"), name_x)
 
 
 if __name__ == "__main__":

@@ -1301,14 +1301,15 @@ class QueuedRowLayoutTests(unittest.TestCase):
             self.assertEqual(parts[1:3], (dash.QUEUED_GLYPH + " ", ""))
             self.assertEqual(self.width(parts[:2]), self.width(job[:1]))
 
-    def test_fresh_row_keeps_its_category_in_the_name(self):
-        # A fresh queued row has no Category cell (its name follows the
-        # date, model and effort straight on), so the [CAT] stays in the name.
+    def test_fresh_row_shows_category_in_its_column(self):
         queued = next(r for r in self.rows() if r["id"] == "queued:q1")
-        for hidden in (set(), {"category"}):
-            parts = dash.queued_row_parts(queued, 200, hidden)
-            self.assertEqual((parts[4], parts[6]), ("", "[FOO] name q1"))
-        self.assertEqual(queued["name"], "[FOO] name q1")
+        parts = dash.queued_row_parts(queued, 200)
+        self.assertIn("[FOO]", parts[4])
+        self.assertEqual(parts[6].strip(), "name q1")
+        # With the Category column hidden the [CAT] prefix stays in the name.
+        parts_h = dash.queued_row_parts(queued, 200, {"category"})
+        self.assertEqual(parts_h[4], "")
+        self.assertEqual(parts_h[6].strip(), "[FOO] name q1")
 
     def test_row_shows_when_it_was_queued(self):
         queued = next(r for r in self.rows() if r["id"] == "queued:q1")
@@ -1326,12 +1327,12 @@ class QueuedRowLayoutTests(unittest.TestCase):
     def test_parts_never_pass_the_width(self):
         queued = next(r for r in self.rows() if r["id"] == "queued:q5")
         queued = {**queued, "bare_name": "n" * 300, "name": "n" * 300}
-        for width in (30, 60, 100, 140):
+        for width in (30, 60, 100, 140, 200):
             self.assertLessEqual(self.width(dash.queued_row_parts(queued, width)), max(
                 width, self.width(dash.queued_row_parts(queued, width)[:6]),
             ))
-        parts = dash.queued_row_parts(queued, 140)
-        self.assertEqual(self.width(parts), 140)
+        parts = dash.queued_row_parts(queued, 200)
+        self.assertEqual(self.width(parts), 200)
 
     def test_plain_render_puts_the_glyph_under_the_state(self):
         for hidden in self.HIDDEN_SETS:

@@ -451,13 +451,8 @@ def queued_row_cells(row, hidden=None, show_group=False, plain=False,
     under the parent's state whatever the nesting or the hidden columns.
     With State hidden the ↳ takes the last two blank cells of the lead
     instead, so the later columns do not shift.
-    After the state a parked row with a known job has every job column; a
-    fresh queued row has QUEUED_COMPACT_COLUMNS only, Model and Effort only
-    when a step of its queue sets one (`queue_cols`, see
-    queue_optional_columns). With `width`, a fresh row also gives up cells
-    (QUEUED_DROP_ORDER) so its name keeps QUEUED_NAME_MIN_CELLS; what goes
-    depends only on the width and the queue, so the names of a queue still
-    share a left edge."""
+    After the state every queued row has the full set of job columns, so
+    Name, Model and Effort line up with parked and regular job rows."""
     hidden = set() if hidden is None else hidden
     cells = job_row_cells(
         _queued_shell(row, selected), hidden, show_group, plain=plain,
@@ -471,31 +466,14 @@ def queued_row_cells(row, hidden=None, show_group=False, plain=False,
         if lead and lead[-1][1].endswith("  "):
             lead[-1] = (lead[-1][0], lead[-1][1][:-2])
         out = lead + [("glyph", glyph)]
-    if not queued_row_is_compact(row):
-        return out + rest
-    optional = row.get("queue_cols")
-    if optional is None:        # a row built outside attach_queued_rows
-        optional = tuple(c for c in QUEUED_OPTIONAL_COLUMNS if row.get(c))
-    compact = [
-        (col, text) for col, text in rest
-        if col in QUEUED_COMPACT_COLUMNS
-        and (col not in QUEUED_OPTIONAL_COLUMNS or col in optional)
-    ]
-    if width is not None:
-        used = sum(display_width(text) for _col, text in out + compact)
-        for drop in QUEUED_DROP_ORDER:
-            if width - used >= QUEUED_NAME_MIN_CELLS:
-                break
-            used -= sum(display_width(text) for col, text in compact if col == drop)
-            compact = [(col, text) for col, text in compact if col != drop]
-    return out + compact
+    return out + rest
 
 
 def _queued_label_tail(row, hidden):
     """(label, tail): the name and its dim note. A parked row with a known
     job has a Category column, so its name drops the [CAT] prefix unless that
     column is hidden; a fresh queued row has no such cell and keeps it."""
-    if queued_row_is_compact(row) or "category" in hidden:
+    if "category" in hidden:
         label = row["name"]
     else:
         label = row.get("bare_name") or row["name"]
