@@ -2260,7 +2260,7 @@ print("HIT_TABLE=" + str(all(
 )))
 `]);
     expect(stdout).toContain(
-      "HEADER=✓   I   Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs       Opened          Model       Effort  Category      Name",
+      "HEADER=✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs       Opened          Model       Effort  Category      Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
     expect(stdout).toContain("HIT_TABLE=True");
@@ -2433,7 +2433,7 @@ chain = {"kind": mod.ROW_CHAIN_HEADER, "category": "FOO", "name": "x", "expanded
          "step_count": 2, "total": 2, "summary": "done"}
 print("CHAIN=" + str(mod.format_row_plain(chain, hidden={"done"}).startswith(rocket)))
 group = {"kind": mod.ROW_GROUP_HEADER, "name": "Today"}
-print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == " " * (2 + mod.COL_GAP) + "Today"
+print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == " " * (2 + 1) + "Today"
                      and mod.format_row_plain(group, hidden={"icon", "done"}) == "Today"))
 `]);
     for (const k of ["PARTS", "PARTS_HIDDEN", "PLAIN", "PLAIN_HIDDEN", "CHAIN", "GROUP"]) {
@@ -2450,7 +2450,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
 print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[1][0] == "icon"))
-print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I " + " " * mod.COL_GAP, None, "icon")))
+print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I " + " ", None, "icon")))
 `]);
     for (const k of ["MENU", "HIDEABLE", "SEGMENT"]) expect(stdout).toContain(k + "=True");
   });

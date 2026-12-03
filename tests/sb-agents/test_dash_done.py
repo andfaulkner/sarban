@@ -77,14 +77,14 @@ class ColumnTests(unittest.TestCase):
     def test_done_cell_normalised(self):
         self.assertEqual(len(dash.DONE_CELL), 2)
         self.assertEqual(dash.display_width(dash.DONE_CELL), 2)
-        cells = 2 + dash.COL_GAP        # the mark and the gap after it
+        cells = 2 + 1                   # the mark and the gap after it
         self.assertEqual(dash.display_width(dash.done_cell(row(done=True))), cells)
         self.assertEqual(dash.display_width(dash.done_cell(row())), cells)
 
     def test_hidden_done_drops_its_cell_and_gap(self):
         shown = dash.job_row_parts(row(done=True), 120)[0]
         hidden = dash.job_row_parts(row(done=True), 120, {"done"})[0]
-        self.assertEqual(len(shown) - len(hidden), 2 + dash.COL_GAP)
+        self.assertEqual(len(shown) - len(hidden), 2 + 1)
         self.assertFalse(hidden.startswith(dash.DONE_CELL))
         self.assertEqual(dash.display_width(hidden), state_offset({"done"}))
         self.assertNotIn("done", [s[2] for s in dash.visible_segments({"done"})])

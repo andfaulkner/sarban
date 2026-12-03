@@ -16,7 +16,8 @@
 #     character of the plain model showing beside it.
 # Tests: tests/sb-agents/test_dash_columns.py.
 #
-# COL_GAP blank cells follow every column, so two neighbours never touch.
+# COL_GAP blank cells follow every column, so two neighbours never touch. A
+# column can set a smaller `gap` of its own (at least 1).
 COL_GAP = 2
 
 
@@ -30,11 +31,12 @@ class Col(NamedTuple):
     sort: Optional[str] = None
     hide: Optional[str] = None
     align: str = "<"                # "<" left, ">" right (numbers)
+    gap: int = COL_GAP              # blank cells after the column
 
 
 JOB_COLUMNS = (
-    Col("done", "✓", 2, hide="done"),                       # ✅ when marked done
-    Col("icon", "I", 2, hide="icon"),                       # tag icon
+    Col("done", "✓", 2, hide="done", gap=1),                # ✅ when marked done
+    Col("icon", "I", 2, hide="icon", gap=1),                # tag icon
     # ● when selected, a blank, then the 2-cell row glyph (⛅ on a Devin row,
     # the tier glyph on a chain / group header). The tree indent goes in front.
     Col("sel", "Sel", 4),
@@ -70,7 +72,7 @@ def _header_label(col):
     if col.id == "name":
         return col.label
     label = col.label.rjust(col.cells) if col.align == ">" else col.label.ljust(col.cells)
-    return label + " " * COL_GAP
+    return label + " " * col.gap
 
 
 # (label, sort_key, hide_id) per column, without Group: the labels joined are
@@ -157,7 +159,7 @@ def column_x(col_id, hidden=None, show_group=False, indent=0):
     for col in visible_columns(hidden, show_group):
         if _COL_ORDER[col.id] >= _COL_ORDER[col_id]:
             break
-        x += col.cells + COL_GAP
+        x += col.cells + col.gap
     if _COL_ORDER[col_id] >= _COL_ORDER["sel"]:
         x += ROW_INDENT_CELLS * indent
     return x
@@ -165,7 +167,7 @@ def column_x(col_id, hidden=None, show_group=False, indent=0):
 
 def _col_cell(col, text):
     """`text` as column `col`'s cell plus the gap after it: always exactly
-    col.cells + COL_GAP cells, so a long value is cut and never pushes the
+    col.cells + col.gap cells, so a long value is cut and never pushes the
     columns to its right."""
     text = text or ""
     if text.isascii() and text.isprintable():       # one cell a character
@@ -174,7 +176,7 @@ def _col_cell(col, text):
     else:
         text = fit_cells(text, col.cells)
         pad = " " * (col.cells - display_width(text))
-    return (pad + text if col.align == ">" else text + pad) + " " * COL_GAP
+    return (pad + text if col.align == ">" else text + pad) + " " * col.gap
 
 
 def _cell_pad(text, cells):
@@ -252,7 +254,7 @@ def _job_row_cells(row, hidden, show_group, plain=False, width=None):
         if col.id == "name":
             continue
         text = _col_cell(col, _CELL_TEXT[col.id](row, plain))
-        cells_w = col.cells + COL_GAP
+        cells_w = col.cells + col.gap
         if col.id == "sel":
             indent = ROW_INDENT_CELLS * (row.get("indent") or 0)
             text = " " * indent + text

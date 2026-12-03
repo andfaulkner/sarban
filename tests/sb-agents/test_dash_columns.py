@@ -93,7 +93,7 @@ def spans(row, hidden, show_group, plain=False):
     for col_id, text in dash.job_row_cells(row, hidden, show_group, plain=plain):
         col = dash._COLS[col_id]
         width = dash.display_width(text)
-        start = x + width - col.cells - dash.COL_GAP   # after the tree indent
+        start = x + width - col.cells - col.gap   # after the tree indent
         got[col_id] = (start, start + col.cells, text)
         x += width
     return got
@@ -205,8 +205,8 @@ class HeaderTests(unittest.TestCase):
             if col.id == "name":
                 continue
             label = dash._header_label(col)
-            self.assertEqual(len(label), col.cells + dash.COL_GAP, col.id)
-            self.assertTrue(label.endswith(" " * dash.COL_GAP), col.id)
+            self.assertEqual(len(label), col.cells + col.gap, col.id)
+            self.assertTrue(label.endswith(" " * col.gap), col.id)
 
     def test_number_columns_are_right_aligned(self):
         for col_id in ("age", "run", "mem"):
@@ -234,9 +234,9 @@ class RowCellTests(unittest.TestCase):
             for col_id, text in dash.job_row_cells(FULL, hidden, True):
                 col = dash._COLS[col_id]
                 self.assertEqual(
-                    dash.display_width(text), col.cells + dash.COL_GAP, col_id
+                    dash.display_width(text), col.cells + col.gap, col_id
                 )
-                self.assertTrue(text.endswith(" " * dash.COL_GAP), col_id)
+                self.assertTrue(text.endswith(" " * col.gap), col_id)
 
     def test_cells_start_where_column_x_says(self):
         for hidden in HIDDEN_SETS:
@@ -260,8 +260,8 @@ class RowCellTests(unittest.TestCase):
                     header[x0:x1].strip(), col.label, (col_id, sorted(hidden))
                 )
 
-    def test_two_blank_cells_between_all_neighbours(self):
-        """The rule the user asked for: no two columns closer than 2 cells,
+    def test_each_column_gap_is_blank_between_neighbours(self):
+        """Neighbours keep the left column's gap (1 cell after ✓ and I, else 2),
         whatever is hidden, even when every cell is full."""
         for hidden in HIDDEN_SETS:
             for plain in (False, True):
@@ -274,7 +274,7 @@ class RowCellTests(unittest.TestCase):
                 for left, right in zip(order, order[1:]):
                     gap = line[got[left][1]:got[right][0]]
                     self.assertEqual(
-                        gap, [" "] * dash.COL_GAP, (left, right, sorted(hidden))
+                        gap, [" "] * dash._COLS[left].gap, (left, right, sorted(hidden))
                     )
                 for col_id, (x0, x1, _text) in got.items():
                     want = shown[col_id]
@@ -348,9 +348,9 @@ class RowCellTests(unittest.TestCase):
 
     def test_sel_cell_holds_the_mark_then_the_row_glyph(self):
         """One column, not two: the gap between the icon and Sel stays small."""
-        self.assertEqual(dash.column_x("sel"), dash.column_x("icon") + 2 + dash.COL_GAP)
+        self.assertEqual(dash.column_x("sel"), dash.column_x("icon") + 2 + 1)
         header = "".join(label for label, _k, _c in dash.visible_segments())
-        self.assertIn("I" + " " * (1 + dash.COL_GAP) + "Sel", header)
+        self.assertIn("I" + " " * 2 + "Sel", header)
         for selected, devin, want in (
             (True, True, "● " + dash.DEVIN_GLYPH), (False, True, "  " + dash.DEVIN_GLYPH),
             (True, False, "●   "), (False, False, "    "),
