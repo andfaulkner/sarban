@@ -2281,7 +2281,8 @@ class LaunchIntoGroupTests(TempJobsBase):
         done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
         with mock.patch.object(dash.subprocess, "run", return_value=done), \
                 mock.patch.object(d, "draw"), \
-                mock.patch.object(d, "_find_new_job", side_effect=fake_find):
+                mock.patch.object(d, "_find_new_job", side_effect=fake_find), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             getattr(d, action)()
 
     def assert_joined(self):
@@ -3237,6 +3238,7 @@ class NestedFoldTests(unittest.TestCase):
             **os.environ,
             "SB_AGENTS_JOBS_DIR": str(jobs_dir),
             "SB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+            "SB_AGENTS_DASH_PREFS": str(jobs_dir / "prefs.json"),
         }
         out = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),

@@ -797,7 +797,8 @@ class LaunchLinkTests(unittest.TestCase):
         d._find_new_job = lambda before, name: "newjob01"
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
-                                  side_effect=lambda p: (p, [])):
+                                  side_effect=lambda p: (p, [])), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("FIX", "Fix my-backend#1: one", "/fix-pr-checks x",
                           link_pr_url=url("my-backend", 1))
         on_disk = json.loads(d.sidecar_path.read_text())
@@ -817,7 +818,8 @@ class LaunchLinkTests(unittest.TestCase):
         d._find_new_job = lambda before, name: "newjob02"
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
-                                  side_effect=lambda p: (p, [])):
+                                  side_effect=lambda p: (p, [])), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("", "Fix my-backend#1: one", "/x", link_pr_url=url("my-backend", 1))
         on_disk = json.loads(d.sidecar_path.read_text())
         meta = on_disk["newjob02"]
@@ -835,7 +837,8 @@ class LaunchLinkTests(unittest.TestCase):
         d._editor_backdrop = mock.Mock()
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
-                                  side_effect=lambda p: (p, [])):
+                                  side_effect=lambda p: (p, [])), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("", "Fix", "/x")
         d._editor_backdrop.assert_called_once_with(flush=True)
         d.draw.assert_not_called()
@@ -855,7 +858,8 @@ class LaunchLinkTests(unittest.TestCase):
                 mock.patch.object(dash._helper, "devin_session_signals",
                                   return_value=(set(), set())), \
                 mock.patch.object(d, "_start_mem_map"), \
-                mock.patch.object(d, "_start_pr_link_scan"):
+                mock.patch.object(d, "_start_pr_link_scan"), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("FIX", "Fix", "/x", link_pr_url=url("my-backend", 1))
         self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [url("my-backend", 1)]})
         self.assertEqual(d.pr_link_sources["jobaaaa1"][url("my-backend", 1)], "manual")
@@ -868,8 +872,9 @@ class EditAndLaunchTests(unittest.TestCase):
         d._group_id_at_cursor = lambda: None
         d._edit_text = lambda *a, **k: "[FIX] /fix-pr-checks u"
         d._launch_job = mock.Mock()
-        d._edit_and_launch("L", initial="[FIX] /fix-pr-checks u",
-                           name="Fix my-backend#1: one", link_pr_url=url("my-backend", 1))
+        with mock.patch.object(dash, "record_prompt_history"):
+            d._edit_and_launch("L", initial="[FIX] /fix-pr-checks u",
+                               name="Fix my-backend#1: one", link_pr_url=url("my-backend", 1))
         d._launch_job.assert_called_once_with(
             "FIX", "Fix my-backend#1: one", "/fix-pr-checks u", group_id=None,
             link_pr_url=url("my-backend", 1), link_jira_key=None, model="", effort="")
@@ -879,7 +884,8 @@ class EditAndLaunchTests(unittest.TestCase):
         d._group_id_at_cursor = lambda: None
         d._edit_text = lambda *a, **k: "Do the thing"
         d._launch_job = mock.Mock()
-        d._edit_and_launch("L")
+        with mock.patch.object(dash, "record_prompt_history"):
+            d._edit_and_launch("L")
         d._launch_job.assert_called_once_with(
             "", "Do the thing", "Do the thing", group_id=None, link_pr_url=None,
             link_jira_key=None, model="", effort="")

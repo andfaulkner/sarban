@@ -482,7 +482,8 @@ class LaunchTests(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0, "", "")
         with mock.patch.object(dash.subprocess, "run", return_value=done) as run, \
                 mock.patch.object(dash, "prompt_with_attachments",
-                                  side_effect=lambda p: (p, [])):
+                                  side_effect=lambda p: (p, [])), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("PROJ-2", "Implement PROJ-2: x", "body", link_jira_key="PROJ-2")
         self.assertEqual(run.call_args.args[0], [
             "claude", "--bg", "--name", "[PROJ-2] Implement PROJ-2: x", "body"])
@@ -510,7 +511,8 @@ class LaunchTests(unittest.TestCase):
 
         with mock.patch.object(dash.subprocess, "run", side_effect=fake_run), \
                 mock.patch.object(dash, "prompt_with_attachments",
-                                  side_effect=lambda p: (p, [])):
+                                  side_effect=lambda p: (p, [])), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("FIX", "go", "body")
         return d, seen
 
@@ -535,7 +537,8 @@ class LaunchTests(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0, "", "")
         with mock.patch.object(dash.subprocess, "run", return_value=done), \
                 mock.patch.object(dash, "prompt_with_attachments",
-                                  side_effect=lambda p: (p, [])):
+                                  side_effect=lambda p: (p, [])), \
+                mock.patch.object(dash._helper, "dir_trusted", return_value=True):
             d._launch_job("", "x", "body", link_jira_key="PROJ-2")
         self.assertEqual(d.sidecar["newjob01"]["jiraLinks"], ["PROJ-2"])
 
@@ -544,7 +547,8 @@ class LaunchTests(unittest.TestCase):
         d._group_id_at_cursor = lambda: None
         d._edit_text = lambda *a, **k: "[PROJ-2] Implement PROJ-2: x\n\nbody"
         d._launch_job = mock.Mock()
-        d._edit_and_launch("L", link_jira_key="PROJ-2")
+        with mock.patch.object(dash, "record_prompt_history"):
+            d._edit_and_launch("L", link_jira_key="PROJ-2")
         d._launch_job.assert_called_once_with(
             "PROJ-2", "Implement PROJ-2: x", "Implement PROJ-2: x\n\nbody",
             group_id=None, link_pr_url=None, link_jira_key="PROJ-2", model="", effort="")
