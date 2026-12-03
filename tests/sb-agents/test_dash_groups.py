@@ -2357,8 +2357,13 @@ class LaunchIntoGroupTests(TempJobsBase):
                 mock.patch.object(dash.subprocess, "run", return_value=done) as run:
             d._action_new_devin()
         d._handoff_or_run.assert_not_called()
-        run.assert_called_once()
-        self.assertIn("--detached", run.call_args[0][0])
+        # subprocess.run is patched for the whole process, and a live-map
+        # thread left by an earlier test may run `ps` (a list) through it:
+        # count only the launch, which is a shell string.
+        launches = [c for c in run.call_args_list
+                    if c[0] and isinstance(c[0][0], str)]
+        self.assertEqual(len(launches), 1, run.call_args_list)
+        self.assertIn("--detached", launches[0][0][0])
         (launch,) = d._pending_launches
         self.assertEqual(launch["gid"], self.gid)
         self.assertEqual(launch["cat"], "FOO")
