@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Unit tests for live job-activity detection (helper + dashboard wiring).
 
-A job's state file can say "working" long after the work stopped, so "working"
-comes from evidence: output landing in the main or subagent transcripts, a
-live worker tree running tool shells, or busy cpu. The file is believed in one
-direction only: when it says the job is blocked, or that the turn is over
-(TurnOver). Covers the process-table parser, transcript tail timestamps,
-job_activity levels, effective_state / is_zombie, and the dash wiring.
+A live Claude job's state comes from the turn hook's record first, then from
+its state file's `tempo` (test_turns.py covers both). What is tested here is
+the rest: the evidence that decides when neither says (output landing in the
+main or subagent transcripts, a live worker tree running tool shells, busy
+cpu), the state file's "blocked" and "turn over" (TurnOver), the
+process-table parser, transcript tail timestamps, job_activity levels,
+effective_state / is_zombie, and the dash wiring.
 
 Run directly:  python3 tests/sb-agents/test_dash_activity.py
 """
@@ -23,6 +24,10 @@ from pathlib import Path
 from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+# No test here may read the real turn-hook records.
+_TURNS_TMP = tempfile.TemporaryDirectory()
+os.environ["SB_AGENTS_TURNS_DIR"] = _TURNS_TMP.name
 
 _spec = importlib.util.spec_from_file_location(
     "dash", SCRIPTS_DIR / "sb-agents-dash.py"

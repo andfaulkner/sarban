@@ -40,7 +40,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
 | `./sb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `sb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
-| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, launched-by, doctor) |
+| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, launched-by, doctor, `turn-hooks install` for exact working / idle states, `why` to see where a job's state came from) |
 | `./sb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./sb list-repos` | List selected repos with descriptions |
 | `./sb migrate` | Migrate or symlink repos from another location |

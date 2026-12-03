@@ -261,6 +261,7 @@ class DashInitMixin:
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
         self._undo_load()
         self._await_live_map()
+        self._turn_hook_startup()
         if select_id:
             self._select_by_id(select_id)
         if tab in (TAB_PRS, TAB_JIRA, TAB_DOCKER):

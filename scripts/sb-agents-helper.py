@@ -1586,21 +1586,40 @@ def prune_empty_groups(groups):
         kept = [g for g in kept if g["id"] not in gone]
 
 
+_roster_last_good = {}
+
+
+def roster_path():
+    return Path.home() / ".claude" / "daemon" / "roster.json"
+
+
 def read_roster():
-    """Read daemon roster.json. Returns {short_id: pid} for live workers."""
-    roster_file = Path.home() / ".claude" / "daemon" / "roster.json"
-    if not roster_file.exists():
-        return {}
-    try:
-        with open(roster_file) as f:
-            data = json.load(f)
-        return {
-            short: w["pid"]
-            for short, w in data.get("workers", {}).items()
-            if "pid" in w
-        }
-    except (json.JSONDecodeError, OSError):
-        return {}
+    """Read daemon roster.json. Returns {short_id: pid} for live workers.
+
+    A file that is there but cannot be parsed (caught mid-write) is read
+    once more, then answered with the last roster that did parse: an empty
+    answer would show every live job as stale until the next poll."""
+    global _roster_last_good
+    roster_file = roster_path()
+    for attempt in range(2):
+        if not roster_file.exists():
+            _roster_last_good = {}
+            return {}
+        try:
+            with open(roster_file) as f:
+                data = json.load(f)
+            roster = {
+                short: w["pid"]
+                for short, w in data.get("workers", {}).items()
+                if isinstance(w, dict) and "pid" in w
+            }
+        except (json.JSONDecodeError, OSError, AttributeError):
+            if attempt == 0:
+                time.sleep(0.05)
+            continue
+        _roster_last_good = roster
+        return dict(roster)
+    return dict(_roster_last_good)
 
 
 def parse_cpu_time(text):
@@ -1713,6 +1732,16 @@ NON_OUTPUT_SYSTEM_SUBTYPES = {"away_summary"}
 # output this much newer than the file's own updatedAt. The end-of-turn
 # bookkeeping lands about 0.3 s after the file is written.
 STATE_TRUST_SLACK_SECS = 10
+# A hook event and a state.json write about the same moment land within this
+# of each other, in either order.
+TURN_HOOK_SLACK_SECS = 2
+# After a Stop, a state.json that still says the turn is running keeps the
+# job working this long: another Stop hook sent it back to work, and the next
+# hook event (a tool call, the real Stop) has not come yet.
+TURN_SETTLE_SECS = 120
+# A state.json "turn over" that no hook reported is believed once it has
+# stood this long with nothing written after it.
+TURN_END_QUIET_SECS = 15
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
 FUTURE_TS_SLACK_SECS = 300  # clock skew allowance; later stamps are bogus
 
@@ -2034,25 +2063,178 @@ def claude_turn_over(state, last_output=None):
     return updated is not None and last_output <= updated + STATE_TRUST_SLACK_SECS
 
 
+_TURNS_MODULE = None
+
+
+def _turns_module():
+    """scripts/sb-agents-turns.py: the turn hook's records and installer."""
+    global _TURNS_MODULE
+    if _TURNS_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            "sb_agents_turns", SCRIPT_DIR / "sb-agents-turns.py"
+        )
+        _TURNS_MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_TURNS_MODULE)
+    return _TURNS_MODULE
+
+
+def claude_background_tasks(state):
+    """How many background tasks (shells, subagents) a Claude state.json
+    counts as running, leaving out monitors and scheduled wakes, which never
+    end by themselves. None when the file has no `inFlight`."""
+    inflight = state.get("inFlight")
+    if not isinstance(inflight, dict):
+        return None
+    count = _as_int(inflight.get("tasks")) - _as_int(inflight.get("drainableMonitors"))
+    kinds = inflight.get("kinds")
+    if isinstance(kinds, list):
+        if "session_cron" in kinds:
+            count -= 1
+        if not [k for k in kinds if k != "session_cron"]:
+            return 0
+    return max(count, 0)
+
+
+def job_turn_record(job, state=None, procs=None, children=None, pid=None):
+    """(record, note): the turn hook's record for a Claude job, or None with
+    the reason. A record written by a process outside the job's own process
+    tree is from an earlier run of the session and is not used."""
+    state = state or job
+    try:
+        record = _turns_module().job_record(
+            job.get("_id") or "", state.get("sessionId") or job.get("sessionId") or ""
+        )
+    except Exception:  # noqa: BLE001 - a broken record must not break the list
+        record = None
+    if record is None:
+        return None, "no hook record"
+    hook_pid = record.get("pid")
+    if pid and children is not None and hook_pid:
+        if hook_pid not in tree_pids(pid, children):
+            return None, (f"hook record ignored: written by pid {hook_pid}, "
+                          "not part of this job's process now")
+    return record, ""
+
+
+def claude_turn_verdict(state, hook=None, last_output=None, now=None):
+    """(level, why) for a live Claude job: ACTIVITY_ACTIVE, ACTIVITY_BLOCKED,
+    ACTIVITY_IDLE, or None when the caller's evidence has to decide.
+
+    `hook` is the turn hook's record (job_turn_record) and is what decides
+    working or not: it comes from Claude Code's documented hook events, one
+    at every turn start (UserPromptSubmit) and end (Stop, StopFailure,
+    Interrupt). `state` (state.json, a private file) only adds what hooks
+    cannot say, each time checked against the hook's time:
+
+    - blocked: a permission prompt, or a turn that ended with a question;
+    - a Stop that another Stop hook answered by sending the job back to
+      work: the state file still says running, believed for TURN_SETTLE_SECS;
+    - a net for a turn end that no hook reported (Esc before Claude Code
+      2.1.335, which added Interrupt; a hook that timed out): the state file
+      says the turn ended after the last hook event and has stood quiet for
+      TURN_END_QUIET_SECS.
+
+    Without a record (the hook is not installed, or the session started
+    before it was) the state file decides alone: `tempo` active is working,
+    idle with background tasks is working, idle and settled is idle.
+    """
+    now = time.time() if now is None else now
+    state = state if isinstance(state, dict) else {}
+    tempo = state.get("tempo")
+    s_at = _iso_to_epoch(state.get("updatedAt"))
+    bg_state = claude_background_tasks(state)
+
+    if hook is None:
+        if tempo == "blocked" or (tempo is None and state.get("state") == "blocked"):
+            return ACTIVITY_BLOCKED, "state file: waiting on you"
+        if tempo == "active":
+            return ACTIVITY_ACTIVE, "state file: turn running"
+        if tempo == "idle":
+            if bg_state:
+                return ACTIVITY_ACTIVE, (
+                    f"state file: turn over, {bg_state} background task(s) running")
+            if claude_turn_over(state, last_output):
+                return ACTIVITY_IDLE, "state file: turn over"
+        return None, "the state file does not say; evidence decides"
+
+    h_state, h_at, event = hook["state"], hook["at"], hook.get("event") or "?"
+    state_blocked = (tempo == "blocked" and s_at is not None
+                     and s_at >= h_at - TURN_HOOK_SLACK_SECS)
+    hook_bg = None
+    if h_state in ("working", "blocked"):
+        if (tempo == "idle" and s_at is not None
+              and s_at > h_at + TURN_HOOK_SLACK_SECS
+              and (last_output is None or last_output <= s_at + STATE_TRUST_SLACK_SECS)
+              and now - s_at >= TURN_END_QUIET_SECS):
+            over = "no Stop event, but the state file says the turn ended since"
+        elif h_state == "working":
+            if state_blocked:
+                return ACTIVITY_BLOCKED, (
+                    f"hook: turn running ({event}); state file: a prompt is waiting on you")
+            return ACTIVITY_ACTIVE, f"hook: turn running ({event})"
+        else:
+            if tempo == "active" and s_at is not None and s_at > h_at:
+                return ACTIVITY_ACTIVE, (
+                    f"hook: asked ({event}); state file: answered, turn running")
+            return ACTIVITY_BLOCKED, f"hook: waiting on you ({event})"
+    else:
+        over = f"hook: turn over ({event})"
+        if tempo == "active":
+            if now - h_at <= TURN_SETTLE_SECS:
+                return ACTIVITY_ACTIVE, (
+                    f"hook: {event}, but the state file says a turn is running "
+                    "(starting, or a Stop hook sent it back to work)")
+            if last_output is not None and last_output > h_at + STATE_TRUST_SLACK_SECS:
+                return None, (f"output after the last {event} and no hook event "
+                              "since; evidence decides")
+        hook_bg = hook.get("bg")
+    if state_blocked:
+        return ACTIVITY_BLOCKED, f"{over}; state file: waiting on you"
+    if hook_bg:
+        if bg_state is None or bg_state > 0:
+            return ACTIVITY_ACTIVE, f"{over}, {hook_bg} background task(s) still running"
+        return None, (f"{over}; the hook saw {hook_bg} background task(s) but the "
+                      "state file counts none; evidence decides")
+    if hook_bg is None and bg_state:
+        return ACTIVITY_ACTIVE, (
+            f"{over}; state file: {bg_state} background task(s) running")
+    return ACTIVITY_IDLE, over
+
+
 def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
                  cache=None, mono=None, blocked=None, state=None):
-    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked).
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked, why, hook).
 
     `state` is the job's state.json read now (job_state_now), read here when
-    not passed. For a live Claude job it can end the question before any
-    evidence is weighed: blocked, or turn over (claude_turn_over) -> idle."""
+    not passed. A live Claude job is settled by claude_turn_verdict (the turn
+    hook's record first, then the state file) before any evidence is weighed;
+    output age, shells and cpu only decide when that returns no answer.
+    `blocked`, when passed, is the caller's own fresh signal and wins.
+    `why` says in words where the level came from; `hook` is the hook record
+    used, or None."""
     now = time.time() if now is None else now
     mono = time.monotonic() if mono is None else mono
     if state is None:
         state = job_state_now(job)
-    if blocked is None:
+    devin = is_devin(job)
+    if blocked is None and devin:
         blocked = job_blocked_now(job, state=state)
-    pid = job.get("_pid") if is_devin(job) else roster.get(job.get("_id"))
+    pid = job.get("_pid") if devin else roster.get(job.get("_id"))
     alive = bool(pid) and pid in procs
-    blocked = alive and bool(blocked)
     last_output, bg_active = job_last_output(job, cache, now)
-    turn_over = (alive and state is not None
-                 and claude_turn_over(state, last_output))
+    hook, verdict, why = None, None, ""
+    if alive and not devin and state is not None:
+        hook, why = job_turn_record(job, state, procs, children, pid)
+        verdict, reason = claude_turn_verdict(state, hook, last_output, now)
+        why = f"{why}; {reason}" if why else reason
+        if blocked is None:
+            blocked = verdict == ACTIVITY_BLOCKED
+        elif blocked:
+            verdict, why = ACTIVITY_BLOCKED, "the caller's blocked signal"
+        elif verdict == ACTIVITY_BLOCKED:
+            verdict, why = None, "the caller says it is not blocked; evidence decides"
+    blocked = alive and bool(blocked)
+    turn_over = verdict == ACTIVITY_IDLE
     tool_shells = 0
     cpu_secs = None
     cpu_busy = False
@@ -2068,21 +2250,34 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
     if alive and is_devin(job) and not blocked:
         turn_open = devin_turn_in_flight(pid)
     if paused:
-        level = ACTIVITY_PAUSED
+        level, why = ACTIVITY_PAUSED, "every process of the job is stopped (SIGSTOP)"
     elif not alive:
         level = (ACTIVITY_NONE if job.get("state") in TERMINAL_STATES
                  else ACTIVITY_STALE)
+        why = "no live process for the job"
     elif blocked:
         level = ACTIVITY_BLOCKED
-    elif turn_over:
-        level = ACTIVITY_IDLE
+        why = why or "waiting on you"
+    elif verdict is not None:
+        level = verdict
     else:
         recent = (turn_open if turn_open is not None else
                   last_output is not None
                   and now - last_output <= ACTIVITY_WINDOW_SECS)
         busy = recent or bg_active > 0 or tool_shells > 0 or cpu_busy
         level = ACTIVITY_ACTIVE if busy else ACTIVITY_IDLE
+        signs = [text for on, text in (
+            (turn_open, "a prompt is in flight (acp log)"),
+            (turn_open is None and recent, f"output in the last {ACTIVITY_WINDOW_SECS} s"),
+            (bg_active > 0, f"{bg_active} subagent(s) writing"),
+            (tool_shells > 0, f"{tool_shells} shell(s) running"),
+            (cpu_busy, "cpu busy"),
+        ) if on]
+        evidence = ", ".join(signs) if signs else "no output, shell or cpu activity"
+        why = f"{why}: {evidence}" if why else evidence
     return {
+        "why": why,
+        "hook": hook,
         "turn_open": turn_open,
         "turn_over": turn_over,
         "alive": alive,
@@ -2146,9 +2341,11 @@ def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
         if not jid:
             continue
         state = job_state_now(job)
+        # A Claude job's blocked comes out of job_activity's own verdict.
+        blocked = (job_blocked_now(job, devin_blocked, state)
+                   if is_devin(job) else None)
         act = job_activity(job, roster, procs, children, prev_cpu, now, cache,
-                           blocked=job_blocked_now(job, devin_blocked, state),
-                           state=state)
+                           blocked=blocked, state=state)
         activity[jid] = act
         if act["alive"]:
             cpu_sample[jid] = (act["cpu_secs"], act["cpu_mono"])
@@ -5531,6 +5728,116 @@ def cmd_where(args):
         print(f"{key + ':':<{width + 1}} {'-' if value is None else value}")
 
 
+def cmd_turn_hooks(args):
+    """turn-hooks status | install | uninstall: the Claude Code hook that
+    tells the dashboard when a turn starts and ends (sb-agents-turn-hook.py),
+    registered in the user's own settings so it covers every project."""
+    turns = _turns_module()
+    if args.action == "install":
+        message, error = turns.install(config_dir())
+    elif args.action == "uninstall":
+        message, error = turns.uninstall(config_dir())
+    else:
+        info = turns.status(config_dir())
+        if args.json_output:
+            print(json.dumps(info, indent=2))
+            sys.exit(0 if info["installed"] else 1)
+        if info["error"]:
+            print(f"Error: {info['error']}", file=sys.stderr)
+            sys.exit(1)
+        if info["installed"]:
+            print(f"Turn hook: installed in {info['settings_file']}")
+            if not info["hook_script_current"]:
+                print("  The installed hook script is older than this code's: "
+                      "run `sb agents-cli turn-hooks install` to update it.")
+        else:
+            print(f"Turn hook: not installed in {info['settings_file']}")
+            if info["events"]:
+                print(f"  Missing events: {', '.join(info['missing_events'])}")
+            print("  Jobs fall back to Claude Code's own state file. "
+                  "Install with: sb agents-cli turn-hooks install")
+        print(f"  Hook script: {info['hook_script']}"
+              + ("" if info["hook_script_exists"] else " (missing)"))
+        print(f"  Records: {info['records']} in {info['turns_dir']}")
+        sys.exit(0 if info["installed"] else 1)
+    if error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
+    print(message)
+
+
+def _age_text(epoch, now):
+    return "-" if epoch is None else f"{format_duration_short(now - epoch)} ago"
+
+
+def why_lines(job, activity, state, now=None):
+    """The lines `why` prints for one job: the state shown, where it came
+    from, and every signal that was read."""
+    now = time.time() if now is None else now
+    lines = [f"{job['_id'][:8]}  {effective_state(job, activity)}  "
+             f"{(job.get('name') or '')[:60]}"]
+    lines.append(f"  because: {activity.get('why') or '-'}")
+    hook = activity.get("hook")
+    if hook:
+        bg = hook.get("bg")
+        lines.append(
+            f"  hook record: {hook['state']} since {hook.get('event')} "
+            f"{_age_text(hook['at'], now)}"
+            + (f", {bg} background task(s) still running then"
+               if hook["state"] == "idle" and bg is not None else "")
+        )
+    elif not is_devin(job):
+        lines.append("  hook record: none")
+    if state is not None and not is_devin(job):
+        inflight = state.get("inFlight") if isinstance(state.get("inFlight"), dict) else {}
+        lines.append(
+            f"  state file: state={state.get('state')} tempo={state.get('tempo')} "
+            f"tasks={inflight.get('tasks')} kinds={inflight.get('kinds')} "
+            f"wake={'yes' if inflight.get('wake') else 'no'} "
+            f"updated {_age_text(_iso_to_epoch(state.get('updatedAt')), now)}"
+        )
+    lines.append(
+        f"  process: {'alive, pid ' + str(activity.get('pid')) if activity.get('alive') else 'none'}"
+        f"; last output {_age_text(activity.get('last_output'), now)}"
+        f"; shells {activity.get('tool_shells')}; subagents writing {activity.get('bg_active')}"
+        f"; cpu busy {'yes' if activity.get('cpu_busy') else 'no'}"
+    )
+    return lines
+
+
+def cmd_why(args):
+    """why [<job>...]: for each job (default: every job with a live
+    process), the state the Jobs tab shows and what it was worked out from."""
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
+    activity_map = build_activity_map(jobs)[0]
+    if args.job_id:
+        wanted = []
+        for partial in args.job_id:
+            hits = [j for j in jobs if j["_id"].startswith(partial)]
+            if len(hits) != 1:
+                print(f"Error: no single job matches '{partial}'", file=sys.stderr)
+                sys.exit(1)
+            wanted.append(hits[0])
+    else:
+        wanted = [j for j in jobs if activity_map[j["_id"]]["alive"]]
+    if args.json_output:
+        print(json.dumps([
+            {"id": j["_id"], "state": effective_state(j, activity_map[j["_id"]]),
+             "why": activity_map[j["_id"]].get("why"),
+             "hook": activity_map[j["_id"]].get("hook")}
+            for j in wanted
+        ], indent=2))
+        return
+    if not wanted:
+        print("No jobs with a live process.")
+        return
+    now = time.time()
+    for job in wanted:
+        print("\n".join(why_lines(job, activity_map[job["_id"]], job_state_now(job), now)))
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sb-agents-helper",
@@ -5645,6 +5952,17 @@ def build_parser():
     p_dstate = sub.add_parser("devin-state")
     p_dstate.add_argument("session_id")
 
+    # turn-hooks: the Claude Code hook that reports turn starts and ends
+    p_turns = sub.add_parser("turn-hooks")
+    p_turns.add_argument("action", nargs="?", default="status",
+                         choices=["status", "install", "uninstall"])
+    p_turns.add_argument("--json", dest="json_output", action="store_true")
+
+    # why: where each job's shown state came from
+    p_why = sub.add_parser("why")
+    p_why.add_argument("job_id", nargs="*")
+    p_why.add_argument("--json", dest="json_output", action="store_true")
+
     # where: what this run resolved (code root, mode, env file, project, ...)
     p_where = sub.add_parser("where")
     p_where.add_argument("--json", dest="json_output", action="store_true")
@@ -5683,6 +6001,8 @@ def main():
         "devin-sessions": cmd_devin_sessions,
         "devin-state": cmd_devin_state,
         "where": cmd_where,
+        "turn-hooks": cmd_turn_hooks,
+        "why": cmd_why,
     }
 
     fn = dispatch.get(args.command)

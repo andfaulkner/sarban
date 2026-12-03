@@ -195,7 +195,8 @@ PART_FILES = tuple((PARTS_DIR / name).resolve() for name in PARTS)
 # then shows RESTART_LABEL and a click (or the Actions menu) relaunches it.
 CODE_FILES = (Path(__file__).resolve(),) + PART_FILES + tuple(
     Path(m.__file__).resolve()
-    for m in (_helper, _jira, _docker, _chains, _views, _awake, _panel)
+    for m in (_helper, _jira, _docker, _chains, _views, _awake, _panel,
+              _helper._turns_module())
 )
 CODE_CHECK_SECS = 5.0
 RESTART_LABEL = " ⟳ new code: restart "

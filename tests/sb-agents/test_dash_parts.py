@@ -25,7 +25,7 @@ MAX_LINES = 1000
 HELPERS = (
     "sb-agents-helper.py", "sb-agents-jira.py", "sb-agents-docker.py",
     "sb-agents-chains.py", "sb-agents-views.py", "sb-agents-awake.py",
-    "sb-agents-panel.py",
+    "sb-agents-panel.py", "sb-agents-turns.py",
 )
 
 

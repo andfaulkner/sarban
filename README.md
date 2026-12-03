@@ -242,6 +242,14 @@ A ticket often spans several repos. `./sb ticket` remembers which repos and bran
 
 `./sb prs` and `./sb jira` print those two tabs as plain text. `./sb agents-cli` does the job management from the shell: `list`, `tag`, `archive`, `restore`, `rename`, `prompts`, `queue`, `zombies`, `doctor` and more (`./sb agents-cli help`).
 
+**Exact job states.** Run this once:
+
+```bash
+./sb agents-cli turn-hooks install
+```
+
+It adds a small hook to your own `~/.claude/settings.json`, so it covers every project. Claude Code then tells the dashboard when a turn starts and ends, and a job shows `working` for as long as its turn runs, however long it thinks. Without the hook the dashboard reads Claude Code's own job files instead, which works but can change between Claude Code versions. `./sb agents-cli turn-hooks status` says whether it is installed, `uninstall` removes it, and `./sb agents-cli why` shows where each job's state came from.
+
 The dashboard has grown a lot of keys, so there is a guide:
 
 - **[sb agents field guide](https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG)** (dated 2026-11-27) — keys, table columns and states, queues, the PRs / Jira / Docker tabs, `./sb bg`, `./sb agents-cli`, where state lives, troubleshooting

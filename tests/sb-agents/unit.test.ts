@@ -25,6 +25,7 @@ const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_JOB_MODEL_OVERRIDE_TESTS = join(__dirname, "test_dash_job_model_override.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
+const TURNS_TESTS = join(__dirname, "test_turns.py");
 const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_DONE_TESTS = join(__dirname, "test_dash_done.py");
 const DASH_COLUMNS_TESTS = join(__dirname, "test_dash_columns.py");
@@ -1118,6 +1119,12 @@ describe("dash", () => {
   it("activity tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_ACTIVITY_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("turn hook and job state tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [TURNS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

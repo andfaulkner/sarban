@@ -302,6 +302,18 @@ class DashReloadMixin:
             self._select_by_id(keep_id)
         return True
 
+    def _turn_hook_startup(self):
+        """Once at start: keep an installed turn hook's script in step with
+        this code and drop records of long-gone sessions. Says nothing when
+        the hook is not installed: `sb agents-cli turn-hooks status` and
+        `why` do."""
+        try:
+            turns = _helper._turns_module()
+            turns.refresh_installed_hook(_helper.config_dir())
+            turns.prune_records()
+        except Exception:  # noqa: BLE001 - never stop the dashboard starting
+            pass
+
     def _apply_state(self, pins=None, current=None, active=None, groups=None):
         """
         Adopt pins/current/active/groups that were just written and rebuild

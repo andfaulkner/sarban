@@ -38,7 +38,7 @@ class CodeFilesTests(unittest.TestCase):
         self.assertEqual(top, {
             "sb-agents-dash.py", "sb-agents-helper.py", "sb-agents-jira.py",
             "sb-agents-docker.py", "sb-agents-chains.py", "sb-agents-views.py",
-            "sb-agents-awake.py", "sb-agents-panel.py",
+            "sb-agents-awake.py", "sb-agents-panel.py", "sb-agents-turns.py",
         })
         for path in dash.CODE_FILES:
             self.assertTrue(path.is_file(), path)
@@ -47,8 +47,8 @@ class CodeFilesTests(unittest.TestCase):
         parts = {p.resolve() for p in (SCRIPTS_DIR / "sb-agents-dash").glob("*.py")}
         self.assertTrue(parts)
         self.assertLessEqual(parts, set(dash.CODE_FILES))
-        # Nothing else: the eight files above plus the parts.
-        self.assertEqual(len(dash.CODE_FILES), 8 + len(parts))
+        # Nothing else: the nine files above plus the parts.
+        self.assertEqual(len(dash.CODE_FILES), 9 + len(parts))
 
     def test_nothing_is_stale_right_after_start(self):
         self.assertEqual(dash.stale_code_files(), [])
