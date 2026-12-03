@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """How a queue is laid out in the Jobs tab.
 
-The header: its name starts in the first cell of the State column (right
-above the state of the job the queue hangs off and the ↳ of its queued rows),
-the fold arrow hangs two cells left of it, and the notes after the name (step
-count, failures, the head job's state when folded) give way to the name on a
-narrow screen.
+The header: its fold arrow aligns with chain and job-group headers (right
+after the done + icon + sel prefix, at column_x("id")), the name follows
+the arrow, and the notes after the name (step count, failures, the head
+job's state when folded) give way to the name on a narrow screen.
 
 The queued rows: a fresh one has only State, Date/Time and, when a step of
 its queue sets one, Model and Effort, each followed by the column gap, then
@@ -222,59 +221,52 @@ class QueueHeaderLayoutTests(unittest.TestCase):
                 for x in (arrow_x, name_x):
                     self.assertEqual(grid.attrs[y][x] & 0xFF00, dash.C_BLUE << 8)
 
-    def test_drawn_name_starts_in_the_state_column(self):
+    def test_drawn_arrow_aligns_with_chain_headers(self):
         for mode in ("none", "state", "category"):
             for hidden in self.HIDDEN_SETS:
                 rows = self.rows(group_mode=mode)
                 grid = self.draw(rows, hidden)
                 ys = {r["id"]: y for y, r in enumerate(rows)}
-                # State grouping lists group members flat.
                 depths = None if mode == "state" else 3
                 for header, head, queued in self.queues(rows, depths):
                     msg = (mode, sorted(hidden), header["id"])
                     y = ys[header["id"]]
-                    state_x = grid.cell_x(ys[head["id"]], "working")
-                    self.assertEqual(grid.cell_x(y, header["name"]), state_x, msg)
-                    # The fold arrow hangs in the two cells left of the name.
-                    self.assertEqual(grid.text[y][state_x - 2], "▾", msg)
-                    self.assertEqual(grid.text[y][state_x - 1], " ", msg)
-                    self.assertEqual(self.line(grid, y)[:state_x - 2].strip(), "", msg)
-                    for q in queued:
-                        self.assertEqual(
-                            grid.text[ys[q["id"]]][state_x], dash.QUEUED_GLYPH, msg
-                        )
+                    indent = header.get("indent") or 0
+                    arrow_x, name_x = dash.queue_header_x(header, hidden)
+                    self.assertEqual(
+                        arrow_x, dash.column_x("id", hidden, indent=indent), msg
+                    )
+                    self.assertEqual(grid.text[y][arrow_x], "▾", msg)
+                    self.assertEqual(grid.text[y][arrow_x + 1], " ", msg)
+                    self.assertEqual(
+                        grid.cell_x(y, header["name"]), name_x, msg
+                    )
 
     def test_drawn_name_with_the_state_column_hidden(self):
-        # No State column: the name takes the first cell after the lead, where
-        # the next column starts, and the arrow lines up with each row's ↳.
         hidden = {"state"}
         rows = self.rows()
         grid = self.draw(rows, hidden)
         ys = {r["id"]: y for y, r in enumerate(rows)}
         for header, head, queued in self.queues(rows):
             y = ys[header["id"]]
-            date_x = grid.cell_x(ys[head["id"]], head["date_display"])
-            self.assertEqual(grid.cell_x(y, header["name"]), date_x)
-            self.assertEqual(grid.text[y][date_x - 2], "▾")
-            for q in queued:
-                self.assertEqual(
-                    grid.text[ys[q["id"]]][date_x - 2], dash.QUEUED_GLYPH
-                )
+            indent = header.get("indent") or 0
+            arrow_x, name_x = dash.queue_header_x(header, hidden)
+            self.assertEqual(
+                arrow_x, dash.column_x("id", hidden, indent=indent),
+            )
+            self.assertEqual(grid.text[y][arrow_x], "▾")
+            self.assertEqual(grid.cell_x(y, header["name"]), name_x)
 
-    def test_plain_render_name_starts_in_the_state_column(self):
+    def test_plain_render_arrow_aligns_with_chain_headers(self):
         for hidden in self.HIDDEN_SETS:
             rows = self.rows()
             lines = {r["id"]: dash.format_row_plain(r, hidden=hidden) for r in rows}
             for header, head, queued in self.queues(rows):
                 msg = (sorted(hidden), header["id"])
-                state_x = lines[head["id"]].index("working")
+                arrow_x, name_x = dash.queue_header_x(header, hidden)
                 line = lines[header["id"]]
-                self.assertEqual(line.index(header["name"]), state_x, msg)
-                self.assertEqual(line[:state_x], " " * (state_x - 2) + "▾ ", msg)
-                for q in queued:
-                    self.assertEqual(
-                        lines[q["id"]].index(dash.QUEUED_GLYPH), state_x, msg
-                    )
+                self.assertEqual(line[arrow_x], "▾", msg)
+                self.assertEqual(line.index(header["name"]), name_x, msg)
 
     def test_plain_render_keeps_the_count_right_after_the_name(self):
         rows = self.rows()

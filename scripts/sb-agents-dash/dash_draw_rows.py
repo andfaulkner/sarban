@@ -139,9 +139,10 @@ class DashDrawRowsMixin:
             return
 
         if kind == ROW_QUEUE_HEADER:
-            # The name is as strong folded as open: the arrow alone says
-            # which (it was dim when open, and read as a stray line).
-            arrow_x, x = queue_header_x(row, hidden)
+            # Prefix: same done + icon + sel lead as chain / group headers,
+            # so the fold arrow lines up with theirs.
+            prefix = header_row_lead(row, hidden, selected=is_sel)
+            _, x = queue_header_x(row, hidden)
             base = curses.A_REVERSE if is_cursor else 0
             name_attr = base | curses.color_pair(C_BLUE) | curses.A_BOLD
             attrs = {
@@ -152,13 +153,8 @@ class DashDrawRowsMixin:
                     STATE_COLORS.get(row.get("head_state"), C_DEFAULT)
                 ),
             }
-            if is_sel:      # in the Sel cell, which a header leaves blank
-                sel_x = column_x("sel", hidden, indent=row.get("indent") or 0)
-                self._safe_addstr(y, sel_x, "●", base)
-            glyph = tier_glyph(row, hidden)
-            if glyph.strip():
-                pin_x = column_x("pin", hidden, indent=row.get("indent") or 0)
-                self._safe_addstr(y, pin_x, glyph, base)
+            self._safe_addstr(y, 0, prefix, base)
+            arrow_x = display_width(prefix)
             self._safe_addstr(y, arrow_x, queue_header_arrow(row), name_attr)
             for text, style in queue_header_segments(row, w - x):
                 self._safe_addstr(y, x, text, attrs[style])

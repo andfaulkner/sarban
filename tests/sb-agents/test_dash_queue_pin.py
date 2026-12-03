@@ -97,19 +97,17 @@ class QueueHeaderGlyphTests(tq.DashBase):
         self.assertFalse(row.get("active"))
         self.assertEqual(dash.tier_glyph(row).strip(), "")
 
-    def test_plain_render_shows_pin_letter(self):
+    def test_plain_render_shows_pin_glyph(self):
         self.d._write_pins(["j1"])
         row = self._header_row()
         plain = dash.format_row_plain(row, hidden=set())
-        pin_x = dash.column_x("pin", set())
-        self.assertEqual(plain[pin_x], "P")
+        self.assertIn("📌", plain)
 
-    def test_plain_render_shows_current_letter(self):
+    def test_plain_render_shows_current_glyph(self):
         self.d._write_current(["j1"])
         row = self._header_row()
         plain = dash.format_row_plain(row, hidden=set())
-        pin_x = dash.column_x("pin", set())
-        self.assertEqual(plain[pin_x], "C")
+        self.assertIn("🔥", plain)
 
 
 if __name__ == "__main__":

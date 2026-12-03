@@ -316,10 +316,11 @@ _ROW_PART = {"state": 1, "category": 3, "group": 4}
 
 
 # ── Queue header row ───────────────────────────────────────────────────────
-# One left edge for a whole queue: the header's name starts in the first cell
-# of the State column, right above the state of the job the queue hangs off
-# and the ↳ of every queued row. The fold arrow hangs in the two cells left
-# of it, which every row keeps blank (after the Sel mark or the Pin glyph).
+# The fold arrow of a queue header aligns with the fold arrow of a chain
+# header: right after the done + icon + indent + sel prefix that
+# header_row_lead() builds. Both header types use header_row_lead() for
+# their prefix, so a queue's "▾ Name" starts at the same x as a chain's
+# "▸ ⛓ Name".
 
 QUEUE_ARROW_CELLS = 2          # arrow + space
 QUEUE_NAME_MIN_CELLS = 10      # the name is never cut below this for a note
@@ -330,14 +331,14 @@ def queue_header_arrow(row):
 
 
 def queue_header_x(row, hidden):
-    """(arrow_x, name_x) of a queue header row, drawn or in --render. With
-    State hidden the name takes the cell that column would start in, and the
-    arrow lines up with the ↳ of the queued rows (see queued_row_cells)."""
-    name_x = max(
+    """(arrow_x, name_x) of a queue header row, drawn or in --render.
+    Aligned with chain headers: the arrow starts right after the
+    done + icon + indent + sel prefix (column_x("id"))."""
+    arrow_x = max(
         QUEUE_ARROW_CELLS,
-        column_x("state", hidden, indent=row.get("indent") or 0),
+        column_x("id", hidden, indent=row.get("indent") or 0),
     )
-    return name_x - QUEUE_ARROW_CELLS, name_x
+    return arrow_x, arrow_x + QUEUE_ARROW_CELLS
 
 
 def queue_header_segments(row, room):

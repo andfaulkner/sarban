@@ -319,15 +319,9 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         lead = header_row_lead(row, hidden, plain=True)
         return f"{lead}{arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUE_HEADER:
-        arrow_x, _ = queue_header_x(row, hidden)
+        lead = header_row_lead(row, hidden, plain=True)
         text = "".join(t for t, _ in queue_header_segments(row, 10 ** 6))
-        line = list(" " * arrow_x)
-        pin = _pin_letter(row)
-        if pin and "pin" not in (hidden or ()):
-            pin_x = column_x("pin", hidden, indent=row.get("indent") or 0)
-            if pin_x < len(line):
-                line[pin_x] = pin
-        return "".join(line) + queue_header_arrow(row) + text
+        return f"{lead}{queue_header_arrow(row)}{text}"
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
