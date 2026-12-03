@@ -421,7 +421,8 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_rich_warning = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 25 + [10, ord("q")])
+        # Jira tab: General(16) + Model(3) + Jira(Credentials, Columns, Warn=21)
+        keys = iter([curses.KEY_DOWN] * 21 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
