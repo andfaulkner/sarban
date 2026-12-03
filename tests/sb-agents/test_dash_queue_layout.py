@@ -206,6 +206,22 @@ class QueueHeaderLayoutTests(unittest.TestCase):
     def line(grid, y):
         return "".join(grid.text[y])
 
+    def test_queue_headers_have_their_own_colour(self):
+        # Chain headers are cyan and job group headers magenta.
+        rows = self.rows()
+        grid = AttrGrid(len(rows) + 1, 170)
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = grid
+        d.hidden_columns = set()
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8):
+            for y, row in enumerate(rows):
+                if row["kind"] != dash.ROW_QUEUE_HEADER:
+                    continue
+                d._draw_row_body(y, 170, row, False, False)
+                arrow_x, name_x = dash.queue_header_x(row, set())
+                for x in (arrow_x, name_x):
+                    self.assertEqual(grid.attrs[y][x] & 0xFF00, dash.C_BLUE << 8)
+
     def test_drawn_name_starts_in_the_state_column(self):
         for mode in ("none", "state", "category"):
             for hidden in self.HIDDEN_SETS:

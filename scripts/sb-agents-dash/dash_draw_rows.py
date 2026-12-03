@@ -143,7 +143,7 @@ class DashDrawRowsMixin:
             # which (it was dim when open, and read as a stray line).
             arrow_x, x = queue_header_x(row, hidden)
             base = curses.A_REVERSE if is_cursor else 0
-            name_attr = base | curses.color_pair(C_CYAN) | curses.A_BOLD
+            name_attr = base | curses.color_pair(C_BLUE) | curses.A_BOLD
             attrs = {
                 "name": name_attr,
                 "note": base | curses.A_DIM,
