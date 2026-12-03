@@ -13,6 +13,7 @@ after), which build a `Dashboard` over temp job dirs, and the run of the real
 Run directly:  python3 tests/sb-agents/test_dash_nested_chains.py
 """
 
+import curses
 import os
 
 os.environ.setdefault("SB_AGENTS_MODAL_MENUS", "0")
@@ -598,6 +599,175 @@ class QueueTests(unittest.TestCase):
         self.assertNotIn("nested_under", header)
         job_rows = [r["id"] for r in rows if r["kind"] in dash.JOB_ROW_KINDS]
         self.assertNotIn("p1", job_rows)
+
+
+def cell_x(text, glyph):
+    """Screen cell where `glyph` starts in a rendered line."""
+    return dash.display_width(text[: text.index(glyph)])
+
+
+class QueueChainLinkTests(unittest.TestCase):
+    """The header of a chain nested under a job that heads a queue has a ↳
+    left of its fold arrow, two cells right of the ↳ of the queued rows."""
+
+    HIDDEN = (
+        set(), {"id"}, {"pin"}, {"id", "pin"}, {"done", "icon"}, {"state"},
+        {"state", "id", "pin"},
+    )
+    QUEUE = [entry("q1", "p1"), entry("q2", "queued:q1")]
+
+    def rows(self, **kw):
+        return rows_for(links=LINKS, queue=self.QUEUE, **kw)
+
+    def test_flag_set_under_a_job_with_a_queue(self):
+        for chains in ((), ("Feat",)):
+            with self.subTest(expanded=bool(chains)):
+                rows = self.rows(expanded_chains=chains)
+                self.assertTrue(by_id(rows, CHAIN).get("queue_nested"))
+                flagged = [r["id"] for r in rows if r.get("queue_nested")]
+                self.assertEqual(flagged, [CHAIN])
+
+    def test_no_flag_without_a_queue_on_the_parent(self):
+        cases = {
+            "no queue": rows_for(links=LINKS),
+            "queue on another job": rows_for(links=LINKS, queue=[entry("q1", "o1")]),
+            "queue on a nested step": rows_for(
+                links=LINKS, queue=[entry("q1", "s1")], expanded_chains={"Feat"},
+            ),
+            "chain not nested": rows_for(queue=[entry("q1", "p1")]),
+        }
+        for name, rows in cases.items():
+            with self.subTest(name):
+                header = by_id(rows, CHAIN)
+                self.assertNotIn("queue_nested", header)
+                self.assertNotIn("↳", dash.format_row_plain(header))
+
+    def test_plain_arrow_two_cells_right_of_the_queued_rows(self):
+        rows = self.rows()
+        for hidden in self.HIDDEN:
+            with self.subTest(hidden=sorted(hidden)):
+                chain = dash.format_row_plain(by_id(rows, CHAIN), hidden=hidden)
+                self.assertIn("↳ ▸ ⛓ ✅ Feat", chain)
+                for qid in ("queued:q1", "queued:q2"):
+                    queued = dash.format_row_plain(by_id(rows, qid), hidden=hidden)
+                    self.assertEqual(cell_x(chain, "↳"), cell_x(queued, "↳") + 2)
+                if "state" not in hidden:
+                    # Two cells in from the state of the job it hangs off.
+                    self.assertEqual(
+                        cell_x(chain, "↳"), dash.column_x("state", hidden) + 2
+                    )
+
+    def test_plain_arrow_follows_the_parent_into_a_group(self):
+        rows = self.rows(groups=[group("g1", "G", ["p1"])], expanded_groups={"g1"})
+        header = by_id(rows, CHAIN)
+        self.assertEqual(header["indent"], 1)
+        for hidden in self.HIDDEN:
+            with self.subTest(hidden=sorted(hidden)):
+                chain = dash.format_row_plain(header, hidden=hidden)
+                queued = dash.format_row_plain(by_id(rows, "queued:q1"), hidden=hidden)
+                self.assertEqual(cell_x(chain, "↳"), cell_x(queued, "↳") + 2)
+
+    def test_lead_cells_unchanged(self):
+        rows = self.rows(pins=["s1"])
+        header = by_id(rows, CHAIN)
+        bare = {k: v for k, v in header.items() if k != "queue_nested"}
+        for hidden in self.HIDDEN:
+            with self.subTest(hidden=sorted(hidden)):
+                with_link = dash.format_row_plain(header, hidden=hidden)
+                without = dash.format_row_plain(bare, hidden=hidden)
+                lead = dash.header_row_lead(header, hidden, plain=True)
+                self.assertTrue(with_link.startswith(lead))
+                self.assertEqual(
+                    with_link[len(lead):].lstrip(" "),
+                    "↳ " + without[len(lead):],
+                )
+
+    def draw(self, rows, hidden=frozenset(), w=170, cursor=None):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = CellGrid(len(rows), w)
+        d.hidden_columns = set(hidden)
+        d.expanded_names = set()
+        d.show_full_name = False
+        d.sort_idx = d.group_idx = 0
+        d.zombie_mode = False
+        d.panel_hosted = False
+        d.panel_job = None
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            for y, row in enumerate(rows):
+                d._draw_row(y, w, row, y == cursor, False)
+        return d.scr
+
+    def test_drawn_arrow_two_cells_right_of_the_queued_rows(self):
+        rows = [r for r in self.rows() if r["kind"] != dash.ROW_SEPARATOR]
+        ys = {r["id"]: y for y, r in enumerate(rows)}
+        y = ys[CHAIN]
+        for hidden in self.HIDDEN:
+            with self.subTest(hidden=sorted(hidden)):
+                grid = self.draw(rows, hidden)
+                x = grid.cell_x(y, "↳")
+                self.assertEqual(grid.cell_x(y, "↳ ▸ ⛓ ✅ Feat"), x)
+                for qid in ("queued:q1", "queued:q2"):
+                    self.assertEqual(x, grid.cell_x(ys[qid], "↳") + 2)
+                if "state" not in hidden:
+                    self.assertEqual(x, grid.cell_x(ys["p1"], "done") + 2)
+                # Each cell of the header is written once.
+                self.assertLessEqual(max(grid.writes[y]), 1)
+
+    def test_drawn_arrow_is_dim_and_takes_the_cursor_bar(self):
+        rows = [r for r in self.rows() if r["kind"] != dash.ROW_SEPARATOR]
+        y = [r["id"] for r in rows].index(CHAIN)
+        for cursor in (None, y):
+            with self.subTest(cursor=cursor):
+                grid = self.draw(rows, cursor=cursor)
+                attr = grid.attrs[y][grid.cell_x(y, "↳")]
+                self.assertTrue(attr & curses.A_DIM)
+                self.assertEqual(bool(attr & curses.A_REVERSE), cursor == y)
+                if cursor == y:     # the bar has no gap left of the arrow
+                    arrow_x = grid.cell_x(y, "▸")
+                    self.assertTrue(all(
+                        a & curses.A_REVERSE for a in grid.attrs[y][:arrow_x]
+                    ))
+
+    def test_drawn_header_without_a_queue_has_no_arrow(self):
+        rows = [r for r in rows_for(links=LINKS) if r["kind"] != dash.ROW_SEPARATOR]
+        y = [r["id"] for r in rows].index(CHAIN)
+        grid = self.draw(rows)
+        self.assertNotIn("↳", "".join(grid.text[y]))
+        self.assertEqual(grid.cell_x(y, "▸"), dash.column_x("id"))
+
+
+class CellGrid:
+    """A cell grid filled from the dashboard's addnstr calls: the text, the
+    attribute and the number of writes of every cell."""
+
+    def __init__(self, h, w):
+        self.h, self.w = h, w
+        self.text = [[" "] * w for _ in range(h)]
+        self.attrs = [[0] * w for _ in range(h)]
+        self.writes = [[0] * w for _ in range(h)]
+
+    def getmaxyx(self):
+        return (self.h, self.w)
+
+    def addnstr(self, y, x, text, n, attr=0):
+        for ch in text:
+            cw = dash.char_width(ch)
+            if cw == 0 or x >= self.w:
+                continue
+            self.text[y][x] = ch
+            for cx in range(x, min(self.w, x + cw)):
+                self.attrs[y][cx] = attr
+                self.writes[y][cx] += 1
+            if cw == 2 and x + 1 < self.w:
+                self.text[y][x + 1] = ""
+            x += cw
+
+    def cell_x(self, y, needle):
+        line = self.text[y]
+        for x in range(self.w):
+            if "".join(line[x:]).startswith(needle):
+                return x
+        raise AssertionError(f"{needle!r} not on line {y}: {''.join(line)!r}")
 
 
 class InvariantTests(unittest.TestCase):

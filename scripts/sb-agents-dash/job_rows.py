@@ -512,7 +512,8 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
     queued entry in a chain sits at the same indent level (one deeper than
     the root job), rendered sequentially.
     A collapsible queue header sits above the queued rows; when collapsed
-    the queued rows are hidden.
+    the queued rows are hidden. The header of a chain nested under a job
+    with queued rows is flagged `queue_nested`.
     Entries whose parent was never emitted are appended as orphans, unless
     the parent is a loaded job that is just hidden (collapsed chain, filter).
     `held_jobs` maps a held entry's job id to its job (enriched or raw) so
@@ -567,6 +568,11 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
                     # The job is folded into its queue header: so are the
                     # chains nested under it (and their PR rows).
                     continue
+                # A chain this job launched is part of its queue's block:
+                # its header gets a ↳ (see chain_header_link).
+                for nested in nested_rows:
+                    if nested["kind"] == ROW_CHAIN_HEADER:
+                        nested["queue_nested"] = True
             out.append(row)
             out.extend(pr_rows)
             out.extend(place(nested_rows))

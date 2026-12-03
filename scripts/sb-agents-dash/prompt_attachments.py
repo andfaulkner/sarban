@@ -312,7 +312,8 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         lead = header_row_lead(row, hidden, plain=True)
-        return f"{lead}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+        link = chain_header_link(row, hidden)
+        return f"{lead}{link}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         lead = header_row_lead(row, hidden, plain=True)

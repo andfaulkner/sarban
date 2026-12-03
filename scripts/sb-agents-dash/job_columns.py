@@ -369,6 +369,36 @@ def queue_header_segments(row, room):
     return [(name, "name")] + [seg for group in notes for seg in group]
 
 
+# ── Chain of a queue's job ─────────────────────────────────────────────────
+# A chain launched by the job a queue hangs off is part of that queue's block
+# (see attach_queued_rows), so its header gets a ↳ too. It sits two cells
+# right of the ↳ of the queued rows: under the job's state, one step in.
+
+QUEUE_CHAIN_STEP_IN = 2
+
+
+def queued_glyph_x(hidden=None, indent=0):
+    """Screen x of the ↳ on the queued rows of a job at tree depth `indent`:
+    the first cell of the State column or, with State hidden, the last two
+    blank cells of the lead (see queued_row_cells)."""
+    x = column_x("state", hidden, indent=indent)
+    if "state" in (hidden or ()):
+        x = max(0, x - QUEUE_ARROW_CELLS)
+    return x
+
+
+def chain_header_link(row, hidden=None):
+    """The cells between a chain header's lead (header_row_lead) and its fold
+    arrow: blanks and "↳ " when the chain is nested under a job that heads a
+    queue (`queue_nested`), else nothing. Drawn and --render both use it."""
+    if not row.get("queue_nested"):
+        return ""
+    indent = row.get("indent") or 0
+    x = queued_glyph_x(hidden, indent) + QUEUE_CHAIN_STEP_IN
+    lead_end = column_x("id", hidden, indent=indent)
+    return " " * max(0, x - lead_end) + QUEUED_GLYPH + " "
+
+
 
 
 # Columns a narrow dashboard drops (side panel open), first to last, until

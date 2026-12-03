@@ -292,8 +292,18 @@ class DashDrawRowsMixin:
             )
             glyph_attr = text_attr | (category_attr("C") or curses.color_pair(C_CYAN))
             self._safe_addstr(y, 0, prefix, attr)
-            self._safe_addstr(y, display_width(prefix), glyph, glyph_attr)
-            x = display_width(prefix) + display_width(glyph)
+            x = display_width(prefix)
+            # The ↳ of a chain whose job heads a queue: dim, like the ↳ of
+            # the queued rows below it.
+            link = chain_header_link(row, hidden)
+            if link:
+                self._safe_addstr(
+                    y, x, link,
+                    curses.A_DIM | (curses.A_REVERSE if is_cursor else 0),
+                )
+                x += display_width(link)
+            self._safe_addstr(y, x, glyph, glyph_attr)
+            x += display_width(glyph)
             self._safe_addstr(
                 y, x, text[:max(0, w - x)],
                 text_attr | curses.color_pair(C_CYAN)
