@@ -627,7 +627,7 @@ class QueueChainLinkTests(unittest.TestCase):
                 flagged = [r["id"] for r in rows if r.get("queue_nested")]
                 self.assertEqual(flagged, [CHAIN])
 
-    def test_no_flag_without_a_queue_on_the_parent(self):
+    def test_no_queue_nested_flag_without_a_queue_on_the_parent(self):
         cases = {
             "no queue": rows_for(links=LINKS),
             "queue on another job": rows_for(links=LINKS, queue=[entry("q1", "o1")]),
@@ -640,7 +640,31 @@ class QueueChainLinkTests(unittest.TestCase):
             with self.subTest(name):
                 header = by_id(rows, CHAIN)
                 self.assertNotIn("queue_nested", header)
-                self.assertNotIn("↳", dash.format_row_plain(header))
+
+    def test_nested_chain_has_arrow_even_without_a_queue(self):
+        for label, rows in (
+            ("no queue", rows_for(links=LINKS)),
+            ("queue on another job",
+             rows_for(links=LINKS, queue=[entry("q1", "o1")])),
+        ):
+            with self.subTest(label):
+                header = by_id(rows, CHAIN)
+                self.assertIn("↳", dash.format_row_plain(header))
+
+    def test_non_nested_chain_has_no_arrow(self):
+        rows = rows_for(queue=[entry("q1", "p1")])
+        header = by_id(rows, CHAIN)
+        self.assertNotIn("↳", dash.format_row_plain(header))
+
+    def test_nested_arrow_at_state_column(self):
+        rows = rows_for(links=LINKS)
+        for hidden in self.HIDDEN:
+            with self.subTest(hidden=sorted(hidden)):
+                chain = dash.format_row_plain(by_id(rows, CHAIN), hidden=hidden)
+                if "state" not in hidden:
+                    self.assertEqual(
+                        cell_x(chain, "↳"), dash.column_x("state", hidden)
+                    )
 
     def test_plain_arrow_two_cells_right_of_the_queued_rows(self):
         rows = self.rows()
@@ -670,7 +694,8 @@ class QueueChainLinkTests(unittest.TestCase):
     def test_lead_cells_unchanged(self):
         rows = self.rows(pins=["s1"])
         header = by_id(rows, CHAIN)
-        bare = {k: v for k, v in header.items() if k != "queue_nested"}
+        bare = {k: v for k, v in header.items()
+                if k not in ("queue_nested", "nested_under")}
         for hidden in self.HIDDEN:
             with self.subTest(hidden=sorted(hidden)):
                 with_link = dash.format_row_plain(header, hidden=hidden)
@@ -728,8 +753,15 @@ class QueueChainLinkTests(unittest.TestCase):
                         a & curses.A_REVERSE for a in grid.attrs[y][:arrow_x]
                     ))
 
-    def test_drawn_header_without_a_queue_has_no_arrow(self):
+    def test_drawn_header_without_a_queue_has_arrow_at_state_col(self):
         rows = [r for r in rows_for(links=LINKS) if r["kind"] != dash.ROW_SEPARATOR]
+        y = [r["id"] for r in rows].index(CHAIN)
+        grid = self.draw(rows)
+        self.assertIn("↳", "".join(grid.text[y]))
+        self.assertEqual(grid.cell_x(y, "↳"), dash.queued_glyph_x())
+
+    def test_drawn_non_nested_header_has_no_arrow(self):
+        rows = [r for r in rows_for() if r["kind"] != dash.ROW_SEPARATOR]
         y = [r["id"] for r in rows].index(CHAIN)
         grid = self.draw(rows)
         self.assertNotIn("↳", "".join(grid.text[y]))
@@ -1381,17 +1413,12 @@ class RenderCliTests(unittest.TestCase):
                 p = self.line_with(lines, "Launch Feat")
                 self.assertIn("⛓", lines[p + 1])
                 self.assertIn("Feat", lines[p + 1])
+                self.assertIn("↳", lines[p + 1])
                 self.assertIn("alpha", lines[p + 2])
                 self.assertIn("beta", lines[p + 3])
                 parent = lines[p].index("p1")
-                header = lines[p + 1].index("▾")
-                self.assertEqual(header, self.top_level_header_col(mode))
                 self.assertEqual(lines[p + 2].index("s1"), parent + 4)
                 self.assertEqual(lines[p + 3].index("s2"), parent + 4)
-
-    def top_level_header_col(self, mode):
-        lines = self.unlinked("--expand-chains", "--group", mode)
-        return lines[self.line_with(lines, "⛓")].index("▾")
 
     def test_category_grouping_not_nested(self):
         lines = self.render("--expand-chains", "--group", "category")

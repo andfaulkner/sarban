@@ -372,10 +372,12 @@ def queue_header_segments(row, room):
     return [(name, "name")] + [seg for group in notes for seg in group]
 
 
-# ── Chain of a queue's job ─────────────────────────────────────────────────
-# A chain launched by the job a queue hangs off is part of that queue's block
-# (see attach_queued_rows), so its header gets a ↳ too. It sits two cells
-# right of the ↳ of the queued rows: under the job's state, one step in.
+# ── Chain nested under its launching job ───────────────────────────────────
+# A chain launched by a job shows under that job (see _attach_nested_chains)
+# with a ↳ at the parent job's State column, so the ↳ aligns with the
+# parent's status text. When the job also heads a queue the chain is part
+# of that queue's block (see attach_queued_rows), and the ↳ steps two cells
+# right of the queued rows' glyph.
 
 QUEUE_CHAIN_STEP_IN = 2
 
@@ -392,13 +394,19 @@ def queued_glyph_x(hidden=None, indent=0):
 
 def chain_header_link(row, hidden=None):
     """The cells between a chain header's lead (header_row_lead) and its fold
-    arrow: blanks and "↳ " when the chain is nested under a job that heads a
-    queue (`queue_nested`), else nothing. Drawn and --render both use it."""
-    if not row.get("queue_nested"):
+    arrow: blanks and "↳ " when the chain is nested under a job. The ↳ sits
+    at the parent's State column so it aligns with the parent job's state
+    text; when the chain's job also heads a queue (`queue_nested`), it steps
+    two cells right of the queued rows' glyph. Drawn and --render both use
+    it."""
+    if not row.get("nested_under") and not row.get("queue_nested"):
         return ""
     indent = row.get("indent") or 0
-    x = queued_glyph_x(hidden, indent) + QUEUE_CHAIN_STEP_IN
     lead_end = column_x("id", hidden, indent=indent)
+    if row.get("queue_nested"):
+        x = queued_glyph_x(hidden, indent) + QUEUE_CHAIN_STEP_IN
+    else:
+        x = queued_glyph_x(hidden, indent)
     return " " * max(0, x - lead_end) + QUEUED_GLYPH + " "
 
 
