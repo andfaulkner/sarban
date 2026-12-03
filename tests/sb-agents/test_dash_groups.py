@@ -1888,6 +1888,103 @@ class AddToGroupTests(TempJobsBase):
         self.assertEqual(dash.Dashboard.decode_csi_key("[103;5u"), 7)
 
 
+class ScopedGroupPickerTests(TempJobsBase):
+    """Ctrl-G group picker respects the project/all scope: in project mode
+    only groups containing at least one in-scope job appear; in all mode
+    every group appears."""
+
+    def setUp(self):
+        super().setUp()
+        # Give j1, j2, c1, c2 a cwd inside the project; j3-j5 outside it.
+        self.d.project_dir = str(self.jobs_dir)
+        for jid in ("j1", "j2", "c1", "c2"):
+            sf = self.jobs_dir / jid / "state.json"
+            data = json.loads(sf.read_text())
+            data["cwd"] = str(self.jobs_dir / "sub")
+            sf.write_text(json.dumps(data))
+        for jid in ("j3", "j4", "j5"):
+            sf = self.jobs_dir / jid / "state.json"
+            data = json.loads(sf.read_text())
+            data["cwd"] = "/elsewhere/other-project"
+            sf.write_text(json.dumps(data))
+        self.d.job_scope = dash.JOB_SCOPE_PROJECT
+        self.d.reload()
+
+    def make(self, name, ids):
+        self.d.selected = set(ids)
+        self.name = name
+        self.d._action_new_group()
+        self.d.selected = set()
+        return [g for g in self.stored() if g["name"] == name][0]
+
+    def pick_returns(self, value):
+        seen = {}
+
+        def fake(title, groups, allow_remove=False, names=(), allow_new=False,
+                 remove_label=None):
+            seen.update(
+                title=title, groups=groups, allow_remove=allow_remove,
+                names=list(names), allow_new=allow_new,
+            )
+            return value(groups) if callable(value) else value
+
+        self.d._pick_group = fake
+        return seen
+
+    def test_project_scope_hides_out_of_scope_groups(self):
+        self.make("InScope", ["j1"])
+        self.make("OutScope", ["j3"])
+        self.d.goto(dash.ROW_JOB, id="j2")
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        offered = [g["name"] for g in seen["groups"]]
+        self.assertIn("InScope", offered)
+        self.assertNotIn("OutScope", offered)
+
+    def test_all_scope_shows_every_group(self):
+        self.make("InScope", ["j1"])
+        self.make("OutScope", ["j3"])
+        self.d.job_scope = dash.JOB_SCOPE_ALL
+        self.d.goto(dash.ROW_JOB, id="j2")
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        offered = [g["name"] for g in seen["groups"]]
+        self.assertIn("InScope", offered)
+        self.assertIn("OutScope", offered)
+
+    def test_source_group_still_shown_when_out_of_scope(self):
+        """The group the selected job is already in appears even when that
+        group only contains out-of-scope jobs — it has to, because the
+        remove path needs it."""
+        mixed = self.make("Mixed", ["j1", "j3"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        offered_ids = {g["id"] for g in seen["groups"]}
+        self.assertIn(mixed["id"], offered_ids)
+        self.assertTrue(seen["allow_remove"])
+
+    def test_nest_group_project_scope_hides_out_of_scope(self):
+        in_g = self.make("InScope", ["j1"])
+        out_g = self.make("OutScope", ["j3"])
+        self.d.goto(dash.ROW_JOBGROUP_HEADER, group_id=in_g["id"])
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        offered = [g["name"] for g in seen.get("groups", seen.get("ids", []))]
+        self.assertNotIn("InScope", offered)
+        self.assertNotIn("OutScope", offered)
+
+    def test_nest_group_all_scope_shows_every_group(self):
+        in_g = self.make("InScope", ["j1"])
+        out_g = self.make("OutScope", ["j3"])
+        self.d.job_scope = dash.JOB_SCOPE_ALL
+        self.d.goto(dash.ROW_JOBGROUP_HEADER, group_id=in_g["id"])
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        offered = [g["name"] for g in seen.get("groups", seen.get("ids", []))]
+        self.assertIn("OutScope", offered)
+
+
 class ManageGroupTests(TempJobsBase):
     def make(self, name, ids):
         self.d.selected = set(ids)

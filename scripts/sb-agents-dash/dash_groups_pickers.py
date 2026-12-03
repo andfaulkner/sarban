@@ -66,6 +66,19 @@ class DashGroupsPickersMixin:
         self._expand_group(gid)
         return updated
 
+    def _scoped_group_ids(self):
+        """Group ids that contain at least one job visible in the current
+        scope, plus any jobless parent group of an in-scope group. When
+        showing all projects every group qualifies."""
+        if self._all_projects():
+            return None
+        scoped = {j["_id"] for j in self._scoped_jobs()}
+        ids = {g["id"] for g in self.groups if scoped & set(g["jobs"])}
+        for g in self.groups:
+            if g["id"] in ids and g.get("parent"):
+                ids.add(g["parent"])
+        return ids
+
     def _expand_group(self, gid):
         group = next((g for g in self.groups if g["id"] == gid), None)
         parent = group.get("parent") if group else None
@@ -118,9 +131,11 @@ class DashGroupsPickersMixin:
         source_gids = {
             g["id"] for g in self.groups if idset & set(g["jobs"])
         }
+        in_scope = self._scoped_group_ids()
         candidates = [
             g for g in self.groups
             if not (g["jobs"] and set(g["jobs"]) <= idset)
+            and (in_scope is None or g["id"] in in_scope or g["id"] in source_gids)
         ]
         if not candidates and not source_gids:
             self._new_group_from_prompt(ids)
@@ -686,8 +701,11 @@ class DashGroupsPickersMixin:
                 f"{g['name']!r} has subgroups — groups nest one level deep"
             )
             return
+        in_scope = self._scoped_group_ids()
         candidates = [
-            x for x in self.groups if not x.get("parent") and x["id"] != g["id"]
+            x for x in self.groups
+            if not x.get("parent") and x["id"] != g["id"]
+            and (in_scope is None or x["id"] in in_scope)
         ]
         if not candidates and not g.get("parent"):
             self._new_parent_group_from_prompt(g)
