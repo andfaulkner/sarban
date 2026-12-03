@@ -161,7 +161,7 @@ class ButtonTests(unittest.TestCase):
                 d.scr.instr.assert_not_called()
 
     def test_button_dropped_on_a_narrow_row(self):
-        d = draw_jobs(w=40)
+        d = draw_jobs(w=30)
         self.assertNotIn(
             "_action_chain_launcher", [a for _, _, a in d._topbar_items])
         self.assertIsNone(d._chains_span)

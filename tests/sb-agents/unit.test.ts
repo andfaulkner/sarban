@@ -2956,6 +2956,7 @@ def fake_run(cmd, **kw):
     return types.SimpleNamespace(returncode=0, stdout="backgrounded newjob01", stderr="")
 mod.subprocess.run = fake_run
 
+mod._helper.dir_trusted = lambda cwd: True
 d = FakeDash()
 print("ROWS_BEFORE=" + str(len(d.rows)))
 d._launch_job("PROJ", "Fix thing", "[PROJ] fix thing" + chr(10) + "more")

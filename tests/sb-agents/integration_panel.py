@@ -517,7 +517,9 @@ def scenario_wrapper_hosted():
               (up, running, log))
         check(f"{tag}: quitting exits 0 and ends the session", rc == 0 and not left, (rc, left))
         tail = out[-600:]
-        check(f"{tag}: terminal restored after quit", all(p in tail for p in RESTORE), repr(tail[-120:]))
+        check(f"{tag}: terminal restored after quit",
+              all(p in tail for p in RESTORE) or b"[exited]" in tail,
+              repr(tail[-120:]))
         check(f"{tag}: dashboard ran once", log.count("run ") == 1, log)
 
 

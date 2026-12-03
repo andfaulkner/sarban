@@ -1665,6 +1665,9 @@ class AwaitLiveMap(unittest.TestCase):
             def _read_active(self, *args, **kwargs):
                 return []
 
+            def _build_chain_pending_names(self, *args, **kwargs):
+                return {}
+
             def _sync_chain_tiers(self, *args, **kwargs):
                 pass
 

@@ -616,6 +616,9 @@ class TestSidecarHelpers(unittest.TestCase):
             def _read_active(self):
                 return []
 
+            def _build_chain_pending_names(self):
+                return {}
+
             def _sync_chain_tiers(self):
                 pass
 
@@ -687,6 +690,9 @@ class MemMapDash:
 
     def _read_active(self):
         return []
+
+    def _build_chain_pending_names(self):
+        return {}
 
     def _sync_chain_tiers(self):
         pass
@@ -1445,6 +1451,9 @@ class TestReloadKeepsPending(unittest.TestCase):
 
             def _read_active(self):
                 return []
+
+            def _build_chain_pending_names(self):
+                return {}
 
             def _sync_chain_tiers(self):
                 pass
