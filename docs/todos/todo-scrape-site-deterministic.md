@@ -1,0 +1,237 @@
+# scrape-site: one command, no judgment calls
+
+Today `/scrape-site` runs a script and then asks the model to read a summary and decide what to do next. This plan moves those decisions into the script, so one command does the whole job, reports a result a program can act on, and gives the same files for the same input.
+
+Chain: `docs/prompts/scrape-site-deterministic-2026-12-03-prompt.md` (4 steps: result contract and stable output, `auto` mode, `./sb scrape-site` and the skill, verify on real sites).
+
+## Goal
+
+`python3 .claude/skills/scrape-site/scripts/scrape_site.py auto <url> [url ...]` (also `./sb scrape-site <url> ...`):
+
+1. picks the scope of each crawl by a fixed rule,
+2. crawls, and works through a fixed list of recoveries (refused pages, failed pages, JavaScript pages) without being asked,
+3. writes `result.json` with a `status`, the `reasons` for anything short of complete, and the exact `next` command for each one,
+4. exits with a code that matches the status,
+5. writes byte-identical content files when run again on the same responses.
+
+The skill then says: run `auto`, read `status`, do what `next` says.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `.claude/skills/scrape-site/scripts/scrape_site.py` | The script. One file, Python 3.10+, standard library only. Keep it that way |
+| `.claude/skills/scrape-site/SKILL.md` | The skill |
+| `tests/scrape-site/test_scrape_site.py` | Unit tests. No network: `FakeFetcher` serves a dict |
+| `tests/scrape-site/unit.test.ts` | Runs the Python tests under Vitest (`npx vitest run --project scrape-site`) |
+| `docs/tools/web-scraping-options.md` | Why the script works the way it does, and measured results on four real sites |
+
+The script today has two commands, `probe` and `crawl`. Its main parts: `Scope`, `Fetcher`, `RawCache`, discovery (`load_robots`, `read_sitemaps`, `wordpress_urls`, `load_llms`), `Extractor` / `Page` / `split_shared`, `Renderer`, `Crawl` (`discover`, `fetch_one`, `take`, `drain`, `run`, `finish`, `manifest`, `summary`), `probe`, `build_parser`, `parse_args`, `main`.
+
+## Rules for every step
+
+- Work in the Sarban workspace repo, in place, on the current branch `main`. No worktree. Do not push and do not open a PR.
+- Commit format: `type(scope): description`, scope `skills` (or `sb` for the `sb` file), lines under 100 characters, no `Co-Authored-By` or other attribution trailers, never `--no-verify`. Name your files on both `git add -- <file>…` and `git commit -m "…" -- <file>…`.
+- Do not commit the chain file or anything under `tmp/` (both are gitignored).
+- Sandboxed Bash cannot write under `.claude/skills/`. Change those files with the Edit and Write tools. Run Python with `PYTHONDONTWRITEBYTECODE=1` so it does not try to write `__pycache__` there.
+- `probe` and `crawl` keep working with the flags they have now. The existing tests stay green; change a test only where this plan changes what the script writes, and say so in your status section.
+- Standard library only. One script file. No new files under the skill folder except what this plan names.
+- No real network in tests. Steps 1 to 3 need no network at all.
+- Before editing `SKILL.md`, invoke the `/claude-expertise` skill (a workspace rule).
+- Write docs and messages in plain English, short.
+- Before you start, check what is already done: `git log --oneline -15`, `git status --short`, and the Status sections at the end of this file. A rerun of a step picks up where the last attempt stopped.
+- You cannot ask anyone a question. If the plan is unclear, choose the most reasonable reading, record the assumption in your status section, and carry on.
+
+## What the model decides today, and what replaces it
+
+| Today the skill asks the model to | Replaced by |
+|---|---|
+| Run `probe`, then choose `--prefix` for a deep URL on a large host | The scope rule (Design 3) |
+| Re-run with `--browser-ua` when pages come back 403 | Recovery A (Design 4) |
+| Re-run the command when network errors remain | Recovery B |
+| Re-run with `--render chrome` when the summary says `SHELL pages` | Recovery C |
+| Check a thin page in a browser render | Recovery C |
+| Read a 12-line summary and map each line to an action | `result.json` `status`, `reasons`, `next` (Design 1) |
+| Split sites into separate commands when they need different options | `auto` decides scope and rendering per site |
+
+What stays with a person: raising the page cap, ignoring `robots.txt`, sending URLs to a hosted service, turning the sandbox off. The script never does these on its own. It names them in `next`.
+
+## Design
+
+### 1. Result contract
+
+Every crawl (`crawl` and `auto`) writes `<out>/<host>/result.json`:
+
+```json
+{
+  "start": "https://example.com/en/products/widgets",
+  "out": "tmp/scrape-site/example.com",
+  "status": "partial",
+  "reasons": ["not_fetched_cap"],
+  "next": [
+    {"reason": "not_fetched_cap", "needs": "user_decision",
+     "say": "412 more pages exist than the 300-page cap.",
+     "command": "python3 scrape_site.py auto https://example.com/en/products/widgets --max-pages 800"}
+  ],
+  "scope": {"rule": "start_path", "prefix": "/en/products/widgets", "known_urls": 8049, "under_prefix": 34},
+  "steps": [{"step": "crawl", "user_agent": "default", "saved": 30},
+            {"step": "retry_browser_ua", "tried": 4, "saved": 4}],
+  "counts": {"saved": 34, "words": 16064, "duplicates": 0, "errors": 0, "shell": 0, "thin": 1,
+             "not_fetched": 412, "beyond_max_depth": 0, "documents": 5},
+  "content_sha256": "…",
+  "run": {"generated": "2026-12-03T22:10:00-0500", "seconds": 48, "requests": 90, "retried": 19,
+          "cut_responses": 16, "from_cache": 0}
+}
+```
+
+`status`, in this order of checks:
+
+| Status | Means | Exit code |
+|---|---|---|
+| `failed` | No page saved, for a reason that is not a refusal | 5 |
+| `blocked` | No page saved because the site, `robots.txt` or the network proxy refused | 4 |
+| `partial` | Pages saved, and at least one reason below applies | 3 |
+| `complete` | Pages saved and no reason applies | 0 |
+
+With several sites the exit code is the highest one. Usage errors stay 2 (argparse).
+
+`reasons` come from this fixed list, in this order. Each has one `next` entry.
+
+| Reason | When | `needs` | `command` in `next` |
+|---|---|---|---|
+| `proxy_refused` | An error says `Tunnel connection failed` | `allowed_domains` | The same command |
+| `robots_blocked_start` | `robots.txt` disallows the start URL | `user_permission` | The same command plus `--ignore-robots` |
+| `refused` | Pages still 401, 403, 406, 429 or 451 after Recovery A and C | `user_decision` | None. `say` names Firecrawl and points to the skill's Fallbacks table |
+| `errors_network` | Pages still failing with no HTTP status after Recovery B | `rerun` | The same command (the cache keeps what worked). If most reasons are cut-off responses, `needs` is `sandbox_off` |
+| `errors_http` | Pages that returned another 4xx or 5xx (404, 410, 500 …) | `none` | None. These are the site's own broken links |
+| `shell_pages` | Shell pages left unrendered | `sandbox_off` if a browser was found but could not start, else `install_browser` | The same command |
+| `not_fetched_cap` | The queue was not empty at `--max-pages` | `user_decision` | The same command with `--max-pages` set to the known total rounded up to the next 100 |
+| `not_fetched_time` | The time limit stopped the crawl | `rerun` | The same command |
+| `beyond_max_depth` | In-scope links deeper than `--max-depth` | `rerun` | The same command with `--max-depth` doubled |
+| `docs_failed` | `--docs` was given and a download failed | `rerun` | The same command |
+
+`errors_http` and thin pages do not make a crawl `partial` on their own: a site with dead links is still fully scraped. `errors_http` is listed in `reasons` only so the count is visible; it does not change `status`.
+
+"The same command" is rebuilt from the parsed options, with the script path as `python3 <path as run>`. It must be runnable as printed.
+
+`auto` and `crawl` print, per site, the current summary followed by one line: `RESULT <status> [reason, reason] -> <out>/result.json`. `--json` prints `result.json` instead of the summary.
+
+### 2. Stable output
+
+Running twice on the same responses (the second run reads `raw/`) must give byte-identical `pages/**`, `site.md`, `shared.md`, and identical `manifest.json` and `result.json` apart from the `run` key.
+
+- Move every value that changes between runs under one `run` key in both files: `generated`, `seconds`, `requests`, `retried`, `cut_responses`, `from_cache`. Today they sit in `manifest.json` `counts` and at its top level.
+- Sort `errors`, `skipped`, `documents`, `not_fetched` and `beyond_max_depth` by URL. `pages` keeps its current order (start page first, then by path).
+- `found_by` and the fetch order under a cap must not depend on thread timing. Results are already taken in batch order; keep it that way and add a test that pins it.
+- `content_sha256`: SHA-256 over each saved page file's relative path and bytes, in sorted path order, then `shared.md`. Two runs agree on it exactly when their content files agree.
+
+### 3. Scope rule (`auto` only)
+
+`crawl` keeps today's behaviour: the whole host unless `--prefix` is given. `auto` chooses per start URL, after discovery and before fetching pages:
+
+Let `K` be the number of in-scope URLs known on the host from sitemaps, the WordPress API, `llms.txt` and the start page's links, and `P` the start URL's path.
+
+1. `--prefix` given: use it. Rule `explicit`.
+2. `K` ≤ `--max-pages`: whole host. Rule `whole_host`.
+3. `P` is root-like: whole host, capped. Rule `whole_host`. The result will carry `not_fetched_cap`.
+   Root-like means: `/`; or one segment; or two segments where the last is one of `home`, `index`, `accueil`, `start`, `welcome`, `default` (any case, with or without `.html` / `.php`). For the two-segment case use the first segment as the prefix (`/en/home` → `/en/`), rule `locale_root`, when `K` > `--max-pages`.
+4. Otherwise the prefix is `P`. Rule `start_path`. If fewer than 3 known URLs sit under it, use its parent folder (rule `parent_folder`), at most two levels up and never `/`.
+
+Record the rule, the prefix, `K` and the count under the prefix in `result.json` `scope`.
+
+Worked examples, from the measured sites in `docs/tools/web-scraping-options.md`:
+
+| Start URL | `K` | Rule | Prefix |
+|---|---|---|---|
+| `https://realizemed.com/` | 86 | `whole_host` | none |
+| `https://www.aquilab.com/en/home` | 87 | `whole_host` | none |
+| `https://xinapse.com/` | 32 | `whole_host` | none |
+| `https://www.gehealthcare.com/en/products/software/mim-software` | about 8,000 | `start_path` | `/en/products/software/mim-software` |
+
+### 4. Recoveries (`auto` only)
+
+`auto` runs the crawl and then these, in order, each at most the stated number of times, each only for the pages that need it. All of them reuse the cache and count against `--time-limit`. Each one appends an entry to `steps`.
+
+- **A. Refused pages.** If the start page is refused (401, 403, 406, 429, 451) with the default User-Agent, start over with the browser User-Agent (`UA_BROWSER`). Otherwise, after the crawl, fetch the refused pages once more with the browser User-Agent and follow the links they give.
+- **B. Failed pages.** The crawl already gives failed pages one slow second try. `auto` adds up to two more passes, and stops as soon as a pass saves nothing new.
+- **C. JavaScript pages.** Before the crawl, find a browser with `find_chrome()` and test it once by rendering a `data:text/html,<p>ok</p>` URL. If the test passes, crawl with rendering on, so shell pages are rendered as they are met and their links are followed. After the crawl, also render pages that are thin and have JavaScript-app markers (`js_markers`), and keep the render when it has at least 1.5 times the words. If no browser is found or the test fails, crawl without rendering; shell pages then give the reason `shell_pages`.
+  - Jina Reader is used only when `--hosted-ok` is given (it sends page URLs to a third party): then it replaces the local browser when that is missing or cannot start.
+  - Also try rendering pages that are still refused after A.
+
+`crawl` runs none of these unless asked with its existing flags.
+
+### 5. `./sb scrape-site`
+
+`./sb scrape-site <url> [url ...] [options]` runs `auto` with the arguments passed through. It is a thin `exec` in `sb`, like `what-next`, with a row in `./sb help` and in the menu list.
+
+### 6. The skill
+
+`SKILL.md` becomes: run `auto` (with the Bash timeout and `allowed_domains` notes it has now); read the `RESULT` line; for each `next` entry do what `needs` says:
+
+| `needs` | The model does |
+|---|---|
+| `none` | Nothing. Mention it in the report |
+| `rerun` | Run `command` once. If the same reason comes back, report it |
+| `allowed_domains` | Run `command` with the hosts listed in the Bash call's `allowed_domains` |
+| `sandbox_off` | Run `command` with the sandbox off |
+| `install_browser`, `user_decision`, `user_permission` | Do not act. Put `say` and `command` in the report for the user |
+
+The "What the summary flags" table goes. `probe`, `crawl` and their flags move to a short "By hand" section. The Fallbacks table and the Output table stay.
+
+## Steps
+
+### Step 1: Result contract and stable output
+
+Design 1 and 2, for `crawl`. No `auto` yet.
+
+- `Crawl.result()` builds the dict; `finish()` writes `result.json`; `main()` prints the `RESULT` line and returns the exit code.
+- Move the volatile values under `run` in `manifest.json`.
+- Tests: one per status; one per reason in the table that `crawl` can reach (`proxy_refused`, `robots_blocked_start`, `refused`, `errors_network`, `errors_http`, `shell_pages`, `not_fetched_cap`, `not_fetched_time`, `beyond_max_depth`, `docs_failed`); exit codes through `main()` with a fake fetcher; each `next` `command` parses with `parse_args`; a twice-run test that compares every content file byte for byte, `content_sha256`, and the two JSON files without `run`.
+
+Done when: both test commands pass, and `crawl` on a fake site prints a `RESULT` line and exits with the code in the table.
+
+### Step 2: `auto` mode
+
+Design 3 and 4.
+
+- New `auto` subcommand taking the same options as `crawl` except `--render` / `--render-all` (it decides), plus `--hosted-ok`.
+- The scope rule as a pure function of (`start`, known URLs, `max_pages`, `prefix`), tested on its own with the worked examples and the edge cases (root, one segment, `/en/home`, a leaf page with nothing under it, a prefix given).
+- The recoveries, each tested with `FakeFetcher` and a fake renderer: start page refused then accepted with the browser User-Agent; some pages refused then accepted; pages that fail twice then work; a shell site with a working fake browser (links from rendered pages are followed); the same site with no browser (`shell_pages`, `needs` `install_browser`) and with a browser whose self-test fails (`needs` `sandbox_off`); `--hosted-ok` falling back to Jina; a thin page with markers that the render improves.
+- Five fake sites modelled on the real patterns, each asserting scope, status, reasons and exit code: a static site whose sitemap is complete and which publishes `llms.txt`; a two-language site whose sitemap lists one language only; a large host (a sitemap of 1,000 URLs) with a deep start URL; a WordPress site with the REST API and a section no sitemap lists, larger than the cap; a JavaScript shell site.
+
+Done when: both test commands pass, and `auto` on each fake site gives the expected `result.json`.
+
+### Step 3: `./sb scrape-site`, the skill and the docs
+
+Design 5 and 6.
+
+- `sb`: the `scrape-site` command, its help row and menu entry. Check how `what-next` is wired, including the long `if` near the end of `sb` that lists the commands which skip `check_setup`.
+- `SKILL.md` rewritten around `auto` as in Design 6. Keep the frontmatter `name`, `description` and `when_to_use`; update `allowed-tools` only if the command pattern changes.
+- `CLAUDE.md` command table, `README.md` (commands table and the skills table text if it changed), `CHANGELOG.md` Unreleased, and a short "One command" section in `docs/tools/web-scraping-options.md`.
+- A Vitest check that `./sb scrape-site --help` reaches the script.
+
+Done when: both test commands pass, `./sb help` lists the command, and the skill no longer tells the model to choose flags from a summary.
+
+### Step 4: Verify on real sites
+
+The only step that uses the network.
+
+- Run `auto` on the four example sites and on the JavaScript demo site, into `tmp/scrape-site-verify/`: `https://realizemed.com/`, `https://www.aquilab.com/en/home`, `https://www.gehealthcare.com/en/products/software/mim-software`, `https://xinapse.com/`, `https://quotes.toscrape.com/js/`. One command for all five.
+- Compare with the baseline (default options, measured 2026-12-03): realizemed.com 86 pages; aquilab.com 144 saved with 9 left at the 300-fetch cap; gehealthcare.com 34 with prefix `/en/products/software/mim-software`; xinapse.com 288 saved at the cap; quotes.toscrape.com `/js/` pages hold quote text only when rendered. Fewer pages than the baseline, a different scope, or a status that does not match what the site did, is a defect: find the cause and fix it in the script, with a test.
+- Run the same command a second time. Every site's `content_sha256` must match the first run's, and the second run must make no page requests (everything from the cache) unless the first run left errors.
+- Follow each `next` entry whose `needs` is `rerun`, `allowed_domains` or `sandbox_off` once, and record what changed.
+- Give a fresh subagent only this job: "Use the `scrape-site` skill to get all the text from <two of the sites> into `tmp/scrape-site-verify-agent/`", and ask it for the commands it ran and where the skill was unclear. It should need one `auto` command per run and no flag choices. Fix what it reports.
+- Update the results table in `docs/tools/web-scraping-options.md` with the new numbers.
+
+Network rules for this step: list each site's hosts (with and without `www.`) in the Bash call's `allowed_domains`. The sandbox's proxy cuts some responses short; the script retries them. Headless Chrome cannot start inside the sandbox: a run that needs rendering goes with the sandbox off. Keep the default pace and page cap; do not raise `--workers`; never pass `--ignore-robots`; do not use `--hosted-ok` except once on the JavaScript demo site to check the Jina path. Do not change PinchTab's configuration: it cannot open these sites and is not needed.
+
+Done when: all five sites match or beat the baseline, the second run's hashes match, the subagent ran the job with `auto` alone, and both test commands pass.
+
+## Risks
+
+- **A wrong scope guess crawls too little.** The rule only narrows when the host is larger than the cap, and `result.json` records the rule and both counts, so a wrong guess is visible. `--prefix` overrides it.
+- **Recoveries hide a site's refusal.** Each recovery is logged in `steps`; a browser User-Agent is the only disguise used, and `robots.txt` is still obeyed.
+- **The file grows.** It is about 1,500 lines. Keep new code in the same file but small: `auto` is a loop over `Crawl` plus pure helper functions.
+- **Real sites change.** Step 4's baseline numbers are from one day. A site that has added or removed pages is not a defect; say so in the status section.
+
+## Status
