@@ -3737,10 +3737,12 @@ def entry_is_held(entry):
 
 
 def queue_entry_state(entry):
-    """The state a queue entry is shown with: `failed`, `paused` (skipped
-    until un-paused, a parked job too), `parked` or `queued`."""
+    """The state a queue entry is shown with: `failed`, `running` (a chain
+    whose process is tracked), `paused`, `parked` or `queued`."""
     if entry.get("error"):
         return "failed"
+    if entry.get("chain_pid"):
+        return "running"
     if entry.get("paused"):
         return STATE_PAUSED
     return STATE_PARKED if entry_is_held(entry) else "queued"
@@ -4170,14 +4172,17 @@ def rewrite_queue_after(jobs_dir, old, new):
 
 
 def queue_pending(entries):
-    return [e for e in entries if not e.get("error") and not e.get("paused")]
+    return [e for e in entries
+            if not e.get("error") and not e.get("paused")
+            and not e.get("chain_pid")]
 
 
 def queue_needs_watcher(entries):
-    """True while the watcher has work: an entry to launch or resume, or a
-    paused parked job, which only the watcher keeps frozen (enforce_holds)."""
+    """True while the watcher has work: an entry to launch or resume, a
+    paused parked job, or a running chain whose process to track."""
     return bool(queue_pending(entries)) or any(
-        entry_is_held(e) and e.get("paused") and not e.get("error")
+        (entry_is_held(e) and e.get("paused") and not e.get("error"))
+        or e.get("chain_pid")
         for e in entries
     )
 
@@ -4533,11 +4538,13 @@ def trust_dir(cwd, config_path=None):
     return ""
 
 
+CHAIN_PID_PREFIX = "chain_pid:"
+
+
 def _launch_queued_chain(entry, cwd):
     """Launch a chain file via claude-chain, detached -> (job_id, error).
-    Returns ("", "") on success: a chain creates multiple jobs, so there is
-    no single job id to hand back. The queue considers it done once started;
-    anything queued after a chain entry will error (the UI prevents this)."""
+    Returns ("chain_pid:<N>", "") on success so queue_tick can keep the
+    entry alive until the chain process exits. Dependents wait for it."""
     chain_path = entry.get("chain_path") or ""
     if not chain_path or not os.path.isfile(chain_path):
         return "", f"chain file not found: {chain_path}"
@@ -4556,14 +4563,41 @@ def _launch_queued_chain(entry, cwd):
     log_path = logs_dir / f"{stem}-queue-{now.strftime('%Y%m%d-%H%M%S')}.log"
     try:
         with open(log_path, "ab") as log_file:
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 cmd, cwd=cwd, stdin=subprocess.DEVNULL,
                 stdout=log_file, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
     except OSError as exc:
         return "", f"chain launch failed: {exc}"
-    return "", ""
+    return f"{CHAIN_PID_PREFIX}{proc.pid}", ""
+
+
+def _chain_running(entry):
+    """True while a launched chain's process is still alive."""
+    pid = entry.get("chain_pid")
+    return bool(pid) and _pid_alive(pid)
+
+
+def _settle_finished_chains(jobs_dir, entries, events):
+    """Check running chain entries: when the process is gone, remove the
+    entry and settle dependents. Returns the ids that were settled."""
+    settled = []
+    for entry in entries:
+        if not entry.get("chain_pid") or entry.get("error"):
+            continue
+        if _chain_running(entry):
+            continue
+        qid = entry["id"]
+        with queue_lock(jobs_dir):
+            current = read_queue(jobs_dir)
+            write_queue(jobs_dir, [e for e in current if e["id"] != qid])
+        # Settle: point dependents at the qid (a non-existent job id,
+        # which parent_status treats as "finished").
+        settle_queue_dependents(jobs_dir, qid, qid)
+        events.append((qid, "chain_finished", f"pid {entry['chain_pid']}"))
+        settled.append(qid)
+    return settled
 
 
 def launch_queued(entry, jobs_dir, sidecar_path):
@@ -4697,6 +4731,11 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
     entries, gone, moved = queue_snapshot(jobs_dir)
     by_id = {e["id"]: e for e in entries}
     events = [(qid, "reparented", ",".join(by_id[qid]["after"])) for qid in moved]
+    # Check running chains first: settle those whose process exited.
+    settled = _settle_finished_chains(jobs_dir, entries, events)
+    if settled:
+        entries = [e for e in entries if e["id"] not in set(settled)]
+        by_id = {e["id"]: e for e in entries}
     pending = queue_pending(entries)
     held = held_job_ids(entries)
     if not pending and not held:
@@ -4731,6 +4770,13 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
         if err:
             enqueue(jobs_dir, {**claimed, "error": err})
             events.append((qid, "error", err))
+            continue
+        if isinstance(jid, str) and jid.startswith(CHAIN_PID_PREFIX):
+            # Chain launched: re-enqueue with chain_pid so the watcher
+            # tracks the process and settles dependents when it exits.
+            pid = int(jid[len(CHAIN_PID_PREFIX):])
+            enqueue(jobs_dir, {**claimed, "chain_pid": pid})
+            events.append((qid, "chain_started", f"pid {pid}"))
             continue
         settle_queue_dependents(jobs_dir, qid, jid)
         outcome = "resumed" if entry_is_held(claimed) else "launched"
