@@ -397,6 +397,13 @@ class CrawlTest(unittest.TestCase):
         self.assertIn("# Rendered", read(out, "pages/index.md"))
         self.assertNotIn("SHELL pages", c.summary())
 
+    def test_a_shell_page_the_renderer_left_short_is_not_flagged(self):
+        site = {"https://example.com/": '<html><head><title>App</title></head><body><div id="root"></div></body></html>'}
+        c, _ = self.crawl(site, "--no-sitemap", "--render", "cmd:printf '%s' '<html><body></body></html>' #{url}")
+        self.assertEqual(c.result()["reasons"], [])
+        self.assertNotIn("SHELL pages", c.summary())
+        self.assertIn("rendered and still short (nothing to do): 1", c.summary())
+
     def test_markdown_response_is_kept_as_is(self):
         site = {"https://example.com/": (200, "text/markdown", f"# Docs\n\nPlain markdown body. {LONG}\n\n[next](https://example.com/two)"),
                 "https://example.com/two": (200, "text/markdown", f"# Two\n\nSecond page. {LONG} tail")}
@@ -979,7 +986,7 @@ class AutoCase(OutDirTest):
         out = out or self.tmp()
         fetcher = site if isinstance(site, FakeFetcher) else FakeFetcher(site)
         self.renderer = renderer or fake_renderer()
-        stdout = io.StringIO()
+        stdout, stderr = io.StringIO(), io.StringIO()
 
         def make_fetcher(ua=ss.UA_DEFAULT, **kw):
             fetcher.ua = ua
@@ -988,9 +995,9 @@ class AutoCase(OutDirTest):
         with mock.patch.object(ss, "Fetcher", make_fetcher), \
                 mock.patch.object(ss, "find_chrome", lambda: browser), \
                 mock.patch.object(ss, "Renderer", self.renderer), \
-                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = ss.main(["auto", start, "--out", out, "--delay", "0", "--workers", "2", *args])
-        self.stdout = stdout.getvalue()
+        self.stdout, self.stderr = stdout.getvalue(), stderr.getvalue()
         folder = os.path.join(out, "example.com")
         result = json.loads(read(folder, "result.json"))
         self.assertEqual(result["reasons"], [n["reason"] for n in result["next"]])
@@ -1179,6 +1186,8 @@ class AutoRenderTest(AutoCase):
         self.assertEqual((code, result["reasons"]), (3, ["shell_pages"]))
         self.assertEqual(self.entry(result, "shell_pages")["needs"], "sandbox_off")
         self.assertEqual(len(self.renderer.asked), 1, "only the self-test")
+        self.assertIn("headless Chrome did not start", self.stderr)
+        self.assertNotIn("render failed for data:", self.stderr, "the self-test's error text reads like a crash")
         self.assertTrue(all(u.startswith(B) for u in fetcher.log))
 
     def test_hosted_ok_falls_back_to_jina(self):

@@ -1666,12 +1666,15 @@ class Crawl:
             paths = [urllib.parse.urlsplit(u).path or "/" for u in urls[:n]]
             return ", ".join(paths) + (f", +{len(urls) - n} more" if len(urls) > n else "")
 
-        shell = [p.url for p in saved if p.shell and p.source == "html"]
+        shell = [p.url for p in saved if p.shell and p.source == "html" and not p.rendered]
         if shell:
             lines.append(f"SHELL pages (almost no text in the HTML, probably JavaScript): {len(shell)} -> "
                          f"{sample(shell)}  | "
                          + ("see `next` in result.json" if self.o.cmd == "auto" else
                             "re-run with --render chrome (or jina)"))
+        short = [p.url for p in saved if p.shell and p.source == "html" and p.rendered]
+        if short:  # the same `unrendered` rule as result.json, so the two never disagree
+            lines.append(f"short pages, rendered and still short (nothing to do): {len(short)} -> {sample(short)}")
         thin = [p.url for p in saved if p.thin and not (p.shell and p.source == "html")]
         if thin:
             lines.append(f"thin pages (<{self.o.thin_words} words once shared text is removed): {len(thin)} -> {sample(thin)}")
@@ -1720,11 +1723,15 @@ def pick_render_mode(hosted_ok: bool) -> str | None:
     if find_chrome():
         browser = Renderer("chrome", None)
         try:
-            got = browser.get("data:text/html,<p>ok</p>")
+            got = browser._get("data:text/html,<p>ok</p>")
+        except Exception:  # its error text is long and reads like a crash; result.json carries what to do
+            got = None
         finally:
             browser.close()
         if got and "<p>ok</p>" in got[1]:
             return "chrome"
+        log("headless Chrome did not start (inside a sandbox it needs the sandbox off): crawling without "
+            "rendering" + (", Jina Reader renders instead" if hosted_ok else "; result.json says what to do"))
     return "jina" if hosted_ok else None
 
 

@@ -39,7 +39,14 @@ In a Sarban workspace, `./sb scrape-site <url> ...` is the same as `auto`.
    python3 $S auto https://example.com/ https://other.example.org/en/home
    ```
 
-   Choose no flags unless the user asked for something under Scope.
+   Choose no flags unless the user asked for something under Scope, or named
+   a folder: then add `--out <folder>` (each site goes in `<folder>/<host>/`).
+   Options may go before or after the URLs. A relative `--out` is under the
+   folder you run from, and so is the `command` in `next`: run both from the
+   same folder.
+
+   Inside a sandbox the run may print `headless Chrome did not start`. That is
+   expected: `result.json` then says how to get the JavaScript pages.
 
 2. **Read the `RESULT` line** for each site:
    `RESULT <status> [reasons] -> <out>/result.json`. Status is `complete`
@@ -73,7 +80,9 @@ In a Sarban workspace, `./sb scrape-site <url> ...` is the same as `auto`.
 the start URL is a home page; otherwise only the start URL's path or its parent
 folder. Add these only when the user asks:
 
-- `--prefix /path`: just that section, also on a small host.
+- `--prefix /path`: just that section, also on a small host. Use it when the
+  user says "only this section"; a deep URL alone still gets the whole host
+  if the host fits the cap.
 - `--exclude REGEX` / `--include REGEX`: e.g. `--exclude '/(fr|de)/'`.
 - `--subdomains`, `--page-only`, `--urls-file FILE`, `--docs`, `--max-pages N`.
 - `--hosted-ok`: lets Jina Reader render JavaScript pages if no local browser
