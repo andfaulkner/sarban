@@ -21,81 +21,66 @@ allowed-tools: Bash(python3 *scrape_site.py*)
 # Scrape a site's text
 
 `scripts/scrape_site.py` in this skill's folder does the whole job with no
-model in the loop: it finds the pages, fetches them, turns the HTML into
-markdown and writes files. Python 3.10+, standard library only, nothing to
-install. You run it, read its short summary, and act on what the summary flags.
+model in the loop: it picks the scope, crawls, retries what failed, renders
+JavaScript pages and writes markdown files. Python 3.10+, standard library
+only. You run `auto`, read its status and do what `next` says.
 
-Below, `$S` is that script. Its folder is the "Base directory for this skill"
-line shown when the skill loads (e.g.
-`.claude/skills/scrape-site/scripts/scrape_site.py`).
+Below, `$S` is that script, under the "Base directory for this skill" shown
+when the skill loads (e.g. `.claude/skills/scrape-site/scripts/scrape_site.py`).
+In a Sarban workspace, `./sb scrape-site <url> ...` is the same as `auto`.
 
 ## Steps
 
-1. **Probe** when the host may be large or the URL is a deep path (about 10
-   requests, a few seconds). Skip it for a small company site.
+1. **Run it.** Set the Bash `timeout` to `600000`, or use `run_in_background`
+   (do that for several sites). In a sandboxed session, list each site's hosts,
+   with and without `www.`, in `allowed_domains`.
 
    ```bash
-   python3 $S probe https://example.com/en/products/widgets
+   python3 $S auto https://example.com/ https://other.example.org/en/home
    ```
 
-   It prints the page count it can see, the sections, whether the HTML holds
-   real text, and a suggested `crawl` command.
+   Choose no flags unless the user asked for something under Scope.
 
-2. **Crawl.** Set the Bash `timeout` to `600000`, or use `run_in_background`:
-   a 300-page site takes one to five minutes.
+2. **Read the `RESULT` line** for each site:
+   `RESULT <status> [reasons] -> <out>/result.json`. Status is `complete`
+   (exit 0), `partial` (3), `blocked` (4) or `failed` (5), so a non-zero exit
+   is not a crash.
 
-   ```bash
-   python3 $S crawl https://example.com/ https://other.example.org/en/home
-   ```
+3. **Follow `next`** in `result.json`: one entry per reason, with `needs`,
+   `say` and usually `command`.
 
-   Several sites can go in one command, and each host gets its own folder.
-   Options apply to every URL in the command, so a site that needs its own
-   `--prefix` or `--render` gets its own command (send them as parallel Bash
-   calls).
+   | `needs` | Do this |
+   |---|---|
+   | `none` | Nothing. Mention it in the report |
+   | `rerun` | Run `command` once |
+   | `allowed_domains` | Run `command` once, with the hosts listed in the Bash call's `allowed_domains` |
+   | `sandbox_off` | Run `command` once, with the sandbox off |
+   | `install_browser`, `user_decision`, `user_permission` | Do not act. Put `say` and `command` (if any) in the report for the user |
 
-3. **Read the summary** (about 12 lines per site) and act on the lines in
-   capitals, using the table below. Re-running the same command is cheap:
-   pages already fetched come from the cache in `raw/`.
+   If the same reason comes back after its one run, report it. Re-runs are
+   cheap: fetched pages come from the cache in `raw/`.
 
-4. **Report** where the files are, how many pages and words, and anything
-   skipped, blocked or failed. Read page text only if the task needs it, and
-   then `grep` or read single files under `pages/`; `site.md` for a whole site
-   is often over 100,000 tokens.
-
-In a sandboxed Claude Code session, list each site's hosts (with and without
-`www.`) in the Bash call's `allowed_domains`. Without that the proxy refuses
-the host and the script prints `PROXY REFUSED`.
-
-## What the summary flags
-
-| Summary line | Meaning | Do this |
-|---|---|---|
-| `SHELL pages` | The HTML has almost no text: the page is built by JavaScript | Re-run with `--render chrome`. Headless Chrome cannot start inside the Bash sandbox, so run that command with the sandbox off. No Chrome: `--render jina` |
-| `PROXY REFUSED` | The sandbox blocked the host; the site was never reached | Add the hosts to `allowed_domains` and run again |
-| `(N retries, K cut-off responses …)` on the first line | The sandbox's network proxy cut some responses and the script fetched them again | Nothing, unless an `ERRORS` line is also there |
-| `ERRORS … network` | Pages that still failed after the retries. `manifest.json` `errors` has the reason | Re-run the same command; the cache keeps what worked. Many `IncompleteRead` or `RemoteDisconnected` reasons: re-run with the sandbox off |
-| `ERRORS … 403` / `401` / `429` | The site refuses the request | Re-run with `--browser-ua`; if still refused, add `--render chrome`; then see Fallbacks |
-| `NOT FETCHED` | More pages exist than `--max-pages` (300), the time limit hit, or pages sit deeper than `--max-depth` | Whole site wanted: raise the limit the line names. One section wanted: `--prefix /path` |
-| `blocked by robots.txt` | The site asks crawlers to stay out of those paths | Report it. Pass `--ignore-robots` only when the user says the site is theirs or they have permission |
-| `documents linked` | PDFs and other files the pages link to | `--docs` downloads them; PDFs also become `.txt` when `pdftotext` is installed |
-| `thin pages` | Little text left once menus and footers are removed | Normal for contact or redirect pages. If one should have content, check it in a browser render: `crawl <url> --page-only --render chrome --render-all --out tmp/scrape-site-check`, and compare the word count |
-| `site publishes: llms.txt` | The site wrote its own summary for AI tools | It is saved next to the pages; it may point at data files worth fetching |
+4. **Report** where the files are, the status, pages and words, the scope used
+   (`result.json` `scope`), and what `next` left to the user. Mention paths
+   skipped for `robots.txt`, linked documents (`--docs` downloads them) and a
+   saved `llms.txt` if there are any. Read page text only if the task needs it,
+   by `grep` or single files under `pages/`; `site.md` is often over 100,000
+   tokens.
 
 ## Scope
 
-- The crawl covers the start URL's host (`www.` or not), not other hosts or
-  subdomains (`--subdomains` adds those).
-- Pages under the start URL's folder are fetched first, so a cap cuts the far
-  end of the site, not the part the user pointed at.
-- A deep start URL on a large host means "this section": use
-  `--prefix <that path>`. `probe` says when the host is larger than the cap.
-- `--include REGEX` / `--exclude REGEX` filter URLs, for example
-  `--exclude '/(fr|de)/'` to keep one language.
-- A start URL in a folder of a small host (`/blog/`) still crawls the whole
-  host. Add `--prefix` when the user means only that folder.
-- `--page-only` fetches just the URLs given. `--urls-file FILE` adds a list.
-- Each run rewrites `pages/`, `site.md` and `manifest.json` for its hosts. Use
-  another `--out` for a one-off check so it does not replace a full crawl.
+`auto` takes the whole host (`www.` or not) when it fits the 300-page cap or
+the start URL is a home page; otherwise only the start URL's path or its parent
+folder. Add these only when the user asks:
+
+- `--prefix /path`: just that section, also on a small host.
+- `--exclude REGEX` / `--include REGEX`: e.g. `--exclude '/(fr|de)/'`.
+- `--subdomains`, `--page-only`, `--urls-file FILE`, `--docs`, `--max-pages N`.
+- `--hosted-ok`: lets Jina Reader render JavaScript pages if no local browser
+  works. It sends Jina the page URLs.
+
+Options apply to every URL in a command. Each run rewrites `pages/`, `site.md`
+and the JSON files for its hosts; use another `--out` for a one-off check.
 
 ## Output
 
@@ -106,6 +91,7 @@ Under `tmp/scrape-site/<host>/` (change the root with `--out`):
 | `pages/<path>.md` | One file per page: `url`, `title`, `description`, `lang`, `words`, then the text as markdown (headings, lists, tables, image alt text) |
 | `site.md` | Every page in one file. `grep -n '^===== ' site.md` lists the pages |
 | `shared.md` | Menus, headers and footers. Text repeated across pages is cut from the page files and kept here once |
+| `result.json` | `status`, `reasons`, `next`, `scope`, `steps`, counts, `content_sha256` |
 | `manifest.json` | Every URL and what happened to it: `pages`, `errors`, `skipped`, `not_fetched`, `documents`, counts |
 | `llms.txt`, `docs/` | The site's own llms files; downloaded documents (`--docs`) |
 | `raw/` | Gzipped HTML cache. `--refresh` ignores it |
@@ -115,8 +101,8 @@ as `[text](url)`.
 
 ## Fallbacks
 
-Use these only for what the script could not get. The comparison behind this
-order is in `docs/tools/web-scraping-options.md`.
+Only for what `auto` could not get, and as the user decides. The comparison is
+in `docs/tools/web-scraping-options.md`. `--render` is a `crawl` flag.
 
 | Situation | Use |
 |---|---|
@@ -126,8 +112,19 @@ order is in `docs/tools/web-scraping-options.md`.
 | Site blocks every local attempt (bot protection) | Firecrawl: `curl -X POST https://api.firecrawl.dev/v2/scrape -H 'Content-Type: application/json' -d '{"url":"URL","formats":["markdown"]}'` works without a key for a few pages; a whole site needs a free account (1,000 pages a month). Ask the user before sending a client's URLs to a hosted service |
 | Pages behind a login | Not this skill. Use the `pinchtab` skill, which drives the user's own Chrome; the domain must be on PinchTab's allowlist |
 
+## By hand
+
+- `python3 $S probe <url>`: page count, sections and a suggested command,
+  without crawling.
+- `python3 $S crawl <url> ...`: no scope rule (whole host unless `--prefix`)
+  and no recoveries. Takes `auto`'s options except `--hosted-ok`, plus
+  `--render chrome|jina|cmd:…`, `--render-all` and `--browser-ua`.
+  `--help` lists them all.
+
 ## Rules
 
+- Pass `--ignore-robots` only when the user says the site is theirs or they have
+  permission.
 - Run the script. Do not write a new crawler, loop WebFetch over pages, or
   open pages in a browser to copy text: each costs more and covers less.
 - Do not read `raw/` or pipe HTML into the conversation.

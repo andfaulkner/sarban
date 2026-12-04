@@ -349,3 +349,29 @@ Done, in commit `9934f20b`. `crawl` only; no `auto`.
 - The second run requests again: pages still failing, refused pages that only a render recovered, off-site redirects and non-HTML responses. Their text still comes out the same.
 - The two runs need the same sandbox state: a browser that starts in one and not the other changes the files.
 - Not tried on a real browser: the self-test passing, and what Chrome dumps for a refused page.
+
+## Status — 2026-12-04 — step 3: sb command, skill and docs
+
+Done.
+
+**What changed**
+
+- `sb`: `scrape-site` runs `auto` with the arguments passed through. It has a help row, a menu entry (Productivity) and is on the list that skips `check_setup`.
+- `SKILL.md` rewritten around `auto`: run it, read the `RESULT` line, do what `next` says by `needs`. The flags table is gone; `probe` and `crawl` are under "By hand"; `result.json` is in the Output table. Frontmatter unchanged. 137 → 134 lines, 8.2 → 6.8 KB.
+- Docs: `CLAUDE.md` and `README.md` command tables, `CHANGELOG.md`, "One command" in `docs/tools/web-scraping-options.md`.
+- `unit.test.ts`: `./sb scrape-site --help` exits 0 and prints the `auto` usage.
+
+**Checked**
+
+- Python tests: 105 pass. `npx vitest run --project scrape-site`: 4 of 4. `--project sb-menu`: 20 of 20.
+- `bash -n sb`; `./sb help` lists the command; `./sb scrape-site --help` prints the `auto` usage.
+- Not tried: picking the entry in the interactive menu, and a real scrape through `sb`.
+
+**Assumptions**
+
+- The menu entry runs the command with no URL, so it only prints the usage error that names `urls`.
+- `sb` does not change folder, so `tmp/scrape-site/` is made under the folder you run it from.
+- The skill applies "run once, then report" to `allowed_domains` and `sandbox_off` too, not only `rerun`.
+- The README skills table text still fits and is unchanged.
+
+**For step 4**: the subagent check should use the new `SKILL.md`. Nothing here used the network.
