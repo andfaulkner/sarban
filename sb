@@ -256,7 +256,7 @@ show_help() {
   _row briefing      "Morning standup briefing (--install to set up 8:15 AM daemon)"
   _row post-pr       "Post a PR to Slack with tagged reviewers"
   _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
-  _row chain-install "Link claude-chain, chain-watch and the chain skills for use from any repo (--status, --uninstall)"
+  _row chain-install "Link claude-chain, chain-watch and global skills for use from any repo (--status, --uninstall)"
   _row agents-install "Build the single-file sbagents dashboard and install it in ~/.local/bin (--build-only, --status, --uninstall)"
   _row chain-watch   "Launch a chain detached and watch it: start, status, wait (used by /feature-chain)"
   echo ""

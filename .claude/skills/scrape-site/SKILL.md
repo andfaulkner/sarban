@@ -26,8 +26,8 @@ markdown and writes files. Python 3.10+, standard library only, nothing to
 install. You run it, read its short summary, and act on what the summary flags.
 
 Below, `$S` is that script. Its folder is the "Base directory for this skill"
-line shown when the skill loads; in the Sarban workspace it is
-`.claude/skills/scrape-site/scripts/scrape_site.py`.
+line shown when the skill loads (e.g.
+`.claude/skills/scrape-site/scripts/scrape_site.py`).
 
 ## Steps
 
