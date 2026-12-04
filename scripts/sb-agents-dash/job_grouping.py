@@ -107,12 +107,19 @@ def _augment_chain_pending(cl, pending_names):
 
 def _chain_header_row(cname, cl, expanded_chains, pending_chain_names=None):
     all_steps = _augment_chain_pending(cl, pending_chain_names or {})
+    return _chain_header_for_steps(
+        cname, all_steps, cl["total"], cname in expanded_chains,
+    )
+
+
+def _chain_header_for_steps(cname, all_steps, total, expanded):
+    """A chain header row over `all_steps` (launched steps and pending
+    entries), which it keeps under "_all_steps" for the caller to pop."""
     real_steps = [s for s in all_steps if not s.get("_pending")]
     counts = Counter(s["state"] for s in all_steps)
     summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
     dates = [s["created"] for s in real_steps if s["created"]]
     updates = [s["updated"] for s in real_steps if s["updated"]]
-    expanded = cname in expanded_chains
 
     return {
         "kind": ROW_CHAIN_HEADER,
@@ -138,7 +145,7 @@ def _chain_header_row(cname, cl, expanded_chains, pending_chain_names=None):
         "indent": 0,
         "expanded": expanded,
         "step_count": len(all_steps),
-        "total": cl["total"],
+        "total": total,
         "summary": summary,
         "step_ids": [s["id"] for s in real_steps],
         "pending_count": sum(1 for s in all_steps if s.get("_pending")),

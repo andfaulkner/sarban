@@ -1,23 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests for the chain-in-queue feature: creating, launching, tracking
-and displaying chain queue entries.
+"""Unit tests for a chain as a queue step, helper side (sb-agents-helper.py,
+"Chains as queue steps"): the entry, how it is started in place with
+chain-watch.py, how its run is followed from the run record, the runner's
+exit code and its state file, what happens to the steps queued behind it,
+and the first version's `chain_pid` entries.
 
-Covers:
-- new_queue_entry with chain_path
-- _launch_queued_chain (file not found, success, PID returned)
-- launch_queued dispatching to chain path
-- queue_entry_state for chain_pid entries
-- queue_pending skips chain_pid entries
-- queue_needs_watcher includes running chains
-- _chain_running (alive vs dead PID)
-- _settle_finished_chains (running stays, dead settles, dependents launch)
-- queue_tick integration: chain_started / chain_finished events
-- queued_row display with chain_path and chain_pid
-- _queued_label_tail ⛓ glyph for chain entries
-- chain_node_line ⛓ glyph
-- _queued_toggle_backend refuses chain entries
-- chain launcher hint includes Q=queue
-- action menu entries for chain queue rows
+The dashboard side is tests/sb-agents/test_dash_queued_chain.py.
 
 Run directly:  python3 tests/sb-agents/test_chain_queue.py
 """
@@ -29,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -44,27 +31,47 @@ def _load(name, filename):
     return mod
 
 
-dash = _load("dash", "sb-agents-dash.py")
-helper = dash._helper
-_chains = dash._chains
+helper = _load("helper", "sb-agents-helper.py")
+chains = helper._chains_module()
 
-_tmp = tempfile.TemporaryDirectory()
-_env_patch = mock.patch.dict(os.environ, {
-    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp.name) / "pr-links.json"),
-    "SB_AGENTS_PROMPT_HISTORY": str(Path(_tmp.name) / "prompt-history.json"),
-})
-_watcher_patch = mock.patch.object(helper, "ensure_queue_watcher")
+# No chain state dir or runner from the outside: each test names its own.
+_env_patch = mock.patch.dict(os.environ)
+DEAD_PID = 999999999
+
+FAKE_RUNNER = '''#!/usr/bin/env python3
+"""Stands in for scripts/claude-chain: records its arguments, waits, writes
+the state file a failed run leaves and exits as FAKE_CHAIN_EXIT says."""
+import hashlib, os, re, sys, time
+chain_file = os.path.abspath(sys.argv[1])
+with open(os.environ["FAKE_CHAIN_ARGV"], "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+print("Chain: Demo (2 steps)", flush=True)
+time.sleep(float(os.environ.get("FAKE_CHAIN_SECS", "0.3")))
+code = int(os.environ.get("FAKE_CHAIN_EXIT", "0"))
+stem = os.path.basename(chain_file)[:-3]
+slug = re.sub(r"[^a-zA-Z0-9._-]", "-", stem)
+state = os.path.join(
+    os.environ["CHAIN_STATE_DIR"],
+    f"{slug}-{hashlib.sha256(chain_file.encode()).hexdigest()[:8]}.state",
+)
+if code:
+    with open(state, "w") as f:
+        f.write(f"#chain\\t{chain_file}\\tabc\\t2\\n1\\tdone\\t1\\tone\\n2\\tfailed\\t2\\ttwo\\n")
+elif os.path.exists(state):
+    os.remove(state)
+sys.exit(code)
+'''
 
 
 def setUpModule():
     _env_patch.start()
-    _watcher_patch.start()
+    for key in ("CHAIN_STATE_DIR", "CHAIN_ROOT", "SB_CHAIN_WATCH_ROOT",
+                "SB_CHAIN_WATCH_RUNNER"):
+        os.environ.pop(key, None)
 
 
 def tearDownModule():
-    _watcher_patch.stop()
     _env_patch.stop()
-    _tmp.cleanup()
 
 
 def entry(qid="q1", after="j1", **kw):
@@ -74,11 +81,6 @@ def entry(qid="q1", after="j1", **kw):
         "name": f"name {qid}", "prompt": f"prompt {qid}", "cwd": "/tmp",
         "group_id": "", "created": "2026-01-01T00:00:00.000Z", **kw,
     }
-
-
-def chain_entry(qid="cq1", after="j1", chain_path="/p/chain-prompt.md", **kw):
-    return entry(qid, after, backend="chain", chain_path=chain_path,
-                 prompt="", name="My Chain", **kw)
 
 
 def write_state(jobs_dir, jid, **fields):
@@ -91,227 +93,515 @@ def write_state(jobs_dir, jid, **fields):
     (d / "state.json").write_text(json.dumps(state))
 
 
-class TempDirCase(unittest.TestCase):
+class ChainCase(unittest.TestCase):
+    """A temp jobs dir and a temp project with one chain file."""
+
     def setUp(self):
-        base = Path(tempfile.mkdtemp())
+        base = Path(tempfile.mkdtemp()).resolve()
         self.base = base
         self.jobs_dir = base / "jobs"
         self.jobs_dir.mkdir()
         self.archive_dir = base / "archive"
         self.archive_dir.mkdir()
         self.sidecar = base / "sidecar.json"
+        self.root = base / "proj"
+        (self.root / "docs" / "prompts").mkdir(parents=True)
+        self.chain_file = self.root / "docs" / "prompts" / "demo-2026-01-01-prompt.md"
+        self.chain_file.write_text(
+            "# Demo\n\ncategory: C\n\n## one\n\ndo it\n"
+            "-----[NEXT_PROMPT]-----\n## two\n\nmore\n"
+        )
+
+    def chain(self, qid="c1", after="j1", **kw):
+        fields = dict(
+            backend="chain", prompt="", name="Demo", cwd=str(self.root),
+            chain_path=str(self.chain_file), chain_category="C",
+            chain_steps=["one", "two"],
+        )
+        return entry(qid, after, **{**fields, **kw})
 
     def queue(self):
         return helper.read_queue(self.jobs_dir)
 
+    def by_id(self):
+        return {e["id"]: e for e in self.queue()}
 
-# ── Helper: new_queue_entry ──────────────────────────────────────────────
+    def paths(self, e=None):
+        return helper.chain_entry_paths(e or self.chain())
 
-class NewQueueEntryChainTests(unittest.TestCase):
-    def test_chain_path_included_when_set(self):
-        e = helper.new_queue_entry("j1", "chain", "", "My Chain", "", "/x",
-                                   chain_path="/p/chain.md")
-        self.assertEqual(e["chain_path"], "/p/chain.md")
-        self.assertEqual(e["backend"], "chain")
+    def write_run(self, started, pid=DEAD_PID, exit_code=None):
+        """A chain-watch run record, with the exit file when `exit_code`."""
+        paths = self.paths()
+        paths["run_file"].parent.mkdir(parents=True, exist_ok=True)
+        exit_file = paths["run_file"].parent / "demo.exit"
+        if exit_code is None:
+            exit_file.unlink(missing_ok=True)
+        else:
+            exit_file.write_text(f"{exit_code}\n")
+        paths["run_file"].write_text(json.dumps({
+            "pid": pid, "exit_file": str(exit_file), "started_at": started,
+            "log": str(paths["run_file"].parent / "demo.log"),
+        }))
 
-    def test_chain_path_absent_when_empty(self):
+    def write_runner_state(self, *statuses):
+        """The runner's state file: one (status, name) per step."""
+        path = self.paths()["state_file"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = [f"#chain\t{self.chain_file}\tabc\t{len(statuses)}"]
+        lines += [f"{i}\t{status}\t1\t{name}"
+                  for i, (status, name) in enumerate(statuses, 1)]
+        path.write_text("\n".join(lines) + "\n")
+
+
+# ── The entry ────────────────────────────────────────────────────────────
+
+class NewQueueEntryTests(unittest.TestCase):
+    def test_chain_entry_records_what_the_file_said(self):
+        e = helper.new_queue_entry(
+            "j1", "chain", "", "My Chain", "", "/x", chain_path="/p/chain.md",
+            chain_category="C", chain_steps=["a", "b"],
+        )
+        self.assertEqual(
+            (e["backend"], e["chain_path"], e["chain_category"], e["chain_steps"]),
+            ("chain", "/p/chain.md", "C", ["a", "b"]),
+        )
+        self.assertEqual(e["prompt"], "")
+
+    def test_plain_entry_has_no_chain_keys(self):
         e = helper.new_queue_entry("j1", "claude", "", "Job", "prompt", "/x")
-        self.assertNotIn("chain_path", e)
-
-    def test_chain_path_absent_when_not_given(self):
-        e = helper.new_queue_entry("j1", "claude", "", "Job", "prompt", "/x",
-                                   chain_path="")
-        self.assertNotIn("chain_path", e)
+        self.assertFalse(any(k.startswith("chain_") for k in e))
+        self.assertFalse(helper.entry_is_chain(e))
 
 
-# ── Helper: _launch_queued_chain ─────────────────────────────────────────
+class ReadQueueTests(ChainCase):
+    def test_chain_entry_with_empty_prompt_is_kept(self):
+        helper.write_queue(self.jobs_dir, [self.chain()])
+        self.assertEqual([e["id"] for e in self.queue()], ["c1"])
 
-class LaunchQueuedChainTests(TempDirCase):
-    def test_missing_file_returns_error(self):
-        e = chain_entry(chain_path="/nonexistent/chain.md")
-        jid, err = helper._launch_queued_chain(e, str(self.base))
-        self.assertEqual(jid, "")
-        self.assertIn("not found", err)
-
-    def test_success_returns_chain_pid(self):
-        chain_file = self.base / "chain-prompt.md"
-        chain_file.write_text("# Test\nstep one\n")
-        e = chain_entry(chain_path=str(chain_file))
-        with mock.patch.object(subprocess, "Popen") as popen:
-            popen.return_value = mock.Mock(pid=12345)
-            jid, err = helper._launch_queued_chain(e, str(self.base))
-        self.assertEqual(jid, f"{helper.CHAIN_PID_PREFIX}12345")
-        self.assertEqual(err, "")
-
-    def test_popen_called_with_stop_on_fail(self):
-        chain_file = self.base / "chain-prompt.md"
-        chain_file.write_text("# Test\nstep\n")
-        e = chain_entry(chain_path=str(chain_file))
-        with mock.patch.object(subprocess, "Popen") as popen:
-            popen.return_value = mock.Mock(pid=1)
-            helper._launch_queued_chain(e, str(self.base))
-        cmd = popen.call_args[0][0]
-        self.assertIn("--stop-on-fail", cmd)
-        self.assertTrue(cmd[0].endswith("claude-chain"))
-        self.assertEqual(cmd[1], str(chain_file))
-
-    def test_popen_error_returns_error_string(self):
-        chain_file = self.base / "chain-prompt.md"
-        chain_file.write_text("# Test\nstep\n")
-        e = chain_entry(chain_path=str(chain_file))
-        with mock.patch.object(subprocess, "Popen", side_effect=OSError("disk full")):
-            jid, err = helper._launch_queued_chain(e, str(self.base))
-        self.assertEqual(jid, "")
-        self.assertIn("disk full", err)
-
-    def test_log_file_created(self):
-        chain_file = self.base / "chain-prompt.md"
-        chain_file.write_text("# Test\nstep\n")
-        e = chain_entry(chain_path=str(chain_file))
-        with mock.patch.object(subprocess, "Popen") as popen:
-            popen.return_value = mock.Mock(pid=1)
-            helper._launch_queued_chain(e, str(self.base))
-        logs = list((self.base / "tmp" / "chain-runs" / "logs").glob("*"))
-        self.assertTrue(len(logs) >= 1)
-        self.assertIn("queue", logs[0].name)
+    def test_plain_entry_with_empty_prompt_is_dropped(self):
+        helper.write_queue(self.jobs_dir, [entry(prompt="")])
+        self.assertEqual(self.queue(), [])
 
 
-# ── Helper: launch_queued dispatches to chain ────────────────────────────
+class EntryStateTests(ChainCase):
+    def test_states(self):
+        c = self.chain()
+        cases = (
+            (c, "queued"),
+            ({**c, "paused": True}, helper.STATE_PAUSED),
+            ({**c, "chain_started": 100}, "running"),
+            ({**c, "chain_pid": 4660}, "running"),
+            ({**c, "chain_started": 100, "paused": True}, "running"),
+            ({**c, "chain_started": 100, "error": "x"}, "failed"),
+            ({**c, "error": "never started"}, "failed"),
+        )
+        for e, want in cases:
+            self.assertEqual(helper.queue_entry_state(e), want, e)
 
-class LaunchQueuedChainDispatchTests(TempDirCase):
-    def test_chain_path_dispatches_to_chain_launch(self):
-        chain_file = self.base / "chain-prompt.md"
-        chain_file.write_text("# Test\nstep\n")
-        e = chain_entry(chain_path=str(chain_file))
-        with mock.patch.object(helper, "_launch_queued_chain",
-                               return_value=("chain_pid:99", "")) as launch:
-            jid, err = helper.launch_queued(e, self.jobs_dir, self.sidecar)
-        launch.assert_called_once_with(e, mock.ANY)
-        self.assertEqual(jid, "chain_pid:99")
+    def test_started_and_running(self):
+        c = self.chain()
+        self.assertFalse(helper.chain_entry_started(c))
+        failed = {**c, "chain_started": 100, "error": "x"}
+        self.assertTrue(helper.chain_entry_started(failed))
+        self.assertFalse(helper.chain_entry_running(failed))
+        self.assertFalse(helper.chain_entry_running(entry(chain_started=5)))
 
-    def test_regular_entry_does_not_use_chain_launch(self):
-        e = entry("a", cwd=str(self.base))
-        write_state(self.jobs_dir, "new1", name="[name a]", state="working")
-        with mock.patch.object(helper.subprocess, "run") as run:
-            run.return_value = types.SimpleNamespace(returncode=0, stdout="", stderr="")
-            helper.launch_queued(e, self.jobs_dir, self.sidecar)
-        # Should call subprocess.run (claude --bg), not _launch_queued_chain
-        run.assert_called_once()
-        self.assertIn("claude", run.call_args[0][0][0])
+    def test_since_keeps_the_first_start(self):
+        c = self.chain()
+        self.assertEqual(helper.chain_entry_since(c), 0)
+        self.assertEqual(helper.chain_entry_since({**c, "chain_started": 9}), 9)
+        self.assertEqual(
+            helper.chain_entry_since({**c, "chain_started": 9, "chain_since": 4}), 4
+        )
 
+    def test_pending_leaves_out_a_running_chain(self):
+        entries = [entry("a"), self.chain("c"), self.chain("r", chain_started=5),
+                   self.chain("f", chain_started=5, error="x")]
+        self.assertEqual([e["id"] for e in helper.queue_pending(entries)], ["a", "c"])
 
-# ── Helper: queue_entry_state ────────────────────────────────────────────
-
-class QueueEntryStateChainTests(unittest.TestCase):
-    def test_chain_pid_shows_running(self):
-        e = chain_entry(chain_pid=12345)
-        self.assertEqual(helper.queue_entry_state(e), "running")
-
-    def test_chain_pid_with_error_shows_failed(self):
-        e = chain_entry(chain_pid=12345, error="boom")
-        self.assertEqual(helper.queue_entry_state(e), "failed")
-
-    def test_queued_chain_without_pid_shows_queued(self):
-        e = chain_entry()
-        self.assertEqual(helper.queue_entry_state(e), "queued")
-
-
-# ── Helper: queue_pending / queue_needs_watcher ──────────────────────────
-
-class QueuePendingChainTests(unittest.TestCase):
-    def test_chain_pid_entry_excluded_from_pending(self):
-        entries = [
-            entry("a"),
-            chain_entry("c", chain_pid=99),
-        ]
-        pending = helper.queue_pending(entries)
-        self.assertEqual([e["id"] for e in pending], ["a"])
-
-    def test_chain_without_pid_is_pending(self):
-        entries = [chain_entry("c")]
-        self.assertEqual(len(helper.queue_pending(entries)), 1)
-
-
-class QueueNeedsWatcherChainTests(unittest.TestCase):
-    def test_running_chain_keeps_watcher_alive(self):
-        entries = [chain_entry("c", chain_pid=99)]
-        self.assertTrue(helper.queue_needs_watcher(entries))
-
-    def test_no_entries_no_watcher(self):
+    def test_watcher_stays_for_a_running_chain_only(self):
+        running = self.chain(chain_started=5)
+        failed = self.chain(chain_started=5, error="x")
+        self.assertTrue(helper.queue_needs_watcher([running]))
+        self.assertTrue(helper.queue_needs_watcher([{**running, "paused": True}]))
+        self.assertFalse(helper.queue_needs_watcher([failed]))
         self.assertFalse(helper.queue_needs_watcher([]))
 
 
-# ── Helper: _chain_running ───────────────────────────────────────────────
-
-class ChainRunningTests(unittest.TestCase):
-    def test_alive_pid(self):
-        e = chain_entry(chain_pid=os.getpid())
-        self.assertTrue(helper._chain_running(e))
-
-    def test_dead_pid(self):
-        e = chain_entry(chain_pid=999999999)
-        self.assertFalse(helper._chain_running(e))
-
-    def test_no_pid(self):
-        e = chain_entry()
-        self.assertFalse(helper._chain_running(e))
+class LaunchQueuedTests(ChainCase):
+    def test_a_chain_is_not_launched_as_a_job(self):
+        with mock.patch.object(helper.subprocess, "run") as run:
+            jid, err = helper.launch_queued(self.chain(), self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, err), ("", helper.CHAIN_NOT_A_JOB_ERROR))
+        run.assert_not_called()
 
 
-# ── Helper: _settle_finished_chains ──────────────────────────────────────
+# ── Starting the runner ──────────────────────────────────────────────────
 
-class SettleFinishedChainsTests(TempDirCase):
+class ChainWatchStartTests(ChainCase):
+    def start(self, returncode=0, stdout="", stderr="", resume=False, e=None):
+        done = mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
+        with mock.patch.object(helper.subprocess, "run", return_value=done) as run:
+            result = helper._chain_watch_start(e or self.chain(), resume=resume)
+        return result, run
+
+    def test_missing_file(self):
+        (started, err), run = self.start(e=self.chain(chain_path="/no/such.md"))
+        self.assertEqual(started, 0)
+        self.assertIn("chain file not found", err)
+        run.assert_not_called()
+
+    def test_runs_chain_watch_start_in_the_project(self):
+        self.write_run(started=1234)
+        (started, err), run = self.start()
+        self.assertEqual((started, err), (1234, ""))
+        argv = run.call_args[0][0]
+        self.assertEqual(argv[1:], [str(SCRIPTS_DIR / "chain-watch.py"), "start",
+                                    str(self.chain_file)])
+        self.assertEqual(run.call_args[1]["cwd"], str(self.root))
+        self.assertEqual(run.call_args[1]["env"]["CHAIN_ROOT"], str(self.root))
+
+    def test_resume_is_passed_on(self):
+        _result, run = self.start(resume=True)
+        self.assertEqual(run.call_args[0][0][-1], "--resume")
+
+    def test_the_runner_belongs_to_no_job(self):
+        with mock.patch.dict(os.environ, {
+            "CLAUDE_JOB_DIR": "/jobs/abcd1234", "SB_CHAIN_WATCH_ROOT": "/elsewhere",
+        }):
+            _result, run = self.start()
+        env = run.call_args[1]["env"]
+        self.assertNotIn("CLAUDE_JOB_DIR", env)
+        self.assertNotIn("SB_CHAIN_WATCH_ROOT", env)
+
+    def test_refusal_gives_its_first_line(self):
+        (started, err), _run = self.start(
+            returncode=4, stderr="\nA run of this chain is still going\nmore\n"
+        )
+        self.assertEqual((started, err), (0, "A run of this chain is still going"))
+
+    def test_start_time_falls_back_to_now(self):
+        (started, err), _run = self.start()      # no run record on disk
+        self.assertEqual(err, "")
+        self.assertAlmostEqual(started, time.time(), delta=5)
+
+    def test_subprocess_error(self):
+        with mock.patch.object(helper.subprocess, "run",
+                               side_effect=OSError("no python")):
+            started, err = helper._chain_watch_start(self.chain())
+        self.assertEqual(started, 0)
+        self.assertIn("chain launch failed", err)
+
+
+class StartChainEntryTests(ChainCase):
     def setUp(self):
         super().setUp()
-        for target, value in (
-            ("read_roster", {}), ("read_process_table", ({}, {})),
-        ):
-            p = mock.patch.object(helper, target, return_value=value)
-            p.start()
-            self.addCleanup(p.stop)
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), self.chain("c1", after="queued:a"), entry("z", after="queued:c1"),
+        ])
 
-    def test_running_chain_stays(self):
-        e = chain_entry("c", chain_pid=os.getpid())  # alive
-        helper.write_queue(self.jobs_dir, [e])
-        events = []
-        settled = helper._settle_finished_chains(self.jobs_dir, [e], events)
-        self.assertEqual(settled, [])
-        self.assertEqual(len(self.queue()), 1)
-        self.assertEqual(events, [])
+    def test_started_in_place(self):
+        start = mock.Mock(return_value=(500, ""))
+        self.assertEqual(
+            helper.start_chain_entry(self.jobs_dir, "c1", start=start),
+            ("chain_started", ""),
+        )
+        self.assertEqual([e["id"] for e in self.queue()], ["a", "c1", "z"])
+        c = self.by_id()["c1"]
+        self.assertEqual((c["chain_started"], c["chain_since"]), (500, 500))
+        self.assertEqual(c["after"], ["queued:a"])
+        self.assertEqual(self.by_id()["z"]["after"], ["queued:c1"])
+        self.assertEqual(start.call_args[1], {"resume": False})
+        self.assertEqual(start.call_args[0][0]["id"], "c1")
 
-    def test_dead_chain_removed_and_settled(self):
-        e = chain_entry("c", chain_pid=999999999)  # dead
-        helper.write_queue(self.jobs_dir, [e])
-        events = []
-        settled = helper._settle_finished_chains(self.jobs_dir, [e], events)
-        self.assertEqual(settled, ["c"])
+    def test_start_error_marks_it_failed_and_not_started(self):
+        start = mock.Mock(return_value=(0, "A run of this chain is still going"))
+        outcome = helper.start_chain_entry(self.jobs_dir, "c1", start=start)
+        self.assertEqual(outcome, ("error", "A run of this chain is still going"))
+        c = self.by_id()["c1"]
+        self.assertEqual(c["error"], "A run of this chain is still going")
+        self.assertNotIn("chain_started", c)
+        self.assertEqual(helper.queue_entry_state(c), "failed")
+
+    def test_raising_start_is_an_error(self):
+        start = mock.Mock(side_effect=RuntimeError("kaboom"))
+        outcome, detail = helper.start_chain_entry(self.jobs_dir, "c1", start=start)
+        self.assertEqual(outcome, "error")
+        self.assertTrue(detail.startswith("launch error:"))
+
+    def test_a_running_chain_is_not_started_twice(self):
+        start = mock.Mock(return_value=(500, ""))
+        helper.start_chain_entry(self.jobs_dir, "c1", start=start)
+        self.assertEqual(
+            helper.start_chain_entry(self.jobs_dir, "c1", start=start), ("gone", "")
+        )
+        start.assert_called_once()
+
+    def test_gone_or_not_a_chain(self):
+        start = mock.Mock()
+        self.assertEqual(helper.start_chain_entry(self.jobs_dir, "nope", start=start),
+                         ("gone", ""))
+        self.assertEqual(helper.start_chain_entry(self.jobs_dir, "a", start=start),
+                         ("gone", ""))
+        start.assert_not_called()
+
+    def test_a_failed_run_is_resumed_and_keeps_its_first_start(self):
+        queue = self.queue()
+        queue[1].update(chain_started=500, chain_since=500, error="step 2 failed")
+        helper.write_queue(self.jobs_dir, queue)
+        start = mock.Mock(return_value=(900, ""))
+        helper.start_chain_entry(self.jobs_dir, "c1", start=start)
+        self.assertEqual(start.call_args[1], {"resume": True})
+        c = self.by_id()["c1"]
+        self.assertEqual((c["chain_started"], c["chain_since"]), (900, 500))
+        self.assertNotIn("error", c)
+
+    def test_a_failed_resume_stays_resumable(self):
+        queue = self.queue()
+        queue[1].update(chain_started=500, chain_since=500, error="step 2 failed")
+        helper.write_queue(self.jobs_dir, queue)
+        helper.start_chain_entry(
+            self.jobs_dir, "c1", start=mock.Mock(return_value=(0, "busy")),
+        )
+        c = self.by_id()["c1"]
+        self.assertEqual((c["chain_started"], c["error"]), (500, "busy"))
+
+    def test_a_start_that_failed_before_running_starts_fresh(self):
+        queue = self.queue()
+        queue[1]["error"] = "chain file not found"
+        helper.write_queue(self.jobs_dir, queue)
+        start = mock.Mock(return_value=(900, ""))
+        helper.start_chain_entry(self.jobs_dir, "c1", start=start)
+        self.assertEqual(start.call_args[1], {"resume": False})
+
+
+# ── Following the run ────────────────────────────────────────────────────
+
+class ChainPhaseTests(ChainCase):
+    def phase(self, started=1000, now=None, **kw):
+        return helper.chain_entry_phase(
+            self.chain(chain_started=started, **kw),
+            time.time() if now is None else now,
+        )
+
+    def test_running_while_the_runner_lives(self):
+        self.write_run(started=1000, pid=os.getpid())
+        self.assertEqual(self.phase(), ("running", ""))
+
+    def test_finished_on_exit_zero_with_no_step_left(self):
+        self.write_run(started=1000, exit_code=0)
+        self.assertEqual(self.phase(), ("finished", ""))
+
+    def test_exit_zero_with_a_stopped_step_is_a_failure(self):
+        self.write_run(started=1000, exit_code=0)
+        self.write_runner_state(("done", "one"), ("stopped", "two"))
+        self.assertEqual(
+            self.phase(), ("failed", "chain stopped at step 2: two (stopped)")
+        )
+
+    def test_failed_step_is_named(self):
+        self.write_run(started=1000, exit_code=1)
+        self.write_runner_state(("done", "one"), ("failed", "two"), ("pending", "x"))
+        self.assertEqual(
+            self.phase(), ("failed", "chain stopped at step 2: two (failed)")
+        )
+
+    def test_failure_before_any_step(self):
+        self.write_run(started=1000, exit_code=1)
+        self.assertEqual(
+            self.phase(), ("failed", "the chain's runner exited with code 1")
+        )
+
+    def test_runner_gone_without_an_exit_code(self):
+        self.write_run(started=1000, pid=DEAD_PID)
+        self.assertEqual(self.phase(), ("failed", helper.CHAIN_RUNNER_GONE_ERROR))
+
+    def test_no_run_record_yet_is_still_starting(self):
+        self.assertEqual(self.phase(started=1000, now=1030), ("running", ""))
+
+    def test_no_run_record_after_the_grace(self):
+        verdict, detail = self.phase(
+            started=1000, now=1000 + helper.CHAIN_START_GRACE_SECS + 1
+        )
+        self.assertEqual(verdict, "failed")
+        self.assertIn("no run record", detail)
+
+    def test_an_earlier_runs_record_does_not_count(self):
+        self.write_run(started=500, exit_code=0)     # last week's run
+        self.assertEqual(self.phase(started=1000, now=1010), ("running", ""))
+
+    def test_a_later_manual_rerun_is_followed(self):
+        self.write_run(started=2000, pid=os.getpid())
+        self.assertEqual(self.phase(started=1000), ("running", ""))
+
+
+class RunnerGoneTests(unittest.TestCase):
+    def test_own_child_is_collected_when_it_ends(self):
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            self.assertFalse(helper.chain_runner_gone(proc.pid))
+            proc.kill()
+            deadline = time.time() + 5
+            while not helper.chain_runner_gone(proc.pid) and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(helper.chain_runner_gone(proc.pid))
+            # Collected: it is no zombie that still answers a signal.
+            self.assertFalse(helper._pid_alive(proc.pid))
+        finally:
+            proc.wait()
+
+    def test_another_live_process(self):
+        with mock.patch.object(helper, "_pid_is_zombie", return_value=False):
+            self.assertFalse(helper.chain_runner_gone(os.getppid()))
+
+    def test_another_process_that_is_a_zombie(self):
+        with mock.patch.object(helper, "_pid_is_zombie", return_value=True):
+            self.assertTrue(helper.chain_runner_gone(os.getppid()))
+
+    def test_no_such_process(self):
+        self.assertTrue(helper.chain_runner_gone(DEAD_PID))
+
+
+class FirstVersionEntryTests(ChainCase):
+    """An entry the first version started: `chain_pid`, no run record."""
+
+    def test_followed_by_its_process(self):
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            legacy = self.chain(chain_pid=proc.pid)
+            self.assertEqual(helper.chain_entry_phase(legacy), ("running", ""))
+            proc.kill()
+            deadline = time.time() + 5
+            while (helper.chain_entry_phase(legacy)[0] == "running"
+                   and time.time() < deadline):
+                time.sleep(0.05)
+            self.assertEqual(helper.chain_entry_phase(legacy), ("finished", ""))
+        finally:
+            proc.wait()
+
+    def test_a_state_file_left_behind_means_it_failed(self):
+        self.write_runner_state(("done", "one"), ("failed", "two"))
+        self.assertEqual(
+            helper.chain_entry_phase(self.chain(chain_pid=DEAD_PID)),
+            ("failed", "chain stopped at step 2: two (failed)"),
+        )
+
+    def test_tick_takes_it_out_when_its_process_is_gone(self):
+        helper.write_queue(self.jobs_dir, [self.chain(chain_pid=DEAD_PID)])
+        with mock.patch.object(helper, "read_roster", return_value={}), \
+                mock.patch.object(helper, "read_process_table", return_value=({}, {})):
+            events = helper.queue_tick(self.jobs_dir, self.sidecar, self.archive_dir, {})
+        self.assertEqual([(q, o) for q, o, _ in events], [("c1", "chain_finished")])
         self.assertEqual(self.queue(), [])
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0][1], "chain_finished")
 
-    def test_dependents_rewritten_on_chain_finish(self):
-        e = chain_entry("c", chain_pid=999999999)
-        dep = entry("d", after="queued:c")
-        helper.write_queue(self.jobs_dir, [e, dep])
-        events = []
-        helper._settle_finished_chains(self.jobs_dir, [e, dep], events)
-        remaining = self.queue()
-        self.assertEqual(len(remaining), 1)
-        self.assertEqual(remaining[0]["id"], "d")
-        # Dependent was rewritten: "queued:c" → "c" (a fake job id).
-        self.assertEqual(remaining[0]["after"], ["c"])
+    def test_restarting_it_drops_the_pid(self):
+        helper.write_queue(self.jobs_dir, [
+            self.chain(chain_pid=DEAD_PID, error="chain stopped at step 2"),
+        ])
+        start = mock.Mock(return_value=(900, ""))
+        helper.start_chain_entry(self.jobs_dir, "c1", start=start)
+        c = self.by_id()["c1"]
+        self.assertNotIn("chain_pid", c)
+        self.assertEqual(c["chain_started"], 900)
+        self.assertEqual(start.call_args[1], {"resume": True})
 
-    def test_chain_with_error_skipped(self):
-        e = chain_entry("c", chain_pid=999999999, error="old error")
-        helper.write_queue(self.jobs_dir, [e])
-        events = []
-        settled = helper._settle_finished_chains(self.jobs_dir, [e], events)
-        self.assertEqual(settled, [])
+
+# ── When the run ends ────────────────────────────────────────────────────
+
+class FinishTests(ChainCase):
+    def test_last_step_job_of_this_run(self):
+        t0 = "2026-01-02T00:00:00Z"
+        write_state(self.jobs_dir, "old2", name="[C] Demo [2/2] two",
+                    createdAt="2026-01-01T00:00:00Z")
+        write_state(self.jobs_dir, "new1", name="[C] Demo [1/2] one", createdAt=t0)
+        write_state(self.jobs_dir, "other", name="[C] Other [2/2] two", createdAt=t0)
+        since = int(chains.job_timestamp({"createdAt": t0}))
+        e = self.chain(chain_started=since, chain_since=since)
+        self.assertEqual(helper.chain_last_step_job(self.jobs_dir, e), "new1")
+        write_state(self.jobs_dir, "new2", name="[C] Demo [2/2] two",
+                    createdAt="2026-01-02T00:10:00Z")
+        self.assertEqual(helper.chain_last_step_job(self.jobs_dir, e), "new2")
+
+    def test_no_job_found(self):
+        self.assertEqual(
+            helper.chain_last_step_job(self.jobs_dir, self.chain(chain_started=5)), ""
+        )
+
+    def test_steps_behind_it_move_to_the_last_step(self):
+        write_state(self.jobs_dir, "s2", name="[C] Demo [2/2] two")
+        c = self.chain(chain_pid=DEAD_PID)
+        helper.write_queue(self.jobs_dir, [c, entry("z", after="queued:c1")])
+        self.assertEqual(helper.finish_chain_entry(self.jobs_dir, c), "s2")
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()], [("z", ["s2"])])
+
+    def test_without_a_job_they_point_at_the_entry_id(self):
+        c = self.chain(chain_started=5)
+        helper.write_queue(self.jobs_dir, [c, entry("z", after="queued:c1")])
+        self.assertEqual(helper.finish_chain_entry(self.jobs_dir, c), "c1")
+        self.assertEqual(self.queue()[0]["after"], ["c1"])
+
+    def test_the_queue_can_be_followed_through_the_chain(self):
+        """queue_heirs: the queue that hung off j1 hangs off the last step."""
+        write_state(self.jobs_dir, "s2", name="[C] Demo [2/2] two")
+        c = self.chain(chain_pid=DEAD_PID)
+        helper.write_queue(self.jobs_dir, [c])
+        helper.finish_chain_entry(self.jobs_dir, c)
+        heirs = helper.queue_heirs(helper.read_queue_gone(self.jobs_dir))
+        self.assertEqual(heirs, {"j1": ["s2"]})
+
+    def test_settle_marks_a_failed_run_and_keeps_the_entry(self):
+        entries = [self.chain(chain_started=5), entry("z", after="queued:c1")]
+        helper.write_queue(self.jobs_dir, entries)
+        events = helper.settle_chain_entries(
+            self.jobs_dir, entries, phase=lambda e, now: ("failed", "step 2 failed"),
+        )
+        self.assertEqual(events, [("c1", "chain_failed", "step 2 failed")])
+        self.assertEqual(self.by_id()["c1"]["error"], "step 2 failed")
+        self.assertEqual(entries[0]["error"], "step 2 failed")
+        self.assertEqual(self.by_id()["z"]["after"], ["queued:c1"])
+
+    def test_settle_leaves_running_and_unstarted_chains_alone(self):
+        entries = [self.chain("r", chain_started=5), self.chain("q")]
+        helper.write_queue(self.jobs_dir, entries)
+        phase = mock.Mock(return_value=("running", ""))
+        self.assertEqual(
+            helper.settle_chain_entries(self.jobs_dir, entries, phase=phase), []
+        )
+        self.assertEqual([c[0][0]["id"] for c in phase.call_args_list], ["r"])
+        self.assertEqual(len(self.queue()), 2)
+
+    def test_a_bad_read_does_not_end_the_watch(self):
+        entries = [self.chain(chain_started=5)]
+        helper.write_queue(self.jobs_dir, entries)
+        events = helper.settle_chain_entries(
+            self.jobs_dir, entries, phase=mock.Mock(side_effect=OSError("disk")),
+        )
+        self.assertEqual([(q, o) for q, o, _ in events], [("c1", "chain_check_error")])
         self.assertEqual(len(self.queue()), 1)
 
 
-# ── Helper: queue_tick integration ───────────────────────────────────────
+class EntryVerdictTests(ChainCase):
+    def verdict(self, e, entries, statuses=None):
+        return helper.entry_verdict(
+            e, {x["id"]: x for x in entries},
+            lambda pid: (statuses or {}).get(pid, "running"), gone={}, now=0,
+        )
 
-class QueueTickChainTests(TempDirCase):
+    def test_waits_behind_a_running_chain(self):
+        c, z = self.chain(chain_started=5), entry("z", after="queued:c1")
+        self.assertEqual(self.verdict(z, [c, z]), ("running", ""))
+
+    def test_waits_behind_a_failed_chain(self):
+        c = self.chain(chain_started=5, error="step 2 failed")
+        z = entry("z", after="queued:c1")
+        self.assertEqual(self.verdict(z, [c, z]), ("running", ""))
+
+    def test_a_job_that_failed_to_launch_still_fails_what_is_behind_it(self):
+        a, z = entry("a", error="boom"), entry("z", after="queued:a")
+        self.assertEqual(self.verdict(z, [a, z])[0], "error")
+
+
+class QueueTickTests(ChainCase):
     def setUp(self):
         super().setUp()
         for target, value in (
@@ -320,490 +610,189 @@ class QueueTickChainTests(TempDirCase):
             p = mock.patch.object(helper, target, return_value=value)
             p.start()
             self.addCleanup(p.stop)
+        self.launch = mock.Mock(return_value=("new1", ""))
+        self.start = mock.Mock(return_value=("chain_started", ""))
 
-    def tick(self, launch=None, verdicts=None, now=0):
-        launch = launch or mock.Mock(return_value=("new1", ""))
-        verdicts = verdicts or {}
+    def tick(self, verdicts, phase=None):
+        phase = phase or (lambda e, now=None: ("running", ""))
+        with mock.patch.object(helper, "chain_entry_phase", side_effect=phase):
+            return helper.queue_tick(
+                self.jobs_dir, self.sidecar, self.archive_dir, {}, now=0,
+                launch=self.launch, start_chain=self.start,
+                status=lambda after, *a, **k: verdicts.get(after, "running"),
+            )
+
+    def test_a_chain_is_started_not_launched(self):
+        helper.write_queue(self.jobs_dir, [self.chain()])
+        events = self.tick({"j1": "finished"})
+        self.start.assert_called_once_with(self.jobs_dir, "c1")
+        self.launch.assert_not_called()
+        self.assertEqual(events, [("c1", "chain_started", "")])
+        self.assertEqual(len(self.queue()), 1)      # never claimed
+
+    def test_it_waits_for_its_parent(self):
+        helper.write_queue(self.jobs_dir, [self.chain()])
+        self.assertEqual(self.tick({"j1": "running"}), [])
+        self.start.assert_not_called()
+
+    def test_a_paused_chain_is_skipped(self):
+        helper.write_queue(self.jobs_dir, [self.chain(paused=True)])
+        self.tick({"j1": "finished"})
+        self.start.assert_not_called()
+
+    def test_start_error_is_logged(self):
+        helper.write_queue(self.jobs_dir, [self.chain()])
+        self.start.return_value = ("error", "chain file not found")
+        self.assertEqual(
+            self.tick({"j1": "finished"}), [("c1", "error", "chain file not found")]
+        )
+
+    def test_what_is_behind_a_running_chain_waits(self):
+        helper.write_queue(self.jobs_dir, [
+            self.chain(chain_started=5), entry("z", after="queued:c1"),
+        ])
+        self.assertEqual(self.tick({"j1": "finished"}), [])
+        self.start.assert_not_called()      # not started a second time
+        self.launch.assert_not_called()
+        self.assertEqual(len(self.queue()), 2)
+
+    def test_what_is_behind_it_goes_on_in_the_tick_it_finishes(self):
+        write_state(self.jobs_dir, "s2", name="[C] Demo [2/2] two")
+        helper.write_queue(self.jobs_dir, [
+            self.chain(chain_pid=DEAD_PID), entry("z", after="queued:c1"),
+        ])
+        events = self.tick(
+            {"j1": "finished", "s2": "finished"},
+            phase=lambda e, now=None: ("finished", ""),
+        )
+        self.assertEqual(events, [("c1", "chain_finished", "s2"),
+                                  ("z", "launched", "new1")])
+        self.assertEqual(self.launch.call_args[0][0]["id"], "z")
+        self.assertEqual(self.queue(), [])
+
+    def test_what_is_behind_a_failed_chain_waits_and_is_not_failed(self):
+        helper.write_queue(self.jobs_dir, [
+            self.chain(chain_started=5), entry("z", after="queued:c1"),
+        ])
+        events = self.tick(
+            {"j1": "finished"}, phase=lambda e, now=None: ("failed", "step 2 failed"),
+        )
+        self.assertEqual(events, [("c1", "chain_failed", "step 2 failed")])
+        self.launch.assert_not_called()
+        q = self.by_id()
+        self.assertEqual(q["c1"]["error"], "step 2 failed")
+        self.assertNotIn("error", q["z"])
+        # ... and still does on the next pass: nothing is retried untold.
+        self.assertEqual(self.tick({"j1": "finished"}), [])
+        self.start.assert_not_called()
+        self.assertNotIn("error", self.by_id()["z"])
+
+    def test_a_chain_behind_a_failed_job_is_marked(self):
+        helper.write_queue(self.jobs_dir, [self.chain()])
+        events = self.tick({"j1": "failed"})
+        self.assertEqual([(q, o) for q, o, _ in events], [("c1", "error")])
+        self.start.assert_not_called()
+
+
+# ── The real chain-watch.py, a fake runner ───────────────────────────────
+
+class RealChainWatchTests(ChainCase):
+    """start_chain_entry and queue_tick against scripts/chain-watch.py, with
+    a stand-in for the runner (no claude is launched)."""
+
+    def setUp(self):
+        super().setUp()
+        runner = self.base / "fake-runner.py"
+        runner.write_text(FAKE_RUNNER)
+        runner.chmod(0o755)
+        self.argv_log = self.base / "argv.log"
+        env = mock.patch.dict(os.environ, {
+            "SB_CHAIN_WATCH_RUNNER": str(runner),
+            "FAKE_CHAIN_ARGV": str(self.argv_log),
+            "FAKE_CHAIN_SECS": "0.3",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        for target, value in (
+            ("read_roster", {}), ("read_process_table", ({}, {})),
+        ):
+            p = mock.patch.object(helper, target, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.launch = mock.Mock(return_value=("new1", ""))
+
+    def tick(self, verdicts):
         return helper.queue_tick(
-            self.jobs_dir, self.sidecar, self.archive_dir, {}, now=now,
-            launch=launch,
+            self.jobs_dir, self.sidecar, self.archive_dir, {}, launch=self.launch,
             status=lambda after, *a, **k: verdicts.get(after, "running"),
         )
 
-    def test_chain_launch_re_enqueues_with_pid(self):
-        """When launch returns chain_pid:N, the entry is re-enqueued with
-        chain_pid set, not settled immediately."""
-        helper.write_queue(self.jobs_dir, [chain_entry("c")])
-        launch = mock.Mock(return_value=(f"{helper.CHAIN_PID_PREFIX}42", ""))
-        events = self.tick(launch, {"j1": "finished"})
-        launch.assert_called_once()
-        q = self.queue()
-        self.assertEqual(len(q), 1)
-        self.assertEqual(q[0]["chain_pid"], 42)
-        self.assertEqual(q[0]["chain_path"], "/p/chain-prompt.md")
-        event_types = [e[1] for e in events]
-        self.assertIn("chain_started", event_types)
+    def runner_calls(self, count):
+        """The fake runner's argument lines, once it was started `count` times."""
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            lines = (self.argv_log.read_text().splitlines()
+                     if self.argv_log.exists() else [])
+            if len(lines) >= count:
+                return lines
+            time.sleep(0.05)
+        self.fail(f"the fake runner was not started {count} time(s)")
 
-    def test_chain_pid_entry_not_relaunched(self):
-        """A chain_pid entry is not picked up as pending on the next tick."""
-        e = chain_entry("c", chain_pid=os.getpid())  # alive
-        helper.write_queue(self.jobs_dir, [e])
-        launch = mock.Mock()
-        self.tick(launch, {"j1": "finished"})
-        launch.assert_not_called()
+    def wait_until_ended(self):
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            e = self.by_id().get("c1")
+            if e is None or helper.chain_entry_phase(e)[0] != "running":
+                return
+            time.sleep(0.1)
+        self.fail("the fake runner did not end")
 
-    def test_dead_chain_settled_on_tick(self):
-        """When the chain process exits, the next tick settles it."""
-        e = chain_entry("c", chain_pid=999999999)  # dead
-        helper.write_queue(self.jobs_dir, [e])
-        launch = mock.Mock()
-        events = self.tick(launch, {})
-        launch.assert_not_called()
+    def test_a_run_that_finishes(self):
+        helper.write_queue(self.jobs_dir, [self.chain(), entry("z", after="queued:c1")])
+        self.assertEqual(self.tick({"j1": "finished"}), [("c1", "chain_started", "")])
+        c = self.by_id()["c1"]
+        self.assertEqual(helper.queue_entry_state(c), "running")
+        self.assertTrue(self.paths()["run_file"].is_file())
+        self.assertEqual(self.tick({"j1": "finished"}), [])     # still running
+        self.launch.assert_not_called()
+        self.wait_until_ended()
+        events = self.tick({"j1": "finished", "c1": "finished"})
+        self.assertEqual([(q, o) for q, o, _ in events],
+                         [("c1", "chain_finished"), ("z", "launched")])
         self.assertEqual(self.queue(), [])
-        event_types = [ev[1] for ev in events]
-        self.assertIn("chain_finished", event_types)
+        self.assertEqual(self.runner_calls(1)[0].split()[1:], ["--stop-on-fail"])
 
-    def test_dependent_launches_after_chain_finishes(self):
-        """A job queued after a chain launches once the chain process exits."""
-        # Phase 1: chain is running, dependent waits
-        e = chain_entry("c", chain_pid=os.getpid())  # alive
-        dep = entry("d", after="queued:c")
-        helper.write_queue(self.jobs_dir, [e, dep])
-        launch = mock.Mock(return_value=("new1", ""))
-        self.tick(launch, {})
-        launch.assert_not_called()
-        self.assertEqual(len(self.queue()), 2)
-
-        # Phase 2: chain process exits (use dead PID)
-        q = self.queue()
-        q[0]["chain_pid"] = 999999999
-        helper.write_queue(self.jobs_dir, q)
-        events = self.tick(launch, {"c": "finished"})
-        # Chain settled, dependent's parent "c" is a non-existent job →
-        # parent_status returns "finished" → dependent launches.
-        q_after = self.queue()
-        chain_ids = [e["id"] for e in q_after if e.get("chain_path")]
-        self.assertEqual(chain_ids, [], "chain entry should be removed")
-
-    def test_chain_launch_error_keeps_entry_with_error(self):
-        helper.write_queue(self.jobs_dir, [chain_entry("c")])
-        launch = mock.Mock(return_value=("", "disk full"))
-        events = self.tick(launch, {"j1": "finished"})
-        q = self.queue()
-        self.assertEqual(len(q), 1)
-        self.assertEqual(q[0]["error"], "disk full")
-
-    def test_full_lifecycle(self):
-        """Chain queued → parent finishes → chain launches (chain_started) →
-        chain process exits → chain_finished → dependent launches."""
-        # Setup: chain waits on j1, dep waits on the chain
-        helper.write_queue(self.jobs_dir, [
-            chain_entry("c"), entry("d", after="queued:c"),
+    def test_a_run_that_fails_then_resumes(self):
+        helper.write_queue(self.jobs_dir, [self.chain(), entry("z", after="queued:c1")])
+        with mock.patch.dict(os.environ, {"FAKE_CHAIN_EXIT": "1"}):
+            self.tick({"j1": "finished"})
+            self.wait_until_ended()
+            events = self.tick({"j1": "finished"})
+        self.assertEqual(events, [
+            ("c1", "chain_failed", "chain stopped at step 2: two (failed)"),
         ])
-        write_state(self.jobs_dir, "j1", state="done")
-
-        # Tick 1: j1 is finished, chain launches
-        launch = mock.Mock(return_value=(f"{helper.CHAIN_PID_PREFIX}{os.getpid()}", ""))
-        events1 = self.tick(launch, {"j1": "finished"})
-        launch.assert_called_once()
-        self.assertIn("chain_started", [e[1] for e in events1])
-        q = self.queue()
-        self.assertEqual(len(q), 2)
-        chain_e = next(e for e in q if e.get("chain_path"))
-        self.assertTrue(chain_e.get("chain_pid"))
-
-        # Tick 2: chain running, dep still waits
-        launch2 = mock.Mock()
-        events2 = self.tick(launch2)
-        launch2.assert_not_called()
-
-        # Tick 3: chain process exits
-        q = self.queue()
-        for e in q:
-            if e.get("chain_pid"):
-                e["chain_pid"] = 999999999
-        helper.write_queue(self.jobs_dir, q)
-        launch3 = mock.Mock(return_value=("new1", ""))
-        events3 = self.tick(launch3, {"c": "finished"})
-        self.assertIn("chain_finished", [e[1] for e in events3])
-        # dep should have launched (or be ready to)
-        q_final = self.queue()
-        chain_entries = [e for e in q_final if e.get("chain_path")]
-        self.assertEqual(chain_entries, [])
-
-
-# ── Dashboard: queued_row display ────────────────────────────────────────
-
-class QueuedRowChainTests(unittest.TestCase):
-    def test_chain_path_carried_to_row(self):
-        e = chain_entry()
-        row = dash.queued_row(e)
-        self.assertEqual(row["chain_path"], "/p/chain-prompt.md")
-        self.assertEqual(row["backend"], "chain")
-
-    def test_chain_pid_state_is_running(self):
-        e = chain_entry(chain_pid=42)
-        row = dash.queued_row(e)
-        self.assertEqual(row["state"], "running")
-
-    def test_queued_chain_state_is_queued(self):
-        e = chain_entry()
-        row = dash.queued_row(e)
-        self.assertEqual(row["state"], "queued")
-
-
-# ── Dashboard: _queued_label_tail glyph ──────────────────────────────────
-
-class QueuedLabelTailChainTests(unittest.TestCase):
-    def test_chain_glyph_in_label(self):
-        e = chain_entry()
-        row = dash.queued_row(e)
-        label, tail = dash._queued_label_tail(row, set())
-        self.assertTrue(label.startswith("⛓"))
-
-    def test_devin_glyph_not_on_chain(self):
-        e = chain_entry()
-        row = dash.queued_row(e)
-        label, _ = dash._queued_label_tail(row, set())
-        self.assertNotIn(dash.DEVIN_GLYPH, label)
-
-    def test_regular_entry_has_no_chain_glyph(self):
-        row = dash.queued_row(entry())
-        label, _ = dash._queued_label_tail(row, set())
-        self.assertFalse(label.startswith("⛓"))
-
-
-# ── Dashboard: chain_node_line glyph ─────────────────────────────────────
-
-class ChainNodeLineChainTests(unittest.TestCase):
-    def node(self, **kw):
-        base = {
-            "kind": "queued", "id": "q1", "qid": "q1", "depth": 1,
-            "label": "My Chain", "state": "queued", "after": ["j1"],
-            "backend": "claude", "error": "", "model": "", "effort": "",
-        }
-        base.update(kw)
-        return base
-
-    def test_chain_backend_shows_chain_glyph(self):
-        line = dash.chain_node_line(self.node(backend="chain"))
-        self.assertIn("⛓", line)
-        self.assertNotIn(dash.DEVIN_GLYPH, line)
-
-    def test_devin_backend_shows_devin_glyph(self):
-        line = dash.chain_node_line(self.node(backend="devin"))
-        self.assertIn(dash.DEVIN_GLYPH, line)
-        self.assertNotIn("⛓", line)
-
-    def test_claude_backend_shows_no_backend_glyph(self):
-        line = dash.chain_node_line(self.node(backend="claude"))
-        self.assertNotIn("⛓", line)
-        self.assertNotIn(dash.DEVIN_GLYPH, line)
-
-
-# ── Dashboard: _queued_toggle_backend refuses chain entries ──────────────
-
-class ToggleBackendChainTests(unittest.TestCase):
-    def test_chain_entry_refused(self):
-        d = dash.Dashboard.__new__(dash.Dashboard)
-        d.flash_msg = ""
-        e = chain_entry()
-        result = d._queued_toggle_backend(e)
-        self.assertFalse(result)
-        self.assertIn("can't switch backend", d.flash_msg)
-
-
-# ── Dashboard: chain launcher hint ───────────────────────────────────────
-
-class ChainLauncherHintTests(unittest.TestCase):
-    def chain(self, **kw):
-        base = {"path": "/r/a-prompt.md", "title": "Chain A", "steps": 2,
-                "status": "done"}
-        base.update(kw)
-        return base
-
-    def test_hint_shows_queue_key_on_chain_row(self):
-        row = {"kind": dash.ROW_CL_CHAIN, "chain": self.chain()}
-        hint = dash.Dashboard._chain_launcher_hint(row, False)
-        self.assertIn("Q=queue", hint)
-
-    def test_hint_shows_queue_key_on_unrun_chain(self):
-        row = {"kind": dash.ROW_CL_CHAIN, "chain": self.chain(status="never")}
-        hint = dash.Dashboard._chain_launcher_hint(row, False)
-        self.assertIn("Q=queue", hint)
-
-    def test_hint_shows_queue_key_on_job_row(self):
-        row = {"kind": dash.ROW_CL_JOB, "chain": self.chain(),
-               "job": {"id": "j1", "state": "done"}}
-        hint = dash.Dashboard._chain_launcher_hint(row, False)
-        self.assertIn("Q=queue", hint)
-
-    def test_hint_shows_queue_key_on_note_row(self):
-        row = {"kind": dash.ROW_CL_NOTE, "chain": self.chain(), "text": "msg"}
-        hint = dash.Dashboard._chain_launcher_hint(row, False)
-        self.assertIn("Q=queue", hint)
-
-    def test_typing_hint_has_no_queue(self):
-        hint = dash.Dashboard._chain_launcher_hint(None, True)
-        self.assertNotIn("Q=queue", hint)
-
-
-# ── Dashboard: action menu entries for chain queue rows ──────────────────
-
-class ChainQueueActionEntriesTests(unittest.TestCase):
-    def row(self, **kw):
-        base = {
-            "kind": dash.ROW_QUEUED, "id": "queued:cq1", "qid": "cq1",
-            "backend": "chain", "chain_path": "/p/chain.md",
-            "name": "My Chain", "state": "queued",
-            "after": ["j1"], "after_primary": "j1",
-            "prompt": "", "error": "", "held": False, "paused": False,
-            "orphan": False, "selectable": True,
-        }
-        base.update(kw)
-        return base
-
-    def entries_for(self, **kw):
-        return dash.job_action_entries(self.row(**kw), 0)
-
-    def methods(self, entries):
-        return [e[2] for e in entries]
-
-    def labels(self, entries):
-        return [e[0] for e in entries]
-
-    def test_has_launch_now(self):
-        entries = self.entries_for()
-        self.assertIn("_enter_job", self.methods(entries))
-
-    def test_has_queue_after(self):
-        entries = self.entries_for()
-        self.assertIn("_action_queue_after", self.methods(entries))
-
-    def test_has_queue_after_devin(self):
-        entries = self.entries_for()
-        self.assertIn("_action_queue_after_devin", self.methods(entries))
-
-    def test_no_view_prompt(self):
-        entries = self.entries_for()
-        self.assertNotIn("_peek_job", self.methods(entries))
-
-    def test_no_edit_prompt(self):
-        entries = self.entries_for()
-        self.assertNotIn("_action_view_prompt", self.methods(entries))
-
-    def test_no_backend_switch(self):
-        entries = self.entries_for()
-        self.assertNotIn("_action_queued_backend", self.methods(entries))
-
-    def test_no_model_effort(self):
-        entries = self.entries_for()
-        self.assertNotIn("_action_queued_model_effort", self.methods(entries))
-
-    def test_has_pause_resume(self):
-        entries = self.entries_for()
-        self.assertIn("_action_pin", self.methods(entries))
-
-    def test_has_remove(self):
-        entries = self.entries_for()
-        self.assertIn("_action_kill", self.methods(entries))
-
-    def test_has_rename(self):
-        entries = self.entries_for()
-        self.assertIn("_action_rename", self.methods(entries))
-
-    def test_has_move_up_down(self):
-        methods = self.methods(self.entries_for())
-        self.assertEqual(methods.count("_action_move"), 2)
-
-    def test_has_queue_editor(self):
-        entries = self.entries_for()
-        self.assertIn("_action_queue_editor", self.methods(entries))
-
-    def test_regular_queued_has_backend_switch(self):
-        """Non-chain queued rows still have the backend switch."""
-        row = self.row(chain_path="", backend="claude")
-        entries = dash.job_action_entries(row, 0)
-        self.assertIn("_action_queued_backend", [e[2] for e in entries])
-
-
-# ── Jobs tab: chain queue entry appears as a row ─────────────────────────
-
-class JobsTabChainQueueRowTests(unittest.TestCase):
-    """Chain queue entries show up in the Jobs tab under the parent job."""
-
-    def test_chain_entry_creates_queued_row(self):
-        e = chain_entry(qid="cq1", after="j1")
-        job_row = {
-            "kind": dash.ROW_JOB, "id": "j1", "name": "Parent",
-            "selectable": True, "indent": 0,
-        }
-        rows = dash.attach_queued_rows([job_row], [e])
-        queued = [r for r in rows if r["kind"] == dash.ROW_QUEUED]
-        self.assertEqual(len(queued), 1)
-        self.assertEqual(queued[0]["backend"], "chain")
-        self.assertEqual(queued[0]["chain_path"], "/p/chain-prompt.md")
-
-    def test_chain_entry_label_has_glyph(self):
-        e = chain_entry(qid="cq1", after="j1")
-        job_row = {
-            "kind": dash.ROW_JOB, "id": "j1", "name": "Parent",
-            "selectable": True, "indent": 0,
-        }
-        rows = dash.attach_queued_rows([job_row], [e])
-        queued = [r for r in rows if r["kind"] == dash.ROW_QUEUED][0]
-        label, _ = dash._queued_label_tail(queued, set())
-        self.assertIn("⛓", label)
-
-    def test_chain_pid_entry_shows_running_state(self):
-        e = chain_entry(qid="cq1", after="j1", chain_pid=42)
-        job_row = {
-            "kind": dash.ROW_JOB, "id": "j1", "name": "Parent",
-            "selectable": True, "indent": 0,
-        }
-        rows = dash.attach_queued_rows([job_row], [e])
-        queued = [r for r in rows if r["kind"] == dash.ROW_QUEUED][0]
-        self.assertEqual(queued["state"], "running")
-
-    def test_chain_entry_at_end_of_existing_queue(self):
-        """A chain queued at the end of an existing queue shows after the
-        other entries."""
-        reg = entry("q1", after="j1")
-        ce = chain_entry("cq1", after="queued:q1")
-        job_row = {
-            "kind": dash.ROW_JOB, "id": "j1", "name": "Parent",
-            "selectable": True, "indent": 0,
-        }
-        rows = dash.attach_queued_rows([job_row], [reg, ce])
-        queued = [r for r in rows if r["kind"] == dash.ROW_QUEUED]
-        self.assertEqual(len(queued), 2)
-        self.assertEqual(queued[0]["qid"], "q1")
-        self.assertEqual(queued[1]["qid"], "cq1")
-        self.assertEqual(queued[1]["backend"], "chain")
-
-    def test_dependent_after_chain_shows_in_queue(self):
-        """A regular job queued after a chain entry appears in the queue."""
-        ce = chain_entry("cq1", after="j1")
-        dep = entry("d1", after="queued:cq1")
-        job_row = {
-            "kind": dash.ROW_JOB, "id": "j1", "name": "Parent",
-            "selectable": True, "indent": 0,
-        }
-        rows = dash.attach_queued_rows([job_row], [ce, dep])
-        queued = [r for r in rows if r["kind"] == dash.ROW_QUEUED]
-        self.assertEqual(len(queued), 2)
-        self.assertEqual(queued[0]["backend"], "chain")
-        self.assertEqual(queued[1]["backend"], "claude")
-
-
-# ── Chain launcher: queued status overlay ─────────────────────────────────
-
-class ChainLauncherQueuedStatusTests(unittest.TestCase):
-    """Chains with a queue entry show 'queued' status in the launcher."""
-
-    def test_queued_status_glyph(self):
-        self.assertEqual(dash.CHAIN_STATUS_GLYPHS["queued"], "↳")
-
-    def test_queued_status_text(self):
-        self.assertEqual(dash.CHAIN_STATUS_TEXT["queued"], "queued")
-
-    def test_queued_status_color_key(self):
-        self.assertIn("queued", dash.CHAIN_STATUS_COLOR_KEY)
-
-    def test_chain_launcher_line_queued(self):
-        chain = {
-            "path": "/p/a-prompt.md", "rel": "a-prompt.md", "title": "A",
-            "steps": 2, "status": "queued", "last_run": "", "jobs": [],
-        }
-        row = {"kind": dash.ROW_CL_CHAIN, "chain": chain}
-        segments = dash.chain_launcher_line(row, set(), 80)
-        text = "".join(s[0] for s in segments)
-        self.assertIn("queued", text)
-        self.assertIn("↳", text)
-
-    def test_collect_overlays_queued_status(self):
-        """_chain_launcher_collect marks a chain as 'queued' when its path
-        is in the queue."""
-        d = dash.Dashboard.__new__(dash.Dashboard)
-        d.jobs = []
-        d.queue = [chain_entry(chain_path="/p/a-prompt.md")]
-        # Mock collect_chains to return a chain matching the queue entry
-        chains = [{
-            "path": "/p/a-prompt.md", "rel": "a-prompt.md", "title": "A",
-            "steps": 2, "status": "never", "last_run": "", "last_run_ts": 0,
-            "jobs": [], "all_step_names": [], "pending_steps": [],
-            "step_names": [], "date": "",
-        }]
-        with mock.patch.object(_chains, "collect_chains", return_value=chains):
-            result = d._chain_launcher_collect("/p")
-        self.assertEqual(result[0]["status"], "queued")
-
-    def test_collect_does_not_override_running(self):
-        """A chain that is both running and queued keeps 'running' status."""
-        d = dash.Dashboard.__new__(dash.Dashboard)
-        d.jobs = []
-        d.queue = [chain_entry(chain_path="/p/a-prompt.md")]
-        chains = [{
-            "path": "/p/a-prompt.md", "rel": "a-prompt.md", "title": "A",
-            "steps": 2, "status": "running", "last_run": "2026-01-01",
-            "last_run_ts": 1.0, "jobs": [], "all_step_names": [],
-            "pending_steps": [], "step_names": [], "date": "",
-        }]
-        with mock.patch.object(_chains, "collect_chains", return_value=chains):
-            result = d._chain_launcher_collect("/p")
-        self.assertEqual(result[0]["status"], "running")
-
-    def test_collect_no_queue_no_change(self):
-        """Without queue entries, chain status is unchanged."""
-        d = dash.Dashboard.__new__(dash.Dashboard)
-        d.jobs = []
-        d.queue = []
-        chains = [{
-            "path": "/p/a-prompt.md", "rel": "a-prompt.md", "title": "A",
-            "steps": 2, "status": "done", "last_run": "2026-01-01",
-            "last_run_ts": 1.0, "jobs": [], "all_step_names": [],
-            "pending_steps": [], "step_names": [], "date": "",
-        }]
-        with mock.patch.object(_chains, "collect_chains", return_value=chains):
-            result = d._chain_launcher_collect("/p")
-        self.assertEqual(result[0]["status"], "done")
-
-    def test_errored_queue_entry_not_marked_queued(self):
-        """A queue entry with an error doesn't mark the chain as queued."""
-        d = dash.Dashboard.__new__(dash.Dashboard)
-        d.jobs = []
-        d.queue = [chain_entry(chain_path="/p/a-prompt.md", error="boom")]
-        chains = [{
-            "path": "/p/a-prompt.md", "rel": "a-prompt.md", "title": "A",
-            "steps": 2, "status": "done", "last_run": "2026-01-01",
-            "last_run_ts": 1.0, "jobs": [], "all_step_names": [],
-            "pending_steps": [], "step_names": [], "date": "",
-        }]
-        with mock.patch.object(_chains, "collect_chains", return_value=chains):
-            result = d._chain_launcher_collect("/p")
-        self.assertEqual(result[0]["status"], "done")
-
-
-# ── read_queue validation: empty prompt allowed for chain entries ─────────
-
-class ReadQueueChainValidationTests(TempDirCase):
-    def test_empty_prompt_with_chain_path_kept(self):
-        e = chain_entry()
-        helper.write_queue(self.jobs_dir, [e])
-        q = self.queue()
-        self.assertEqual(len(q), 1)
-        self.assertEqual(q[0]["chain_path"], "/p/chain-prompt.md")
-
-    def test_empty_prompt_without_chain_path_dropped(self):
-        e = entry(prompt="")
-        helper.write_queue(self.jobs_dir, [e])
-        q = self.queue()
-        self.assertEqual(len(q), 0)
-
-    def test_normal_entry_with_prompt_kept(self):
-        e = entry()
-        helper.write_queue(self.jobs_dir, [e])
-        self.assertEqual(len(self.queue()), 1)
+        self.launch.assert_not_called()
+        failed = self.by_id()["c1"]
+        self.assertEqual(helper.queue_entry_state(failed), "failed")
+        first = failed["chain_started"]
+        # Started again by hand: it resumes, and this time it finishes.
+        self.assertEqual(helper.start_chain_entry(self.jobs_dir, "c1"),
+                         ("chain_started", ""))
+        self.assertIn("--resume", self.runner_calls(2)[-1])
+        self.assertEqual(self.by_id()["c1"]["chain_since"], first)
+        self.wait_until_ended()
+        events = self.tick({"j1": "finished", "c1": "finished"})
+        self.assertEqual([(q, o) for q, o, _ in events],
+                         [("c1", "chain_finished"), ("z", "launched")])
+
+    def test_a_second_start_while_it_runs_is_refused_by_chain_watch(self):
+        with mock.patch.dict(os.environ, {"FAKE_CHAIN_SECS": "3"}):
+            helper.write_queue(self.jobs_dir, [self.chain(), self.chain("c2")])
+            self.assertEqual(helper.start_chain_entry(self.jobs_dir, "c1")[0],
+                             "chain_started")
+            outcome, detail = helper.start_chain_entry(self.jobs_dir, "c2")
+        self.assertEqual(outcome, "error")
+        self.assertIn("still going", detail)
 
 
 if __name__ == "__main__":

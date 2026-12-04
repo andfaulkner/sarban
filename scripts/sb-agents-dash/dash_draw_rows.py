@@ -8,10 +8,14 @@ class DashDrawRowsMixin:
         edge (a faint rule closing the queue). Keeps each cell's colour."""
         try:
             hidden = Dashboard._hidden_cols(self)
-            prefix, glyph = queued_row_parts(
-                row, w, hidden, show_group=self._show_group_column(),
-            )[:2]
-            x0 = display_width(prefix)
+            if row.get("chain_header") or row.get("queue_chain"):
+                # A queued chain's header, or the last step under it.
+                x0 = queue_block_glyph_x(row, hidden)
+            else:
+                prefix, glyph = queued_row_parts(
+                    row, w, hidden, show_group=self._show_group_column(),
+                )[:2]
+                x0 = display_width(prefix)
             keep = ~(curses.A_CHARTEXT | curses.A_COLOR)
             for x in range(x0, max(x0, w - 1)):
                 cell = self.scr.inch(y, x)
@@ -161,6 +165,24 @@ class DashDrawRowsMixin:
                 x += display_width(text)
             return
 
+        if kind == ROW_QUEUED and row.get("chain_header"):
+            # A chain queued as a queue step: a chain header at the queue's ↳.
+            base = curses.A_REVERSE if is_cursor else 0
+            tail_attrs = {
+                "paused": base | curses.color_pair(
+                    STATE_COLORS.get(_helper.STATE_PAUSED, C_DEFAULT)
+                ),
+                "failed": base | curses.color_pair(C_RED),
+                "note": base | curses.A_DIM,
+            }
+            Dashboard._draw_chain_header(
+                self, y, w, queued_chain_shell(row), is_cursor, is_sel, hidden,
+                text=queued_chain_text(row),
+                tail=[(text, tail_attrs[style])
+                      for text, style in queued_chain_tail(row, hidden)],
+            )
+            return
+
         if kind == ROW_QUEUED:
             show_group = self._show_group_column()
             cells = queued_row_cells(
@@ -276,37 +298,8 @@ class DashDrawRowsMixin:
             return
 
         if kind == ROW_CHAIN_HEADER:
-            expanded = row.get("expanded")
-            arrow = "▾" if expanded else "▸"
-            prefix = header_row_lead(row, hidden, selected=is_sel)
-            glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
-            text = _chain_header_text(row)
-            attr = curses.A_BOLD if expanded else curses.A_DIM
-            if is_cursor:
-                attr |= curses.A_REVERSE
-            # Name stays full-strength: dim cyan is unreadable off-cursor;
-            # arrow already shows collapsed state.
-            text_attr = (
-                (curses.A_BOLD if expanded else 0)
-                | (curses.A_REVERSE if is_cursor else 0)
-            )
-            glyph_attr = text_attr | (category_attr("C") or curses.color_pair(C_CYAN))
-            self._safe_addstr(y, 0, prefix, attr)
-            x = display_width(prefix)
-            # The ↳ of a chain whose job heads a queue: dim, like the ↳ of
-            # the queued rows below it.
-            link = chain_header_link(row, hidden)
-            if link:
-                self._safe_addstr(
-                    y, x, link,
-                    curses.A_DIM | (curses.A_REVERSE if is_cursor else 0),
-                )
-                x += display_width(link)
-            self._safe_addstr(y, x, glyph, glyph_attr)
-            x += display_width(glyph)
-            self._safe_addstr(
-                y, x, text[:max(0, w - x)],
-                text_attr | curses.color_pair(C_CYAN)
+            Dashboard._draw_chain_header(
+                self, y, w, row, is_cursor, is_sel, hidden,
             )
             return
 
@@ -399,6 +392,48 @@ class DashDrawRowsMixin:
             self._safe_addstr(
                 y, w - 3, button, base_attr | curses.color_pair(C_CYAN)
             )
+
+    def _draw_chain_header(self, y, w, row, is_cursor, is_sel, hidden,
+                           text=None, tail=()):
+        """A chain header line: lead, the ↳ link when it has one, fold arrow,
+        chain glyph and `text` (the chain header text by default), then the
+        `tail` notes as (text, attr) pairs, each in its own style."""
+        expanded = row.get("expanded")
+        arrow = "▾" if expanded else "▸"
+        prefix = header_row_lead(row, hidden, selected=is_sel)
+        glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
+        if text is None:
+            text = _chain_header_text(row)
+        attr = curses.A_BOLD if expanded else curses.A_DIM
+        if is_cursor:
+            attr |= curses.A_REVERSE
+        # Name stays full-strength: dim cyan is unreadable off-cursor;
+        # arrow already shows collapsed state.
+        text_attr = (
+            (curses.A_BOLD if expanded else 0)
+            | (curses.A_REVERSE if is_cursor else 0)
+        )
+        glyph_attr = text_attr | (category_attr("C") or curses.color_pair(C_CYAN))
+        self._safe_addstr(y, 0, prefix, attr)
+        x = display_width(prefix)
+        # The ↳ of a chain whose job heads a queue: dim, like the ↳ of
+        # the queued rows below it.
+        link = chain_header_link(row, hidden)
+        if link:
+            self._safe_addstr(
+                y, x, link,
+                curses.A_DIM | (curses.A_REVERSE if is_cursor else 0),
+            )
+            x += display_width(link)
+        self._safe_addstr(y, x, glyph, glyph_attr)
+        x += display_width(glyph)
+        text = fit_cells(text, max(0, w - x))
+        self._safe_addstr(y, x, text, text_attr | curses.color_pair(C_CYAN))
+        x += display_width(text)
+        for note, note_attr in tail:
+            note = fit_cells(note, max(0, w - x))
+            self._safe_addstr(y, x, note, note_attr)
+            x += display_width(note)
 
     def _safe_addstr(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()

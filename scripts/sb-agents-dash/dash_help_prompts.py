@@ -448,6 +448,9 @@ class DashHelpPromptsMixin:
                 copy_text=prompt,
             )
             return
+        if row.get("kind") == ROW_QUEUED and row.get("chain_header"):
+            self._view_queued_chain(row)
+            return
         if row.get("kind") == ROW_QUEUED:
             entry = self._queued_entry(row["qid"])
             if entry and self._queued_edit_prompt(entry):

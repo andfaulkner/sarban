@@ -28,10 +28,40 @@ class DashQueueOpenMixin:
             self._open_in_claude(row)
         elif row["kind"] == ROW_JOB_PR:
             self._open_job_pr(row)
+        elif row["kind"] == ROW_QUEUED and row.get("chain_header"):
+            self._toggle_expand()  # a chain header, like any other
         elif row["kind"] == ROW_QUEUED and row.get("held"):
             self._peek_job()  # the transcript, read-only, as v does
         elif row["kind"] == ROW_QUEUED:
             self._action_launch_queued_now(row)
+
+    def _launch_queued_chain_now(self, row):
+        """Start a queued chain now, where it stands in the queue: it stays
+        that queue step while it runs, so what is queued behind it still
+        waits for it. One that failed is started again and resumes after
+        the steps that completed."""
+        if row.get("chain_running"):
+            self.flash_msg = "The chain is already running"
+            return
+        # The box does not cut its title: the detail goes on its lines.
+        if row.get("chain_started"):
+            question = "Start this chain again?"
+            lines = [row["name"], "It resumes after the steps that completed."]
+        else:
+            question = "Start the queued chain now, without waiting?"
+            lines = [row["name"]]
+        if not self._confirm(question, lines):
+            return
+        outcome, detail = _helper.start_chain_entry(self.jobs_dir, row["qid"])
+        self.selected.clear()
+        self.reload()
+        self._select_by_id(row["id"])
+        if outcome == "error":
+            self.flash_msg = f"Chain not started: {detail[:70]}"
+        elif outcome == "gone":
+            self.flash_msg = "Already started or removed"
+        else:
+            self.flash_msg = f"Chain started: {row['name']}"
 
     def _action_launch_queued_now(self, row):
         """Enter on a queued row: start it without waiting for its parent.
@@ -39,6 +69,9 @@ class DashQueueOpenMixin:
         settle path: launch_queued continues the same session, by SIGCONT
         or by a wake, and never starts it again from its prompt). A wake
         can take a minute or two, so the row says so while it runs."""
+        if row.get("chain_header"):
+            self._launch_queued_chain_now(row)
+            return
         held = bool(row.get("held"))
         question = (
             "Resume this parked job now, ahead of the queue?" if held
@@ -124,6 +157,9 @@ class DashQueueOpenMixin:
                 else f"Taken out of the queue: {row['name']}"
             )
             return
+        if row.get("chain_header"):
+            self._remove_queued_chain(row)
+            return
         if not self._confirm(
             "Remove the queued job? (it will not run)", [row["name"]]
         ):
@@ -132,6 +168,57 @@ class DashQueueOpenMixin:
         self.reload()
         self._select_by_id(row["after_primary"])
         self.flash_msg = f"Removed queued job: {row['name']}"
+
+    def _remove_queued_chain(self, row):
+        """x on a queued chain. One that is running keeps running: it only
+        stops being a step of the queue, so what is queued behind it no
+        longer waits for it."""
+        lines = [row["name"]]
+        if row.get("chain_running"):
+            question = "Take this running chain out of the queue?"
+            lines += ["It keeps running.",
+                      "What is queued behind it stops waiting for it."]
+            done = f"Taken out of the queue (still running): {row['name']}"
+        elif row.get("chain_started"):
+            question = "Take this failed chain out of the queue?"
+            lines.append("What is queued behind it goes on.")
+            done = f"Taken out of the queue: {row['name']}"
+        else:
+            question = "Remove the queued chain? (it will not run)"
+            done = f"Removed queued chain: {row['name']}"
+        if not self._confirm(question, lines):
+            return
+        _helper.remove_queue_entry(self.jobs_dir, row["qid"])
+        self.reload()
+        self._select_by_id(row["after_primary"])
+        self.flash_msg = done
+
+    def _view_queued_chain(self, row):
+        """v / i on a queued chain: its chain file, read-only."""
+        entry = self._queued_entry(row["qid"]) or {}
+        path = entry.get("chain_path") or row.get("chain_path") or ""
+        try:
+            text = Path(path).read_text()
+        except OSError as exc:
+            text = f"(cannot read the chain file: {exc})"
+        sections = [("Chain file", path), ("Contents", text)]
+        if row.get("error"):
+            sections.insert(0, ("Failed", row["error"]))
+        sections.append((
+            "Runs after", ", ".join(row["after"])
+            + (" (job not found)" if row.get("orphan") else ""),
+        ))
+        self._show_text_modal(
+            f" Queued chain — {row['name']}", sections, copy_text=path,
+        )
+
+    def _refuse_chain_edit(self, item):
+        """True (and flash why) when `item` (a row, node or entry) is a
+        queued chain: its name, prompt and model are its file's."""
+        if item and (item.get("chain_header") or item.get("chain_path")):
+            self.flash_msg = QUEUE_CHAIN_EDIT_MSG
+            return True
+        return False
 
     def _held_row_alive(self, row):
         """Whether a parked row's job has a live process. A queue-editor stub
@@ -203,6 +290,10 @@ class DashQueueOpenMixin:
         A parked row is paused like any other: parked means the queue
         resumes the job at its turn, paused means it will not until p
         again. Only the entry is flagged; the job stays frozen either way."""
+        rows = [r for r in rows if not r.get("chain_running")]
+        if not rows:
+            self.flash_msg = QUEUE_CHAIN_RUNNING_MSG
+            return
         pause = any(not r["paused"] for r in rows)
         n = _helper.set_queue_paused(self.jobs_dir, [r["qid"] for r in rows], pause)
         parked = sum(1 for r in rows if r.get("held"))
@@ -267,6 +358,8 @@ class DashQueueOpenMixin:
         self.flash_msg = f"Queue renamed → {new_name.strip()[:50]}"
 
     def _queued_rename(self, qid, current):
+        if self._refuse_chain_edit(self._queued_entry(qid)):
+            return False
         new_name = self._input_prompt("Rename queued job", initial=current)
         if not new_name or not new_name.strip():
             return False
@@ -276,7 +369,7 @@ class DashQueueOpenMixin:
         return True
 
     def _queued_edit_prompt(self, entry):
-        if self._refuse_held_edit(entry):
+        if self._refuse_held_edit(entry) or self._refuse_chain_edit(entry):
             return False
         # Seed the Ctrl-O override from the entry so the edit keeps (or
         # changes) the model/effort it was queued with.
@@ -315,7 +408,7 @@ class DashQueueOpenMixin:
         row = self.rows[self.cursor] if self.rows else None
         if not row or row.get("kind") != ROW_QUEUED:
             return
-        if self._refuse_held_edit(row):
+        if self._refuse_held_edit(row) or self._refuse_chain_edit(row):
             return
         entry = self._queued_entry(row["qid"])
         if entry is None or self._refuse_held_edit(entry):
@@ -338,8 +431,7 @@ class DashQueueOpenMixin:
     def _queued_toggle_backend(self, entry):
         if self._refuse_held_edit(entry):
             return False
-        if entry.get("chain_path"):
-            self.flash_msg = "A chain entry can't switch backend"
+        if self._refuse_chain_edit(entry):
             return False
         backend = "claude" if entry.get("backend") == "devin" else "devin"
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
@@ -506,6 +598,9 @@ class DashQueueOpenMixin:
             "qid": node["qid"], "id": node["id"], "name": node["label"],
             "after_primary": node["after"][0],
             "held": bool(node.get("held")), "job_id": node.get("job_id") or "",
+            "chain_header": bool(node.get("chain_path")),
+            "chain_started": bool(node.get("chain_started")),
+            "chain_running": bool(node.get("chain_running")),
         }
 
     def _open_job_pr(self, row):
@@ -532,6 +627,8 @@ class DashQueueOpenMixin:
         elif row["kind"] == ROW_QUEUED and row.get("held"):
             # A parked job is a real session: peek its transcript (read-only).
             self._view_thread(row)
+        elif row["kind"] == ROW_QUEUED and row.get("chain_header"):
+            self._view_queued_chain(row)
         elif row["kind"] == ROW_QUEUED:
             self._view_queued_prompt(row)
         elif row["kind"] == ROW_JOB_PR:

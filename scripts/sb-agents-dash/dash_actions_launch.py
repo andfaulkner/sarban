@@ -25,6 +25,17 @@ class DashActionsLaunchMixin:
             return [row["id"]]
         return []
 
+    def _queued_chain_step_ids(self):
+        """The step job ids of the running queued chain under the cursor
+        (nothing selected), else None: K and Z act on its steps, as they do
+        on a chain header."""
+        if self.selected or not self.rows:
+            return None
+        row = self.rows[self.cursor]
+        if not (row.get("chain_header") and row.get("chain_running")):
+            return None
+        return list(row.get("step_ids") or [])
+
     def _resolve_ids(self, ids):
         """Expand chain: IDs to their step IDs."""
         result = []
@@ -264,7 +275,8 @@ class DashActionsLaunchMixin:
         queue = getattr(self, "queue", None) or []
         queued_paths = {
             e.get("chain_path") for e in queue
-            if e.get("chain_path") and not e.get("error")
+            if e.get("chain_path") and not _helper.chain_entry_started(e)
+            and not e.get("error")
         }
         if queued_paths:
             for c in chains:

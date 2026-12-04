@@ -58,8 +58,11 @@ def chain_launcher_rows(chains, expanded, query=""):
 
 
 def chain_can_expand(chain):
-    """A chain row has something under it once it has run."""
-    return bool(chain.get("jobs")) or chain.get("status", "never") != "never"
+    """A chain row has something under it once it has run. One that is only
+    queued (waiting as a queue step) has not."""
+    return bool(chain.get("jobs")) or chain.get("status", "never") not in (
+        "never", "queued",
+    )
 
 
 def chain_launcher_line(row, expanded, width):
@@ -187,20 +190,41 @@ def job_action_entries(row, n_selected):
             ("Queue editor…", "C", "_action_queue_editor", ()),
             ("Take out of the queue", "x", "_action_kill", ()),
         ]
-    if kind == ROW_QUEUED and row.get("chain_path"):
-        return [
-            ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
-            ("Rename queued chain…", "Ctrl-R", "_action_rename", ()),
-            ("Pause / resume", "p", "_action_pin", ()),
+    if kind == ROW_QUEUED and row.get("chain_header"):
+        # A chain queued as a queue step: a chain header that takes the
+        # queue's own actions. What it offers follows how far it has got.
+        entries = [("Expand / collapse chain", "Enter / e", "_toggle_expand", ())]
+        if row.get("chain_running"):
+            entries += [
+                ("Stop the running step", "K", "_action_stop", ()),
+                ("Pause / resume the running step", "Z", "_action_pause", ()),
+            ]
+        elif row.get("chain_started"):
+            entries.append((
+                "Start again (resumes after the completed steps)…", "",
+                "_action_launch_queued_now", (row,),
+            ))
+        else:
+            entries += [
+                ("Start now (skip the wait)…", "",
+                 "_action_launch_queued_now", (row,)),
+                ("Unpause (the queue starts it at its turn)" if row.get("paused")
+                 else "Pause (the queue will skip it)", "p", "_action_pin", ()),
+            ]
+        entries += [
+            ("View chain file", "v / i", "_peek_job", ()),
             ("Move up among siblings", "<", "_action_move", (-1,)),
             ("Move down among siblings", ">", "_action_move", (1,)),
-            ("Queue a Claude job after this one…", "A",
+            ("Queue a Claude job after this chain…", "A",
              "_action_queue_after", ()),
-            ("Queue a Devin session after this one…", "Ctrl-Alt-A",
+            ("Queue a Devin session after this chain…", "Ctrl-Alt-A",
              "_action_queue_after_devin", ()),
             ("Queue editor…", "C", "_action_queue_editor", ()),
-            ("Remove from queue", "x", "_action_kill", ()),
+            ("Take out of the queue (the chain keeps running)"
+             if row.get("chain_running") else "Remove from queue",
+             "x", "_action_kill", ()),
         ]
+        return entries
     if kind == ROW_QUEUED:
         return [
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),

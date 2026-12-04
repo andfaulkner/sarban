@@ -82,8 +82,12 @@ class DashExpandMixin:
         return {c: [i for _, i in sorted(steps)] for c, steps in chains.items()}
 
     def _known_chain_names(self):
-        """Every chain name in the current job list (ignores the filter)."""
-        return set(self._chains_by_name())
+        """Every key the expanded-chains set may hold: the chain names in
+        the current job list (ignores the filter) and the row ids of the
+        chains queued as queue steps (queue_chain_key)."""
+        return set(self._chains_by_name()) | queue_chain_keys(
+            getattr(self, "queue", None)
+        )
 
     def _persist_view_mode(self):
         """Write sort/group mode to the prefs file so they survive the
@@ -233,9 +237,12 @@ class DashExpandMixin:
         if row["kind"] == ROW_JOB_PR:
             self._set_job_prs_expanded(row["job_id"], False)
             return
-        if row["kind"] != ROW_CHAIN_HEADER:
+        if row["kind"] == ROW_QUEUED and row.get("chain_header"):
+            cname = row["id"]       # a queued chain folds by its row id
+        elif row["kind"] == ROW_CHAIN_HEADER:
+            cname = row["name"]
+        else:
             return
-        cname = row["name"]
         if cname in self.expanded_chains:
             self.expanded_chains.discard(cname)
         else:
@@ -245,14 +252,16 @@ class DashExpandMixin:
 
     def _collapse_chain(self, cname):
         """Collapse chain `cname` if expanded (no-op if already collapsed),
-        then move the cursor to its header row."""
+        then move the cursor to its header row. `cname` is a chain's name
+        or, for a chain queued as a queue step, its row id."""
         if cname not in self.expanded_chains:
             return
         self.expanded_chains.discard(cname)
         self._persist_expanded()
         self._rebuild_rows()
         for i, r in enumerate(self.rows):
-            if r["kind"] == ROW_CHAIN_HEADER and r["name"] == cname:
+            if ((r["kind"] == ROW_CHAIN_HEADER and r["name"] == cname)
+                    or (r.get("chain_header") and r["id"] == cname)):
                 self.cursor = i
                 break
         self._clamp_scroll()
@@ -289,7 +298,13 @@ class DashExpandMixin:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] == ROW_QUEUED:
+        if row.get("queue_chain"):
+            # A step of a queued chain: ← folds that chain, onto its header.
+            self._collapse_chain(queue_chain_key(row["queue_chain"]))
+        elif (row["kind"] == ROW_QUEUED and row.get("chain_header")
+                and row.get("expanded")):
+            self._collapse_chain(row["id"])
+        elif row["kind"] == ROW_QUEUED:
             parent_id = row["after_primary"]
             # Jump to queue header if it exists
             for i, r in enumerate(self.rows):
@@ -379,6 +394,8 @@ class DashExpandMixin:
         chain_names = {
             row["name"] for row in self.rows
             if row["kind"] == ROW_CHAIN_HEADER
+        } | {
+            row["id"] for row in self.rows if row.get("chain_header")
         }
         group_ids = {
             row["group_id"] for row in self.rows

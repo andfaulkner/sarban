@@ -187,3 +187,56 @@ What does not / limits:
 - A run chain whose jobs were archived expands to one note row ("no jobs listed for this run").
 - Not driven through a pty: launching a chain from the modal (confirm, detached run) and Enter on a job
   row. Both are unit-tested with a fake `Popen`.
+
+## Status — 2026-12-04 — a chain as a queue step
+
+`Q` in the launcher queues a chain behind a job (or at the end of a queue). The chain is a step of that
+queue: it shows there as a chain, it runs when its turn comes, and what is queued behind it waits for the
+whole chain.
+
+How it shows (`scripts/sb-agents-dash/queue_chains.py`):
+- Its row in the queue is a chain header at the queue's `↳`, not a job-like `↳ queued` row:
+  `↳ ▸ ⛓ [C] Demo (3/3 steps: 3 queued)`. Enter / `e` / → unfold it, ← folds it.
+- Unfolded, its steps are listed one level in. Before it starts: one `queued` line per step, named from
+  the chain file (the entry records the step names and the category when it is queued). Once it runs: the
+  jobs of its run, plus a `queued` line for each step not launched yet.
+- While it runs, its jobs are only there (in the `none` and `chain` groupings, the same ones that nest a
+  chain under the job that launched it). An earlier run of the same chain keeps its own accordion.
+- When it ends it leaves the queue and is an ordinary chain.
+- The row is still a `ROW_QUEUED` row, so remove (`x`), pause (`p`), move, queue-after (`A`) and the queue
+  editor work on it. Nothing edits it: its name, prompt and model are its file's.
+
+How it runs (`scripts/sb-agents-helper.py`, "Chains as queue steps"):
+- No job monitors the chain. The queue watcher starts it with `chain-watch.py start`, which leaves a run
+  record and the runner's exit code beside the runner's state file. The entry stays in the queue, in
+  place, with `chain_started`.
+- Each pass the watcher reads those files (`chain_entry_phase`). Finished (exit 0, every step done): the
+  entry leaves the queue and the steps behind it are pointed at its last step's job, so they go on.
+  Failed (a step failed or was stopped, the runner died): the entry gets an `error` naming the step and
+  stays; the steps behind it wait and are not marked failed.
+- "Start now" and "Start again" on the row go through the same `start_chain_entry`. A failed chain is
+  resumed (`--resume`): the steps that completed are not run again.
+
+Decisions:
+- A monitoring job was considered (a Claude job that runs `chain-watch` and has the chain nested under
+  it). It is not needed: the run record says when the chain ended and how, with no model in the loop, and
+  the chain can be drawn in the queue itself.
+- A failed chain blocks what is behind it. A job that fails to launch still fails what is behind it, as
+  before: it can never become a parent, a failed chain can be started again.
+- The first version followed the runner by its pid. Two faults came from that and are fixed: a runner the
+  watcher started itself stayed a zombie when it ended, so the chain could show `running` for good, and
+  "Launch now" started the steps behind the chain at once. Entries from that version (`chain_pid`) are
+  still followed to their end.
+- `chain-watch.py start` gave two starts within one second the same log and exit file, so the second run
+  could be read as having the first one's exit code. Each start now gets its own files.
+
+Tests: `test_chain_queue.py` (helper: entry, start, phases, settle, tick, the real `chain-watch.py` with
+a stand-in runner), `test_dash_queued_chain.py` (rows, drawing, fold, start, remove, menus, launcher),
+`integration_queue_chain.py` (registered in `queue-chain.test.ts`: the real dashboard under `ht`, the
+real watcher, `chain-watch.py` and `scripts/claude-chain`, with a fake `claude`; needs a PTY).
+
+Limits:
+- A queued chain's steps do not join the job group of the job it waits behind.
+- In the `category` / `date` / `state` / `pr` groupings a running chain's jobs stay in their sections; the
+  row in the queue counts them and lists only the steps not launched yet.
+- K and Z on the row act on the steps that are shown, as on any chain header: unfold it first.

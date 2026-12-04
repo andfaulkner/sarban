@@ -253,23 +253,31 @@ def prepare_rows(
         )
 
     enriched = enriched_for(shown)
-    # A chain launched from a job nests under it: the builders never see
-    # its steps, and the chain rows go in after the parent's row.
+    # A chain queued as a queue step shows as that step (queue_chains.py):
+    # once it runs, its jobs are listed under its row in the queue. A chain
+    # launched from a job nests under it. Either way the builders never see
+    # those steps, and the chain rows go in after the parent's row.
+    nests = group_mode in NESTED_CHAIN_GROUP_MODES
+    queue_clusters = queue_chain_clusters(enriched, queue)
+    hidden_ids = {
+        s["id"] for cl in queue_clusters.values() for s in cl["steps"]
+    } if nests else set()
     nested = {}
-    if group_mode in NESTED_CHAIN_GROUP_MODES:
+    if nests:
+        unqueued = [e for e in enriched if e["id"] not in hidden_ids]
         _, nested = _split_nested_chains(
-            enriched, _nested_chain_parents(enriched, folded_groups)
+            unqueued, _nested_chain_parents(unqueued, folded_groups)
         )
-    if nested:
+    if nested or hidden_ids:
         # Everything else is built as if those steps were not there. A
         # nested chain is part of its parent: its own pins and tiers must
         # not hoist a job group it shares with the parent, and its steps
         # are not counted in that group's header.
-        nested_ids = {
+        hidden_ids |= {
             s["id"] for cls in nested.values() for cl in cls for s in cl["steps"]
         }
         enriched = enriched_for(
-            [j for j in shown if j["_id"] not in nested_ids]
+            [j for j in shown if j["_id"] not in hidden_ids]
         )
 
     pnames = pending_chain_names or {}
@@ -303,11 +311,23 @@ def prepare_rows(
     rows = attach_job_pr_rows(
         rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
     )
+    chain_blocks = {}
+    for entry in queue or []:
+        if not _helper.entry_is_chain(entry):
+            continue
+        fields, step_rows = queue_chain_block(
+            entry, queue_clusters.get(entry["id"]), expanded_chains,
+            list_jobs=nests,
+        )
+        chain_blocks[entry["id"]] = (fields, attach_job_pr_rows(
+            step_rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
+        ))
     return apply_name_display(
         attach_queued_rows(
             rows, queue, {j["_id"] for j in jobs},
             collapsed_queues=collapsed_queues or set(),
             queue_names=queue_names, held_jobs=held_jobs,
+            chain_blocks=chain_blocks,
         ),
         name_display,
     )
@@ -470,17 +490,24 @@ def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
     first_name = entries[0].get("name", "") if entries else ""
     custom_name = (queue_names or {}).get(parent_id, "")
     name = custom_name or first_name or "Queue"
+    # A chain that is running is a step of the queue that is under way,
+    # not one still queued.
+    running = sum(1 for e in entries if _helper.chain_entry_running(e))
     return {
         "kind": ROW_QUEUE_HEADER,
         "id": f"queuehdr:{parent_id}",
         "parent_id": parent_id,
         "name": name,
-        "queue_count": len(entries),
+        "queue_count": len(entries) - running,
+        "queue_running": running,
         "qids": [e["id"] for e in entries],
         "queue_failed": sum(1 for e in entries if e.get("error")),
         # State of the job the queue hangs off: a folded header hides that
         # job's row, so the header shows it (see queue_header_segments).
-        "head_state": (parent.get("state") or "") if parent else "",
+        # While one of its chains runs, that is what the queue is doing.
+        "head_state": "running" if running else (
+            (parent.get("state") or "") if parent else ""
+        ),
         "expanded": expanded,
         "selectable": True,
         "indent": parent_indent,
@@ -510,7 +537,7 @@ def _collect_queue_entries(parent_id, by_after, seen_collector):
 
 
 def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
-                       queue_names=None, held_jobs=None):
+                       queue_names=None, held_jobs=None, chain_blocks=None):
     """Put each queued row under the job it waits on (after that job's PR
     rows and any chain nested under the job).  Queues are flat: every
     queued entry in a chain sits at the same indent level (one deeper than
@@ -521,16 +548,33 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
     Entries whose parent was never emitted are appended as orphans, unless
     the parent is a loaded job that is just hidden (collapsed chain, filter).
     `held_jobs` maps a held entry's job id to its job (enriched or raw) so
-    the held row can carry the job's fields."""
+    the held row can carry the job's fields. `chain_blocks` maps a chain
+    entry's id to (fields, step rows) from queue_chain_block: its queued row
+    takes the fields (it is drawn as a chain header) and, unfolded, its step
+    rows follow it, one level deeper than the job the queue hangs off."""
     if not queue:
         return rows
     held_jobs = held_jobs or {}
+    chain_blocks = chain_blocks or {}
 
-    def qrow(entry, parent=None, orphan=False, cols=()):
+    def qrows(entry, parent=None, orphan=False, cols=()):
+        """The entry's queued row and, for an unfolded chain, its steps."""
         row = queued_row(entry, parent, orphan=orphan,
                          job=held_jobs.get(entry.get("job_id") or ""))
         row["queue_cols"] = cols
-        return row
+        block = chain_blocks.get(entry["id"])
+        if block is None:
+            return [row]
+        row.update(block[0])
+        if not row["expanded"]:
+            return [row]
+        level = queued_col_indent(row) + 1
+        steps = [
+            {**step, "indent": (step.get("indent") or 0) + level}
+            for step in block[1]
+        ]
+        # A step with its own queue behind it keeps it.
+        return [row] + place(steps)
     by_after = {}
     for entry in queue:
         by_after.setdefault(entry["after"][0], []).append(entry)
@@ -582,7 +626,7 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
             out.extend(place(nested_rows))
             cols = queue_optional_columns(entries)
             for entry in entries:
-                out.append(qrow(entry, row, cols=cols))
+                out.extend(qrows(entry, row, cols=cols))
         return out
 
     out = place(rows)
@@ -603,7 +647,8 @@ def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
         out.append(header)
         if header["expanded"]:
             cols = queue_optional_columns(entries)
-            out.extend(qrow(e, orphan=True, cols=cols) for e in entries)
+            for e in entries:
+                out.extend(qrows(e, orphan=True, cols=cols))
     return out
 
 

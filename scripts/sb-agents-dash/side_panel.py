@@ -60,6 +60,10 @@ def reveal_ancestors(rows, jid):
         return None, None
     chains, gids = set(), set()
     level = rows[idx].get("indent") or 0
+    if rows[idx].get("queue_chain"):
+        # A step of a chain queued as a queue step: that chain folds by
+        # its row id (queue_chain_key).
+        chains.add(queue_chain_key(rows[idx]["queue_chain"]))
     for r in reversed(rows[:idx]):
         kind = r.get("kind")
         if kind == ROW_GROUP_HEADER:

@@ -241,7 +241,15 @@ class DashRowsViewsMixin:
                 lb = (sidecar.get(jid) or {}).get(_helper.LAUNCHED_BY_KEY, "")
                 if lb:
                     parent_ids.add(lb)
-        keep = chain_ids | parent_ids
+        # A chain queued as a queue step shows in that queue: keep the job
+        # the queue hangs off.
+        queue = getattr(self, "queue", None) or []
+        by_id = {e["id"]: e for e in queue}
+        queue_roots = {
+            _helper.queue_root_job(e, by_id) for e in queue
+            if _helper.entry_is_chain(e)
+        }
+        keep = chain_ids | parent_ids | queue_roots
         return [j for j in jobs if j["_id"] in keep]
 
     def _only_queue_jobs(self, jobs):

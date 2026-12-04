@@ -297,6 +297,9 @@ class DashParkLaunchMixin:
         step, which pauses the whole chain until the queue reaches it."""
         if not self.selected and self.rows:
             kind = self.rows[self.cursor].get("kind")
+            if self.rows[self.cursor].get("queue_chain"):
+                self.flash_msg = "This chain is already a queue step"
+                return
             if kind in (ROW_CHAIN_HEADER, ROW_CHAIN_STEP):
                 step = self._chain_parkable_step()
                 if step is None:
@@ -400,9 +403,11 @@ class DashParkLaunchMixin:
             self.flash_msg += f" ({skipped} skipped: can't be parked)"
 
     def _enqueue_chain(self, chain):
-        """Queue a chain file to run after a job/queue finishes. Opens the
-        same target picker as Q (park). The chain entry is fire-and-forget:
-        the queue considers it done once claude-chain starts."""
+        """Queue chain file `chain` (a collect_chains dict) at the end of a
+        queue, or behind a live job that has none: the same target picker as
+        Q (park). The entry records what the file says now (its category
+        and step names) and shows in the queue as a chain header; see
+        "Chains as queue steps" in the helper for how it runs."""
         targets = self._move_targets(set())
         if not targets:
             self.flash_msg = "No queue or running job to queue it after"
@@ -422,6 +427,8 @@ class DashParkLaunchMixin:
         entry = _helper.new_queue_entry(
             tail, "chain", "", chain["title"], "",
             repo_root, chain_path=chain["path"],
+            chain_category=chain.get("category") or "",
+            chain_steps=chain.get("step_names") or [],
         )
         try:
             entry = _helper.enqueue(self.jobs_dir, entry)
@@ -500,6 +507,9 @@ class DashParkLaunchMixin:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row.get("chain_header"):
+            self.flash_msg = "Queue the chain again from the chain launcher (H, then Q)"
+            return
         if row.get("kind") == ROW_QUEUED:
             self._edit_and_launch(
                 "Duplicate queued job — prompt", initial=row["prompt"],

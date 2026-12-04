@@ -175,7 +175,8 @@ class DashRenameStopMixin:
         ]
 
     def _action_pause(self):
-        if (self.rows and not self.selected
+        chain_ids = Dashboard._queued_chain_step_ids(self)
+        if (chain_ids is None and self.rows and not self.selected
                 and self.rows[self.cursor]["kind"] == ROW_QUEUED):
             row = self.rows[self.cursor]
             if row.get("held"):
@@ -186,7 +187,7 @@ class DashRenameStopMixin:
                 self.flash_msg = "Queued job is not running yet"
             return
         # Queued and parked rows in a selection are skipped (not job rows).
-        ids = self._resolve_ids(self._get_action_ids())
+        ids = chain_ids or self._resolve_ids(self._get_action_ids())
         eligible = self._pause_eligible_rows(ids)
         paused = [r for r in eligible if r.get("state") == "paused"]
         running = [r for r in eligible if r.get("state") != "paused"]
@@ -218,14 +219,15 @@ class DashRenameStopMixin:
             self.flash_msg += f" — {len(failed)} not {'resumed' if resuming else 'paused'}: {failed[0]}"
 
     def _action_stop(self):
-        if (self.rows and not self.selected
+        chain_ids = Dashboard._queued_chain_step_ids(self)
+        if (chain_ids is None and self.rows and not self.selected
                 and self.rows[self.cursor]["kind"] == ROW_QUEUED):
             self.flash_msg = (
                 HELD_STOP_MSG if self.rows[self.cursor].get("held")
                 else "Queued job is not running — x removes it"
             )
             return
-        ids = self._resolve_ids(self._get_action_ids())
+        ids = chain_ids or self._resolve_ids(self._get_action_ids())
         live_rows = []
         for row in self.rows:
             if row["id"] not in ids:

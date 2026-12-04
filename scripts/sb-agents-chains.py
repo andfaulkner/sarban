@@ -65,29 +65,63 @@ def list_chain_files(repo_root):
     date_re = re.compile(r"(\d{4}-\d{2}-\d{2})-prompt\.md$")
     items = []
     for path in paths:
-        try:
-            text = Path(path).read_text()
-        except OSError:
-            text = ""
-        title = ""
-        for line in text.splitlines():
-            if line.startswith("# "):
-                title = line[2:].strip()
-                break
-        title = title or os.path.basename(path)
         m = date_re.search(os.path.basename(path))
         items.append({
             "path": path,
             "rel": os.path.relpath(path, repo_root),
-            "title": title,
             "date": m.group(1) if m else "",
-            "steps": text.count(STEP_SEPARATOR) + 1,
-            "step_names": parse_step_names(text),
+            **read_chain_file(path),
         })
     items.sort(key=lambda it: it["rel"])
     items.sort(key=lambda it: it["date"], reverse=True)
     items.sort(key=lambda it: it["date"] == "")
     return items
+
+
+def read_chain_file(path):
+    """What a chain file says about itself: {title, category, steps,
+    step_names}. `title` is the first `# ` heading (the file name without
+    one), `category` the chain-level `category:` line, which the runner puts
+    in front of every step job's name. An unreadable file gives the file
+    name, one step and no names."""
+    try:
+        text = Path(path).read_text()
+    except OSError:
+        text = ""
+    title = ""
+    for line in text.splitlines():
+        if line.startswith("# "):
+            title = line[2:].strip()
+            break
+    return {
+        "title": title or os.path.basename(path),
+        "category": parse_chain_category(text),
+        "steps": text.count(STEP_SEPARATOR) + 1,
+        "step_names": parse_step_names(text),
+    }
+
+
+def parse_chain_category(text):
+    """The chain-level `category:` value: a metadata line between the `# `
+    heading and the first `## ` heading, as scripts/claude-chain reads it
+    (the last one wins). '' if none."""
+    in_meta, category = False, ""
+    for line in (text or "").splitlines():
+        if not in_meta:
+            in_meta = line.startswith("# ")
+            continue
+        if line.startswith("## "):
+            break
+        m = re.match(r"^category: *(.+)$", line)
+        if m:
+            category = m.group(1).strip()
+    return category
+
+
+def chain_job_title(title, category=""):
+    """The text the runner puts in front of ` [n/N] <step>` in a step job's
+    name: `[<category>] <title>`, or the bare title without a category."""
+    return f"[{category}] {title}" if category else title
 
 
 def parse_step_names(text):

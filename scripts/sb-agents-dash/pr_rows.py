@@ -353,6 +353,9 @@ def chain_tree_nodes(root_id, root_label, root_state, queue):
             "after": list(entry["after"]), "paused": paused, "error": error,
             "model": entry.get("model") or "", "effort": entry.get("effort") or "",
             "held": held, "job_id": entry.get("job_id") or "",
+            "chain_path": entry.get("chain_path") or "",
+            "chain_started": _helper.chain_entry_started(entry),
+            "chain_running": _helper.chain_entry_running(entry),
         })
         pending.extend(children.get(f"queued:{entry['id']}", []))
 

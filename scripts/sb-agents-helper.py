@@ -3742,10 +3742,10 @@ def entry_is_held(entry):
 
 def queue_entry_state(entry):
     """The state a queue entry is shown with: `failed`, `running` (a chain
-    whose process is tracked), `paused`, `parked` or `queued`."""
+    whose run is under way), `paused`, `parked` or `queued`."""
     if entry.get("error"):
         return "failed"
-    if entry.get("chain_pid"):
+    if chain_entry_running(entry):
         return "running"
     if entry.get("paused"):
         return STATE_PAUSED
@@ -4088,7 +4088,10 @@ def _queue_stamp(now=None):
 
 
 def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
-                    now=None, chain_path=""):
+                    now=None, chain_path="", chain_category="", chain_steps=None):
+    """A queue entry. With `chain_path` it is a chain step (see "Chains as
+    queue steps"): `name` is the chain's title, `chain_category` and
+    `chain_steps` (step names) what its file said when it was queued."""
     created = _queue_stamp(now)
     entry = {
         "id": uuid.uuid4().hex[:8],
@@ -4103,6 +4106,8 @@ def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
     }
     if chain_path:
         entry["chain_path"] = chain_path
+        entry["chain_category"] = chain_category or ""
+        entry["chain_steps"] = [str(s) for s in chain_steps or []]
     return entry
 
 
@@ -4176,17 +4181,20 @@ def rewrite_queue_after(jobs_dir, old, new):
 
 
 def queue_pending(entries):
+    """The entries waiting for their turn: not failed, not paused, and not a
+    chain that is already running."""
     return [e for e in entries
             if not e.get("error") and not e.get("paused")
-            and not e.get("chain_pid")]
+            and not chain_entry_running(e)]
 
 
 def queue_needs_watcher(entries):
     """True while the watcher has work: an entry to launch or resume, a
-    paused parked job, or a running chain whose process to track."""
+    paused parked job, which only the watcher keeps frozen (enforce_holds),
+    or a running chain, whose end only the watcher notices."""
     return bool(queue_pending(entries)) or any(
         (entry_is_held(e) and e.get("paused") and not e.get("error"))
-        or e.get("chain_pid")
+        or chain_entry_running(e)
         for e in entries
     )
 
@@ -4542,80 +4550,311 @@ def trust_dir(cwd, config_path=None):
     return ""
 
 
-CHAIN_PID_PREFIX = "chain_pid:"
+# ── Chains as queue steps ───────────────────────────────────────────────────
+#
+# A chain entry is a queue entry with "chain_path" (backend "chain", an empty
+# prompt, and what the file said when it was queued: "chain_category" and
+# "chain_steps"). It is never claimed and launched as one job. When its turn
+# comes its runner is started with chain-watch.py, which leaves a run record
+# and the runner's exit code beside the runner's own state file, and the
+# entry stays where it is in the queue, with "chain_started", until that run
+# ends ("chain_since" keeps the first start when a failed run is resumed).
+# Steps queued behind it wait on the entry, so on the whole chain.
+#   finished  the entry leaves the queue and the steps behind it go on
+#   failed    the entry gets an "error" and stays; the steps behind it wait
+#             until it is started again (it resumes) or taken out
+# "chain_pid" marks an entry the first version started (its runner has no run
+# record): that one is followed by its process until it ends.
+
+CHAIN_DONE_STATUSES = ("done", "done (prev)", "skipped")
+# A run record older than the entry's start by more than the slack belongs to
+# an earlier run; with no record at all, the start gets the grace to write one.
+CHAIN_RUN_SLACK_SECS = 5
+CHAIN_START_GRACE_SECS = 60
+CHAIN_RUNNER_GONE_ERROR = (
+    "the chain's runner stopped without finishing "
+    "(killed, or the machine restarted)"
+)
+CHAIN_NOT_A_JOB_ERROR = "a chain step is started in place (start_chain_entry)"
+
+_CHAINS_MODULE = None
 
 
-def _launch_queued_chain(entry, cwd):
-    """Launch a chain file via claude-chain, detached -> (job_id, error).
-    Returns ("chain_pid:<N>", "") on success so queue_tick can keep the
-    entry alive until the chain process exits. Dependents wait for it."""
-    chain_path = entry.get("chain_path") or ""
-    if not chain_path or not os.path.isfile(chain_path):
-        return "", f"chain file not found: {chain_path}"
-    cmd = [str(SCRIPT_DIR / "claude-chain"), chain_path, "--stop-on-fail"]
-    state_dir = Path(cwd) / "tmp" / "chain-runs"
-    logs_dir = state_dir / "logs"
+def _chains_module():
+    """scripts/sb-agents-chains.py: chain files, run records, runner state."""
+    global _CHAINS_MODULE
+    if _CHAINS_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            "sb_agents_chains", SCRIPT_DIR / "sb-agents-chains.py"
+        )
+        _CHAINS_MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_CHAINS_MODULE)
+    return _CHAINS_MODULE
+
+
+def entry_is_chain(entry):
+    return bool(entry.get("chain_path"))
+
+
+def chain_entry_started(entry):
+    """A chain entry whose runner was started at some point (it may have
+    failed since: see chain_entry_running)."""
+    return entry_is_chain(entry) and bool(
+        entry.get("chain_started") or entry.get("chain_pid")
+    )
+
+
+def chain_entry_running(entry):
+    """A chain entry whose run is under way: started and not marked failed."""
+    return chain_entry_started(entry) and not entry.get("error")
+
+
+def chain_entry_since(entry):
+    """When the entry's chain first started, as epoch seconds (a run that is
+    resumed keeps it): step jobs created from then on are this entry's. 0
+    for an entry that never started or does not say."""
+    return entry.get("chain_since") or entry.get("chain_started") or 0
+
+
+def chain_entry_root(entry):
+    """The project the entry's chain runs in: the folder it was queued from."""
+    cwd = entry.get("cwd") or ""
+    return cwd if os.path.isdir(cwd) else os.getcwd()
+
+
+def chain_entry_paths(entry):
+    """The runner's state file and chain-watch's run record for the entry."""
+    return _chains_module().chain_run_paths(
+        chain_entry_root(entry), entry["chain_path"]
+    )
+
+
+def _pid_is_zombie(pid):
+    """True when `pid` has ended and only waits for its parent to collect it
+    (such a process still answers a signal)."""
     try:
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        ignore = state_dir / ".gitignore"
-        if not ignore.exists():
-            ignore.write_text("*\n")
+        out = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(pid)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+        ).stdout
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return out.strip().startswith("Z")
+
+
+def chain_runner_gone(pid):
+    """True once process `pid` has ended. One this process started itself is
+    collected here: left alone it would stay a zombie and look alive."""
+    try:
+        done, _status = os.waitpid(pid, os.WNOHANG)
+        return done == pid
+    except ChildProcessError:
+        pass                    # not this process's child
     except OSError:
-        pass
-    stem = Path(chain_path).stem
-    now = datetime.now()
-    log_path = logs_dir / f"{stem}-queue-{now.strftime('%Y%m%d-%H%M%S')}.log"
-    try:
-        with open(log_path, "ab") as log_file:
-            proc = subprocess.Popen(
-                cmd, cwd=cwd, stdin=subprocess.DEVNULL,
-                stdout=log_file, stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-    except OSError as exc:
-        return "", f"chain launch failed: {exc}"
-    return f"{CHAIN_PID_PREFIX}{proc.pid}", ""
+        return True
+    return not _pid_alive(pid) or _pid_is_zombie(pid)
 
 
-def _chain_running(entry):
-    """True while a launched chain's process is still alive."""
-    pid = entry.get("chain_pid")
-    return bool(pid) and _pid_alive(pid)
+def chain_first_open_step(state_file):
+    """The first step the runner's state file does not list as completed, as
+    {step, status, name}; None when every step is (the runner deletes the
+    file then) or there is no file."""
+    for step in _chains_module().read_state_steps(state_file):
+        if step["status"] not in CHAIN_DONE_STATUSES:
+            return step
+    return None
 
 
-def _settle_finished_chains(jobs_dir, entries, events):
-    """Check running chain entries: when the process is gone, remove the
-    entry and settle dependents. Returns the ids that were settled."""
-    settled = []
-    for entry in entries:
-        if not entry.get("chain_pid") or entry.get("error"):
+def _chain_failure_text(open_step, exit_code):
+    if open_step:
+        name = f": {open_step['name']}" if open_step.get("name") else ""
+        return f"chain stopped at step {open_step['step']}{name} ({open_step['status']})"
+    return f"the chain's runner exited with code {exit_code}"
+
+
+def chain_entry_phase(entry, now=None):
+    """("running" | "finished" | "failed", detail) for a started chain entry.
+    Read from files only: chain-watch's run record (the runner's pid and the
+    exit code its wrapper wrote) and the runner's state file. Finished means
+    the runner exited 0 with every step completed."""
+    now = time.time() if now is None else now
+    paths = chain_entry_paths(entry)
+    started = entry.get("chain_started") or 0
+    if not started:
+        # First version: no run record, the entry names the runner's pid.
+        pid = entry.get("chain_pid")
+        if pid and not chain_runner_gone(pid):
+            return "running", ""
+        open_step = chain_first_open_step(paths["state_file"])
+        if open_step is None:
+            return "finished", ""
+        return "failed", _chain_failure_text(open_step, None)
+    record = _chains_module().read_run_record(paths)
+    if record is None or (record["started_at"] or 0) < started - CHAIN_RUN_SLACK_SECS:
+        if now - started < CHAIN_START_GRACE_SECS:
+            return "running", ""
+        return "failed", "no run record for the chain: it did not start"
+    if record["alive"]:
+        return "running", ""
+    if record["exit_code"] is None:
+        return "failed", CHAIN_RUNNER_GONE_ERROR
+    open_step = chain_first_open_step(paths["state_file"])
+    if record["exit_code"] == 0 and open_step is None:
+        return "finished", ""
+    return "failed", _chain_failure_text(open_step, record["exit_code"])
+
+
+def chain_last_step_job(jobs_dir, entry):
+    """Id of the Claude job that ran the highest step of the entry's run, ''
+    when none is found. The steps queued behind a finished chain hang off it."""
+    chains = _chains_module()
+    floor = chain_entry_since(entry) - CHAIN_RUN_SLACK_SECS
+    best = None
+    for job in read_jobs(Path(jobs_dir)):
+        parsed = chains.parse_chain_job_name(job.get("name", ""))
+        if not parsed or parsed[0] != entry.get("name"):
             continue
-        if _chain_running(entry):
+        created = chains.job_timestamp(job)
+        if floor > 0 and created < floor:
+            continue
+        key = (parsed[1], created)
+        if best is None or key > best[0]:
+            best = (key, job["_id"])
+    return best[1] if best else ""
+
+
+def finish_chain_entry(jobs_dir, entry):
+    """Take a finished chain entry out of the queue and point the steps
+    behind it at the job of its last step (a job that is done, so they go
+    on), or at the entry's own id when that job is unknown (no such job
+    counts as finished too). Returns what they point at now."""
+    qid = entry["id"]
+    anchor = chain_last_step_job(jobs_dir, entry) or qid
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        write_queue(jobs_dir, [e for e in entries if e["id"] != qid])
+        _note_gone(jobs_dir, qid, to=[anchor], after=entry_parents(entry))
+    rewrite_queue_after(jobs_dir, f"{QUEUE_PREFIX}{qid}", anchor)
+    return anchor
+
+
+def settle_chain_entries(jobs_dir, entries, now=None, phase=None):
+    """Follow up every running chain entry in `entries`: a finished one
+    leaves the queue, a failed one is marked (in the file and in `entries`).
+    -> [(qid, outcome, detail)] with outcome chain_finished / chain_failed."""
+    phase = phase or chain_entry_phase
+    events = []
+    for entry in entries:
+        if not chain_entry_running(entry):
             continue
         qid = entry["id"]
-        with queue_lock(jobs_dir):
-            current = read_queue(jobs_dir)
-            write_queue(jobs_dir, [e for e in current if e["id"] != qid])
-        # Settle: point dependents at the qid (a non-existent job id,
-        # which parent_status treats as "finished").
-        settle_queue_dependents(jobs_dir, qid, qid)
-        events.append((qid, "chain_finished", f"pid {entry['chain_pid']}"))
-        settled.append(qid)
-    return settled
+        try:
+            verdict, detail = phase(entry, now)
+        except Exception as exc:  # a bad read must not end the run's watch
+            events.append((qid, "chain_check_error", str(exc)[:200]))
+            continue
+        if verdict == "failed":
+            set_queue_error(jobs_dir, qid, detail)
+            entry["error"] = detail
+            events.append((qid, "chain_failed", detail))
+        elif verdict == "finished":
+            anchor = finish_chain_entry(jobs_dir, entry)
+            events.append((qid, "chain_finished", anchor))
+    return events
+
+
+def claim_chain_start(jobs_dir, qid, now=None):
+    """Mark chain entry `qid` as starting, under the queue lock, and return
+    it as it was before; None when it is gone, not a chain, or running. The
+    mark keeps a second watcher pass or dashboard from starting it too."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None or not entry_is_chain(entry) or chain_entry_running(entry):
+            return None
+        before = dict(entry)
+        entry["chain_started"] = int(time.time() if now is None else now)
+        entry.pop("error", None)
+        entry.pop("chain_pid", None)
+        write_queue(jobs_dir, entries)
+        return before
+
+
+def _chain_watch_start(entry, resume=False):
+    """Start the entry's chain with chain-watch.py -> (started_at, error).
+    The runner runs detached, in the entry's project, and belongs to no job:
+    a CLAUDE_JOB_DIR in this process's environment is not passed on."""
+    chain_path = entry.get("chain_path") or ""
+    if not os.path.isfile(chain_path):
+        return 0, f"chain file not found: {chain_path}"
+    root = chain_entry_root(entry)
+    argv = [sys.executable, str(SCRIPT_DIR / "chain-watch.py"), "start", chain_path]
+    if resume:
+        argv.append("--resume")
+    env = {
+        k: v for k, v in os.environ.items()
+        if k not in ("CLAUDE_JOB_DIR", "SB_CHAIN_WATCH_ROOT")
+    }
+    env["CHAIN_ROOT"] = root
+    try:
+        proc = subprocess.run(
+            argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=60,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        return 0, f"chain launch failed: {exc}"[:200]
+    if proc.returncode != 0:
+        return 0, _first_line(proc.stderr or proc.stdout) or "chain launch failed"
+    record = _chains_module().read_run_record(chain_entry_paths(entry))
+    started = (record or {}).get("started_at") or time.time()
+    return int(started), ""
+
+
+def start_chain_entry(jobs_dir, qid, start=None):
+    """Start the chain of queue entry `qid` where it stands in the queue ->
+    ("chain_started", "") | ("error", text) | ("gone", ""). An entry whose
+    earlier run failed is resumed: the steps that completed are skipped."""
+    start = start or _chain_watch_start
+    before = claim_chain_start(jobs_dir, qid)
+    if before is None:
+        return "gone", ""
+    ran_before = chain_entry_started(before)
+    try:
+        started, err = start(before, resume=ran_before)
+    except Exception as exc:
+        started, err = 0, f"launch error: {exc}"[:200]
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is not None:
+            if err:
+                entry["error"] = err
+                # Back to what it was: a run that failed earlier still
+                # resumes at the next try, one that never ran starts fresh.
+                for key in ("chain_started", "chain_pid"):
+                    if before.get(key):
+                        entry[key] = before[key]
+                    else:
+                        entry.pop(key, None)
+            else:
+                entry["chain_started"] = started
+                entry.setdefault("chain_since", started)
+            write_queue(jobs_dir, entries)
+    return ("error", err) if err else ("chain_started", "")
 
 
 def launch_queued(entry, jobs_dir, sidecar_path):
     """Start a queued entry -> (job_id, error). Devin may return ("", "") when
-    the session started but could not be identified. A chain entry returns
-    ("", "") on success (multiple jobs, no single id). A held entry resumes
-    its frozen job instead of launching anything."""
+    the session started but could not be identified. A held entry resumes
+    its frozen job instead of launching anything. A chain entry is not a
+    job: it is refused here and started with start_chain_entry."""
+    if entry_is_chain(entry):
+        return "", CHAIN_NOT_A_JOB_ERROR
     if entry_is_held(entry):
         return resume_held_job(entry, jobs_dir)
     cat = entry.get("category") or ""
     cwd = entry.get("cwd") or ""
     cwd = cwd if os.path.isdir(cwd) else os.getcwd()
-    if entry.get("chain_path"):
-        return _launch_queued_chain(entry, cwd)
     if entry.get("backend") == "devin":
         model = entry.get("model") or ""
         env_override = {}
@@ -4684,7 +4923,9 @@ def entry_verdict(entry, by_id, status_fn, gone=None, now=None):
         if not rec:
             continue
         return "error", "parent job not found"
-    if any(p.get("error") for p in queued_parents):
+    # A failed chain can be started again (it resumes), so what is queued
+    # behind it waits; a job that failed to launch never becomes a parent.
+    if any(p.get("error") and not entry_is_chain(p) for p in queued_parents):
         return "error", "parent queued job failed to launch"
     verdicts = {pid: status_fn(pid) for pid in job_parents}
     for pid in list(verdicts):
@@ -4727,18 +4968,21 @@ def queue_snapshot(jobs_dir):
 
 
 def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
-               launch=None, status=None):
+               launch=None, status=None, start_chain=None):
     """One watcher pass -> [(qid, outcome, detail)] events for the log."""
     launch = launch or launch_queued
     status = status or parent_status
+    start_chain = start_chain or start_chain_entry
     now = time.time() if now is None else now
     entries, gone, moved = queue_snapshot(jobs_dir)
     by_id = {e["id"]: e for e in entries}
     events = [(qid, "reparented", ",".join(by_id[qid]["after"])) for qid in moved]
-    # Check running chains first: settle those whose process exited.
-    settled = _settle_finished_chains(jobs_dir, entries, events)
-    if settled:
-        entries = [e for e in entries if e["id"] not in set(settled)]
+    # Running chains first: one that ended leaves the queue (or is marked
+    # failed), and the steps behind it are re-pointed, so read again.
+    chain_events = settle_chain_entries(jobs_dir, entries, now)
+    if chain_events:
+        events += chain_events
+        entries, gone, _ = queue_snapshot(jobs_dir)
         by_id = {e["id"]: e for e in entries}
     pending = queue_pending(entries)
     held = held_job_ids(entries)
@@ -4764,6 +5008,12 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
             continue
         if verdict != "finished":
             continue
+        if entry_is_chain(entry):
+            # Started in place: the entry stays until its run ends.
+            outcome, detail = start_chain(jobs_dir, qid)
+            if outcome != "gone":
+                events.append((qid, outcome, detail))
+            continue
         claimed = claim_queue_entry(jobs_dir, qid)
         if claimed is None:
             continue
@@ -4774,13 +5024,6 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
         if err:
             enqueue(jobs_dir, {**claimed, "error": err})
             events.append((qid, "error", err))
-            continue
-        if isinstance(jid, str) and jid.startswith(CHAIN_PID_PREFIX):
-            # Chain launched: re-enqueue with chain_pid so the watcher
-            # tracks the process and settles dependents when it exits.
-            pid = int(jid[len(CHAIN_PID_PREFIX):])
-            enqueue(jobs_dir, {**claimed, "chain_pid": pid})
-            events.append((qid, "chain_started", f"pid {pid}"))
             continue
         settle_queue_dependents(jobs_dir, qid, jid)
         outcome = "resumed" if entry_is_held(claimed) else "launched"

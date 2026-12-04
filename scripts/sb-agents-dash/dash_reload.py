@@ -335,7 +335,10 @@ class DashReloadMixin:
         self._rebuild_rows()
 
     def _build_chain_pending_names(self):
-        """Build {chain_title: [step_name_1, ...]} for chains with files."""
+        """Build {chain name: [step_name_1, ...]} for chains with files,
+        under both the file's title and the name its step jobs cluster
+        under in the table (chain_cluster_name: the category in front, a
+        trailing " Chain" dropped)."""
         try:
             repo_root = _chains.project_root()
             chains = _chains.collect_chains(repo_root, self.jobs)
@@ -344,6 +347,7 @@ class DashReloadMixin:
                 names = c.get("all_step_names")
                 if names:
                     result[c["title"]] = names
+                    result[chain_cluster_name(c["title"], c.get("category"))] = names
             return result
         except Exception:
             return {}

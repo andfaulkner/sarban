@@ -139,6 +139,7 @@ PARTS = (
     "skills_search.py",
     "job_rows.py",
     "job_grouping.py",
+    "queue_chains.py",
     "prompt_attachments.py",
     "prefs.py",
     "models_limits.py",

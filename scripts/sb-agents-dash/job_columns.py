@@ -218,7 +218,9 @@ _CELL_TEXT = {
     "sel": lambda row, plain: _sel_text(
         row.get("_selected"), DEVIN_GLYPH if row.get("backend") == "devin" else ""
     ),
-    "id": lambda row, plain: (row.get("id") or "")[:8],
+    "id": lambda row, plain: (
+        "" if row.get("_pending") else (row.get("id") or "")[:8]
+    ),
     "pin": lambda row, plain: _pin_letter(row) if plain else tier_glyph(row),
     "state": lambda row, plain: row.get("state") or "",
     "datetime": lambda row, plain: row.get("date_display") or "",
@@ -397,13 +399,15 @@ def chain_header_link(row, hidden=None):
     arrow: blanks and "↳ " when the chain is nested under a job. The ↳ sits
     at the parent's State column so it aligns with the parent job's state
     text; when the chain's job also heads a queue (`queue_nested`), it steps
-    two cells right of the queued rows' glyph. Drawn and --render both use
-    it."""
-    if not row.get("nested_under") and not row.get("queue_nested"):
+    two cells right of the queued rows' glyph. A chain that is itself a step
+    of the queue (`queue_entry`, see queue_chains.py) has its ↳ under the
+    queued rows' own. Drawn and --render both use it."""
+    if not (row.get("nested_under") or row.get("queue_nested")
+            or row.get("queue_entry")):
         return ""
     indent = row.get("indent") or 0
     lead_end = column_x("id", hidden, indent=indent)
-    if row.get("queue_nested"):
+    if row.get("queue_nested") and not row.get("queue_entry"):
         x = queued_glyph_x(hidden, indent) + QUEUE_CHAIN_STEP_IN
     else:
         x = queued_glyph_x(hidden, indent)

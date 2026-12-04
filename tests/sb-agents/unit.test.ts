@@ -62,6 +62,7 @@ const DASH_CHAIN_LAUNCHER_TESTS = join(__dirname, "test_dash_chain_launcher.py")
 const DASH_CHAIN_ENTRY_TESTS = join(__dirname, "test_dash_chain_entry.py");
 const DASH_CHAIN_PENDING_TESTS = join(__dirname, "test_dash_chain_pending.py");
 const CHAIN_QUEUE_TESTS = join(__dirname, "test_chain_queue.py");
+const DASH_QUEUED_CHAIN_TESTS = join(__dirname, "test_dash_queued_chain.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
 const AWAKE_TESTS = join(__dirname, "test_awake.py");
 const DASH_AWAKE_TESTS = join(__dirname, "test_dash_awake.py");
@@ -1341,9 +1342,15 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
-  it("chain-in-queue feature unit tests pass", async () => {
+  it("chain as a queue step: start, follow and settle (helper) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [CHAIN_QUEUE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("chain as a queue step: header row, steps and actions (dash) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_QUEUED_CHAIN_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

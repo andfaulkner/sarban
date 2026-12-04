@@ -322,6 +322,14 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         lead = header_row_lead(row, hidden, plain=True)
         text = "".join(t for t, _ in queue_header_segments(row, 10 ** 6))
         return f"{lead}{queue_header_arrow(row)}{text}"
+    if row["kind"] == ROW_QUEUED and row.get("chain_header"):
+        shell = queued_chain_shell(row)
+        arrow = "▾" if shell["expanded"] else "▸"
+        lead = header_row_lead(shell, hidden, plain=True)
+        link = chain_header_link(shell, hidden)
+        tail = "".join(text for text, _ in queued_chain_tail(row, hidden))
+        return (f"{lead}{link}{arrow} {CHAIN_HEADER_GLYPH} "
+                f"{queued_chain_text(row)}{tail}")
     if row["kind"] == ROW_QUEUED:
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
