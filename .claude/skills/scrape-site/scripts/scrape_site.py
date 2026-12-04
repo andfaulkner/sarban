@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Save all the text of a website as markdown files. No LLM, no dependencies.
 
+    scrape_site.py auto URL [URL...]    # the whole job, no choices to make
     scrape_site.py probe URL            # what the site offers, and a suggested command
     scrape_site.py crawl URL [URL...]   # fetch every page in scope and write the text
+
+`auto` is `crawl` plus a fixed rule for the scope (the whole host, or the start URL's section when the host is
+larger than --max-pages) and fixed recoveries: refused pages with a browser User-Agent, two more passes over failed
+pages, and a local headless browser for JavaScript pages (r.jina.ai only with --hosted-ok). robots.txt is obeyed.
 
 `crawl` finds pages from robots.txt sitemaps, the WordPress REST API, llms.txt
 and by following links, then writes under <out>/<host>/:
@@ -14,7 +19,7 @@ and by following links, then writes under <out>/<host>/:
     result.json       status, why it is short of complete, and the command to run next
     raw/              gzipped HTML cache, so a re-run costs no requests
 
-Exit code of `crawl`: 0 complete, 3 partial, 4 blocked, 5 failed (2 is a usage error);
+Exit code of `auto` and `crawl`: 0 complete, 3 partial, 4 blocked, 5 failed (2 is a usage error);
 with several sites, the highest. A second run over the same responses writes the same
 bytes: only the "run" key of the two JSON files differs.
 
@@ -25,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import copy
 import gzip
 import hashlib
 import heapq
@@ -71,6 +77,10 @@ SHELL_MARKERS = re.compile(
 WP_SKIP_TYPES = {"attachment", "nav_menu_item", "wp_block", "wp_template", "wp_template_part",
                  "wp_navigation", "wp_global_styles", "wp_font_family", "wp_font_face"}
 SKIP_LINK = re.compile(r"skip to (the )?(main )?(content|navigation|footer)\.?", re.I)
+HOME_PAGE = re.compile(r"(home|index|accueil|start|welcome|default)(\.(html|php))?", re.I)
+BLOCK_PAGE = re.compile(r"access denied|forbidden|unauthorized|just a moment|attention required|captcha|"
+                        r"are you (a )?(human|robot)|verify you are|too many requests|request blocked", re.I)
+JINA_ERROR = re.compile(r"(?m)^Warning: Target URL returned error")
 CHROME_PATHS = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "/Applications/Chromium.app/Contents/MacOS/Chromium",
                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -152,6 +162,36 @@ def page_file(url: str) -> str:
     if p.query:
         parts[-1] += "_q-" + hashlib.sha1(p.query.encode()).hexdigest()[:8]
     return "/".join(parts[:12]) + ".md"
+
+
+def is_root_like(path: str) -> bool:
+    """A start path that means "the site", not one part of it: /, /en, /en/home."""
+    segs = [s for s in path.split("/") if s]
+    return len(segs) <= 1 or (len(segs) == 2 and bool(HOME_PAGE.fullmatch(segs[1])))
+
+
+def choose_scope(start: str, known: list[str], max_pages: int, prefix: str | None = None) -> tuple[str, str | None]:
+    """`auto`'s scope rule: (rule, path prefix or None for the whole host). `known` is the URLs discovery found."""
+    if prefix:
+        return "explicit", prefix
+    if len(known) <= max_pages:
+        return "whole_host", None
+    path = urllib.parse.urlsplit(start).path or "/"
+    segs = [s for s in path.split("/") if s]
+    if is_root_like(path):
+        return ("locale_root", f"/{segs[0]}/") if len(segs) == 2 else ("whole_host", None)
+    paths = [urllib.parse.urlsplit(u).path for u in known]
+
+    def enough(folder: str) -> bool:
+        return sum(p.startswith(folder) for p in paths) >= 3
+
+    if enough(path):
+        return "start_path", path
+    for up in range(1, min(2, len(segs) - 1) + 1):  # a parent folder, at most two levels up, never "/"
+        folder = "/" + "/".join(segs[:-up]) + "/"
+        if enough(folder):
+            break
+    return "parent_folder", folder
 
 
 class Scope:
@@ -848,6 +888,8 @@ class Page:
                 self.source = "embedded-json"
         self.depth = 0
         self.rendered = False  # a renderer answered for this page, whether or not its text was better
+        self.asked_renderer = False  # a shell page the crawl sent to the renderer
+        self.step: dict | None = None  # the entry of result.json `steps` that saved it
         self.found_by = ""
         self.md = ""
         self.words = 0
@@ -990,6 +1032,10 @@ class Renderer:
 
 # ── Crawl ───────────────────────────────────────────────────────────────────
 
+def ua_name(ua: str) -> str:
+    return {UA_DEFAULT: "default", UA_BROWSER: "browser"}.get(ua, "custom")
+
+
 class Crawl:
     def __init__(self, start: str, opts, fetcher=None):
         self.start = clean_url(start if "://" in start else "https://" + start)
@@ -1020,7 +1066,12 @@ class Crawl:
         self.cache_hits = 0
         self.final_keys: set[str] = set()
         self.shared_count = 0
-        self.second_pass = False
+        self.stage = 0  # 0 for the crawl, one more for each later round of second tries
+        self.history: dict[str, list[dict]] = {}  # url key -> the failures it has had, oldest first
+        self.failed_items: dict[str, tuple] = {}  # url -> queue item, for the pages in `errors`
+        self.steps: list[dict] = []
+        self.step: dict | None = None
+        self.scope_report: dict | None = None  # `auto` says how it chose; `crawl` has nothing to choose
         self.robots_blocked_start = False
         self.under_prefix = 0
         self.content_sha256 = ""
@@ -1097,25 +1148,69 @@ class Crawl:
                     self.push(u, 1, "llms.txt")
 
     # -- one URL
-    def fetch_one(self, item, earlier: dict | None = None):
-        """Fetch one queued URL, or read it from raw/. `earlier` is the failure that earned it a slow second try."""
+    def may_recover(self, url: str) -> bool:
+        """The start URL is fetched even when robots.txt disallows it; no recovery touches it again."""
+        return not (self.robots_blocked_start and url_key(url) == url_key(self.start))
+
+    def tries_again(self, status: int) -> bool:
+        """Whether a failure with this status, met now, would get another try in this run."""
+        auto = self.o.cmd == "auto"
+        if status in RETRYABLE and (self.stage == 0 or auto):
+            return True
+        return auto and status in REFUSED_STATUS and self.fetcher.ua == UA_DEFAULT
+
+    def failure(self, item, key: str, error: dict) -> dict:
+        self.history.setdefault(key, []).append(dict(error, stage=self.stage))
+        return {"error": error, "item": item}
+
+    def parse(self, url: str, kind: str, text: str) -> Page:
+        if kind == "markdown":
+            return markdown_page(url, text)
+        return Page(url, text, links=self.o.links, alt=not self.o.no_alt, shell_words=self.o.shell_words)
+
+    def render(self, url: str) -> Page | None:
+        """The page as the renderer sees it (kept in raw/), or None when it gave nothing."""
+        rkey = url_key(url) + "#render:" + self.o.render.split(":")[0]
+        got = self.cache.get(rkey)
+        got = (got[0]["kind"], got[1]) if got else self.renderer.get(url)
+        if not got or (got[0] == "markdown" and JINA_ERROR.search(got[1][:1000])):
+            return None
+        self.cache.put(rkey, {"kind": got[0]}, got[1])
+        return self.parse(url, got[0], got[1])
+
+    def adopt(self, rendered: Page, page: Page) -> Page:
+        """`rendered`, to take the place of `page`: what only the HTML had comes along."""
+        rendered.title = rendered.title or page.title
+        rendered.description = rendered.description or page.description
+        rendered.links = rendered.links + page.links
+        rendered.source = "rendered:" + self.o.render.split(":")[0]
+        rendered.rendered = True
+        rendered.asked_renderer = page.asked_renderer
+        rendered.depth, rendered.found_by = page.depth, page.found_by
+        return rendered
+
+    def fetch_one(self, item, slow: bool = False):
+        """Fetch one queued URL, or read it from raw/. `slow` is a second try, which waits out a timeout."""
         _, depth, _, url, source = item
         key = url_key(url)
         cached = self.cache.get(key)
         if cached:
             meta, text = cached
-            if meta.get("late") and not earlier and not self.second_pass:
+            failed = meta.get("failed", [])
+            done = len(self.history.get(key, []))
+            if done < len(failed) and self.stage <= failed[done]["stage"] and self.tries_again(failed[done]["status"]):
                 # The run that cached this page saw it fail first. Fail it the same way again, so links are
                 # queued in the same order and this run writes the same files.
-                return {"error": dict(meta["late"], url=url), "item": item}
+                error = {k: v for k, v in failed[done].items() if k != "stage"}
+                return self.failure(item, key, dict(error, url=url))
             self.cache_hits += 1
         else:
-            r = self.fetcher.get(url, quick=not earlier)
+            r = self.fetcher.get(url, quick=not slow)
             if r.status != 200:
                 error = {"url": url, "status": r.status, "error": r.error or f"HTTP {r.status}"}
                 if r.cut:
                     error["cut"] = True
-                return {"error": error, "item": item}
+                return self.failure(item, key, error)
             final = clean_url(r.final) or url
             if not self.scope.same_site(final):
                 return {"skip": {"url": url, "reason": f"redirects off-site to {final}"}}
@@ -1124,36 +1219,30 @@ class Crawl:
             if not kind:
                 return {"skip": {"url": url, "reason": f"not HTML ({r.ctype})"}, "doc": url}
             meta, text = {"url": url, "final": final, "kind": kind}, r.text()
-            if earlier:
-                meta["late"] = earlier
+            if self.history.get(key):
+                meta["failed"] = self.history[key]
             self.cache.put(key, meta, text)
-        page = markdown_page(meta["final"], text) if meta["kind"] == "markdown" else \
-            Page(meta["final"], text, links=self.o.links, alt=not self.o.no_alt, shell_words=self.o.shell_words)
-        if self.renderer and (self.o.render_all or (page.shell and page.source == "html")):
-            rkey = key + "#render:" + self.o.render.split(":")[0]
-            got = self.cache.get(rkey)
-            got = (got[0]["kind"], got[1]) if got else self.renderer.get(meta["final"])
-            if got:
-                self.cache.put(rkey, {"kind": got[0]}, got[1])
-                rendered = markdown_page(meta["final"], got[1]) if got[0] == "markdown" else \
-                    Page(meta["final"], got[1], links=self.o.links, alt=not self.o.no_alt,
-                         shell_words=self.o.shell_words)
-                if rendered.raw_words > page.raw_words:
-                    rendered.title = rendered.title or page.title
-                    rendered.description = rendered.description or page.description
-                    rendered.links = rendered.links + page.links
-                    page = rendered
-                    page.source = "rendered:" + self.o.render.split(":")[0]
-                page.rendered = True
+        page = self.parse(meta["final"], meta["kind"], text)
         page.depth, page.found_by = depth, source
+        if self.renderer and (self.o.render_all or (page.shell and page.source == "html")) \
+                and (self.o.cmd != "auto" or self.may_recover(url)):
+            page.asked_renderer = True
+            rendered = self.render(meta["final"])
+            if rendered:
+                if rendered.raw_words > page.raw_words:
+                    page = self.adopt(rendered, page)
+                page.rendered = True
         return {"page": page, "requested": url}
+
+    def fail(self, item, error: dict) -> None:
+        self.errors.append(error)
+        self.failed_items[error["url"]] = item
 
     def take(self, res: dict, final: bool = False) -> None:
         """Record one fetch result and queue the links it found."""
-        o = self.o
         if "error" in res:
             if final or res["error"]["status"] not in RETRYABLE:
-                self.errors.append(res["error"])
+                self.fail(res["item"], res["error"])
             else:
                 self.retry.append(res)
         if "skip" in res:
@@ -1169,7 +1258,12 @@ class Crawl:
             return
         self.final_keys.add(fkey)
         self.seen.add(fkey)
+        page.step = self.step
         self.pages.append(page)
+        self.follow(page)
+
+    def follow(self, page: Page) -> None:
+        o = self.o
         for link in page.links:
             self.note_document(link, page.url)
             if o.page_only or o.no_follow:
@@ -1196,34 +1290,66 @@ class Crawl:
             if self.fetched % 60 < len(batch):
                 log(f"  {bare_host(self.start)}: {len(self.pages)} pages, {len(self.heap)} queued")
 
+    def begin(self, name: str, **info) -> dict:
+        """Start an entry of `steps`. Pages saved from here on count for it."""
+        self.step = dict(step=name, **info)
+        self.steps.append(self.step)
+        return self.step
+
+    def refetch(self, failed: list[tuple]) -> None:
+        """One slow, serial try for each (queue item, error); a page that fails again is an error."""
+        self.stage += 1
+        self.fetcher.delay = max(self.fetcher.delay, 1.0)
+        for item, error in failed:
+            if self.out_of_time():
+                self.fail(item, dict(error, error=error["error"] + "; then out of time"))
+            else:
+                self.take(self.fetch_one(item, slow=True), final=True)
+
+    def crawl_queue(self, pool) -> None:
+        """Fetch the queue, give what failed one slow second try, and fetch what that found."""
+        self.drain(pool)
+        if self.retry and not self.stopped:
+            # Pages that failed with a network error or 429 / 5xx get one slow, serial second try.
+            failed, self.retry = self.retry, []
+            log(f"  {bare_host(self.start)}: retrying {len(failed)} failed pages slowly")
+            self.refetch([(res["item"], res["error"]) for res in failed])
+            self.drain(pool)
+        for res in self.retry:  # no second try left for these; they keep their status
+            self.fail(res["item"], dict(res["error"], error=res["error"]["error"] + "; not retried"))
+        self.retry = []
+
     def run(self) -> "Crawl":
         self.t0 = time.monotonic()
+        self.begin("crawl", user_agent=ua_name(self.o.user_agent))
         self.discover()
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=self.o.workers) as pool:
-                self.drain(pool)
-                if self.retry and not self.stopped:
-                    # Pages that failed with a network error or 429 / 5xx get one slow, serial second try.
-                    failed, self.retry = self.retry, []
-                    log(f"  {bare_host(self.start)}: retrying {len(failed)} failed pages slowly")
-                    self.fetcher.delay = max(self.fetcher.delay, 1.0)
-                    self.second_pass = True
-                    for res in failed:
-                        error = res["error"]
-                        if self.out_of_time():
-                            self.errors.append(dict(error, error=error["error"] + "; then out of time"))
-                        else:
-                            self.take(self.fetch_one(res["item"], earlier=error), final=True)
-                    self.drain(pool)
-                for res in self.retry:  # no second try left for these; they keep their status
-                    self.errors.append(dict(res["error"], error=res["error"]["error"] + "; not retried"))
+                self.crawl_queue(pool)
         finally:
-            if self.renderer:
-                self.renderer.close()
+            self.close()
+        return self.wrap_up()
+
+    def close(self) -> None:
+        if self.renderer:
+            self.renderer.close()
+
+    def wrap_up(self) -> "Crawl":
         if self.heap and not self.stopped:
             self.stopped = f"--max-pages {self.o.max_pages} reached"
         self.finish()
         return self
+
+    def narrow(self, prefix: str) -> None:
+        """Fix the prefix after discovery: forget what was queued outside it, as if the crawl had had it all along."""
+        self.scope.prefix = prefix
+        dropped = [item for item in self.heap if not self.scope.allows(item[3])]
+        self.heap = [item for item in self.heap if self.scope.allows(item[3])]
+        heapq.heapify(self.heap)
+        self.found_by -= Counter(item[4] for item in dropped)
+        self.seen.difference_update(url_key(item[3]) for item in dropped)
+        self.skipped = [s for s in self.skipped if self.scope.allows(s["url"])]
+        self.too_deep = {u for u in self.too_deep if self.scope.allows(u)}
 
     # -- output
     def finish(self) -> None:
@@ -1329,7 +1455,7 @@ class Crawl:
         too_deep = sorted(u for u in self.too_deep if url_key(u) not in self.seen)
         return {
             "start": self.start, "host": bare_host(self.start), "out": self.out,
-            "scope": {"prefix": self.o.prefix, "include": self.o.include, "exclude": self.o.exclude,
+            "scope": {"prefix": self.scope.prefix, "include": self.o.include, "exclude": self.o.exclude,
                       "max_pages": self.o.max_pages},
             "counts": {"saved": len(saved), "words": sum(p.words for p in saved),
                        "duplicates": sum(1 for p in self.pages if p.duplicate_of),
@@ -1388,7 +1514,7 @@ class Crawl:
         if refused:
             add("refused", "user_decision",
                 f"{len(refused)} page(s) are still refused (HTTP {codes(refused)}). "
-                + ("--browser-ua may get them. " if o.user_agent == UA_DEFAULT else "")
+                + ("--browser-ua may get them. " if o.cmd == "crawl" and o.user_agent == UA_DEFAULT else "")
                 + "Firecrawl may get them: see the Fallbacks table in the scrape-site skill.")
         if network:
             cut = sum(1 for e in network if e.get("cut")) * 2 > len(network)
@@ -1404,7 +1530,9 @@ class Crawl:
             add("shell_pages", "sandbox_off" if browser else "install_browser",
                 f"{len(unrendered)} page(s) hold almost no text without JavaScript. "
                 + ("A browser is installed; headless Chrome needs the sandbox off." if browser else
-                   "No Chrome, Chromium, Edge or Brave was found: install one or set SCRAPE_SITE_CHROME."),
+                   "No Chrome, Chromium, Edge or Brave was found: install one or set SCRAPE_SITE_CHROME.")
+                + (" --hosted-ok would let Jina Reader render them instead; it sends Jina the page URLs."
+                   if o.cmd == "auto" and not o.hosted_ok else ""),
                 self.command(**({} if o.render else {"render": "chrome"})))
         if counts["not_fetched"] and self.stopped.startswith("--max-pages"):
             cap = math.ceil((self.fetched + counts["not_fetched"]) / 100) * 100
@@ -1423,6 +1551,21 @@ class Crawl:
             add("docs_failed", "rerun", f"{len(failed_docs)} document download(s) failed.", self.command())
         return found
 
+    def step_report(self) -> list[dict]:
+        """`steps`, with `saved` counted: the page files whose text each step got."""
+        report = []
+        for step in self.steps:
+            if step["step"] == "render_shell":  # part of the crawl itself; left out when nothing needed it
+                asked = [p for p in self.pages if p.asked_renderer]
+                if asked:
+                    report.append(dict(step, tried=len(asked), saved=sum(
+                        1 for p in asked if p.file and p.source.startswith("rendered:"))))
+            elif "saved" in step:
+                report.append(dict(step))
+            else:
+                report.append(dict(step, saved=sum(1 for p in self.pages if p.file and p.step is step)))
+        return report
+
     def result(self) -> dict:
         """The contents of result.json."""
         o = self.o
@@ -1433,14 +1576,13 @@ class Crawl:
             status = "blocked" if REFUSALS.intersection(reasons) else "failed"
         else:  # the site's own broken links do not make a crawl partial
             status = "partial" if set(reasons) - {"errors_http"} else "complete"
-        agent = {UA_DEFAULT: "default", UA_BROWSER: "browser"}.get(o.user_agent, "custom")
         keys = ("saved", "words", "duplicates", "errors", "shell", "thin", "not_fetched", "beyond_max_depth",
                 "documents")
         return {
             "start": self.start, "out": self.out, "status": status, "reasons": reasons, "next": steps,
-            "scope": {"rule": "explicit" if o.prefix else "whole_host", "prefix": o.prefix,
-                      "known_urls": self.seq, "under_prefix": self.under_prefix},
-            "steps": [{"step": "crawl", "user_agent": agent, "saved": counts["saved"]}],
+            "scope": self.scope_report or {"rule": "explicit" if o.prefix else "whole_host", "prefix": o.prefix,
+                                           "known_urls": self.seq, "under_prefix": self.under_prefix},
+            "steps": self.step_report(),
             "counts": {key: counts[key] for key in keys},
             "content_sha256": self.content_sha256,
             "run": self.run_stats,
@@ -1455,6 +1597,10 @@ class Crawl:
                  f"requests: {run['requests']}" + (f" (+{run['from_cache']} pages from cache)" if run["from_cache"] else "") + (f" ({run['retried']} retries, {run['cut_responses']} cut-off "
                                                     f"responses; recovered unless listed under ERRORS)" if run["retried"] else "") + f"  time: {run['seconds']}s",
                  "found by: " + (", ".join(f"{k} {v}" for k, v in self.found_by.most_common()) or "-")]
+        if self.scope_report:
+            s = self.scope_report
+            lines.insert(2, f"scope: {s['rule']}, {s['prefix'] or 'whole host'} "
+                            f"({s['under_prefix']:,} of {s['known_urls']:,} known URLs)")
         sections = Counter("/" + (urllib.parse.urlsplit(p.url).path.strip("/").split("/")[0]) for p in saved)
         lines.append("sections: " + ", ".join(f"{k} ({v})" for k, v in sections.most_common(10)))
         langs = Counter(p.lang.split("-")[0].lower() for p in saved if p.lang)
@@ -1473,7 +1619,9 @@ class Crawl:
         shell = [p.url for p in saved if p.shell and p.source == "html"]
         if shell:
             lines.append(f"SHELL pages (almost no text in the HTML, probably JavaScript): {len(shell)} -> "
-                         f"{sample(shell)}  | re-run with --render chrome (or jina)")
+                         f"{sample(shell)}  | "
+                         + ("see `next` in result.json" if self.o.cmd == "auto" else
+                            "re-run with --render chrome (or jina)"))
         thin = [p.url for p in saved if p.thin and not (p.shell and p.source == "html")]
         if thin:
             lines.append(f"thin pages (<{self.o.thin_words} words once shared text is removed): {len(thin)} -> {sample(thin)}")
@@ -1510,6 +1658,171 @@ class Crawl:
         lines.append(f"shared text (menus, footers) moved to shared.md: {c['shared_blocks']} blocks")
         lines.append("read: site.md (all pages; grep -n '^===== ' lists them), pages/*.md, manifest.json")
         return "\n".join(lines)
+
+
+# ── auto: scope rule, crawl, recoveries ─────────────────────────────────────
+
+def pick_render_mode(hosted_ok: bool) -> str | None:
+    """What `auto` renders with: the local browser if it passes a self-test, else Jina if the user allowed it."""
+    if find_chrome():
+        browser = Renderer("chrome", None)
+        try:
+            got = browser.get("data:text/html,<p>ok</p>")
+        finally:
+            browser.close()
+        if got and "<p>ok</p>" in got[1]:
+            return "chrome"
+    return "jina" if hosted_ok else None
+
+
+def auto(start: str, opts, render_mode: str | None, fetcher=None) -> Crawl:
+    """One site, start to finish: discover, fix the scope, crawl, then recoveries A, B and C."""
+    o = argparse.Namespace(**dict(vars(opts), render=render_mode))
+    crawl = Crawl(start, o, fetcher=fetcher)
+    try:
+        first = first_look(crawl)
+        if first and first.get("error", {}).get("status") in REFUSED_STATUS and crawl.fetcher.ua == UA_DEFAULT \
+                and crawl.may_recover(crawl.start):
+            crawl = restart_as_browser(crawl)
+            first = first_look(crawl)
+            crawl.steps[0]["saved"] = int(bool(first and first.get("page")))
+        else:
+            crawl.begin("crawl", user_agent=ua_name(o.user_agent))
+        if crawl.renderer:  # pages it renders still count for the crawl, so this step is not the current one
+            crawl.steps.append({"step": "render_shell", "renderer": render_mode})
+        if first:
+            crawl.take(first)
+        apply_scope(crawl, first)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=o.workers) as pool:
+            crawl.crawl_queue(pool)
+            recover_refused(crawl, pool)
+            recover_failed(crawl, pool)
+            recover_javascript(crawl, pool)
+    finally:
+        crawl.close()
+    return crawl.wrap_up()
+
+
+def first_look(crawl: Crawl) -> dict | None:
+    """Discovery, then the start page, whose links the scope rule counts. Returns the fetch result, not yet taken."""
+    crawl.discover()
+    if not crawl.heap or crawl.fetched >= crawl.o.max_pages:
+        return None
+    crawl.fetched += 1
+    return crawl.fetch_one(heapq.heappop(crawl.heap))
+
+
+def restart_as_browser(refused: Crawl) -> Crawl:
+    """Recovery A for a refused start page: start over, with the browser User-Agent and the same rate limit."""
+    refused.close()
+    refused.fetcher.ua = UA_BROWSER
+    crawl = Crawl(refused.start, refused.o, fetcher=refused.fetcher)
+    crawl.t0, crawl.history = refused.t0, refused.history
+    crawl.begin("restart_browser_ua", tried=1, saved=0)
+    crawl.begin("crawl", user_agent="browser")
+    return crawl
+
+
+def apply_scope(crawl: Crawl, first: dict | None) -> None:
+    known = [crawl.start] + [item[3] for item in crawl.heap] + sorted(crawl.too_deep)
+    start = crawl.start
+    page = (first or {}).get("page")
+    if page and not is_root_like(urllib.parse.urlsplit(start).path):
+        # A start page that moved elsewhere (a locale redirect) means "that section", not an empty one.
+        if not urllib.parse.urlsplit(page.url).path.startswith(urllib.parse.urlsplit(start).path):
+            start = page.url
+    rule, prefix = choose_scope(start, known, crawl.o.max_pages, crawl.o.prefix)
+    if prefix and rule != "explicit":
+        crawl.narrow(prefix)
+        if page in crawl.pages:  # a link may have been passed over as "seen" because of a URL just dropped
+            crawl.follow(page)
+    crawl.scope_report = {"rule": rule, "prefix": prefix, "known_urls": len(known), "under_prefix": sum(
+        1 for u in known if not prefix or urllib.parse.urlsplit(u).path.startswith(prefix))}
+
+
+def again(crawl: Crawl, pool, name: str, wanted, **info) -> int:
+    """Try the errors `wanted` picks once more and crawl what they lead to. Returns how many were tried."""
+    picked = sorted((e for e in crawl.errors if wanted(e) and crawl.may_recover(e["url"])), key=lambda e: e["url"])
+    if not picked or crawl.out_of_time():
+        return 0
+    crawl.begin(name, **info, tried=len(picked))
+    urls = {e["url"] for e in picked}
+    crawl.errors = [e for e in crawl.errors if e["url"] not in urls]
+    crawl.refetch([(crawl.failed_items[e["url"]], e) for e in picked])
+    crawl.crawl_queue(pool)
+    return len(picked)
+
+
+def recover_refused(crawl: Crawl, pool) -> None:
+    """Recovery A: refused pages once more as a desktop browser."""
+    if crawl.fetcher.ua != UA_DEFAULT:  # the user chose one, or the crawl already restarted with it
+        return
+    crawl.fetcher.ua = UA_BROWSER
+    try:
+        again(crawl, pool, "retry_browser_ua", lambda e: e["status"] in REFUSED_STATUS)
+    finally:
+        crawl.fetcher.ua = UA_DEFAULT
+
+
+def recover_failed(crawl: Crawl, pool) -> None:
+    """Recovery B: up to two more slow passes over failed pages, while they still save something."""
+    for number in (1, 2):
+        before = len(crawl.pages)
+        tried = again(crawl, pool, "retry_failed", lambda e: e["status"] in RETRYABLE
+                      and not proxy_refused(e["error"]), **{"pass": number})
+        if not tried or len(crawl.pages) == before:
+            return
+
+
+def recover_javascript(crawl: Crawl, pool) -> None:
+    """Recovery C, after the crawl: render the pages still refused, then thin pages that look like a JavaScript app."""
+    if not crawl.renderer:
+        return
+    mode = crawl.o.render
+    refused = sorted((e for e in crawl.errors if e["status"] in REFUSED_STATUS and crawl.may_recover(e["url"])),
+                     key=lambda e: e["url"])
+    if refused and not crawl.out_of_time():
+        step = crawl.begin("render_refused", renderer=mode, tried=0)
+        for error in refused:
+            if crawl.out_of_time():
+                break
+            step["tried"] += 1
+            page = crawl.render(error["url"])
+            # a browser shows no status code, so a block page has to be told by what it says
+            if not page or page.raw_words < crawl.o.shell_words or BLOCK_PAGE.search(page.title):
+                continue
+            item = crawl.failed_items[error["url"]]
+            page.depth, page.found_by = item[1], item[4]
+            page.source, page.rendered = "rendered:" + mode, True
+            crawl.errors.remove(error)
+            crawl.take({"page": page, "requested": error["url"]})
+        crawl.crawl_queue(pool)
+    thin = thin_app_pages(crawl)
+    if thin and not crawl.out_of_time():
+        step = crawl.begin("render_thin", renderer=mode, tried=0)
+        for page in thin:
+            if crawl.out_of_time():
+                break
+            step["tried"] += 1
+            rendered = crawl.render(page.url)
+            if not rendered or rendered.raw_words <= page.raw_words or rendered.raw_words < 1.5 * page.raw_words:
+                continue
+            better = crawl.adopt(rendered, page)
+            better.step = step
+            crawl.pages[crawl.pages.index(page)] = better
+            crawl.follow(better)
+        crawl.crawl_queue(pool)
+
+
+def thin_app_pages(crawl: Crawl) -> list[Page]:
+    """Pages with JavaScript-app markers and little text once shared text is gone, not yet rendered."""
+    trial = [copy.copy(p) for p in crawl.pages]  # split_shared gives each page a new block list
+    if not crawl.o.keep_shared:
+        split_shared(trial)
+    thin = [page for page, cut in zip(crawl.pages, trial)
+            if page.js_markers and not page.rendered and crawl.may_recover(page.url)
+            and count_words(render_blocks(cut.blocks)) < crawl.o.thin_words]
+    return sorted(thin, key=lambda p: p.url)
 
 
 # ── probe ───────────────────────────────────────────────────────────────────
@@ -1595,35 +1908,41 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("url")
     common(pr)
 
+    au = sub.add_parser("auto", help="the whole job: choose the scope, crawl, recover what failed")
     cr = sub.add_parser("crawl", help="fetch every page in scope and write the text")
-    cr.add_argument("urls", nargs="+", help="start URL(s); each host gets its own folder")
-    common(cr)
-    cr.add_argument("--out", default=os.path.join("tmp", "scrape-site"), help="output root (default tmp/scrape-site)")
-    cr.add_argument("--prefix", help="only pages whose path starts with this, e.g. /en/products/x")
-    cr.add_argument("--include", help="regex a URL must match")
-    cr.add_argument("--exclude", help="regex a URL must not match")
-    cr.add_argument("--subdomains", action="store_true", help="also crawl subdomains of the start host")
-    cr.add_argument("--page-only", action="store_true", help="only the given URL(s), no discovery")
-    cr.add_argument("--urls-file", help="file of extra URLs to fetch, one per line")
-    cr.add_argument("--no-sitemap", action="store_true", help="skip sitemaps, the WordPress API and llms.txt")
-    cr.add_argument("--no-follow", action="store_true", help="do not follow links found in pages")
-    cr.add_argument("--max-depth", type=int, default=30, help="how many links deep to follow (default 30)")
-    cr.add_argument("--workers", type=int, default=4)
-    cr.add_argument("--time-limit", type=int, default=480, help="stop cleanly after this many seconds (default 480)")
-    cr.add_argument("--links", action="store_true", help="keep link targets as [text](url); default keeps the text only")
-    cr.add_argument("--no-alt", action="store_true", help="drop image alt text")
-    cr.add_argument("--keep-shared", action="store_true", help="leave menus and footers in every page")
-    cr.add_argument("--docs", action="store_true", help="download linked documents; PDFs also become .txt (needs pdftotext)")
-    cr.add_argument("--max-docs", type=int, default=200)
-    cr.add_argument("--render", metavar="MODE", help="for shell pages: chrome (local headless) | jina (r.jina.ai) | cmd:<shell command with {url}>")
-    cr.add_argument("--render-all", action="store_true", help="render every page, not only shell pages")
-    cr.add_argument("--shell-words", type=int, default=50, help="fewer words than this in the raw HTML = shell page")
-    cr.add_argument("--thin-words", type=int, default=40)
-    cr.add_argument("--ignore-robots", action="store_true", help="do not honour robots.txt (only with the site owner's consent)")
-    cr.add_argument("--refresh", action="store_true", help="ignore the raw/ cache and fetch again")
-    cr.add_argument("--no-cache", action="store_true", help="do not keep raw HTML")
-    cr.add_argument("--json", action="store_true",
-                    help="print result.json (one line per site) instead of the summary and RESULT line")
+    for p in (au, cr):
+        p.add_argument("urls", nargs="+", help="start URL(s); each host gets its own folder")
+        common(p)
+        p.add_argument("--out", default=os.path.join("tmp", "scrape-site"), help="output root (default tmp/scrape-site)")
+        p.add_argument("--prefix", help="only pages whose path starts with this, e.g. /en/products/x")
+        p.add_argument("--include", help="regex a URL must match")
+        p.add_argument("--exclude", help="regex a URL must not match")
+        p.add_argument("--subdomains", action="store_true", help="also crawl subdomains of the start host")
+        p.add_argument("--page-only", action="store_true", help="only the given URL(s), no discovery")
+        p.add_argument("--urls-file", help="file of extra URLs to fetch, one per line")
+        p.add_argument("--no-sitemap", action="store_true", help="skip sitemaps, the WordPress API and llms.txt")
+        p.add_argument("--no-follow", action="store_true", help="do not follow links found in pages")
+        p.add_argument("--max-depth", type=int, default=30, help="how many links deep to follow (default 30)")
+        p.add_argument("--workers", type=int, default=4)
+        p.add_argument("--time-limit", type=int, default=480, help="stop cleanly after this many seconds (default 480)")
+        p.add_argument("--links", action="store_true", help="keep link targets as [text](url); default keeps the text only")
+        p.add_argument("--no-alt", action="store_true", help="drop image alt text")
+        p.add_argument("--keep-shared", action="store_true", help="leave menus and footers in every page")
+        p.add_argument("--docs", action="store_true", help="download linked documents; PDFs also become .txt (needs pdftotext)")
+        p.add_argument("--max-docs", type=int, default=200)
+        if p is cr:  # `auto` decides these itself
+            p.add_argument("--render", metavar="MODE", help="for shell pages: chrome (local headless) | jina (r.jina.ai) | cmd:<shell command with {url}>")
+            p.add_argument("--render-all", action="store_true", help="render every page, not only shell pages")
+        else:
+            p.add_argument("--hosted-ok", action="store_true",
+                           help="without a working local browser, render with Jina Reader (it gets the page URLs)")
+        p.add_argument("--shell-words", type=int, default=50, help="fewer words than this in the raw HTML = shell page")
+        p.add_argument("--thin-words", type=int, default=40)
+        p.add_argument("--ignore-robots", action="store_true", help="do not honour robots.txt (only with the site owner's consent)")
+        p.add_argument("--refresh", action="store_true", help="ignore the raw/ cache and fetch again")
+        p.add_argument("--no-cache", action="store_true", help="do not keep raw HTML")
+        p.add_argument("--json", action="store_true",
+                       help="print result.json (one line per site) instead of the summary and RESULT line")
     return ap
 
 
@@ -1655,7 +1974,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     opts = build_parser().parse_args(argv)
     if opts.browser_ua:
         opts.user_agent = UA_BROWSER
-    if opts.cmd == "crawl":
+    if opts.cmd == "auto":
+        opts.render, opts.render_all = None, False
+    if opts.cmd in ("auto", "crawl"):
         opts.extra_urls = []
         if opts.urls_file:
             with open(opts.urls_file, encoding="utf-8") as f:
@@ -1671,8 +1992,9 @@ def main(argv: list[str] | None = None) -> int:
         print(probe(opts.url, opts))
         return 0
     code = 0
+    mode = pick_render_mode(opts.hosted_ok) if opts.cmd == "auto" else None
     for start in opts.urls:
-        crawl = Crawl(start, opts).run()
+        crawl = auto(start, opts, mode) if opts.cmd == "auto" else Crawl(start, opts).run()
         result = crawl.result()
         if opts.json:
             print(json.dumps(result), flush=True)

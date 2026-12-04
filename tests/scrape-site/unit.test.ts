@@ -12,9 +12,9 @@ describe("scrape-site", () => {
     execaSync(PYTHON, ["-c", "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())", SCRIPT]);
   });
 
-  it("prints help for both commands", async () => {
+  it("prints help for every command", async () => {
     const { execaSync } = await import("execa");
-    for (const cmd of ["probe", "crawl"]) {
+    for (const cmd of ["probe", "crawl", "auto"]) {
       const result = execaSync(PYTHON, [SCRIPT, cmd, "--help"], { env: ENV });
       expect(result.stdout).toContain("--max-pages");
     }

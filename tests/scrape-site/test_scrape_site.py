@@ -42,6 +42,7 @@ class FakeFetcher:
 
     def __init__(self, site):
         self.site, self.delay, self.requests, self.log = site, 0, 0, []
+        self.ua = ss.UA_DEFAULT
 
     def get(self, url, accept="", max_bytes=None, headers=None, quick=False):
         self.requests += 1
@@ -801,6 +802,584 @@ class StableOutputTest(OutDirTest):
 
         self.assertEqual(run("/a"), run("/b"))
         self.assertEqual(run("/a")[1], [b + "/b1"])
+
+
+def urls(*paths, host="https://example.com"):
+    return [host + p for p in paths]
+
+
+def filler(n, folder="/other"):
+    return urls(*(f"{folder}/{i}" for i in range(n)))
+
+
+class ScopeRuleTest(unittest.TestCase):
+    def rule(self, path, known, max_pages=300, prefix=None):
+        return ss.choose_scope("https://example.com" + path, known, max_pages, prefix)
+
+    def test_root_like_paths(self):
+        for path in ("", "/", "/en", "/en/", "/index.html", "/products", "/en/home", "/en/HOME", "/en/index.php",
+                     "/fr/accueil.html", "/en/start/", "/en/Welcome", "/en/default.PHP"):
+            self.assertTrue(ss.is_root_like(path), path)
+        for path in ("/en/products", "/en/homes", "/en/home/x", "/a/b/c", "/en/home.pdf", "/home/page"):
+            self.assertFalse(ss.is_root_like(path), path)
+
+    def test_worked_examples_from_measured_sites(self):
+        self.assertEqual(self.rule("/", filler(86)), ("whole_host", None))           # realizemed.com
+        self.assertEqual(self.rule("/en/home", filler(87)), ("whole_host", None))    # aquilab.com
+        self.assertEqual(self.rule("/", filler(32)), ("whole_host", None))           # xinapse.com
+        path = "/en/products/software/mim-software"                                  # gehealthcare.com
+        known = urls(path, *(f"{path}/{i}" for i in range(33))) + filler(8000)
+        self.assertEqual(self.rule(path, known), ("start_path", path))
+
+    def test_a_prefix_given_wins(self):
+        self.assertEqual(self.rule("/a/b", filler(10), prefix="/x"), ("explicit", "/x"))
+        self.assertEqual(self.rule("/a/b", filler(900), prefix="/x"), ("explicit", "/x"))
+
+    def test_a_host_that_fits_under_the_cap_is_crawled_whole(self):
+        self.assertEqual(self.rule("/a/b/c", filler(300)), ("whole_host", None))
+        self.assertEqual(self.rule("/a/b/c", filler(301))[0], "parent_folder")
+
+    def test_large_host_with_a_root_like_start(self):
+        for path in ("/", "/en", "/products/"):
+            self.assertEqual(self.rule(path, filler(900)), ("whole_host", None), path)
+        self.assertEqual(self.rule("/en/home", filler(900)), ("locale_root", "/en/"))
+        self.assertEqual(self.rule("/fr/accueil.html", filler(900)), ("locale_root", "/fr/"))
+
+    def test_a_page_with_enough_under_it_is_the_prefix(self):
+        known = urls("/en/products", "/en/products/a", "/en/products/b") + filler(900)
+        self.assertEqual(self.rule("/en/products", known), ("start_path", "/en/products"))
+
+    def test_a_leaf_page_widens_to_its_folder_at_most_two_levels_up(self):
+        leaf = "/a/b/c/leaf"
+        siblings = urls(leaf, "/a/b/c/x", "/a/b/c/y") + filler(900)
+        self.assertEqual(self.rule(leaf, siblings), ("parent_folder", "/a/b/c/"))
+        cousins = urls(leaf, "/a/b/d", "/a/b/e") + filler(900)
+        self.assertEqual(self.rule(leaf, cousins), ("parent_folder", "/a/b/"))
+        far = urls(leaf, "/a/x", "/a/y") + filler(900)
+        self.assertEqual(self.rule(leaf, far), ("parent_folder", "/a/b/"))  # never a third level
+        self.assertEqual(self.rule("/en/leaf", urls("/en/leaf") + filler(900)), ("parent_folder", "/en/"))  # not "/"
+        self.assertEqual(self.rule("/a/b/", urls("/a/b/") + filler(900)), ("parent_folder", "/a/"))
+
+
+def fake_renderer(pages=None, starts=True):
+    """ss.Renderer with only its process call replaced: `pages` is {url: HTML after JavaScript}. `starts=False` is a
+    browser that is installed but cannot run. Jina mode stays real, so it goes through the fake fetcher."""
+    pages = pages or {}
+
+    class FakeRenderer(ss.Renderer):
+        asked: list = []
+
+        def _get(self, url):
+            if self.mode == "jina":
+                return super()._get(url)
+            self.asked.append(url)
+            if not starts:
+                raise RuntimeError("Operation not permitted")
+            if url.startswith("data:"):
+                return "html", "<html><head></head><body><p>ok</p></body></html>"
+            return ("html", pages[url]) if url in pages else None
+
+    return FakeRenderer
+
+
+class UAFetcher(FakeFetcher):
+    """Refuses the URLs in `browser_only` unless the browser User-Agent is sent. `agents` logs who asked for what."""
+
+    def __init__(self, site, browser_only, status=403):
+        super().__init__(site)
+        self.browser_only, self.status, self.agents = set(browser_only), status, []
+
+    def get(self, url, **kw):
+        self.agents.append((url, "browser" if self.ua == ss.UA_BROWSER else "default"))
+        if url in self.browser_only and self.ua != ss.UA_BROWSER:
+            self.requests += 1
+            self.log.append(url)
+            return ss.Resp(url, url, self.status, {}, b"no", error=f"HTTP {self.status}")
+        return super().get(url, **kw)
+
+
+B = "https://example.com"
+
+
+def text_page(name, *links):
+    """A page with enough words not to be a shell page, and words no other page has."""
+    words = " ".join(f"{name}{i}" for i in range(60))
+    return (f'<!doctype html><html><head><title>{name}</title></head><body><main><h1>{name}</h1><p>{words}</p>'
+            + "".join(f'<a href="{x}">{x}</a>' for x in links) + "</main></body></html>")
+
+
+def sitemap(*paths):
+    return (200, "text/xml", "<urlset>" + "".join(f"<url><loc>{B}{p}</loc></url>" for p in paths) + "</urlset>")
+
+
+def own_page_site():
+    """full_site() where /moved is its own page, so nothing but /about itself gives /about."""
+    site = full_site()
+    site[B + "/moved"] = text_page("moved")
+    return site
+
+
+class AutoCase(OutDirTest):
+    def auto(self, site, *args, start=B + "/", browser=None, renderer=None, out=None):
+        """`auto` through main() with a fake fetcher and no real browser.
+        Returns (exit code, result.json, host folder, fetcher)."""
+        out = out or self.tmp()
+        fetcher = site if isinstance(site, FakeFetcher) else FakeFetcher(site)
+        self.renderer = renderer or fake_renderer()
+        stdout = io.StringIO()
+
+        def make_fetcher(ua=ss.UA_DEFAULT, **kw):
+            fetcher.ua = ua
+            return fetcher
+
+        with mock.patch.object(ss, "Fetcher", make_fetcher), \
+                mock.patch.object(ss, "find_chrome", lambda: browser), \
+                mock.patch.object(ss, "Renderer", self.renderer), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            code = ss.main(["auto", start, "--out", out, "--delay", "0", "--workers", "2", *args])
+        self.stdout = stdout.getvalue()
+        folder = os.path.join(out, "example.com")
+        result = json.loads(read(folder, "result.json"))
+        self.assertEqual(result["reasons"], [n["reason"] for n in result["next"]])
+        for entry in result["next"]:
+            if entry["command"] is not None:
+                opts = ss.parse_args(shlex.split(entry["command"])[2:])
+                self.assertEqual((opts.cmd, opts.urls, opts.out), ("auto", [result["start"]], out))
+        return code, result, folder, fetcher
+
+    def entry(self, result, reason):
+        return next(n for n in result["next"] if n["reason"] == reason)
+
+    def steps(self, result):
+        return [s["step"] for s in result["steps"]]
+
+    def saved(self, folder):
+        return sorted(p["url"][len(B):] for p in json.loads(read(folder, "manifest.json"))["pages"] if p["file"])
+
+
+class AutoCliTest(unittest.TestCase):
+    def test_auto_takes_the_crawl_options_but_decides_rendering_itself(self):
+        opts = ss.parse_args(["auto", B, "--max-pages", "7", "--prefix", "/a", "--hosted-ok", "--docs"])
+        self.assertEqual((opts.cmd, opts.urls, opts.max_pages, opts.prefix, opts.hosted_ok, opts.render,
+                          opts.render_all, opts.extra_urls, opts.ignore_robots),
+                         ("auto", [B], 7, "/a", True, None, False, [], False))
+        for flag in (["--render", "chrome"], ["--render-all"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                ss.parse_args(["auto", B, *flag])
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            ss.parse_args(["crawl", B, "--hosted-ok"])
+
+    def test_auto_commands_rebuild_the_options(self):
+        opts = ss.parse_args(["auto", B + "/", "--out", "my out", "--hosted-ok", "--browser-ua", "--max-depth", "3"])
+        again = ss.parse_args(ss.option_argv(opts, B + "/", render="chrome"))  # auto has no --render to write
+        self.assertEqual(vars(again), vars(opts))
+
+
+class AutoRefusedTest(AutoCase):
+    def test_a_refused_start_page_restarts_with_the_browser_user_agent(self):
+        site = full_site()
+        fetcher = UAFetcher(site, [u for u in site if "robots" not in u])
+        code, result, folder, _ = self.auto(fetcher)
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(result["steps"], [{"step": "restart_browser_ua", "tried": 1, "saved": 1},
+                                           {"step": "crawl", "user_agent": "browser", "saved": 6}])
+        self.assertFalse(any("private" in u for u in fetcher.log), "robots.txt is still obeyed")
+        # the only default-User-Agent requests are the first look: robots.txt, discovery and the start page
+        first_browser = [ua for _, ua in fetcher.agents].index("browser")
+        self.assertEqual({ua for _, ua in fetcher.agents[first_browser:]}, {"browser"})
+
+    def test_a_start_page_refused_either_way_is_blocked(self):
+        code, result, _, fetcher = self.auto({B + "/": status_page(403)})
+        self.assertEqual((code, result["status"], result["reasons"]), (4, "blocked", ["refused"]))
+        self.assertEqual(result["steps"], [{"step": "restart_browser_ua", "tried": 1, "saved": 0},
+                                           {"step": "crawl", "user_agent": "browser", "saved": 0}])
+        self.assertEqual(fetcher.log.count(B + "/"), 2)
+        say = self.entry(result, "refused")["say"]
+        self.assertIn("Firecrawl", say)
+        self.assertNotIn("--browser-ua", say)
+
+    def test_a_rate_limited_start_page_counts_as_refused(self):
+        code, result, _, _ = self.auto(UAFetcher(full_site(), [B + "/"], status=429))
+        self.assertEqual((code, self.steps(result)), (0, ["restart_browser_ua", "crawl"]))
+
+    def test_refused_pages_are_tried_with_the_browser_user_agent_and_their_links_followed(self):
+        site = own_page_site()
+        site[B + "/about"] = text_page("about", "/about-child")
+        site[B + "/about-child"] = text_page("child")
+        fetcher = UAFetcher(site, [B + "/about"])
+        code, result, folder, _ = self.auto(fetcher)
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(result["steps"], [{"step": "crawl", "user_agent": "default", "saved": 6},
+                                           {"step": "retry_browser_ua", "tried": 1, "saved": 2}])
+        self.assertEqual(result["counts"]["saved"], 8)
+        self.assertIn("/about-child", self.saved(folder))
+        self.assertEqual([ua for url, ua in fetcher.agents if url == B + "/about"], ["default", "browser"])
+        self.assertEqual(fetcher.ua, ss.UA_DEFAULT)
+
+    def test_a_user_agent_that_was_chosen_is_not_replaced(self):
+        for flags, agent in ((["--browser-ua"], "browser"), (["--user-agent", "me/1.0"], "custom")):
+            code, result, _, _ = self.auto({B + "/": status_page(403)}, *flags)
+            self.assertEqual((code, self.steps(result)), (4, ["crawl"]), flags)
+            self.assertEqual(result["steps"][0]["user_agent"], agent)
+
+    def test_a_start_page_robots_disallows_gets_no_recovery(self):
+        site = {B + "/robots.txt": (200, "text/plain", "User-agent: *\nDisallow: /\n"), B + "/": status_page(403)}
+        code, result, _, fetcher = self.auto(site, browser="/fake/chrome", renderer=fake_renderer({B + "/": html("x", LONG)}))
+        self.assertEqual((code, result["reasons"]), (4, ["robots_blocked_start", "refused"]))
+        self.assertEqual((self.steps(result), fetcher.log.count(B + "/")), (["crawl"], 1))
+        self.assertEqual([u for u in self.renderer.asked if not u.startswith("data:")], [])
+
+
+class AutoRetryTest(AutoCase):
+    def flaky_site(self, failures, status=503):
+        site = own_page_site()
+        site[B + "/about"] = [status_page(status)] * failures + [site[B + "/about"]]
+        return site
+
+    def test_a_page_that_fails_twice_then_works(self):
+        code, result, folder, fetcher = self.auto(self.flaky_site(2))
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(result["steps"][1:], [{"step": "retry_failed", "pass": 1, "tried": 1, "saved": 1}])
+        self.assertIn("/about", self.saved(folder))
+
+    def test_a_second_pass_follows_a_first_that_saved_something(self):
+        site = self.flaky_site(2)
+        site[B + "/orphan"] = [status_page(500)] * 3 + [site[B + "/orphan"]]
+        code, result, _, _ = self.auto(site)
+        self.assertEqual((code, result["reasons"]), (0, []))
+        self.assertEqual(result["steps"][1:], [{"step": "retry_failed", "pass": 1, "tried": 2, "saved": 1},
+                                               {"step": "retry_failed", "pass": 2, "tried": 1, "saved": 1}])
+
+    def test_a_pass_that_saves_nothing_new_is_the_last(self):
+        code, result, _, fetcher = self.auto(self.flaky_site(99))
+        self.assertEqual((code, result["reasons"]), (0, ["errors_http"]))
+        self.assertEqual(result["steps"][1:], [{"step": "retry_failed", "pass": 1, "tried": 1, "saved": 0}])
+        self.assertEqual(fetcher.log.count(B + "/about"), 3)
+
+    def test_a_network_error_is_retried_and_a_proxy_refusal_is_not(self):
+        fetcher = NetworkFetcher(full_site(), {B + "/about": ("TimeoutError: timed out", False)})
+        code, result, _, _ = self.auto(fetcher)
+        self.assertEqual((code, result["reasons"], fetcher.log.count(B + "/about")), (3, ["errors_network"], 3))
+        self.assertEqual(self.entry(result, "errors_network")["needs"], "rerun")
+        fetcher = NetworkFetcher({}, {B + "/": (PROXY_ERROR, False)})
+        code, result, _, _ = self.auto(fetcher, "--no-sitemap")
+        self.assertEqual((code, result["reasons"], self.steps(result)), (4, ["proxy_refused"], ["crawl"]))
+
+    def test_the_time_limit_stops_the_recoveries(self):
+        out = self.tmp()
+        site = self.flaky_site(2)
+
+        class Slow(FakeFetcher):
+            def get(self, url, **kw):
+                if url == B + "/about" and self.log.count(url) == 1:  # the slow retry "takes" 1000 seconds
+                    self.crawl.t0 -= 1000
+                return super().get(url, **kw)
+
+        fetcher = Slow(site)
+        real = ss.Crawl.__init__
+
+        def init(crawl, *a, **kw):
+            real(crawl, *a, **kw)
+            fetcher.crawl = crawl
+
+        with mock.patch.object(ss.Crawl, "__init__", init):
+            code, result, _, _ = self.auto(fetcher, "--time-limit", "100", out=out)
+        self.assertEqual((code, result["reasons"]), (3, ["errors_http", "not_fetched_time"]))
+        self.assertEqual((self.steps(result), fetcher.log.count(B + "/about")), (["crawl"], 2))
+
+
+def app_page(title="App"):
+    return f'<html><head><title>{title}</title></head><body><div id="root"></div></body></html>'
+
+
+def shell_site():
+    return {B + "/": app_page(), B + "/one": app_page(), B + "/two": app_page()}
+
+
+def shell_rendered():
+    return {B + "/": text_page("home", "/one"), B + "/one": text_page("one", "/two"), B + "/two": text_page("two")}
+
+
+class AutoRenderTest(AutoCase):
+    def test_shell_pages_are_rendered_and_their_links_followed(self):
+        code, result, folder, _ = self.auto(shell_site(), browser="/fake/chrome",
+                                            renderer=fake_renderer(shell_rendered()))
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(self.saved(folder), ["/", "/one", "/two"])
+        self.assertEqual(result["steps"], [{"step": "crawl", "user_agent": "default", "saved": 3},
+                                           {"step": "render_shell", "renderer": "chrome", "tried": 3, "saved": 3}])
+        self.assertTrue(self.renderer.asked[0].startswith("data:text/html,<p>ok</p>"))
+
+    def test_without_a_browser_shell_pages_ask_for_one(self):
+        code, result, _, fetcher = self.auto(shell_site())
+        self.assertEqual((code, result["status"], result["reasons"]), (3, "partial", ["shell_pages"]))
+        entry = self.entry(result, "shell_pages")
+        self.assertEqual(entry["needs"], "install_browser")
+        self.assertIn("--hosted-ok", entry["say"])
+        self.assertEqual((self.renderer.asked, self.steps(result)), ([], ["crawl"]))
+        self.assertTrue(all(u.startswith(B) for u in fetcher.log), "no other host without --hosted-ok")
+        self.assertNotIn("--render", self.stdout)
+
+    def test_a_browser_that_cannot_start_asks_for_the_sandbox_off(self):
+        code, result, _, fetcher = self.auto(shell_site(), browser="/fake/chrome",
+                                             renderer=fake_renderer(shell_rendered(), starts=False))
+        self.assertEqual((code, result["reasons"]), (3, ["shell_pages"]))
+        self.assertEqual(self.entry(result, "shell_pages")["needs"], "sandbox_off")
+        self.assertEqual(len(self.renderer.asked), 1, "only the self-test")
+        self.assertTrue(all(u.startswith(B) for u in fetcher.log))
+
+    def test_hosted_ok_falls_back_to_jina(self):
+        jina = {"https://r.jina.ai/" + url: (200, "text/plain", f"# {url[len(B):] or 'home'}\n\n{LONG} {url}\n")
+                for url in shell_site()}
+        for browser, renderer in ((None, fake_renderer()), ("/fake/chrome", fake_renderer(starts=False))):
+            code, result, _, fetcher = self.auto(dict(shell_site(), **jina), "--hosted-ok", browser=browser,
+                                                 renderer=renderer)
+            self.assertIn("https://r.jina.ai/" + B + "/", fetcher.log)
+            self.assertEqual(result["steps"][-1], {"step": "render_shell", "renderer": "jina", "tried": 1, "saved": 1})
+
+    def test_hosted_ok_keeps_a_browser_that_works(self):
+        _, result, _, fetcher = self.auto(shell_site(), "--hosted-ok", browser="/fake/chrome",
+                                          renderer=fake_renderer(shell_rendered()))
+        self.assertEqual(result["steps"][-1]["renderer"], "chrome")
+        self.assertTrue(all(u.startswith(B) for u in fetcher.log))
+
+    def thin_page(self):
+        menu = "".join(f"<li>menu entry number {i}</li>" for i in range(20))
+        return f'<html><head><title>Thin</title></head><body><nav><ul>{menu}</ul></nav><div id="root"><p>Wait</p></div></body></html>'
+
+    def test_a_thin_page_with_app_markers_keeps_a_much_longer_render(self):
+        long = " ".join(f"grown{i}" for i in range(200))
+        rendered = {B + "/": f'<html><body><main><p>{long}</p><a href="/more">more</a></main></body></html>'}
+        site = {B + "/": self.thin_page(), B + "/more": text_page("more")}
+        code, result, folder, _ = self.auto(site, browser="/fake/chrome", renderer=fake_renderer(rendered))
+        self.assertEqual((code, result["reasons"], result["counts"]["thin"]), (0, [], 0))
+        self.assertIn("grown199", read(folder, "pages/index.md"))
+        self.assertEqual(self.saved(folder), ["/", "/more"])
+        self.assertEqual(result["steps"], [{"step": "crawl", "user_agent": "default", "saved": 0},
+                                           {"step": "render_thin", "renderer": "chrome", "tried": 1, "saved": 2}])
+
+    def test_a_render_that_adds_little_is_not_kept(self):
+        rendered = {B + "/": self.thin_page().replace("Wait", "Wait a little longer please")}
+        _, result, folder, _ = self.auto({B + "/": self.thin_page()}, browser="/fake/chrome",
+                                         renderer=fake_renderer(rendered))
+        self.assertNotIn("longer", read(folder, "pages/index.md"))
+        self.assertEqual(result["steps"][-1], {"step": "render_thin", "renderer": "chrome", "tried": 1, "saved": 0})
+
+    def test_pages_still_refused_are_rendered_but_a_block_page_is_not_kept(self):
+        site = own_page_site()
+        site[B + "/about"] = status_page(403)
+        site[B + "/orphan"] = status_page(403)
+        rendered = {B + "/about": text_page("about", "/about-child"),
+                    B + "/orphan": text_page("Access Denied")}
+        site[B + "/about-child"] = text_page("child")
+        code, result, folder, _ = self.auto(site, browser="/fake/chrome", renderer=fake_renderer(rendered))
+        self.assertEqual((code, result["reasons"]), (3, ["refused"]))
+        self.assertIn("1 page(s)", self.entry(result, "refused")["say"])
+        self.assertEqual(self.steps(result), ["crawl", "retry_browser_ua", "render_refused"])
+        self.assertEqual(result["steps"][-1], {"step": "render_refused", "renderer": "chrome", "tried": 2, "saved": 2})
+        self.assertIn("/about-child", self.saved(folder))
+        self.assertNotIn("/orphan", self.saved(folder))
+
+
+class FakeSiteTest(AutoCase):
+    """Five sites modelled on the patterns measured on real ones."""
+
+    def test_static_site_with_a_complete_sitemap_and_llms_txt(self):
+        paths = ["/", "/services", "/about", "/contact"]
+        site = {B + p: text_page(p.strip("/") or "home", *paths) for p in paths}
+        site[B + "/robots.txt"] = (200, "text/plain", f"User-agent: *\nsitemap: {B}/sitemap.xml\n")
+        site[B + "/sitemap.xml"] = sitemap(*paths)
+        site[B + "/llms.txt"] = (200, "text/plain", f"# Example\n\n- [About]({B}/about)\n")
+        code, result, folder, _ = self.auto(site)
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(result["scope"], {"rule": "whole_host", "prefix": None, "known_urls": 4, "under_prefix": 4})
+        self.assertEqual(self.saved(folder), sorted(paths))
+        self.assertTrue(os.path.exists(os.path.join(folder, "llms.txt")))
+
+    def two_language_site(self):
+        en = ["/en/home", "/en/products", "/en/contact"]
+        fr = ["/fr/accueil", "/fr/produits"]
+        site = {B + p: text_page(p.replace("/", "-"), *en, "/fr/accueil") for p in en}
+        site.update({B + p: text_page(p.replace("/", "-"), *fr) for p in fr})
+        site[B + "/sitemap.xml"] = sitemap(*en)
+        return site, en, fr
+
+    def test_two_language_site_whose_sitemap_lists_one_language(self):
+        site, en, fr = self.two_language_site()
+        code, result, folder, _ = self.auto(site, start=B + "/en/home")
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(result["scope"], {"rule": "whole_host", "prefix": None, "known_urls": 4, "under_prefix": 4})
+        self.assertEqual(self.saved(folder), sorted(en + fr))
+
+    def test_the_same_site_larger_than_the_cap_keeps_to_the_start_language(self):
+        site, en, fr = self.two_language_site()
+        site[B + "/sitemap.xml"] = sitemap(*en, *fr)
+        code, result, folder, fetcher = self.auto(site, "--max-pages", "4", start=B + "/en/home")
+        self.assertEqual((code, result["reasons"]), (0, []))
+        self.assertEqual(result["scope"], {"rule": "locale_root", "prefix": "/en/", "known_urls": 5,
+                                           "under_prefix": 3})
+        self.assertEqual(self.saved(folder), sorted(en))
+        self.assertFalse(any("/fr/" in u for u in fetcher.log))
+
+    def test_large_host_with_a_deep_start_url(self):
+        section = "/en/products/software/mim"
+        under = [section] + [f"{section}/{i}" for i in range(20)]
+        site = {B + p: text_page(p.replace("/", "-"), section + "/0", "/en/other/1", "/") for p in under}
+        site[B + "/sitemap.xml"] = sitemap(*under, *(f"/en/other/{i}" for i in range(1000 - len(under))))
+        code, result, folder, fetcher = self.auto(site, start=B + section)
+        self.assertEqual((code, result["status"], result["reasons"]), (0, "complete", []))
+        self.assertEqual(result["scope"], {"rule": "start_path", "prefix": section, "known_urls": 1001,
+                                           "under_prefix": 21})  # 1,000 from the sitemap and "/" from the start page
+        self.assertEqual(self.saved(folder), sorted(under))
+        self.assertEqual(fetcher.log.count(B + "/sitemap.xml"), 1)
+        self.assertFalse(any("/other/" in u for u in fetcher.log))
+        manifest = json.loads(read(folder, "manifest.json"))
+        self.assertEqual(manifest["scope"]["prefix"], section)
+        self.assertEqual(manifest["discovery"]["found_by"], {"start": 1, "sitemap": 20})
+        self.assertIn(f"scope: start_path, {section} (21 of 1,001 known URLs)", self.stdout)
+
+    def test_wordpress_site_with_a_section_no_sitemap_lists(self):
+        listed = [f"/page-{i}" for i in range(6)]
+        posts = [f"/post-{i}" for i in range(4)]
+        hidden = [f"/resources/{i}" for i in range(4)]
+        site = {B + p: text_page(p.replace("/", "-"), *hidden) for p in ["/"] + listed + posts}
+        site.update({B + p: text_page(p.replace("/", "-")) for p in hidden})
+        site[B + "/wp-sitemap.xml"] = sitemap("/", *listed)
+        api = B + "/wp-json/wp/v2/"
+        site[api + "types"] = (200, "application/json", json.dumps({"post": {"rest_base": "posts"}}))
+        site[api + "posts?per_page=100&page=1&_fields=link"] = (
+            200, "application/json", json.dumps([{"link": B + p} for p in posts]))
+        code, result, folder, _ = self.auto(site, "--max-pages", "12")
+        self.assertEqual((code, result["status"], result["reasons"]), (3, "partial", ["not_fetched_cap"]))
+        self.assertEqual(result["scope"], {"rule": "whole_host", "prefix": None, "known_urls": 15,
+                                           "under_prefix": 15})
+        self.assertEqual((result["counts"]["saved"], result["counts"]["not_fetched"]), (12, 3))
+        entry = self.entry(result, "not_fetched_cap")
+        self.assertEqual(entry["needs"], "user_decision")
+        self.assertEqual(ss.parse_args(shlex.split(entry["command"])[2:]).max_pages, 100)
+
+    def test_javascript_shell_site(self):
+        for browser, code, status, reasons in (("/fake/chrome", 0, "complete", []),
+                                               (None, 3, "partial", ["shell_pages"])):
+            got, result, _, _ = self.auto(shell_site(), browser=browser, renderer=fake_renderer(shell_rendered()))
+            self.assertEqual((got, result["status"], result["reasons"]), (code, status, reasons))
+            self.assertEqual(result["scope"], {"rule": "whole_host", "prefix": None, "known_urls": 1 if not browser else 2,
+                                               "under_prefix": 1 if not browser else 2})
+
+
+class AutoScopeTest(AutoCase):
+    def test_a_prefix_given_is_explicit(self):
+        _, result, folder, _ = self.auto(full_site(), "--prefix", "/products", start=B + "/products/")
+        self.assertEqual((result["scope"]["rule"], result["scope"]["prefix"]), ("explicit", "/products"))
+        self.assertEqual(self.saved(folder), ["/products/", "/products/alpha", "/products/beta"])
+
+    def test_a_start_page_that_moved_scopes_to_where_it_went(self):
+        under = ["/new/place", "/new/place/a", "/new/place/b"]
+        site = {B + p: text_page(p.replace("/", "-"), *under) for p in under}
+        site[B + "/old/place"] = (200, "text/html", site[B + "/new/place"], B + "/new/place")
+        site[B + "/sitemap.xml"] = sitemap(*under, *(f"/x/{i}" for i in range(20)))
+        _, result, folder, _ = self.auto(site, "--max-pages", "10", start=B + "/old/place")
+        self.assertEqual((result["scope"]["rule"], result["scope"]["prefix"]), ("start_path", "/new/place"))
+        self.assertEqual(self.saved(folder), sorted(under))
+
+
+class AutoDetailTest(AutoCase):
+    def test_narrowing_forgets_what_it_dropped(self):
+        # "/en" is outside "/en/" and "/en/" is inside it, though both are the same page
+        site = {B + "/en/home": text_page("home", "/en/", "/en/a"), B + "/en/": text_page("en"),
+                B + "/en/a": text_page("a"), B + "/sitemap.xml": sitemap("/en", "/fr/1", "/fr/2")}
+        site[B + "/en/home"] = [site[B + "/en/home"]]
+        _, result, folder, _ = self.auto(site, "--max-pages", "3", start=B + "/en/home")
+        self.assertEqual(result["scope"]["rule"], "locale_root")
+        self.assertEqual(self.saved(folder), ["/en/", "/en/a", "/en/home"])
+
+    def test_a_jina_error_page_is_not_kept(self):
+        error = (200, "text/plain", f"Title: x\n\nURL Source: {B}/\n\nWarning: Target URL returned error 403\n\n"
+                                    f"Markdown Content:\n{LONG}\n")
+        _, result, folder, _ = self.auto({B + "/": app_page(), "https://r.jina.ai/" + B + "/": error}, "--hosted-ok")
+        self.assertEqual(result["reasons"], ["shell_pages"])
+        self.assertNotIn("word59", read(folder, "site.md"))
+
+
+class AutoStableOutputTest(AutoCase):
+    def check(self, make, *args, **kw):
+        """Run twice over the same responses and the same raw/; everything but `run` must match."""
+        out = self.tmp()
+        runs = []
+        for stamp in ("first", "second"):
+            with mock.patch.object(ss.time, "strftime", lambda *a: stamp):
+                code, result, folder, fetcher = self.auto(make(), *args, out=out, **kw)
+            manifest = json.loads(read(folder, "manifest.json"))
+            del manifest["run"]
+            run = result.pop("run")
+            runs.append((code, result, manifest, read(folder, "site.md"), fetcher.log, run))
+        for first, second in zip(runs[0][:4], runs[1][:4]):
+            self.assertEqual(first, second)
+        saved = {p["url"] for p in runs[0][2]["pages"]}
+        return saved, runs[1][4]
+
+    def test_pages_that_worked_on_a_later_pass(self):
+        def make():
+            site = own_page_site()  # --max-pages: the order links are queued in decides what fits
+            site[B + "/about"] = [status_page(503)] * 2 + [text_page("about", "/about-child")]
+            site[B + "/about-child"] = text_page("child")
+            site[B + "/orphan"] = [status_page(503)] * 3 + [site[B + "/orphan"]]
+            return site
+
+        for args in ((), ("--max-pages", "8")):
+            saved, log = self.check(make, *args)
+            self.assertEqual(saved & set(log), set(), "saved pages come from the cache")
+
+    def test_pages_found_late_that_worked_on_a_recovery_pass(self):
+        def make():
+            return {B + "/": [text_page("home", "/a")], B + "/a": [status_page(503), text_page("a", "/b", "/c")],
+                    B + "/b": [status_page(503), text_page("b", "/d")], B + "/c": text_page("c"),
+                    B + "/d": text_page("d")}
+
+        saved, log = self.check(make, "--no-sitemap")
+        self.assertEqual(len(saved), 5)
+        self.assertEqual(saved & set(log), set())
+
+    def test_pages_that_needed_the_browser_user_agent(self):
+        def make():
+            site = own_page_site()
+            site[B + "/about"] = text_page("about", "/about-child")
+            site[B + "/about-child"] = text_page("child")
+            return UAFetcher(site, [B + "/about"])
+
+        saved, log = self.check(make)
+        self.assertEqual(saved & set(log), set())
+
+    def test_a_site_that_needed_the_browser_user_agent_from_the_start(self):
+        saved, log = self.check(lambda: UAFetcher(full_site(), [u for u in full_site() if "robots" not in u]))
+        self.assertEqual(saved & set(log), set())
+
+    def test_rendered_pages(self):
+        saved, log = self.check(shell_site, browser="/fake/chrome", renderer=fake_renderer(shell_rendered()))
+        self.assertEqual(saved & set(log), set())
+
+    def test_refused_and_thin_pages_that_were_rendered(self):
+        grown = " ".join(f"grown{i}" for i in range(200))
+        menu = "".join(f"<li>menu entry number {i}</li>" for i in range(20))
+        thin = f'<html><body><nav><ul>{menu}</ul></nav><div id="root"><p>Wait</p></div></body></html>'
+
+        def make():
+            return {B + "/": text_page("home", "/locked", "/thin"), B + "/locked": status_page(403), B + "/thin": thin}
+
+        rendered = {B + "/locked": text_page("locked"), B + "/thin": f"<html><body><p>{grown}</p></body></html>"}
+        saved, log = self.check(make, browser="/fake/chrome", renderer=fake_renderer(rendered))
+        self.assertEqual(len(saved), 3)
+        self.assertNotIn(B + "/thin", log)
+
+    def test_crawl_still_reads_what_auto_cached_after_a_recovery(self):
+        out = self.tmp()
+        self.auto(UAFetcher(own_page_site(), [B + "/about"]), out=out)
+        c = ss.Crawl(B + "/", ss.parse_args(["crawl", B + "/", "--out", out, "--delay", "0"]),
+                     fetcher=UAFetcher(own_page_site(), [B + "/about"])).run()
+        self.assertEqual((c.errors, c.result()["status"]), ([], "complete"))
+        self.assertNotIn(B + "/about", c.fetcher.log)
+        _, result, _, fetcher = self.auto(UAFetcher(own_page_site(), [B + "/about"]), "--browser-ua", out=out)
+        self.assertEqual((result["reasons"], B + "/about" in fetcher.log), ([], False))
 
 
 if __name__ == "__main__":

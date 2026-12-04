@@ -281,3 +281,71 @@ Done, in commit `9934f20b`. `crawl` only; no `auto`.
 **For step 3**: `SKILL.md` is unchanged and does not mention `result.json` or the exit codes.
 
 **For step 4**: off-site redirects and non-HTML responses are not cached, so a second run requests those URLs again. Not covered: when renders fail three times in a row, which pages were already rendered can depend on thread timing.
+
+## Status — 2026-12-04 — step 2: Auto mode
+
+`auto` is in `scrape_site.py`: Design 3 and 4. Same commit as this section.
+
+**What changed**
+
+- `is_root_like()` and `choose_scope()` are pure functions. `auto()` builds a `Crawl`, runs discovery and the start page, fixes the scope, crawls, then runs recoveries A, B and C. Sitemaps are read once; `Crawl.narrow()` drops what falls outside the chosen prefix.
+- New subcommand `auto`: the `crawl` options without `--render` / `--render-all`, plus `--hosted-ok`.
+- `pick_render_mode()` runs the browser self-test once per command, not once per site.
+- Stable output with recoveries: the cache entry's `late` key is now `failed`, a list of every failure the page had before it worked. A second run repeats them, but only where this run would try again, so `crawl` or `--browser-ua` over the same `raw/` reads the page directly. An old `late` key is ignored.
+- One change in behaviour also reaches `crawl`: a Jina "Target URL returned error" page is no longer kept as the page's text.
+
+**Checked**
+
+- Python tests: 60 before, 105 after, all pass. `npx vitest run --project scrape-site`: 3 of 3. No test opens a socket or starts a browser: `find_chrome` is patched and the fake browser replaces only `Renderer._get`.
+- No existing Python test changed (`FakeFetcher` got a `ua` attribute). `unit.test.ts` now checks `--help` for `auto` too.
+- 15 key lines broken one at a time in a copy; the tests caught each.
+- The tests found one bug, fixed: narrowing could lose a link that shares an identity with a dropped URL (`/en` and `/en/`).
+- Real command line against a closed local port, inside the sandbox: the Chrome self-test failed at once ("Failed to create a ProcessSingleton", one line on stderr), `RESULT failed [errors_network]`, exit 5, and the printed `next` command ran.
+
+**`steps` entries `auto` can write**, in this order. `saved` is the number of page files that step got the text for; a recovery's count includes pages found through its links.
+
+| Entry | When |
+|---|---|
+| `{"step": "restart_browser_ua", "tried": 1, "saved": 0 or 1}` | The start page was refused with the default User-Agent. `saved` is whether it then answered |
+| `{"step": "crawl", "user_agent": "default" / "browser" / "custom", "saved": N}` | Always |
+| `{"step": "render_shell", "renderer": "chrome" / "jina", "tried": N, "saved": M}` | The crawl sent shell pages to the renderer. Its pages are also counted by the step that fetched them |
+| `{"step": "retry_browser_ua", "tried": N, "saved": M}` | Recovery A |
+| `{"step": "retry_failed", "pass": 1 or 2, "tried": N, "saved": M}` | Recovery B |
+| `{"step": "render_refused", "renderer": …, "tried": N, "saved": M}` | Recovery C, pages still refused |
+| `{"step": "render_thin", "renderer": …, "tried": N, "saved": M}` | Recovery C, thin pages with app markers |
+
+**Final `next` `say` texts** (`{…}` is filled in)
+
+| Reason | `say` |
+|---|---|
+| `proxy_refused` | The network sandbox's proxy refused the connection, not the site. In Claude Code, add {hosts} to the Bash call's allowed_domains. |
+| `robots_blocked_start` | robots.txt disallows the start URL. Ignore it only with the site owner's consent. |
+| `refused` | {N} page(s) are still refused (HTTP {status: count, …}). Firecrawl may get them: see the Fallbacks table in the scrape-site skill. (`crawl` with the default User-Agent also says "--browser-ua may get them.") |
+| `errors_network` | {N} page(s) failed with a network error. Run again: the cache keeps what worked. — or, when most were cut off: … Most were cut off mid-response: run again with the sandbox off. |
+| `errors_http` | {N} page(s) returned an HTTP error ({status: count, …}). These are the site's own broken links. |
+| `shell_pages` | {N} page(s) hold almost no text without JavaScript. A browser is installed; headless Chrome needs the sandbox off. — or: … No Chrome, Chromium, Edge or Brave was found: install one or set SCRAPE_SITE_CHROME. `auto` without `--hosted-ok` adds: --hosted-ok would let Jina Reader render them instead; it sends Jina the page URLs. |
+| `not_fetched_cap` | {N} more pages exist than the {cap}-page cap. |
+| `not_fetched_time` | The {seconds}s time limit stopped the crawl. Run again: the cache keeps what worked. |
+| `beyond_max_depth` | {N} page(s) are more than {depth} links from the start. |
+| `docs_failed` | {N} document download(s) failed. |
+
+**Assumptions**
+
+- Recovery A runs only with the default User-Agent. `--browser-ua` or `--user-agent` is left as given. A start page answering 429 counts as refused.
+- A start URL that `robots.txt` disallows gets no recovery (no browser User-Agent, retry pass or render).
+- `K` is the queued URLs (not the ones `robots.txt` skips) plus the start page. With `--prefix`, only URLs under it are counted.
+- A start page that redirects to a different path, from a start path that is not root-like, is scoped by where it went. Otherwise the crawl would hold one page and call itself complete.
+- `parent_folder`: when even two levels up has fewer than 3 URLs, that folder is used anyway.
+- Recovery B does not retry proxy refusals.
+- A thin page's render is kept at 1.5 times the words of the whole page, menus included.
+- A rendered refused page is kept only with `--shell-words` words or more and a title that does not read like a block page, because a browser reports no status code.
+- "No host other than the site's own" is read as: no third-party service without `--hosted-ok`. A sitemap the site names on another host, and `--docs` downloads, are fetched as `crawl` does.
+- `shell_pages` `needs` follows the plan: `sandbox_off` if a browser is installed, also when it started but the pages still did not render.
+
+**For step 3**: `probe` still suggests a `crawl` command. An unreachable host takes about 4 minutes (discovery retries), so keep the 600000 ms Bash timeout in the skill.
+
+**For step 4**
+
+- The second run requests again: pages still failing, refused pages that only a render recovered, off-site redirects and non-HTML responses. Their text still comes out the same.
+- The two runs need the same sandbox state: a browser that starts in one and not the other changes the files.
+- Not tried on a real browser: the self-test passing, and what Chrome dumps for a refused page.
