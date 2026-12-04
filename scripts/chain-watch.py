@@ -213,6 +213,14 @@ def cmd_start(args):
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     log = logs_dir / f"{paths['stem']}-launch-{stamp}.log"
     exit_file = logs_dir / f"{paths['stem']}-launch-{stamp}.exit"
+    # A second start in the same second (a run that failed at once, started
+    # again) must not share the first one's files: its exit code would be
+    # read as this run's before this run has done anything.
+    attempt = 1
+    while log.exists() or exit_file.exists():
+        attempt += 1
+        log = logs_dir / f"{paths['stem']}-launch-{stamp}-{attempt}.log"
+        exit_file = logs_dir / f"{paths['stem']}-launch-{stamp}-{attempt}.exit"
 
     # The wrapper records the runner's exit code, so a later `wait` (which may
     # be sandboxed and unable to see this process) knows it ended and how.

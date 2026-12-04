@@ -174,6 +174,24 @@ describe("chain-watch start + wait", () => {
     expect(log).toContain(`ARGS: ${ctx.chain} --stop-on-fail --resume --retries 2`);
   });
 
+  it("gives every start its own log and exit file, even within one second", async () => {
+    const ctx = setup("fail");
+    const runs: any[] = [];
+    for (let i = 0; i < 4; i++) {
+      await start(ctx);
+      await watch(ctx, ["wait", ctx.chain, "--timeout", "20", "--poll", "0.05"]);
+      runs.push(readRun(ctx));
+    }
+    expect(new Set(runs.map((r) => r.log)).size).toBe(4);
+    expect(new Set(runs.map((r) => r.exit_file)).size).toBe(4);
+
+    // A run started right after a failed one is not read as failed already.
+    ctx.env.FAKE_MODE = "hang";
+    await start(ctx);
+    const s = await watch(ctx, ["status", ctx.chain, "--json"]);
+    expect(JSON.parse(s.stdout).phase).toBe("running");
+  });
+
   it("refuses a second start while a run is alive, and times out as still running", async () => {
     const ctx = setup("hang");
     await start(ctx);
