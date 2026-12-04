@@ -394,6 +394,29 @@ class RawCache:
 
 # ── Discovery: robots.txt, sitemaps, WordPress, llms.txt ────────────────────
 
+class DiscoveryCache:
+    """A fetcher for discovery files that keeps their answers in raw/, so a second run counts the same
+    URLs and picks the same scope. Network errors, 5xx and refusals are not kept: they are asked again."""
+
+    def __init__(self, fetcher, cache: RawCache):
+        self.fetcher, self.cache = fetcher, cache
+
+    def get(self, url: str, **kw) -> Resp:
+        key = "discovery:" + url
+        got = self.cache.get(key)
+        if got:
+            meta, text = got
+            status = meta["status"]
+            return Resp(url, meta["final"], status, {"Content-Type": meta["ctype"]}, text.encode("latin-1"),
+                        error=None if status == 200 else f"HTTP {status}")
+        r = self.fetcher.get(url, **kw)
+        if r.status and r.status not in RETRYABLE and r.status not in REFUSED_STATUS:
+            # latin-1 turns any bytes into text and back unchanged (sitemaps may be gzipped)
+            self.cache.put(key, {"url": url, "final": r.final, "status": r.status,
+                                 "ctype": r.headers.get("content-type", "")}, r.body.decode("latin-1"))
+        return r
+
+
 def origin_of(url: str) -> str:
     p = urllib.parse.urlsplit(url)
     return f"{p.scheme}://{p.netloc}"
@@ -420,23 +443,36 @@ def load_robots(fetcher, origin: str):
     return rp, [s for s in sitemaps if s], delay
 
 
-def read_sitemaps(fetcher, urls: list[str], max_files: int = 60, max_urls: int = 50_000):
-    """Follow sitemap indexes. Returns (page urls, files read, files left unread)."""
+def read_sitemaps(fetcher, urls: list[str], max_files: int = 60, max_urls: int = 50_000,
+                  failed: list | None = None):
+    """Follow sitemap indexes. Returns (page urls, files read, files left unread).
+    A file that fails with a network error or a 5xx gets one more try at the end; the URLs of
+    files that still fail are added to `failed`."""
     queue, seen, pages, read = list(urls), set(), [], 0
-    while queue and read < max_files and len(pages) < max_urls:
+    again: list[str] = []  # failed once: tried again when the queue is empty
+    second: set[str] = set()
+    while (queue or again) and read < max_files and len(pages) < max_urls:
+        if not queue:
+            queue, again = again, []
+            second.update(queue)
         sm = queue.pop(0)
-        if sm in seen:
+        if sm in seen and sm not in second:
             continue
         seen.add(sm)
         r = fetcher.get(sm, accept="application/xml,text/xml,*/*;q=0.5", max_bytes=60_000_000)
-        if r.status != 200:
-            continue
         body = r.body
-        if body[:2] == b"\x1f\x8b":
+        if r.status == 200 and body[:2] == b"\x1f\x8b":
             try:
                 body = gzip.decompress(body)
-            except Exception:
-                continue
+            except Exception:  # a cut-off download
+                r = Resp(sm, error="bad gzip", cut=True)
+        if r.status != 200:
+            if r.status in RETRYABLE and sm not in second:
+                again.append(sm)
+            elif r.status in RETRYABLE and failed is not None:
+                failed.append(sm)
+            continue
+        second.discard(sm)
         text = body.decode("utf-8", "replace")
         locs = [urllib.parse.unquote(m) if "%3A%2F" in m else m
                 for m in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", text)]
@@ -450,7 +486,7 @@ def read_sitemaps(fetcher, urls: list[str], max_files: int = 60, max_urls: int =
         elif not looks_like_html(text) and "<" not in text[:200]:  # plain list of URLs
             read += 1
             pages.extend(u for u in (clean_url(l) for l in text.split()) if u)
-    return pages[:max_urls], read, len([q for q in queue if q not in seen])
+    return pages[:max_urls], read, len([q for q in queue if q not in seen or q in second]) + len(again)
 
 
 def wordpress_urls(fetcher, origin: str, cap: int = 5000):
@@ -898,8 +934,13 @@ class Page:
         self.duplicate_of = ""
 
 
-def markdown_page(url: str, text: str) -> Page:
-    """A page that already arrived as markdown / plain text (llms-style or a reader service)."""
+MD_IMAGE = re.compile(r"!\[([^\]\n]*)\]\([^)\s]*(?:\s+\"[^\"\n]*\")?\)")
+MD_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\s]*(?:\s+\"[^\"\n]*\")?\)")
+
+
+def markdown_page(url: str, text: str, links: bool = False) -> Page:
+    """A page that already arrived as markdown / plain text (llms-style or a reader service).
+    Like an HTML page, it keeps link targets only with `links`: `[text](url)` becomes `text`."""
     page = Page(url, "")
     head = re.match(r"Title:[ \t]*(.*)\n\s*URL Source:.*\n(?:\s*(?:Published Time|Warning):.*\n)*\s*Markdown Content:\n", text)
     if head:  # the preamble r.jina.ai puts before the page
@@ -907,8 +948,11 @@ def markdown_page(url: str, text: str) -> Page:
     else:
         m = re.search(r"(?m)^#\s+(.+)$", text)
         page.title = m.group(1).strip() if m else ""
-    page.blocks = [Block("p", part.strip()) for part in re.split(r"\n\s*\n", text) if part.strip()]
     page.links = [u for u in (clean_url(h) for h in re.findall(r"\]\((https?://[^)\s]+)\)", text)) if u]
+    if not links:
+        text = MD_LINK.sub(r"\1", MD_IMAGE.sub(r"\1", text))
+        page.title = MD_LINK.sub(r"\1", page.title)
+    page.blocks = [Block("p", part.strip()) for part in re.split(r"\n\s*\n", text) if part.strip()]
     page.raw_words = count_words(text)
     page.shell = False
     return page
@@ -1001,7 +1045,9 @@ class Renderer:
 
     def _get(self, url: str):
         if self.mode == "jina":
-            headers = {"X-Timeout": "20"}  # seconds Jina may wait for the page's JavaScript to settle
+            # X-Timeout: seconds Jina may wait for the page's JavaScript to settle. X-No-Cache: Jina's own cache
+            # can hold a copy taken before the scripts ran (seen on quotes.toscrape.com/js/: 40 words, not 199).
+            headers = {"X-Timeout": "20", "X-No-Cache": "true"}
             if os.environ.get("JINA_API_KEY"):
                 headers["Authorization"] = "Bearer " + os.environ["JINA_API_KEY"]
             r = self.fetcher.get("https://r.jina.ai/" + url, accept="text/plain", headers=headers)
@@ -1114,9 +1160,10 @@ class Crawl:
     def discover(self) -> None:
         origin = origin_of(self.start)
         o = self.o
+        fetcher = DiscoveryCache(self.fetcher, self.cache)
         sitemaps: list[str] = []
         if not o.ignore_robots or not o.no_sitemap:
-            self.robots, sitemaps, delay = load_robots(self.fetcher, origin)
+            self.robots, sitemaps, delay = load_robots(fetcher, origin)
             if delay and not o.ignore_robots:
                 self.fetcher.delay = max(self.fetcher.delay, min(float(delay), 5.0))
         self.robots_blocked_start = bool(self.robots and not o.ignore_robots
@@ -1130,18 +1177,21 @@ class Crawl:
             if not sitemaps:
                 sitemaps = [origin + p for p in ("/sitemap.xml", "/sitemap_index.xml", "/wp-sitemap.xml",
                                                  "/sitemap-index.xml")]
-            urls, read, unread = read_sitemaps(self.fetcher, sitemaps, max_files=o.max_sitemaps)
+            failed: list[str] = []
+            urls, read, unread = read_sitemaps(fetcher, sitemaps, max_files=o.max_sitemaps, failed=failed)
             self.discovery["sitemap_files"] = read
             self.discovery["sitemap_files_unread"] = unread
+            if failed:
+                self.discovery["sitemap_files_failed"] = sorted(failed)
             self.discovery["sitemap_urls"] = len(urls)
             for u in urls:
                 self.push(u, 1, "sitemap")
-            wp, counts = wordpress_urls(self.fetcher, origin)
+            wp, counts = wordpress_urls(fetcher, origin)
             if wp:
                 self.discovery["wordpress_api"] = counts
             for u in wp:
                 self.push(u, 1, "wordpress-api")
-            self.llms = load_llms(self.fetcher, origin)
+            self.llms = load_llms(fetcher, origin)
             for text in self.llms.values():
                 for u in re.findall(r"https?://[^\s)>\]\"']+", text):
                     self.note_document(clean_url(u), origin + "/llms.txt")
@@ -1165,7 +1215,7 @@ class Crawl:
 
     def parse(self, url: str, kind: str, text: str) -> Page:
         if kind == "markdown":
-            return markdown_page(url, text)
+            return markdown_page(url, text, links=self.o.links)
         return Page(url, text, links=self.o.links, alt=not self.o.no_alt, shell_words=self.o.shell_words)
 
     def render(self, url: str) -> Page | None:
@@ -1648,6 +1698,9 @@ class Crawl:
             lines.append(PROXY_HINT)
         if self.discovery.get("sitemap_files_unread"):
             lines.append(f"sitemap files not read: {self.discovery['sitemap_files_unread']} (raise --max-sitemaps)")
+        if self.discovery.get("sitemap_files_failed"):
+            lines.append(f"sitemap files that failed twice: {len(self.discovery['sitemap_files_failed'])} -> "
+                         f"{sample(self.discovery['sitemap_files_failed'])} (run again)")
         if self.documents:
             kinds = Counter(d["type"] for d in self.documents.values())
             done = sum(1 for d in self.documents.values() if d.get("file"))

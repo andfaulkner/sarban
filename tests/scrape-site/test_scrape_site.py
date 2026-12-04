@@ -210,6 +210,39 @@ class DiscoveryTest(unittest.TestCase):
         urls, read_n, unread = ss.read_sitemaps(f, sitemaps)
         self.assertEqual((urls, read_n, unread), (["https://example.com/a?x=1&y=2", "https://example.com/b"], 2, 0))
 
+    def test_a_sitemap_that_fails_gets_one_more_try_and_is_reported_if_it_still_fails(self):
+        b = "https://example.com/"
+        index = "<sitemapindex>" + "".join(f"<sitemap><loc>{b}{n}.xml</loc></sitemap>" for n in "abcde") \
+            + "</sitemapindex>"
+        f = FakeFetcher({b + "sitemap.xml": (200, "text/xml", index),
+                         b + "a.xml": (200, "text/xml", f"<urlset><url><loc>{b}a</loc></url></urlset>"),
+                         b + "b.xml": [status_page(503), (200, "text/xml", f"<urlset><url><loc>{b}b</loc></url></urlset>")],
+                         b + "c.xml": (0, "text/xml", ""),
+                         b + "d.xml": (200, "application/x-gzip", b"\x1f\x8b cut off")})
+        failed = []
+        urls, read_n, unread = ss.read_sitemaps(f, [b + "sitemap.xml"], failed=failed)
+        self.assertEqual((urls, read_n, unread), ([b + "a", b + "b"], 3, 0))
+        self.assertEqual(failed, [b + "c.xml", b + "d.xml"])
+        self.assertEqual(f.log.count(b + "c.xml"), 2)
+        self.assertEqual(f.log.count(b + "e.xml"), 1, "a 404 is not tried again")
+
+    def test_discovery_files_come_from_the_cache_on_a_second_run(self):
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        runs = []
+        for broken in (False, True):  # the second time the network would cut the sitemap off
+            site = make_site()
+            if broken:
+                site["https://example.com/sitemap-pages.xml"] = (0, "text/xml", "")
+            fetcher = FakeFetcher(site)
+            opts = ss.parse_args(["crawl", "https://example.com/", "--out", out, "--delay", "0"])
+            c = ss.Crawl("https://example.com/", opts, fetcher=fetcher).run()
+            runs.append((c.discovery, sorted(p.url for p in c.pages), fetcher.log))
+        self.assertEqual(runs[0][:2], runs[1][:2])
+        self.assertIn("https://example.com/orphan", runs[1][1])
+        self.assertNotIn("https://example.com/sitemap-pages.xml", runs[1][2])
+        self.assertNotIn("https://example.com/robots.txt", runs[1][2])
+
     def test_html_served_for_missing_files_is_not_a_sitemap_or_robots(self):
         soft404 = html("Home", "<p>Soft 404</p>")
         f = FakeFetcher({"https://example.com/robots.txt": soft404, "https://example.com/sitemap.xml": soft404,
@@ -375,6 +408,26 @@ class CrawlTest(unittest.TestCase):
         page = ss.markdown_page("https://example.com/x", "Title: My page\n\nURL Source: https://example.com/x\n\n"
                                 "Warning: slow\n\nMarkdown Content:\n# Heading\n\nBody text here.\n")
         self.assertEqual((page.title, ss.render_blocks(page.blocks)), ("My page", "# Heading\n\nBody text here."))
+
+    def test_markdown_drops_link_targets_unless_links_is_given(self):
+        text = "# [Site](https://example.com/)\n\n*   [Next →](https://example.com/2) and [![Logo](https://example.com/l.png)](/)" \
+               ' and ![chart](c.png "Chart")'
+        page = ss.markdown_page("https://example.com/", text)
+        self.assertEqual(ss.render_blocks(page.blocks), "# Site\n\n*   Next → and Logo and chart")
+        self.assertEqual(page.title, "Site")
+        self.assertEqual(page.links, ["https://example.com/", "https://example.com/2", "https://example.com/l.png"])
+        kept = ss.markdown_page("https://example.com/", text, links=True)
+        self.assertIn("[Next →](https://example.com/2)", ss.render_blocks(kept.blocks))
+
+    def test_jina_is_asked_for_a_fresh_render(self):
+        class Recording(FakeFetcher):
+            def get(self, url, accept="", max_bytes=None, headers=None, quick=False):
+                self.headers = headers
+                return super().get(url, accept, max_bytes, headers, quick)
+
+        f = Recording({"https://r.jina.ai/https://example.com/": (200, "text/plain", "# Page\n\nText")})
+        self.assertEqual(ss.Renderer("jina", f).get("https://example.com/"), ("markdown", "# Page\n\nText"))
+        self.assertEqual(f.headers.get("X-No-Cache"), "true")
 
     def test_llms_txt_is_saved_and_its_links_followed(self):
         site = make_site()
