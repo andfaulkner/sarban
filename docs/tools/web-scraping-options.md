@@ -30,20 +30,25 @@ It decides:
 
 It leaves to a person: raising the page cap, ignoring `robots.txt`, sending URLs to a hosted service (`--hosted-ok`, Firecrawl), installing a browser and turning the sandbox off.
 
-## Results on the four example sites
+## Results on the example sites
 
-Run inside the Claude Code sandbox with default options, cold cache.
+Measured on 2026-12-04 with `auto` and no options: one `./sb scrape-site` command for all five URLs, inside the Claude Code sandbox, cold cache. `auto` chose every scope itself.
 
-| Site | Platform | Pages saved | Words | Time | Notes |
-|---|---|---|---|---|---|
-| realizemed.com | Static site on S3 | 86 | 269,000 | 50 s | Sitemap covers it. Publishes `llms.txt` plus JSON and CSV data files |
-| aquilab.com | Ibexa | 144 | 52,400 | 135 s | Sitemap is French only; the 76 English pages were found by links. 135 URLs were copies of other pages and were dropped |
-| gehealthcare.com, `--prefix /en/products/software/mim-software` | Adobe Experience Manager | 34 | 16,100 | 48 s | Host has 8,000 or more pages in 28 sitemaps; `probe` suggested the prefix. `--docs` also saved 5 linked PDFs as text |
-| xinapse.com | WordPress | 288, then the 300-fetch cap (77 URLs left) | 174,000 | 319 s | Slow server. 258 of the pages are an online manual that no sitemap lists |
+| Start URL | Platform | Scope `auto` chose | Pages saved | Words | Time | Status |
+|---|---|---|---|---|---|---|
+| `realizemed.com/` | Static site on S3 | Whole host (86 known URLs) | 86 | 269,000 | 49 s | `complete`. Sitemap covers it. Publishes `llms.txt` plus JSON and CSV data files |
+| `www.aquilab.com/en/home` | Ibexa | Whole host (87 known) | 142, then the 300-fetch cap (10 left) | 50,100 | 141 s | `partial`: cap, 5 dead links (404), 1 page the proxy cut off. A second run got that page: 143 |
+| `www.gehealthcare.com/en/products/software/mim-software` | Adobe Experience Manager | `start_path` `/en/products/software/mim-software` (34 of 15,094 known) | 34 | 16,100 | 25 s | `complete`. Links 5 PDFs; `--docs` saves them as text |
+| `xinapse.com/` | WordPress | Whole host (32 known before the crawl) | 297, then the cap (79 left) | 183,000 | 316 s | `partial`: cap. Slow server. Most pages are an online manual that no sitemap lists |
+| `quotes.toscrape.com/js/` | JavaScript demo | Whole host (3 known) | 203 | 29,800 | 58 s | `partial`: 24 shell pages; headless Chrome cannot start in the sandbox. The `next` command with the sandbox off: `complete`, 212 pages, the 10 `/js/` pages rendered with their quotes |
 
-None of the four needed JavaScript rendering. The render step was tested on quotes.toscrape.com/js/, whose text exists only after scripts run: `--render chrome` and `--render jina` both returned it.
+The same command run again read everything from `raw/`: 27 s for all five, the same `content_sha256` on every site whose first run left no error, and no requests on three of them. aquilab.com fetched the one page that had failed. gehealthcare.com asked again for `llms.txt` and `llms-full.txt`: answers that refuse or fail are not cached.
 
-One finding about this environment: the sandbox's network proxy cuts many responses short (308 of 658 requests on xinapse.com; the same requests outside the sandbox had no errors, and 20 pages took 0.9 s). The script detects a short body and retries at once, so the times above are worst cases. Nine xinapse.com pages still failed after the retries; a second run, or a run with the sandbox off, picks them up from where the cache ends.
+Compared with the first measurements (2026-12-03, `crawl` by hand with the prefix chosen from `probe`): aquilab.com saved 142 instead of 144 because two news pages that returned 404 then now answer, and their copies under other URLs use up fetches before the cap. xinapse.com saved 297 instead of 288, because `auto` retries failed pages twice more.
+
+`--hosted-ok` on quotes.toscrape.com/js/ alone, inside the sandbox, rendered the shell pages through Jina Reader (`complete`, 203 pages). Jina at first served the start page from its own cache, as it was before the scripts ran (38 words); the script now asks Jina for a fresh render (`X-No-Cache`), which returns the quotes (206 words).
+
+The sandbox's network proxy cuts many responses short (252 retries on xinapse.com; the same requests outside the sandbox had no errors). The script detects a short body and retries at once, so the times above are worst cases.
 
 ## Local crawlers and extractors
 

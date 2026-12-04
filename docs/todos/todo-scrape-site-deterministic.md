@@ -375,3 +375,66 @@ Done.
 - The README skills table text still fits and is unchanged.
 
 **For step 4**: the subagent check should use the new `SKILL.md`. Nothing here used the network.
+
+## Status — 2026-12-04 — step 4: Verify on real sites
+
+Done. Fixes in `acf02c67` and `38edf088`; the docs table and this section in the commit after them.
+
+**Runs.** One `./sb scrape-site` command for the five URLs, `--out tmp/scrape-site-verify`, inside the sandbox with the nine hosts in `allowed_domains`, then the same again. After the fixes, both runs again into `tmp/scrape-site-verify-final`. The table is that final first run (cold cache, 9 min 49 s for all five).
+
+| Site | Pages saved | Scope rule, prefix (`K`) | Status, reasons | Seconds | Baseline |
+|---|---|---|---|---|---|
+| realizemed.com | 86 | `whole_host` (86) | `complete` | 49 | 86. Same |
+| aquilab.com `/en/home` | 142 (143 on the second run) | `whole_host` (87) | `partial`: `errors_network` (1, cut off), `errors_http` (5 × 404), `not_fetched_cap` (10) | 141 | 144, 9 left. See below |
+| gehealthcare.com `/en/products/software/mim-software` | 34 | `start_path`, `/en/products/software/mim-software` (15,094) | `complete` | 25 | 34, same prefix. Same |
+| xinapse.com | 297 at the cap | `whole_host` (32) | `partial`: `not_fetched_cap` (79) | 316 | 288 at the cap. Better: Recovery B |
+| quotes.toscrape.com `/js/` | 203 | `whole_host` (3) | `partial`: `shell_pages` (24), `needs` `sandbox_off` | 58 | Text only when rendered. Followed `next` with the sandbox off: `complete`, 212 pages, every `/js/` page rendered by Chrome with its quotes |
+
+**aquilab.com, 142–143 against 144.** Not a defect, I think: the site changed. The baseline had 7 errors, including two news pages that answered 404; both answer now, and with their copies under `www.`/non-`www.` and slash variants they take fetches from the 300-fetch cap (duplicates 135 → 138). Pages by path: the baseline has 2 that these runs do not reach before the cap, and these runs have 4 the baseline lacked. Both runs end at the cap with 9–11 URLs left.
+
+**Hashes, run 1 against run 2.**
+
+| Site | First run (pre-fix) | Final pair | Run 2 requests / from cache |
+|---|---|---|---|
+| realizemed.com | match | match `243afa43e35c` | 0 / 87 |
+| aquilab.com | match | differs: run 1 left one cut-off page, run 2 got it | 15 / 294 |
+| gehealthcare.com | match, but `scope.known_urls` and `discovery` differed | match `96f34304df96`; JSON identical but `run` | 2 / 34 (`llms.txt`, `llms-full.txt`: refused or failed, not cached on purpose) |
+| xinapse.com | differs: run 1 left one failed page | match `3f51f7dd0331` | 0 / 300 |
+| quotes.toscrape.com | match | match `fbb19027c3e9` | 0 / 224 |
+
+Run 2 made no page requests except for pages run 1 left failed. The final run 2 took 27 s for all five.
+
+**`next` entries followed.** quotes.toscrape.com `sandbox_off`: as above. xinapse.com `errors_network` `sandbox_off` (first pair): the second run fetched the page, the reason went away. aquilab.com `errors_network` (final pair): the same, in run 2. No `rerun` or `allowed_domains` entry came up. `--hosted-ok` once, on `https://quotes.toscrape.com/js/` alone: `complete` through Jina, but see defect 3.
+
+**Subagent.** A fresh `general-purpose` agent, given only the job text, ran:
+1. `python3 ~/.claude/skills/scrape-site/scripts/scrape_site.py auto --out tmp/scrape-site-verify-agent https://www.gehealthcare.com/en/products/software/mim-software https://quotes.toscrape.com/js/` (sandboxed, both sites' hosts in `allowed_domains`): GE `complete`, quotes `partial [shell_pages]`.
+2. `python3 -c …` to read both `result.json` files.
+3. The `next` `command` with the sandbox off: `python3 <script> auto https://quotes.toscrape.com/js/ --out tmp/scrape-site-verify-agent`: `complete`.
+4. Read-only checks (`cat`, `find`, `grep`).
+
+Pass: `auto` only, no flag beyond `--out`. I checked its files: GE 34 pages, the same `content_sha256` as my run; quotes 212 pages, `/js/page/*.md` hold the quotes.
+
+**Defects found and fixed**, each with a test (Python tests 105 → 110):
+
+1. *Sitemap files fetched again on every run.* gehealthcare.com read 27 sitemap files in one run and 28 in the next (`known_urls` 14,418 and 15,094). Nothing recorded the missing file. Discovery answers (robots.txt, sitemaps, WordPress API, llms files) now go through `raw/` (`DiscoveryCache`), so a second run counts the same URLs. Network errors, 5xx and refusals are not kept.
+2. *A sitemap file that failed was dropped silently.* `read_sitemaps` now tries a file that failed with a network error or 5xx (or a cut-off gzip) once more at the end; one that still fails is listed in `discovery.sitemap_files_failed` and on a summary line.
+3. *Jina served a stale copy.* With `--hosted-ok`, the `/js/` start page came back with 38 words and no quotes, and the result was still `complete`. Jina's own cache held a copy from before the scripts ran: the same request with `X-No-Cache: true` gave 199 words. The script now sends that header. Checked once through the real service: 206 words with the quotes.
+4. *Markdown pages kept link targets.* Pages that arrive as markdown (Jina, `text/markdown`) kept `[text](url)` although HTML pages drop targets unless `--links`. They now drop them too.
+5. *Summary disagreed with `result.json`* (from the subagent). After a render, the summary still listed "SHELL pages: 23 … see `next`" while the status was `complete`. Those were short pages the browser had rendered. The summary now uses the same rule as `result.json` and lists them as "rendered and still short (nothing to do)".
+6. *The self-test's Chrome error read like a crash* (from the subagent). It now prints one line: `headless Chrome did not start (inside a sandbox it needs the sandbox off) …`.
+7. *Skill gaps* (from the subagent). `SKILL.md` now says `--out <folder>` puts each site in `<folder>/<host>/`, options may go before or after the URLs, a relative `--out` and the `next` command depend on the folder you run from, the Chrome line above is expected, and when to add `--prefix`.
+
+**Checked**: both test commands pass (110 Python tests, Vitest 4 of 4). The final pair of runs used the fixed script (run 1 at `acf02c67`; run 2 also had `38edf088`, which changes only messages). `docs/tools/web-scraping-options.md` results table replaced with these numbers, marked as coming from `auto`.
+
+**Assumptions**
+
+- "Fewer pages than the baseline" on aquilab.com is taken as a site change, for the reasons above.
+- A site whose first run left an error cannot give the same hash on run 2, because run 2 fetches that page. I counted the check as passed when the second hash equals a third run's or when the only difference is that page.
+- I used the real Jina service twice more outside a crawl (a `curl` pair to find the cause, then one request through `Renderer`) to check defect 3. I did not run `--hosted-ok` a second time.
+
+**Still open**
+
+- *Scope for a deep URL on a small host.* `/js/` on quotes.toscrape.com took the whole host (203 pages) because `K` was 3: the start page is a JavaScript shell, so it showed almost no links. That follows Design 3, but the user may have meant only `/js/`. The subagent flagged it too. `--prefix /js` gives the narrow crawl. A rule change (e.g. narrow when the host turns out larger than the start path's section) is a design decision, not made here.
+- aquilab.com wastes fetches on `www.`/non-`www.` and trailing-slash copies of the same page (138 duplicates under a 300 cap). Not new.
+- The sandbox proxy still cuts a page off now and then even after Recovery B (one on aquilab.com); a second run gets it.
+- Jina left out one author name on the `/js/` page that Chrome kept. That is Jina's output.
