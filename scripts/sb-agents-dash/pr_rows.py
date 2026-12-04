@@ -309,7 +309,12 @@ def pr_job_row_parts(row, width):
     """(prefix, state, rest) for a job linked under an expanded PR."""
     prefix = "     ├ "
     state = f"{row.get('state', ''):8s} "
-    glyph = "⛅ " if row.get("backend") == "devin" else "   "
+    if row.get("backend") == "chain":
+        glyph = "⛓  "
+    elif row.get("backend") == "devin":
+        glyph = "⛅ "
+    else:
+        glyph = "   "
     note = PR_JOB_SOURCE_NOTE.get(row.get("source"), "")
     rest = f"{glyph}{row.get('job_id', '')[:8]}  {row.get('age', ''):>4}  {row.get('name', '')}{note}"
     rest = fit_cells(rest, max(0, width - len(prefix) - len(state)))
@@ -356,7 +361,12 @@ def chain_tree_nodes(root_id, root_label, root_state, queue):
 
 def chain_node_line(node):
     glyph = QUEUED_GLYPH if node["kind"] == "queued" else "●"
-    devin = DEVIN_GLYPH + " " if node.get("backend") == "devin" else ""
+    if node.get("backend") == "chain":
+        backend_glyph = "⛓ "
+    elif node.get("backend") == "devin":
+        backend_glyph = DEVIN_GLYPH + " "
+    else:
+        backend_glyph = ""
     tail = ""
     if node.get("error"):
         tail = "  · " + node["error"]
@@ -364,7 +374,7 @@ def chain_node_line(node):
         tail = f"  · also after {len(node['after']) - 1} more"
     mtext = _queued_model_text(node)
     model = f"  [{mtext}]" if mtext and not node.get("error") else ""
-    return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {devin}{node['label']}{model}{tail}"
+    return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {backend_glyph}{node['label']}{model}{tail}"
 
 
 QUEUED_STATE_CELLS = 6      # queued / paused / parked / failed
@@ -477,7 +487,9 @@ def _queued_label_tail(row, hidden):
         label = row["name"]
     else:
         label = row.get("bare_name") or row["name"]
-    if row.get("backend") == "devin":
+    if row.get("backend") == "chain":
+        label = "⛓ " + label
+    elif row.get("backend") == "devin":
         label = DEVIN_GLYPH + " " + label
     if row.get("error"):
         tail = "  · " + row["error"]

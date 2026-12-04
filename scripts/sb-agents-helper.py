@@ -4082,9 +4082,9 @@ def _queue_stamp(now=None):
 
 
 def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
-                    now=None):
+                    now=None, chain_path=""):
     created = _queue_stamp(now)
-    return {
+    entry = {
         "id": uuid.uuid4().hex[:8],
         "after": [after] if isinstance(after, str) else list(after),
         "backend": backend,
@@ -4095,6 +4095,9 @@ def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
         "group_id": group_id or "",
         "created": created,
     }
+    if chain_path:
+        entry["chain_path"] = chain_path
+    return entry
 
 
 def enqueue(jobs_dir, entry):
@@ -4530,15 +4533,51 @@ def trust_dir(cwd, config_path=None):
     return ""
 
 
+def _launch_queued_chain(entry, cwd):
+    """Launch a chain file via claude-chain, detached -> (job_id, error).
+    Returns ("", "") on success: a chain creates multiple jobs, so there is
+    no single job id to hand back. The queue considers it done once started;
+    anything queued after a chain entry will error (the UI prevents this)."""
+    chain_path = entry.get("chain_path") or ""
+    if not chain_path or not os.path.isfile(chain_path):
+        return "", f"chain file not found: {chain_path}"
+    cmd = [str(SCRIPT_DIR / "claude-chain"), chain_path, "--stop-on-fail"]
+    state_dir = Path(cwd) / "tmp" / "chain-runs"
+    logs_dir = state_dir / "logs"
+    try:
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        ignore = state_dir / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("*\n")
+    except OSError:
+        pass
+    stem = Path(chain_path).stem
+    now = datetime.now()
+    log_path = logs_dir / f"{stem}-queue-{now.strftime('%Y%m%d-%H%M%S')}.log"
+    try:
+        with open(log_path, "ab") as log_file:
+            subprocess.Popen(
+                cmd, cwd=cwd, stdin=subprocess.DEVNULL,
+                stdout=log_file, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+    except OSError as exc:
+        return "", f"chain launch failed: {exc}"
+    return "", ""
+
+
 def launch_queued(entry, jobs_dir, sidecar_path):
     """Start a queued entry -> (job_id, error). Devin may return ("", "") when
-    the session started but could not be identified. A held entry resumes
+    the session started but could not be identified. A chain entry returns
+    ("", "") on success (multiple jobs, no single id). A held entry resumes
     its frozen job instead of launching anything."""
     if entry_is_held(entry):
         return resume_held_job(entry, jobs_dir)
     cat = entry.get("category") or ""
     cwd = entry.get("cwd") or ""
     cwd = cwd if os.path.isdir(cwd) else os.getcwd()
+    if entry.get("chain_path"):
+        return _launch_queued_chain(entry, cwd)
     if entry.get("backend") == "devin":
         model = entry.get("model") or ""
         env_override = {}

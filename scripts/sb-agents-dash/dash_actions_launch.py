@@ -281,13 +281,13 @@ class DashActionsLaunchMixin:
         if row is None:
             lead = ""
         elif row["kind"] == ROW_CL_JOB:
-            lead = "Enter=go to job  ←=collapse  r=run again  "
+            lead = "Enter=go to job  ←=collapse  r=run again  Q=queue  "
         elif row["kind"] == ROW_CL_NOTE:
-            lead = "←=collapse  r=run again  "
+            lead = "←=collapse  r=run again  Q=queue  "
         elif chain_can_expand(row["chain"]):
-            lead = "Enter=expand  r=run again  "
+            lead = "Enter=expand  r=run again  Q=queue  "
         else:
-            lead = "Enter=run  "
+            lead = "Enter=run  Q=queue  "
         return f" {lead}o=copy path  /=filter  Esc=close"
 
     def _chain_launcher_jump(self, jid):
@@ -501,6 +501,10 @@ class DashActionsLaunchMixin:
                     expanded.add(chain["path"])
             elif ch == ord("r"):
                 launch(row["chain"])
+            elif ch == ord("Q"):
+                if self._enqueue_chain(row["chain"]):
+                    recollect()
+                msg = self.flash_msg
             elif ch == ord("o"):
                 path = row["chain"]["path"]
                 copied = _copy_to_clipboard(path)

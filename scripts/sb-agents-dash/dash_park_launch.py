@@ -276,6 +276,45 @@ class DashParkLaunchMixin:
         if skipped:
             self.flash_msg += f" ({skipped} skipped: can't be parked)"
 
+    def _enqueue_chain(self, chain):
+        """Queue a chain file to run after a job/queue finishes. Opens the
+        same target picker as Q (park). The chain entry is fire-and-forget:
+        the queue considers it done once claude-chain starts."""
+        targets = self._move_targets(set())
+        if not targets:
+            self.flash_msg = "No queue or running job to queue it after"
+            return False
+        title = f"Queue chain: {fit_cells(chain['title'], 40)}"
+        target = self._fuzzy_pick(
+            title, targets, self._park_target_line,
+            lambda t: f"{t['name']} {t['root_name']}",
+            footer=" Type to filter  Enter=queue here  Esc=cancel",
+        )
+        if target is None:
+            return False
+        root = target["root"]
+        queue = getattr(self, "queue", None) or []
+        tail = _helper.queue_tail_ref(queue, root)
+        repo_root = _chains.project_root()
+        entry = _helper.new_queue_entry(
+            tail, "chain", "", chain["title"], "",
+            repo_root, chain_path=chain["path"],
+        )
+        try:
+            entry = _helper.enqueue(self.jobs_dir, entry)
+        except OSError as exc:
+            self.flash_msg = f"Could not write queue.json: {exc}"
+            return False
+        self.selected.clear()
+        if self.search:
+            self.search = ""
+        self.reload()
+        self._select_by_id(f"queued:{entry['id']}")
+        where = (f"queue {target['name']}" if not target.get("new")
+                 else f"a new queue after {target['root_name']}")
+        self.flash_msg = f"Queued chain in {where}: {chain['title']}"
+        return True
+
     def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
                        n_images=0, model="", effort=""):
         entry = _helper.new_queue_entry(

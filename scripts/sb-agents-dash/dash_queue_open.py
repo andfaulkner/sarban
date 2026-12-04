@@ -338,6 +338,9 @@ class DashQueueOpenMixin:
     def _queued_toggle_backend(self, entry):
         if self._refuse_held_edit(entry):
             return False
+        if entry.get("chain_path"):
+            self.flash_msg = "A chain entry can't switch backend"
+            return False
         backend = "claude" if entry.get("backend") == "devin" else "devin"
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"

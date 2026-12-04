@@ -186,6 +186,16 @@ def job_action_entries(row, n_selected):
             ("Queue editor…", "C", "_action_queue_editor", ()),
             ("Take out of the queue", "x", "_action_kill", ()),
         ]
+    if kind == ROW_QUEUED and row.get("chain_path"):
+        return [
+            ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
+            ("Rename queued chain…", "Ctrl-R", "_action_rename", ()),
+            ("Pause / resume", "p", "_action_pin", ()),
+            ("Move up among siblings", "<", "_action_move", (-1,)),
+            ("Move down among siblings", ">", "_action_move", (1,)),
+            ("Queue editor…", "C", "_action_queue_editor", ()),
+            ("Remove from queue", "x", "_action_kill", ()),
+        ]
     if kind == ROW_QUEUED:
         return [
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
