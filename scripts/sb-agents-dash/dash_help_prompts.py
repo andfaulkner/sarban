@@ -201,6 +201,8 @@ class DashHelpPromptsMixin:
             ("C", "Queue editor: tree of a job and everything queued behind it, with every queue edit in place"),
             ("Q", "Park in a queue: put the job under the cursor, or every selected job (in screen "
                   "order), at the end of a queue, or behind any running job (that starts a queue). "
+                  "On a chain header or chain step, parks the chain's running step (the whole chain "
+                  "pauses until the queue reaches it). "
                   "A running job is paused, no question asked; a stopped or stale Claude job is woken "
                   "when its turn comes. The steps queued behind a moved job come along in order and "
                   "its own queue goes away. The queue resumes each one in the same session"),

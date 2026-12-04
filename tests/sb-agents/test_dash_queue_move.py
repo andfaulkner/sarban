@@ -221,14 +221,28 @@ class RefusalTests(MoveBase):
         msg = self.run_on({"kind": dash.ROW_QUEUED, "id": "queued:q2"})
         self.assertEqual(msg, "Queued job is not running yet")
 
-    def test_chain_step(self):
-        msg = self.run_on({"kind": dash.ROW_CHAIN_STEP, "id": "s1", "alive": True,
-                           "pid": 50})
-        self.assertEqual(msg, "A chain step can't be moved to a queue")
+    def test_chain_step_redirects_to_chain_park(self):
+        # Q on a chain step now parks the chain's running step instead of
+        # refusing outright. With a single row (no full chain in self.jobs),
+        # the step itself is offered to the picker.
+        d = self.d
+        row = {"kind": dash.ROW_CHAIN_STEP, "id": "s1", "alive": True,
+               "pid": 50, "state": "working", "backend": "claude", "name": "step"}
+        d.rows = [row]
+        d.cursor = 0
+        self.act()
+        # The picker was shown (chain park path), not refused.
+        self.assertTrue(d.picks)
 
-    def test_chain_header(self):
-        msg = self.run_on({"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x"})
-        self.assertEqual(msg, "A chain step can't be moved to a queue")
+    def test_chain_header_no_steps(self):
+        # A chain header with no step_ids flashes "No running step to park".
+        d = self.d
+        row = {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x"}
+        d.rows = [row]
+        d.cursor = 0
+        self.act()
+        self.assertEqual(d.picks, [])
+        self.assertEqual(d.flash_msg, "No running step to park")
 
     def test_chain_step_shown_as_a_job_row(self):
         msg = self.run_on({"kind": dash.ROW_JOB, "id": "s1", "alive": True, "pid": 50,
@@ -839,11 +853,19 @@ class WiringTests(MoveBase):
         for row in (
             {"kind": dash.ROW_QUEUED, "id": "queued:h", "held": True},
             {"kind": dash.ROW_QUEUED, "id": "queued:q"},
-            {"kind": dash.ROW_CHAIN_STEP, "id": "s1", "state": "working"},
-            {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x", "name": "x"},
         ):
             methods = [e[2] for e in dash.job_action_entries(row, 0)]
             self.assertNotIn("_action_move_to_queue", methods, row["kind"])
+
+    def test_chain_rows_offered_park_chain(self):
+        for row in (
+            {"kind": dash.ROW_CHAIN_STEP, "id": "s1", "state": "working"},
+            {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x", "name": "x",
+             "step_ids": [], "all_done": False, "state": "", "expanded": True,
+             "step_count": 0, "total": 0, "summary": "", "pending_count": 0},
+        ):
+            labels = [e[0] for e in dash.job_action_entries(row, 0)]
+            self.assertIn("Park chain in a queue…", labels, row["kind"])
 
     def test_help_line_for_q(self):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "park in a queue")

@@ -8,6 +8,118 @@ class DashParkLaunchMixin:
     # docs/todos/todo-agents-queue-park.md (step 3: many jobs, any live job
     # as the target, no modal, _helper.park_job does the pause and the write).
 
+    # ── Q on a chain: park the running step ────────────────────────────
+    # When the cursor is on a chain header or chain step (and no selection
+    # is active), Q finds the chain's currently running step and parks it.
+    # The chain runner blocks on that step, so the whole chain pauses;
+    # when the queue resumes the step it finishes and the chain continues.
+
+    def _step_is_parkable(self, row):
+        """Whether a step row is parkable by the same criteria as a regular
+        job (alive with a pid, or stopped/stale/paused)."""
+        if row.get("backend") == "devin":
+            return bool(row.get("pid"))
+        if row.get("alive") and row.get("pid"):
+            return True
+        state = row.get("state", "")
+        if state in ("stopped", _helper.STATE_STALE, _helper.STATE_PAUSED):
+            return True
+        if row.get("raw_state") == "stopped":
+            return True
+        return False
+
+    def _chain_parkable_step(self):
+        """When the cursor is on a chain header or chain step (no selection),
+        return the row of the step to park (the first non-terminal parkable
+        step), or None."""
+        if not self.rows or self.selected:
+            return None
+        row = self.rows[self.cursor]
+        kind = row.get("kind")
+        if kind == ROW_CHAIN_HEADER:
+            step_ids = row.get("step_ids") or []
+        elif kind == ROW_CHAIN_STEP:
+            step_ids = self._chain_ids_for_step(row["id"])
+        else:
+            return None
+        if not step_ids:
+            return None
+        for sid in step_ids:
+            step_row = next(
+                (r for r in self.rows
+                 if r["id"] == sid and r.get("kind") in JOB_ROW_KINDS),
+                None,
+            )
+            if step_row is None:
+                continue
+            if self._step_is_parkable(step_row):
+                return step_row
+        return None
+
+    def _chain_name_for_step(self, step_id):
+        """The chain name that owns step_id, or ""."""
+        for cname, ids in self._chains_by_name().items():
+            if step_id in ids:
+                return cname
+        return ""
+
+    def _park_chain_step(self, step_row):
+        """Park a chain's running step in a queue (the chain pauses until
+        the queue reaches it)."""
+        ids = [step_row["id"]]
+        targets = self._move_targets(set(ids))
+        if not targets:
+            self.flash_msg = "No queue or running job to move it behind"
+            return
+        chain_name = self._chain_name_for_step(step_row["id"])
+        title = (f"Park chain {fit_cells(chain_name, 40)} in a queue"
+                 if chain_name
+                 else "Park chain step in a queue")
+        target = self._fuzzy_pick(
+            title, targets, self._park_target_line,
+            lambda t: f"{t['name']} {t['root_name']}",
+            footer=" Type to filter  Enter=park here (the running step is paused)  Esc=cancel",
+        )
+        if target is None:
+            return
+        root = target["root"]
+        group_id = next(
+            (g["id"] for g in (getattr(self, "groups", None) or [])
+             if root in g.get("jobs", [])),
+            "",
+        )
+        try:
+            entry, error = _helper.park_job(
+                self.jobs_dir, step_row["id"], root,
+                sidecar_path=self.sidecar_path, group_id=group_id,
+                backend=step_row.get("backend") or "claude",
+                name=self._bare_job_name(step_row),
+                category=step_row.get("category") or "",
+                prompt=self._move_prompt_for_row(step_row),
+                cwd=step_row.get("cwd") or os.getcwd(),
+            )
+        except OSError as exc:
+            entry, error = None, f"could not write queue.json: {exc}"
+        if entry is None:
+            self.flash_msg = f"Not parked: {error}"
+            return
+        collapsed = getattr(self, "collapsed_queues", None)
+        if collapsed is not None and root in collapsed:
+            collapsed.discard(root)
+            self._persist_collapsed_queues()
+        self.selected.clear()
+        if self.search:
+            self.search = ""
+        self.reload(force_devin=True)
+        self._select_by_id(f"queued:{entry['id']}")
+        where = (f"queue {target['name']}" if not target.get("new")
+                 else f"a new queue after {target['root_name']}")
+        step_name = fit_cells(str(step_row.get("name") or step_row["id"][:8]), 30)
+        if chain_name:
+            self.flash_msg = f"Parked chain in {where} (running step: {step_name})"
+        else:
+            self.flash_msg = f"Parked chain step in {where}"
+
     def _park_refusal(self, row):
         """Why Q can't park this row ("" when it can)."""
         kind = row.get("kind")
@@ -180,7 +292,18 @@ class DashParkLaunchMixin:
         picker is the only question: _helper.park_job pauses a running job,
         writes the entry and undoes the pause if the write fails. The jobs
         go in screen order, each to the tail, so the queue keeps that order.
-        A job's own queued steps come along and its old queue goes away."""
+        A job's own queued steps come along and its old queue goes away.
+        On a chain header or chain step (no selection): parks the running
+        step, which pauses the whole chain until the queue reaches it."""
+        if not self.selected and self.rows:
+            kind = self.rows[self.cursor].get("kind")
+            if kind in (ROW_CHAIN_HEADER, ROW_CHAIN_STEP):
+                step = self._chain_parkable_step()
+                if step is None:
+                    self.flash_msg = "No running step to park"
+                    return
+                self._park_chain_step(step)
+                return
         rows, skipped = self._move_to_queue_rows()
         if not rows:
             return
