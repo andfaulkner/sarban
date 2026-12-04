@@ -3545,7 +3545,11 @@ def read_queue(jobs_dir):
     for e in data:
         if not isinstance(e, dict):
             continue
-        if not all(isinstance(e.get(k), str) and e.get(k) for k in ("id", "prompt")):
+        if not isinstance(e.get("id"), str) or not e.get("id"):
+            continue
+        if not isinstance(e.get("prompt"), str):
+            continue
+        if not e.get("prompt") and not e.get("chain_path"):
             continue
         after = e.get("after")
         if isinstance(after, str):

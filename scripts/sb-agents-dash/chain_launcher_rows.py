@@ -8,15 +8,16 @@
 
 CHAIN_STATUS_GLYPHS = {
     "never": "◦", "running": "⟳", "done": "✓", "failed": "✗", "partial": "~",
+    "queued": "↳",
 }
 CHAIN_STATUS_TEXT = {
     "never": "not run", "running": "running", "done": "done",
-    "failed": "failed", "partial": "partial",
+    "failed": "failed", "partial": "partial", "queued": "queued",
 }
 # Chain status → a STATE_COLORS key, so colours stay in one table.
 CHAIN_STATUS_COLOR_KEY = {
     "never": "stale", "running": "running", "done": "done",
-    "failed": "failed", "partial": "blocked",
+    "failed": "failed", "partial": "blocked", "queued": "paused",
 }
 CHAIN_JOB_GLYPHS = {
     "done": "✓", "failed": "✗", "stopped": "-", "blocked": "!",

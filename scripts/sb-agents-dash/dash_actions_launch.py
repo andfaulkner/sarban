@@ -255,11 +255,22 @@ class DashActionsLaunchMixin:
     CHAIN_LAUNCHER_REFRESH_SECS = 3.0
 
     def _chain_launcher_collect(self, repo_root):
-        """collect_chains over every listed job (not the table's filter)."""
+        """collect_chains over every listed job (not the table's filter),
+        with 'queued' status overlaid for chains that have a queue entry."""
         try:
-            return _chains.collect_chains(repo_root, getattr(self, "jobs", None) or [])
+            chains = _chains.collect_chains(repo_root, getattr(self, "jobs", None) or [])
         except Exception:
             return []
+        queue = getattr(self, "queue", None) or []
+        queued_paths = {
+            e.get("chain_path") for e in queue
+            if e.get("chain_path") and not e.get("error")
+        }
+        if queued_paths:
+            for c in chains:
+                if c["path"] in queued_paths and c.get("status") != "running":
+                    c["status"] = "queued"
+        return chains
 
     @staticmethod
     def _chain_launcher_key(row):
