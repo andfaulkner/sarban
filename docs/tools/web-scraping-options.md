@@ -17,6 +17,19 @@ A local script won tier 1 because the four test sites all serve their text in pl
 - **No install.** This machine runs Python 3.15 with no `pip` packages and no `uv`. Trafilatura needs lxml; Crawl4AI and Playwright need a 300 MB Chromium download. The script runs on a bare Python 3.10+.
 - **All text, stored once.** Main-content extractors (trafilatura, readability, defuddle, Jina) drop text they judge to be boilerplate, and sometimes drop real content: trafilatura lost section headings and a call to action on a product page, Jina lost a "Latest news" block. The script keeps every block, and moves text repeated across pages (menus, footers) into one `shared.md`.
 
+## One command
+
+`./sb scrape-site <url> [url ...]` (the script's `auto` command) does the whole job and writes `result.json` per site: a `status`, the reasons for anything short of complete, and what to do next.
+
+It decides:
+
+- **Scope.** The whole host if it fits the page cap or the start URL is a home page (a locale's home page gives that locale); otherwise the start path, or its parent folder.
+- **Refused pages.** Tried again with a browser User-Agent.
+- **Failed pages.** Up to two more passes.
+- **JavaScript pages.** Rendered with local headless Chrome, if it passes a self-test.
+
+It leaves to a person: raising the page cap, ignoring `robots.txt`, sending URLs to a hosted service (`--hosted-ok`, Firecrawl), installing a browser and turning the sandbox off.
+
 ## Results on the four example sites
 
 Run inside the Claude Code sandbox with default options, cold cache.

@@ -20,6 +20,14 @@ describe("scrape-site", () => {
     }
   });
 
+  it("runs `auto` through ./sb scrape-site", async () => {
+    const { execaSync } = await import("execa");
+    const sb = join(__dirname, "..", "..", "sb");
+    const result = execaSync("bash", [sb, "scrape-site", "--help"], { env: ENV });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("scrape_site.py auto");
+  });
+
   it("unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [UNIT_TESTS], { env: ENV });

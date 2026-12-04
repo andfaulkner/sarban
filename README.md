@@ -113,6 +113,7 @@ Sarban runs on macOS and Linux. The morning-briefing schedule (launchd) and the 
 | `./sb briefing` | Morning briefing; `--install` schedules it for weekday mornings |
 | `./sb jira-tickets`, `./sb github-prs` | Your assigned tickets; your open PRs |
 | `./sb post-pr` | Post a PR to Slack and tag reviewers |
+| `./sb scrape-site <url>...` | Save all the text of a website as markdown (the `/scrape-site` script, no model) |
 | **Docker** | |
 | `./sb docker-monitor` | Live container monitor: stats, logs, start / stop / restart. Run `npm install` in `scripts/docker-monitor/` once first |
 

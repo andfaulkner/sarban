@@ -190,6 +190,9 @@ run_command() {
     what-next)
       exec python3 "$SCRIPTS_DIR/what-next.py" "$@"
       ;;
+    scrape-site)
+      exec python3 "$SCRIPT_DIR/.claude/skills/scrape-site/scripts/scrape_site.py" auto "$@"
+      ;;
     briefing)
       exec "$SCRIPTS_DIR/briefing/generate-briefing.sh" "$@"
       ;;
@@ -253,6 +256,7 @@ show_help() {
   _row slack-catchup "Catch up on Slack — missed messages, threads, promises (last 14d)"
   _row standup       "Generate daily standup write-up (accepts day name or N days back)"
   _row what-next     "Gather what-next signals (git, PRs, Jira, agents) for the /what-next skill"
+  _row scrape-site   "Save all the text of a website as markdown (sb scrape-site <url> [url ...])"
   _row briefing      "Morning standup briefing (--install to set up 8:15 AM daemon)"
   _row post-pr       "Post a PR to Slack with tagged reviewers"
   _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
@@ -307,6 +311,7 @@ interactive_select() {
     "slack-catchup|Catch up on Slack — missed messages, threads, promises|slack-catchup|Productivity"
     "standup|Generate daily standup write-up via Claude|standup|Productivity"
     "what-next|Gather what-next signals (git, PRs, Jira, agents)|what-next|Productivity"
+    "scrape-site|Save all the text of a website as markdown|scrape-site|Productivity"
     "briefing|Morning briefing — view, generate, or install daemon|briefing|Productivity"
     "post-pr|Post a PR to Slack with tagged reviewers|post-pr|Productivity"
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
@@ -704,7 +709,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "chain-pick" && "$1" != "chain-install" && "$1" != "agents-install" && "$1" != "chain-watch" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "scrape-site" && "$1" != "briefing" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "chain-pick" && "$1" != "chain-install" && "$1" != "agents-install" && "$1" != "chain-watch" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"

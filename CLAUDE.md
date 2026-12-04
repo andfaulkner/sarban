@@ -44,6 +44,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./sb list-repos` | List selected repos with descriptions |
 | `./sb migrate` | Migrate or symlink repos from another location |
+| `./sb scrape-site <url>...` | Save all the text of a website as markdown; picks the scope, retries and renders by fixed rules, writes `result.json` (tests: `npx vitest run --project scrape-site`) |
 | `./sb standup` | Generate the daily standup write-up |
 | `./sb post-pr` | Post a PR to Slack with tagged reviewers |
 | `./sb docker-monitor` | Docker container monitor TUI |
