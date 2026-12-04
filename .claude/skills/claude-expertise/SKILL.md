@@ -829,7 +829,8 @@ Located in `.claude/skills/`. Invoke with `/skill-name`. Groups:
 - **Standups and Slack**: `write-standup-info`, `write-standup-info-async`,
   `slack-catchup`, `post-pr-to-channel`
 - **Workspace tooling**: `create-chain`, `rename-job`, `repo-expert`,
-  `integration-finder`, `glossary-search`, `glossary-add`, `pinchtab`
+  `integration-finder`, `glossary-search`, `glossary-add`, `pinchtab`,
+  `scrape-site`
 - **Meta**: `claude-expertise` (this skill)
 
 ---

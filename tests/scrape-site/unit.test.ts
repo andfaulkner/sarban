@@ -1,0 +1,29 @@
+import { describe, it, expect } from "vitest";
+import { join } from "path";
+import { PYTHON } from "../python-bin";
+
+const SCRIPT = join(__dirname, "..", "..", ".claude", "skills", "scrape-site", "scripts", "scrape_site.py");
+const UNIT_TESTS = join(__dirname, "test_scrape_site.py");
+const ENV = { ...process.env, PYTHONDONTWRITEBYTECODE: "1" };
+
+describe("scrape-site", () => {
+  it("parses as Python", async () => {
+    const { execaSync } = await import("execa");
+    execaSync(PYTHON, ["-c", "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())", SCRIPT]);
+  });
+
+  it("prints help for both commands", async () => {
+    const { execaSync } = await import("execa");
+    for (const cmd of ["probe", "crawl"]) {
+      const result = execaSync(PYTHON, [SCRIPT, cmd, "--help"], { env: ENV });
+      expect(result.stdout).toContain("--max-pages");
+    }
+  });
+
+  it("unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [UNIT_TESTS], { env: ENV });
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+});

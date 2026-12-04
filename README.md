@@ -377,7 +377,7 @@ Skills live in `.claude/skills/`. Four of them are kept in `.devin/skills/` and 
 | Chains and jobs | `/create-chain`, `/feature-chain`, `/rename-job` |
 | Daily work | `/write-standup-info`, `/write-standup-info-async`, `/what-next`, `/slack-catchup` |
 | Repos and terms | `/repo-expert <name>` (load one repo's context on demand), `/integration-finder` (rebuild the integration map), `/glossary-search`, `/glossary-add` |
-| Tooling | `/claude-expertise` (Claude Code reference; used when writing skills and agents), `/curses-tui` (rules for the dashboard's curses code), `/pinchtab` (browser automation) |
+| Tooling | `/claude-expertise` (Claude Code reference; used when writing skills and agents), `/curses-tui` (rules for the dashboard's curses code), `/pinchtab` (browser automation), `/scrape-site` (save all the text of a website as markdown, with a script and no model in the loop) |
 
 ### Subagents
 
@@ -503,7 +503,7 @@ npm install
 npx vitest run --project claude-chain --project chain-watch
 ```
 
-Each area has its own project in `vitest.config.ts`: `sb-agents`, `sbagents`, `claude-chain`, `chain-watch`, `what-next`, `hooks`, `statusline`, `standup`, `standup-async`, `sb-menu`, `setup-env`, `discover-repos`, `clone-repos`, `install-pinchtab`, `fix-pr-loop`, `dispatch-comment-fix`, and `unit` / `integration` / `e2e` for the repo migration tool.
+Each area has its own project in `vitest.config.ts`: `sb-agents`, `sbagents`, `claude-chain`, `chain-watch`, `what-next`, `hooks`, `statusline`, `standup`, `standup-async`, `sb-menu`, `setup-env`, `discover-repos`, `clone-repos`, `install-pinchtab`, `fix-pr-loop`, `dispatch-comment-fix`, `scrape-site`, and `unit` / `integration` / `e2e` for the repo migration tool.
 
 Run the chain tests outside the Claude Code sandbox, because they use `nohup`. CI (`.github/workflows/sb-agents-tests.yml`) runs the `sb-agents` project on pushes and PRs that touch the dashboard.
 
@@ -515,6 +515,7 @@ Run the chain tests outside the Claude Code sandbox, because they use `nohup`. C
 - **[`docs/reference/sb-agents-code-map.md`](./docs/reference/sb-agents-code-map.md)** — The dashboard's files and where it keeps state
 - **[`scripts/TICKET-WORKFLOW.md`](./scripts/TICKET-WORKFLOW.md)** — Working on tickets that span repos
 - **[`scripts/docker-monitor/README.md`](./scripts/docker-monitor/README.md)** — The Docker monitor
+- **[`docs/tools/web-scraping-options.md`](./docs/tools/web-scraping-options.md)** — Site-scraping tools compared, and why `/scrape-site` works the way it does
 - **`docs/todos/`** — Plans and design notes for workspace features
 - **`.claude/repo-details.md`** — Generated per-repo reference for your selected repos
 - **`docs/investigations/`** — Research documents and architectural decisions (created when needed)

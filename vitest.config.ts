@@ -103,6 +103,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: "scrape-site",
+          include: ["tests/scrape-site/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "fix-pr-loop",
           include: ["tests/fix-pr-loop/*.test.ts"],
         },
