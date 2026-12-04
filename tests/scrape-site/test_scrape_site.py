@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Unit tests for .claude/skills/scrape-site/scripts/scrape_site.py. No network: a fake fetcher serves a dict."""
+import contextlib
 import gzip
+import hashlib
 import importlib.util
+import io
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -379,6 +385,422 @@ class CrawlTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(out, "pages", "hidden.md")))
         self.assertIn("https://example.com/data/all.csv", c.documents)
         self.assertIn("site publishes: llms.txt", c.summary())
+
+
+SHELL_HTML = '<html><head><title>App</title></head><body><div id="root"></div></body></html>'
+PROXY_ERROR = "URLError: <urlopen error Tunnel connection failed: 403 not in allowed_domains>"
+
+
+def full_site():
+    """make_site(), with no page short enough to count as a shell page."""
+    site = make_site()
+    site["https://example.com/products/"] = site["https://example.com/products/"].replace(
+        "exist here today.", "exist here today. " + LONG)
+    return site
+
+
+def status_page(status):
+    return (status, "text/html", f"<html>{status}</html>")
+
+
+class NetworkFetcher(FakeFetcher):
+    """A FakeFetcher where the URLs in `broken` get no HTTP status at all: {url: (error, cut)}."""
+
+    def __init__(self, site, broken):
+        super().__init__(site)
+        self.broken = broken
+
+    def get(self, url, **kw):
+        if url in self.broken:
+            self.requests += 1
+            self.log.append(url)
+            error, cut = self.broken[url]
+            return ss.Resp(url, error=error, cut=cut)
+        return super().get(url, **kw)
+
+
+class OutDirTest(unittest.TestCase):
+    def tmp(self):
+        out = tempfile.mkdtemp(prefix="scrape-site-test-")
+        self.addCleanup(shutil.rmtree, out, True)
+        return out
+
+    def crawl(self, site, *args, **kw):
+        c, folder = crawl(site, *args, **kw)
+        self.addCleanup(shutil.rmtree, os.path.dirname(folder), True)
+        return c, folder
+
+
+class ResultTest(OutDirTest):
+    def result(self, site, *args, **kw):
+        """result.json of one crawl, after checking that every `next` command can be run as printed."""
+        c, out = self.crawl(site, *args, **kw)
+        result = json.loads(read(out, "result.json"))
+        self.assertEqual(result["reasons"], [n["reason"] for n in result["next"]])
+        for entry in result["next"]:
+            self.assertEqual(set(entry), {"reason", "needs", "say", "command"})
+            self.assertTrue(entry["say"], entry)
+            if entry["command"] is not None:
+                argv = shlex.split(entry["command"])
+                self.assertEqual(argv[:2], ["python3", ss.__file__])
+                opts = ss.parse_args(argv[2:])
+                self.assertEqual((opts.cmd, opts.urls, opts.out), ("crawl", [result["start"]], os.path.dirname(out)))
+        return result
+
+    def entry(self, result, reason):
+        return next(n for n in result["next"] if n["reason"] == reason)
+
+    def args_of(self, result, reason):
+        return ss.parse_args(shlex.split(self.entry(result, reason)["command"])[2:])
+
+    def test_complete_has_the_whole_contract(self):
+        result = self.result(full_site())
+        self.assertEqual(list(result), ["start", "out", "status", "reasons", "next", "scope", "steps", "counts",
+                                        "content_sha256", "run"])
+        self.assertEqual((result["status"], result["reasons"], result["next"]), ("complete", [], []))
+        self.assertEqual(result["scope"], {"rule": "whole_host", "prefix": None, "known_urls": 7, "under_prefix": 7})
+        self.assertEqual(result["steps"], [{"step": "crawl", "user_agent": "default", "saved": 6}])
+        self.assertEqual(list(result["counts"]), ["saved", "words", "duplicates", "errors", "shell", "thin",
+                                                  "not_fetched", "beyond_max_depth", "documents"])
+        self.assertEqual((result["counts"]["saved"], result["counts"]["documents"]), (6, 1))
+        self.assertRegex(result["content_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(list(result["run"]), ["generated", "seconds", "requests", "retried", "cut_responses",
+                                               "from_cache"])
+
+    def test_scope_with_a_prefix_is_explicit(self):
+        result = self.result(full_site(), "--prefix", "/products", start="https://example.com/products/")
+        self.assertEqual(result["scope"], {"rule": "explicit", "prefix": "/products", "known_urls": 3,
+                                           "under_prefix": 3})
+
+    def test_content_hash_covers_page_files_then_shared(self):
+        c, out = self.crawl(full_site())
+        files = sorted(p.file for p in c.pages if p.file) + ["shared.md"]
+        want = hashlib.sha256()
+        for name in files:
+            with open(os.path.join(out, name), "rb") as f:
+                data = f.read()
+            want.update(f"{name}\0{len(data)}\0".encode() + data)
+        self.assertEqual(json.loads(read(out, "result.json"))["content_sha256"], want.hexdigest())
+
+    def test_proxy_refused_is_blocked_and_names_the_hosts(self):
+        result = self.result(NetworkFetcher({}, {"https://example.com/": (PROXY_ERROR, False)}), "--no-sitemap")
+        self.assertEqual((result["status"], result["reasons"]), ("blocked", ["proxy_refused"]))
+        entry = self.entry(result, "proxy_refused")
+        self.assertEqual(entry["needs"], "allowed_domains")
+        self.assertIn("example.com and www.example.com", entry["say"])
+
+    def test_robots_blocked_start(self):
+        site = full_site()
+        site["https://example.com/robots.txt"] = (200, "text/plain", "User-agent: *\nDisallow: /\n")
+        result = self.result(site)
+        self.assertEqual((result["status"], result["reasons"]), ("partial", ["robots_blocked_start"]))
+        self.assertEqual(self.entry(result, "robots_blocked_start")["needs"], "user_permission")
+        self.assertTrue(self.args_of(result, "robots_blocked_start").ignore_robots)
+        self.assertEqual(self.result(site, "--ignore-robots")["reasons"], ["errors_http"])  # /private/secret
+        site["https://example.com/"] = status_page(403)
+        result = self.result(site)
+        self.assertEqual((result["status"], result["reasons"]), ("blocked", ["robots_blocked_start", "refused"]))
+
+    def test_refused(self):
+        for status in (401, 403, 406, 429, 451):
+            site = full_site()
+            site["https://example.com/about"] = status_page(status)
+            result = self.result(site)
+            self.assertEqual((result["status"], result["reasons"]), ("partial", ["refused"]), status)
+            entry = self.entry(result, "refused")
+            self.assertEqual((entry["needs"], entry["command"]), ("user_decision", None))
+            self.assertIn("Firecrawl", entry["say"])
+            self.assertIn("Fallbacks", entry["say"])
+        result = self.result({"https://example.com/": status_page(403)}, "--no-sitemap")
+        self.assertEqual((result["status"], result["reasons"]), ("blocked", ["refused"]))
+
+    def test_network_errors(self):
+        broken = {"https://example.com/about": ("TimeoutError: timed out", False)}
+        result = self.result(NetworkFetcher(full_site(), broken))
+        self.assertEqual((result["status"], result["reasons"]), ("partial", ["errors_network"]))
+        self.assertEqual(self.entry(result, "errors_network")["needs"], "rerun")
+        self.assertEqual(self.args_of(result, "errors_network").max_pages, 300)
+        broken = {"https://example.com/about": ("IncompleteRead: 1 of 9 bytes", True),
+                  "https://example.com/orphan": ("RemoteDisconnected: closed", True),
+                  "https://example.com/products/": ("TimeoutError: timed out", False)}
+        result = self.result(NetworkFetcher(full_site(), broken))
+        self.assertEqual(self.entry(result, "errors_network")["needs"], "sandbox_off")
+
+    def test_rerun_command_keeps_the_cache(self):
+        broken = {"https://example.com/about": ("TimeoutError: timed out", False)}
+        result = self.result(NetworkFetcher(full_site(), broken), "--refresh")
+        self.assertFalse(self.args_of(result, "errors_network").refresh)
+
+    def test_http_errors_alone_do_not_make_a_crawl_partial(self):
+        site = full_site()
+        del site["https://example.com/orphan"]
+        site["https://example.com/about"] = status_page(500)
+        result = self.result(site)
+        self.assertEqual((result["status"], result["reasons"]), ("complete", ["errors_http"]))
+        entry = self.entry(result, "errors_http")
+        self.assertEqual((entry["needs"], entry["command"]), ("none", None))
+        self.assertIn("404: 1, 500: 1", entry["say"])
+
+    def test_nothing_saved_without_a_refusal_is_failed(self):
+        result = self.result({}, "--no-sitemap")
+        self.assertEqual((result["status"], result["reasons"]), ("failed", ["errors_http"]))
+
+    def test_second_drain_failures_keep_their_status(self):
+        site = full_site()  # --no-sitemap: /products/alpha is found only after the slow retry of /products/
+        site["https://example.com/products/"] = [status_page(503), site["https://example.com/products/"]]
+        site["https://example.com/products/alpha"] = status_page(503)
+        result = self.result(site, "--no-sitemap")
+        self.assertEqual(result["reasons"], ["errors_http"])
+        self.assertIn("503: 1", self.entry(result, "errors_http")["say"])
+
+    def test_shell_pages_without_and_with_a_browser(self):
+        site = {"https://example.com/": SHELL_HTML}
+        for browser, needs in ((None, "install_browser"), ("/usr/bin/chromium", "sandbox_off")):
+            with mock.patch.object(ss, "find_chrome", lambda: browser):
+                result = self.result(site, "--no-sitemap")
+            self.assertEqual((result["status"], result["reasons"]), ("partial", ["shell_pages"]))
+            self.assertEqual(self.entry(result, "shell_pages")["needs"], needs)
+            self.assertEqual(self.args_of(result, "shell_pages").render, "chrome")
+        with mock.patch.object(ss, "find_chrome", lambda: None):
+            result = self.result(site, "--no-sitemap", "--render", "cmd:false {url}")
+        self.assertEqual(self.args_of(result, "shell_pages").render, "cmd:false {url}")
+
+    def test_a_page_that_stays_short_after_rendering_is_not_left_unrendered(self):
+        result = self.result({"https://example.com/": SHELL_HTML}, "--no-sitemap", "--render",
+                             "cmd:echo '<html><body></body></html>' #{url}")
+        self.assertEqual((result["counts"]["shell"], result["reasons"]), (1, []))
+
+    def test_cap(self):
+        result = self.result(full_site(), "--max-pages", "2")
+        self.assertEqual((result["status"], result["reasons"]), ("partial", ["not_fetched_cap"]))
+        entry = self.entry(result, "not_fetched_cap")
+        self.assertEqual(entry["needs"], "user_decision")
+        self.assertEqual(entry["say"], f"{result['counts']['not_fetched']} more pages exist than the 2-page cap.")
+        self.assertEqual(self.args_of(result, "not_fetched_cap").max_pages, 100)
+
+    def test_cap_command_states_the_new_cap_even_when_it_is_the_default(self):
+        links = "".join(f'<a href="/p{i}">p{i}</a>' for i in range(249))
+        site = {"https://example.com/": html("Home", f"<p>{LONG}</p>{links}")}
+        result = self.result(site, "--no-sitemap", "--max-pages", "1")
+        self.assertIn("--max-pages 300", self.entry(result, "not_fetched_cap")["command"])
+
+    def test_time_limit(self):
+        c_opts = ["crawl", "https://example.com/", "--out", self.tmp(), "--delay", "0", "--workers", "1",
+                  "--time-limit", "100", "--no-sitemap"]
+        fetcher = FakeFetcher(full_site())
+        c = ss.Crawl("https://example.com/", ss.parse_args(c_opts), fetcher=fetcher)
+        get = fetcher.get
+
+        def slow(url, **kw):  # the start page "takes" 1000 seconds
+            if url == "https://example.com/":
+                c.t0 -= 1000
+            return get(url, **kw)
+
+        fetcher.get = slow
+        result = c.run().result()
+        self.assertEqual((result["status"], result["reasons"]), ("partial", ["not_fetched_time"]))
+        entry = self.entry(result, "not_fetched_time")
+        self.assertEqual(entry["needs"], "rerun")
+        self.assertEqual(ss.parse_args(shlex.split(entry["command"])[2:]).time_limit, 100)
+
+    def test_depth(self):
+        result = self.result(full_site(), "--no-sitemap", "--max-depth", "1")
+        self.assertEqual((result["status"], result["reasons"]), ("partial", ["beyond_max_depth"]))
+        self.assertEqual(self.entry(result, "beyond_max_depth")["needs"], "rerun")
+        self.assertEqual(self.args_of(result, "beyond_max_depth").max_depth, 2)
+
+    def test_documents_that_fail_to_download(self):
+        result = self.result(full_site(), "--docs")
+        self.assertEqual((result["status"], result["reasons"]), ("partial", ["docs_failed"]))
+        self.assertEqual(self.entry(result, "docs_failed")["needs"], "rerun")
+        self.assertTrue(self.args_of(result, "docs_failed").docs)
+
+    def test_reasons_keep_the_fixed_order(self):
+        site = full_site()
+        site["https://example.com/about"] = status_page(403)
+        del site["https://example.com/orphan"]
+        broken = {"https://example.com/products/": ("TimeoutError: timed out", False)}
+        result = self.result(NetworkFetcher(site, broken), "--docs", "--max-pages", "4")
+        self.assertEqual(result["reasons"], ["refused", "errors_network", "errors_http", "not_fetched_cap",
+                                             "docs_failed"])
+
+    def test_commands_rebuild_the_options(self):
+        argv = ["crawl", "https://example.com/a b", "--out", "my out", "--prefix", "/a", "--include", "x|y",
+                "--exclude=-print$", "--subdomains", "--no-sitemap", "--max-depth", "3", "--delay", "1.5",
+                "--browser-ua", "--render", "cmd:lynx -dump '{url}'", "--docs", "--json", "--workers", "2"]
+        opts = ss.parse_args(argv)
+        again = ss.parse_args(ss.option_argv(opts, "https://example.com/a b"))
+        self.assertEqual(vars(again), vars(opts))
+        custom = ss.parse_args(["crawl", "https://example.com/", "--user-agent", "me/1.0"])
+        self.assertEqual(ss.parse_args(ss.option_argv(custom, "https://example.com/")).user_agent, "me/1.0")
+
+
+class MainTest(OutDirTest):
+    def main(self, site, urls, *args):
+        out = self.tmp()
+        stdout = io.StringIO()
+        with mock.patch.object(ss, "Fetcher", lambda **kw: FakeFetcher(site)), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            code = ss.main(["crawl", *urls, "--out", out, "--delay", "0", "--no-sitemap", *args])
+        return code, stdout.getvalue(), out
+
+    def test_summary_then_result_line(self):
+        code, text, out = self.main(full_site(), ["https://example.com/"])
+        self.assertEqual(code, 0)
+        self.assertIn("== example.com ==", text)
+        path = os.path.join(out, "example.com", "result.json")
+        self.assertEqual(text.strip().splitlines()[-1], f"RESULT complete [] -> {path}")
+
+    def test_exit_codes(self):
+        for site, args, want, line in (
+                (full_site(), ["--max-pages", "2"], 3, "RESULT partial [not_fetched_cap]"),
+                ({"https://example.com/": status_page(403)}, [], 4, "RESULT blocked [refused]"),
+                ({}, [], 5, "RESULT failed [errors_http]")):
+            code, text, _ = self.main(site, ["https://example.com/"], *args)
+            self.assertEqual(code, want, text)
+            self.assertIn(line, text)
+
+    def test_several_sites_exit_with_the_highest_code(self):
+        site = full_site()
+        site["https://blocked.example/"] = status_page(403)
+        code, text, _ = self.main(site, ["https://blocked.example/", "https://example.com/"])
+        self.assertEqual(code, 4)
+        self.assertEqual([line.split()[1] for line in text.splitlines() if line.startswith("RESULT ")],
+                         ["blocked", "complete"])
+
+    def test_json_prints_result_json_and_nothing_else(self):
+        code, text, out = self.main(full_site(), ["https://example.com/"], "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(text), json.loads(read(os.path.join(out, "example.com"), "result.json")))
+
+    def test_usage_errors_stay_2(self):
+        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+            ss.main(["crawl"])
+        self.assertEqual(caught.exception.code, 2)
+
+
+class StableOutputTest(OutDirTest):
+    def site(self):
+        """Everything that could differ between runs: errors, redirects, a flaky page, CRLF, documents."""
+        b = "https://example.com"
+        site = full_site()
+        site[b + "/"] = html("Home", f'<h1>Welcome</h1><p>{LONG}</p>'
+                                     + "".join(f'<a href="/{n}">{n}</a>' for n in
+                                               ("flaky", "z-gone", "a-gone", "crlf", "plain", "about", "moved"))
+                                     + '<a href="/files/z.pdf">Z</a><a href="/files/a.pdf">A</a>')
+        flaky = html("Flaky", f'<p>Answers on the second try. {LONG}</p><a href="/flaky-child">child</a>')
+        site[b + "/flaky"] = [status_page(503), flaky]
+        site[b + "/flaky-child"] = html("Child", f"<p>Linked from the flaky page. {LONG} kid</p>")
+        site[b + "/about"] = html("About", f'<h1>About us</h1><p>We make things. {LONG}</p><a href="/about-child">x</a>')
+        site[b + "/about-child"] = html("About child", f"<p>Linked from about. {LONG} ab</p>")
+        site[b + "/crlf"] = html("CRLF", f"<pre>one\r\ntwo\rthree</pre><p>{LONG} crlf</p>").replace("><", ">\r\n<")
+        site[b + "/plain"] = (200, "text/markdown", f"# Plain\r\n\r\nWindows line\r\nendings {LONG}\r\n")
+        return site
+
+    def files(self, folder):
+        found = {}
+        for root, _, names in os.walk(os.path.join(folder, "pages")):
+            for name in names:
+                path = os.path.join(root, name)
+                with open(path, "rb") as f:
+                    found[os.path.relpath(path, folder)] = f.read()
+        for name in ("site.md", "shared.md"):
+            with open(os.path.join(folder, name), "rb") as f:
+                found[name] = f.read()
+        return found
+
+    def run_twice(self, *args):
+        out = self.tmp()
+        runs = []
+        for stamp in ("first", "second"):
+            fetcher = FakeFetcher(self.site())
+            opts = ss.parse_args(["crawl", "https://example.com/", "--out", out, "--delay", "0", *args])
+            with mock.patch.object(ss.time, "strftime", lambda *a: stamp):
+                ss.Crawl("https://example.com/", opts, fetcher=fetcher).run()
+            folder = os.path.join(out, "example.com")
+            manifest, result = (json.loads(read(folder, n)) for n in ("manifest.json", "result.json"))
+            runs.append((self.files(folder), manifest, result, fetcher.log))
+        return runs
+
+    def test_the_second_run_gives_the_same_bytes(self):
+        for args in ((), ("--max-pages", "8", "--workers", "2")):
+            (files1, m1, r1, _), (files2, m2, r2, log2) = self.run_twice(*args)
+            self.assertEqual(sorted(files1), sorted(files2), args)
+            for name in files1:
+                self.assertEqual(files1[name], files2[name], (name, args))
+            self.assertEqual(r1["content_sha256"], r2["content_sha256"])
+            self.assertNotEqual(m1["run"]["generated"], m2["run"]["generated"])
+            self.assertGreater(m2["run"]["from_cache"], 0)
+            for data in (m1, m2, r1, r2):
+                del data["run"]
+            self.assertEqual(m1, m2, args)
+            self.assertEqual(r1, r2, args)
+            self.assertEqual({p["url"] for p in m1["pages"]} & set(log2), set(), "saved pages come from the cache")
+
+    def test_a_page_that_answered_late_keeps_its_place_in_the_second_run(self):
+        b = "https://example.com"
+
+        def page(name, *links):
+            return f"<html><body><p>{name} {LONG}</p>" + "".join(f'<a href="/{x}">{x}</a>' for x in links)
+
+        out = self.tmp()
+        saved = []
+        for _ in range(2):  # /flaky fails once; unless the cache remembers that, run 2 reads its links earlier
+            site = {b + "/": page("home", "flaky", "b"), b + "/flaky": [status_page(503), page("flaky", "f1")],
+                    b + "/b": page("b", "b1"), b + "/b1": page("b1"), b + "/f1": page("f1")}
+            opts = ss.parse_args(["crawl", b + "/", "--out", out, "--delay", "0", "--workers", "1",
+                                  "--max-pages", "4", "--no-sitemap"])
+            c = ss.Crawl(b + "/", opts, fetcher=FakeFetcher(site)).run()
+            saved.append(([p.url for p in c.pages], c.manifest()["not_fetched"], c.result()["content_sha256"]))
+        self.assertEqual(saved[0], saved[1])
+        self.assertEqual(saved[0][1], [b + "/f1"])
+
+    def test_volatile_values_live_only_under_run(self):
+        c, out = self.crawl(full_site())
+        manifest = json.loads(read(out, "manifest.json"))
+        self.assertEqual(list(manifest["run"]), ["generated", "seconds", "requests", "retried", "cut_responses",
+                                                 "from_cache"])
+        for key in manifest["run"]:
+            self.assertNotIn(key, manifest)
+            self.assertNotIn(key, manifest["counts"])
+        self.assertEqual(manifest["run"], json.loads(read(out, "result.json"))["run"])
+        self.assertIn(f"requests: {manifest['run']['requests']}", c.summary())
+
+    def test_lists_are_sorted_by_url(self):
+        site = self.site()
+        c, out = self.crawl(site, "--max-pages", "8", "--no-sitemap")
+        m = json.loads(read(out, "manifest.json"))
+        c, out = self.crawl(self.site(), "--max-depth", "0", "--no-sitemap")
+        deep = json.loads(read(out, "manifest.json"))
+        for rows in (m["errors"], m["skipped"], m["documents"]):
+            urls = [row["url"] for row in rows]
+            self.assertEqual(urls, sorted(urls))
+        self.assertEqual(m["not_fetched"], sorted(m["not_fetched"]))
+        self.assertEqual(deep["beyond_max_depth"], sorted(deep["beyond_max_depth"]))
+        self.assertEqual([d["url"][-5:] for d in m["documents"]], ["a.pdf", "z.pdf"])
+
+    def test_fetch_order_and_found_by_do_not_depend_on_thread_timing(self):
+        b = "https://example.com"
+
+        def page(name, *links):
+            return f"<html><body><p>{name} {LONG}</p>" + "".join(f'<a href="/{x}">{x}</a>' for x in links)
+
+        site = {b + "/": page("home", "a", "b"), b + "/a": page("a", "a1", "shared"),
+                b + "/b": page("b", "b1", "shared"), b + "/a1": page("a1"), b + "/b1": page("b1"),
+                b + "/shared": page("shared")}
+
+        def run(slow):
+            class Delayed(FakeFetcher):
+                def get(self, url, **kw):
+                    if url == b + slow:
+                        time.sleep(0.05)
+                    return super().get(url, **kw)
+
+            c, _ = self.crawl(Delayed(site), "--no-sitemap", "--max-pages", "5")
+            return [(p.url, p.depth, p.found_by) for p in c.pages], c.manifest()["not_fetched"]
+
+        self.assertEqual(run("/a"), run("/b"))
+        self.assertEqual(run("/a")[1], [b + "/b1"])
 
 
 if __name__ == "__main__":

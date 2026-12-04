@@ -11,7 +11,12 @@ and by following links, then writes under <out>/<host>/:
     site.md           every page in one file; `grep -n '^===== '` lists them
     shared.md         text repeated across pages (menus, footers), stored once
     manifest.json     every URL: saved, skipped, failed, not fetched, documents
+    result.json       status, why it is short of complete, and the command to run next
     raw/              gzipped HTML cache, so a re-run costs no requests
+
+Exit code of `crawl`: 0 complete, 3 partial, 4 blocked, 5 failed (2 is a usage error);
+with several sites, the highest. A second run over the same responses writes the same
+bytes: only the "run" key of the two JSON files differs.
 
 Pages whose HTML holds almost no text (JavaScript apps) are flagged as "shell"
 pages; --render chrome|jina|cmd:... fetches those through a browser instead.
@@ -27,6 +32,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -72,6 +78,10 @@ CHROME_PATHS = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 CHROME_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge",
                 "brave-browser"]
 RETRYABLE = (0, 429, 500, 502, 503, 504)
+REFUSED_STATUS = (401, 403, 406, 429, 451)
+REFUSALS = {"proxy_refused", "robots_blocked_start", "refused"}  # with nothing saved: "blocked", not "failed"
+EXIT_CODES = {"complete": 0, "partial": 3, "blocked": 4, "failed": 5}
+SCRIPT_PATH = sys.argv[0] if __name__ == "__main__" else __file__  # the script, as `next` commands name it
 GLUE_AFTER = set(".!?:;)]\"\u201d\u2019")
 BR = "\ue000"
 WS = re.compile(r"[ \t\r\n\f\v\u00a0\u200b\u200c\u200d\ufeff]+")
@@ -326,8 +336,8 @@ class RawCache:
     def get(self, key: str):
         if not self.folder or self.refresh:
             return None
-        try:
-            with gzip.open(self._path(key), "rt", encoding="utf-8") as f:
+        try:  # newline="": a page must read back with the line endings it was served with
+            with gzip.open(self._path(key), "rt", encoding="utf-8", newline="") as f:
                 meta = json.loads(f.readline())
                 return meta, f.read()
         except (OSError, ValueError, EOFError):
@@ -337,7 +347,7 @@ class RawCache:
         if not self.folder:
             return
         tmp = self._path(key) + f".{threading.get_ident()}.tmp"
-        with gzip.open(tmp, "wt", encoding="utf-8") as f:
+        with gzip.open(tmp, "wt", encoding="utf-8", newline="") as f:
             f.write(json.dumps(meta) + "\n" + text)
         os.replace(tmp, self._path(key))
 
@@ -837,6 +847,7 @@ class Page:
                     [Block("p", s) for s in extra]
                 self.source = "embedded-json"
         self.depth = 0
+        self.rendered = False  # a renderer answered for this page, whether or not its text was better
         self.found_by = ""
         self.md = ""
         self.words = 0
@@ -1009,6 +1020,11 @@ class Crawl:
         self.cache_hits = 0
         self.final_keys: set[str] = set()
         self.shared_count = 0
+        self.second_pass = False
+        self.robots_blocked_start = False
+        self.under_prefix = 0
+        self.content_sha256 = ""
+        self.run_stats: dict = {}
         self.t0 = time.monotonic()
 
     # -- queue
@@ -1035,6 +1051,7 @@ class Crawl:
             self.skipped.append({"url": url, "reason": "too many query-string variants"})
             return
         self.found_by[source] += 1
+        self.under_prefix += not self.o.prefix or urllib.parse.urlsplit(url).path.startswith(self.o.prefix)
         self.seq += 1
         heapq.heappush(self.heap, (self.scope.rank(url), depth, self.seq, url, source))
 
@@ -1051,6 +1068,8 @@ class Crawl:
             self.robots, sitemaps, delay = load_robots(self.fetcher, origin)
             if delay and not o.ignore_robots:
                 self.fetcher.delay = max(self.fetcher.delay, min(float(delay), 5.0))
+        self.robots_blocked_start = bool(self.robots and not o.ignore_robots
+                                         and not self.robots.can_fetch(ROBOTS_NAME, self.start))
         self.push(self.start, 0, "start", check_robots=False)
         if o.page_only:
             return
@@ -1078,18 +1097,25 @@ class Crawl:
                     self.push(u, 1, "llms.txt")
 
     # -- one URL
-    def fetch_one(self, item, final: bool = False):
+    def fetch_one(self, item, earlier: dict | None = None):
+        """Fetch one queued URL, or read it from raw/. `earlier` is the failure that earned it a slow second try."""
         _, depth, _, url, source = item
         key = url_key(url)
         cached = self.cache.get(key)
         if cached:
             meta, text = cached
+            if meta.get("late") and not earlier and not self.second_pass:
+                # The run that cached this page saw it fail first. Fail it the same way again, so links are
+                # queued in the same order and this run writes the same files.
+                return {"error": dict(meta["late"], url=url), "item": item}
             self.cache_hits += 1
         else:
-            r = self.fetcher.get(url, quick=not final)
+            r = self.fetcher.get(url, quick=not earlier)
             if r.status != 200:
-                return {"error": {"url": url, "status": r.status, "error": r.error or f"HTTP {r.status}"},
-                        "item": item}
+                error = {"url": url, "status": r.status, "error": r.error or f"HTTP {r.status}"}
+                if r.cut:
+                    error["cut"] = True
+                return {"error": error, "item": item}
             final = clean_url(r.final) or url
             if not self.scope.same_site(final):
                 return {"skip": {"url": url, "reason": f"redirects off-site to {final}"}}
@@ -1098,6 +1124,8 @@ class Crawl:
             if not kind:
                 return {"skip": {"url": url, "reason": f"not HTML ({r.ctype})"}, "doc": url}
             meta, text = {"url": url, "final": final, "kind": kind}, r.text()
+            if earlier:
+                meta["late"] = earlier
             self.cache.put(key, meta, text)
         page = markdown_page(meta["final"], text) if meta["kind"] == "markdown" else \
             Page(meta["final"], text, links=self.o.links, alt=not self.o.no_alt, shell_words=self.o.shell_words)
@@ -1116,6 +1144,7 @@ class Crawl:
                     rendered.links = rendered.links + page.links
                     page = rendered
                     page.source = "rendered:" + self.o.render.split(":")[0]
+                page.rendered = True
         page.depth, page.found_by = depth, source
         return {"page": page, "requested": url}
 
@@ -1126,7 +1155,7 @@ class Crawl:
             if final or res["error"]["status"] not in RETRYABLE:
                 self.errors.append(res["error"])
             else:
-                self.retry.append(res["item"])
+                self.retry.append(res)
         if "skip" in res:
             self.skipped.append(res["skip"])
         if "doc" in res:
@@ -1175,17 +1204,19 @@ class Crawl:
                 self.drain(pool)
                 if self.retry and not self.stopped:
                     # Pages that failed with a network error or 429 / 5xx get one slow, serial second try.
-                    items, self.retry = self.retry, []
-                    log(f"  {bare_host(self.start)}: retrying {len(items)} failed pages slowly")
+                    failed, self.retry = self.retry, []
+                    log(f"  {bare_host(self.start)}: retrying {len(failed)} failed pages slowly")
                     self.fetcher.delay = max(self.fetcher.delay, 1.0)
-                    for item in items:
+                    self.second_pass = True
+                    for res in failed:
+                        error = res["error"]
                         if self.out_of_time():
-                            self.errors.append({"url": item[3], "status": 0, "error": "failed, then out of time"})
+                            self.errors.append(dict(error, error=error["error"] + "; then out of time"))
                         else:
-                            self.take(self.fetch_one(item, final=True), final=True)
+                            self.take(self.fetch_one(res["item"], earlier=error), final=True)
                     self.drain(pool)
-                for item in self.retry:
-                    self.errors.append({"url": item[3], "status": 0, "error": "failed; no time left to retry"})
+                for res in self.retry:  # no second try left for these; they keep their status
+                    self.errors.append(dict(res["error"], error=res["error"]["error"] + "; not retried"))
         finally:
             if self.renderer:
                 self.renderer.close()
@@ -1199,7 +1230,9 @@ class Crawl:
         o = self.o
         # Start page first, then by path; a URL without a query string wins over its ?variants.
         self.pages.sort(key=lambda p: (p.depth > 0, urllib.parse.urlsplit(p.url).path,
-                                       bool(urllib.parse.urlsplit(p.url).query), len(p.url)))
+                                       bool(urllib.parse.urlsplit(p.url).query), len(p.url), p.url))
+        self.errors.sort(key=lambda e: e["url"])
+        self.skipped.sort(key=lambda s: (s["url"], s["reason"]))
         shared = [] if o.keep_shared else split_shared(self.pages)
         self.shared_count = len(shared)
         hashes: dict[str, str] = {}
@@ -1247,8 +1280,26 @@ class Crawl:
                 f.write(text)
         if o.docs:
             self.download_documents()
-        with open(os.path.join(self.out, "manifest.json"), "w", encoding="utf-8") as f:
-            json.dump(self.manifest(), f, indent=1, ensure_ascii=False)
+        self.content_sha256 = self.hash_content()
+        # Everything that may differ between two runs over the same responses, and nothing else.
+        self.run_stats = {"generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                          "seconds": round(time.monotonic() - self.t0),
+                          "requests": getattr(self.fetcher, "requests", 0),
+                          "retried": getattr(self.fetcher, "retried", 0),
+                          "cut_responses": getattr(self.fetcher, "cut", 0),
+                          "from_cache": self.cache_hits}
+        for name, data in (("manifest.json", self.manifest()), ("result.json", self.result())):
+            with open(os.path.join(self.out, name), "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=1, ensure_ascii=False)
+
+    def hash_content(self) -> str:
+        """SHA-256 over every saved page file (path and bytes, in path order), then shared.md."""
+        digest = hashlib.sha256()
+        for name in sorted(p.file for p in self.pages if p.file) + ["shared.md"]:
+            with open(os.path.join(self.out, name), "rb") as f:
+                data = f.read()
+            digest.update(f"{name}\0{len(data)}\0".encode() + data)
+        return digest.hexdigest()
 
     def download_documents(self) -> None:
         folder = os.path.join(self.out, "docs")
@@ -1274,24 +1325,19 @@ class Crawl:
 
     def manifest(self) -> dict:
         saved = [p for p in self.pages if p.file]
-        left = [item[3] for item in sorted(self.heap)]
+        left = sorted(item[3] for item in self.heap)
         too_deep = sorted(u for u in self.too_deep if url_key(u) not in self.seen)
         return {
             "start": self.start, "host": bare_host(self.start), "out": self.out,
-            "generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "scope": {"prefix": self.o.prefix, "include": self.o.include, "exclude": self.o.exclude,
                       "max_pages": self.o.max_pages},
             "counts": {"saved": len(saved), "words": sum(p.words for p in saved),
                        "duplicates": sum(1 for p in self.pages if p.duplicate_of),
                        "errors": len(self.errors), "skipped": len(self.skipped),
                        "not_fetched": len(left), "beyond_max_depth": len(too_deep),
-                       "from_cache": self.cache_hits, "documents": len(self.documents),
+                       "documents": len(self.documents),
                        "shell": sum(1 for p in saved if p.shell and p.source == "html"),
-                       "thin": sum(1 for p in saved if p.thin), "shared_blocks": self.shared_count,
-                       "requests": getattr(self.fetcher, "requests", 0),
-                       "retried": getattr(self.fetcher, "retried", 0),
-                       "cut_responses": getattr(self.fetcher, "cut", 0),
-                       "seconds": round(time.monotonic() - self.t0)},
+                       "thin": sum(1 for p in saved if p.thin), "shared_blocks": self.shared_count},
             "discovery": dict(self.discovery, found_by=dict(self.found_by), llms=sorted(self.llms)),
             "stopped": self.stopped,
             "pages": [{"url": p.url, "file": p.file, "title": p.title, "words": p.words, "depth": p.depth,
@@ -1300,17 +1346,114 @@ class Crawl:
                       for p in self.pages],
             "errors": self.errors, "skipped": self.skipped, "not_fetched": left[:5000],
             "beyond_max_depth": too_deep[:5000],
-            "documents": list(self.documents.values()),
+            "documents": [self.documents[url] for url in sorted(self.documents)],
+            "run": self.run_stats,
+        }
+
+    # -- the result a program acts on
+    def command(self, **changes) -> str:
+        """This crawl of this site again, as a command to run, with some options changed. Never --refresh:
+        the next run should keep what this one fetched."""
+        argv = option_argv(self.o, self.start, refresh=False, **changes)
+        return shlex.join(["python3", SCRIPT_PATH, *argv])
+
+    def next_steps(self, counts: dict) -> list[dict]:
+        """One entry for each thing that kept the crawl short, always in this order."""
+        o = self.o
+        found: list[dict] = []
+
+        def add(reason: str, needs: str, say: str, command: str | None = None) -> None:
+            found.append({"reason": reason, "needs": needs, "say": say, "command": command})
+
+        def codes(rows: list[dict]) -> str:
+            return ", ".join(f"{status}: {n}" for status, n in sorted(Counter(e["status"] for e in rows).items()))
+
+        failed_docs = [d for d in self.documents.values() if d.get("error")]
+        proxied = [x["url"] for x in self.errors + failed_docs if proxy_refused(x.get("error"))]
+        errors = [e for e in self.errors if not proxy_refused(e.get("error"))]
+        network = [e for e in errors if not e["status"]]
+        refused = [e for e in errors if e["status"] in REFUSED_STATUS]
+        broken = [e for e in errors if e["status"] and e["status"] not in REFUSED_STATUS]
+        unrendered = [p for p in self.pages if p.file and p.shell and p.source == "html" and not p.rendered]
+
+        if proxied:
+            hosts = " and ".join(sorted({h for url in proxied for h in (bare_host(url), "www." + bare_host(url))}))
+            add("proxy_refused", "allowed_domains",
+                f"The network sandbox's proxy refused the connection, not the site. In Claude Code, add {hosts} "
+                f"to the Bash call's allowed_domains.", self.command())
+        if self.robots_blocked_start:
+            add("robots_blocked_start", "user_permission",
+                "robots.txt disallows the start URL. Ignore it only with the site owner's consent.",
+                self.command(ignore_robots=True))
+        if refused:
+            add("refused", "user_decision",
+                f"{len(refused)} page(s) are still refused (HTTP {codes(refused)}). "
+                + ("--browser-ua may get them. " if o.user_agent == UA_DEFAULT else "")
+                + "Firecrawl may get them: see the Fallbacks table in the scrape-site skill.")
+        if network:
+            cut = sum(1 for e in network if e.get("cut")) * 2 > len(network)
+            add("errors_network", "sandbox_off" if cut else "rerun",
+                f"{len(network)} page(s) failed with a network error. "
+                + ("Most were cut off mid-response: run again with the sandbox off." if cut else
+                   "Run again: the cache keeps what worked."), self.command())
+        if broken:
+            add("errors_http", "none",
+                f"{len(broken)} page(s) returned an HTTP error ({codes(broken)}). These are the site's own broken links.")
+        if unrendered:
+            browser = find_chrome()
+            add("shell_pages", "sandbox_off" if browser else "install_browser",
+                f"{len(unrendered)} page(s) hold almost no text without JavaScript. "
+                + ("A browser is installed; headless Chrome needs the sandbox off." if browser else
+                   "No Chrome, Chromium, Edge or Brave was found: install one or set SCRAPE_SITE_CHROME."),
+                self.command(**({} if o.render else {"render": "chrome"})))
+        if counts["not_fetched"] and self.stopped.startswith("--max-pages"):
+            cap = math.ceil((self.fetched + counts["not_fetched"]) / 100) * 100
+            add("not_fetched_cap", "user_decision",
+                f"{counts['not_fetched']} more pages exist than the {o.max_pages}-page cap.",
+                self.command(max_pages=cap))
+        if self.stopped.startswith("time limit"):
+            add("not_fetched_time", "rerun",
+                f"The {o.time_limit}s time limit stopped the crawl. Run again: the cache keeps what worked.",
+                self.command())
+        if counts["beyond_max_depth"]:
+            add("beyond_max_depth", "rerun",
+                f"{counts['beyond_max_depth']} page(s) are more than {o.max_depth} links from the start.",
+                self.command(max_depth=max(1, o.max_depth * 2)))
+        if failed_docs:
+            add("docs_failed", "rerun", f"{len(failed_docs)} document download(s) failed.", self.command())
+        return found
+
+    def result(self) -> dict:
+        """The contents of result.json."""
+        o = self.o
+        counts = self.manifest()["counts"]
+        steps = self.next_steps(counts)
+        reasons = [step["reason"] for step in steps]
+        if not counts["saved"]:
+            status = "blocked" if REFUSALS.intersection(reasons) else "failed"
+        else:  # the site's own broken links do not make a crawl partial
+            status = "partial" if set(reasons) - {"errors_http"} else "complete"
+        agent = {UA_DEFAULT: "default", UA_BROWSER: "browser"}.get(o.user_agent, "custom")
+        keys = ("saved", "words", "duplicates", "errors", "shell", "thin", "not_fetched", "beyond_max_depth",
+                "documents")
+        return {
+            "start": self.start, "out": self.out, "status": status, "reasons": reasons, "next": steps,
+            "scope": {"rule": "explicit" if o.prefix else "whole_host", "prefix": o.prefix,
+                      "known_urls": self.seq, "under_prefix": self.under_prefix},
+            "steps": [{"step": "crawl", "user_agent": agent, "saved": counts["saved"]}],
+            "counts": {key: counts[key] for key in keys},
+            "content_sha256": self.content_sha256,
+            "run": self.run_stats,
         }
 
     def summary(self) -> str:
         m = self.manifest()
-        c = m["counts"]
+        c, run = m["counts"], m["run"]
         saved = [p for p in self.pages if p.file]
         lines = [f"== {m['host']} ==", f"out: {self.out}",
                  f"pages saved: {c['saved']}  words: {c['words']:,}  (~{int(c['words'] * 1.4):,} tokens)  "
-                 f"requests: {c['requests']}" + (f" (+{c['from_cache']} pages from cache)" if c["from_cache"] else "") + (f" ({c['retried']} retries, {c['cut_responses']} cut-off "
-                                                  f"responses; recovered unless listed under ERRORS)" if c["retried"] else "") + f"  time: {c['seconds']}s",
+                 f"requests: {run['requests']}" + (f" (+{run['from_cache']} pages from cache)" if run["from_cache"] else "") + (f" ({run['retried']} retries, {run['cut_responses']} cut-off "
+                                                    f"responses; recovered unless listed under ERRORS)" if run["retried"] else "") + f"  time: {run['seconds']}s",
                  "found by: " + (", ".join(f"{k} {v}" for k, v in self.found_by.most_common()) or "-")]
         sections = Counter("/" + (urllib.parse.urlsplit(p.url).path.strip("/").split("/")[0]) for p in saved)
         lines.append("sections: " + ", ".join(f"{k} ({v})" for k, v in sections.most_common(10)))
@@ -1479,8 +1622,33 @@ def build_parser() -> argparse.ArgumentParser:
     cr.add_argument("--ignore-robots", action="store_true", help="do not honour robots.txt (only with the site owner's consent)")
     cr.add_argument("--refresh", action="store_true", help="ignore the raw/ cache and fetch again")
     cr.add_argument("--no-cache", action="store_true", help="do not keep raw HTML")
-    cr.add_argument("--json", action="store_true", help="print the manifest counts as JSON instead of the summary")
+    cr.add_argument("--json", action="store_true",
+                    help="print result.json (one line per site) instead of the summary and RESULT line")
     return ap
+
+
+def option_argv(opts: argparse.Namespace, url: str, **changes) -> list[str]:
+    """The arguments after the script that repeat `opts` for one start URL, with `changes` applied.
+    A changed option is written out even when its new value is the default."""
+    commands = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    values = dict(vars(opts), **changes)
+    argv = [opts.cmd, url]
+    for action in commands.choices[opts.cmd]._actions:
+        if not action.option_strings or action.dest == "help":
+            continue
+        value = values[action.dest]
+        if action.dest not in changes and value == action.default:
+            continue
+        if action.dest == "user_agent" and values["browser_ua"]:
+            continue  # --browser-ua already says it
+        flag = action.option_strings[-1]
+        if action.const is True:  # a switch
+            argv += [flag] if value else []
+        elif str(value).startswith("-"):
+            argv.append(f"{flag}={value}")
+        else:
+            argv += [flag, str(value)]
+    return argv
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1505,13 +1673,14 @@ def main(argv: list[str] | None = None) -> int:
     code = 0
     for start in opts.urls:
         crawl = Crawl(start, opts).run()
+        result = crawl.result()
         if opts.json:
-            m = crawl.manifest()
-            print(json.dumps({k: m[k] for k in ("start", "out", "counts", "discovery", "stopped")}), flush=True)
+            print(json.dumps(result), flush=True)
         else:
-            print(crawl.summary() + "\n", flush=True)
-        if not any(p.file for p in crawl.pages):
-            code = 1
+            print(crawl.summary())
+            print(f"RESULT {result['status']} [{', '.join(result['reasons'])}] -> "
+                  f"{os.path.join(crawl.out, 'result.json')}\n", flush=True)
+        code = max(code, EXIT_CODES[result["status"]])
     return code
 
 
