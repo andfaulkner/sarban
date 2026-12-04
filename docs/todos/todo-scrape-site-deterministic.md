@@ -235,3 +235,49 @@ Done when: all five sites match or beat the baseline, the second run's hashes ma
 - **Real sites change.** Step 4's baseline numbers are from one day. A site that has added or removed pages is not a defect; say so in the status section.
 
 ## Status
+
+## Status — 2026-12-04 — step 1: Result contract and stable output
+
+Done, in commit `9934f20b`. `crawl` only; no `auto`.
+
+**What changed in `scrape_site.py`**
+
+- `Crawl.result()` builds `result.json`; `finish()` writes it. `Crawl.next_steps()` makes the `next` entries. `option_argv(opts, url, **changes)` turns options back into arguments.
+- `main()` prints the summary and the `RESULT` line, and returns 0, 3, 4 or 5 (highest across sites).
+- `generated`, `seconds`, `requests`, `retried`, `cut_responses`, `from_cache` are under `run` in both JSON files.
+- `errors`, `skipped`, `documents`, `not_fetched`, `beyond_max_depth` are sorted by URL. The page order gained the URL as a last tie-break.
+- Two things broke "same bytes on a second run", both fixed:
+  - The `raw/` cache turned CRLF into LF when read back. It now keeps line endings.
+  - A page that answered only on the slow second try was read at once from the cache, which changed the order links were queued and so which pages fit under the cap. The cache entry now remembers the first failure (`late`), and the next run repeats it.
+- A failed page with no second try left now keeps its HTTP status (it was recorded as a network error). Cut-off failures carry `"cut": true`.
+
+**Checked**
+
+- Python tests: 30 before, 60 after, all pass. `npx vitest run --project scrape-site`: 3 of 3.
+- No existing test changed: none read the moved keys.
+- The CRLF and late-page tests fail when their fix is removed. The thread-order test fails when results are taken in completion order.
+- A real command-line run against a closed local port: `RESULT failed [errors_network]`, exit 5, and the printed `next` command ran as is. A usage error still exits 2.
+
+**Shape of `result.json`**: the same keys as the plan's example. `steps` has one entry, `{"step": "crawl", "user_agent": "default"|"browser"|"custom", "saved": N}`.
+
+**Assumptions**
+
+- `scope` for `crawl`: `rule` is `explicit` or `whole_host`; `known_urls` is every in-scope URL the crawl queued (followed links included, `robots.txt` skips not); `under_prefix` is how many of those are under the prefix.
+- `--json` prints only `result.json`, one line per site, with no `RESULT` line, so the output parses.
+- `robots_blocked_start`: the start page is still fetched, as before. So the status is `partial` when it answers and `blocked` only when nothing was saved.
+- `shell_pages`: "shell" is the existing test (under 50 words of raw HTML), so a short static page counts. A page the renderer answered for does not count as unrendered, even if it gained no text; `counts.shell` still includes it.
+- `shell_pages` for `crawl` without `--render`: the command adds `--render chrome` (the same command would only repeat the result). `needs` is `sandbox_off` if `find_chrome()` finds a browser, else `install_browser`.
+- No `next` command carries `--refresh`.
+- `errors_http` covers any HTTP status that is not a refusal. `proxy_refused` also looks at failed document downloads.
+- `failed` can come with no reasons: the start URL redirects off-site or is not HTML.
+
+**For step 2**
+
+- `option_argv` works from the subcommand's own options, and ignores a change that subcommand has no option for. So `command(render="chrome")` is dropped for `auto`. `auto` still needs `opts.render` set (`None` or a mode): `next_steps` reads it.
+- `parse_args` fills `extra_urls` only when `cmd == "crawl"`; include `auto`.
+- `result()` hard-codes `scope` and `steps`. `auto` needs to supply its own (Design 3 and 4).
+- **Stable output with recoveries.** `late` covers only the one slow retry. A page that works only on a later pass (Recovery B) or with the browser User-Agent (Recovery A) is cached too, and a second run would read it earlier than the first run got it. Cover each with a twice-run test. For B, `late` may need to record which pass worked. For A, a replayed 403 goes straight to `errors`, which keeps no queue item (depth, source).
+
+**For step 3**: `SKILL.md` is unchanged and does not mention `result.json` or the exit codes.
+
+**For step 4**: off-site redirects and non-HTML responses are not cached, so a second run requests those URLs again. Not covered: when renders fail three times in a row, which pages were already rendered can depend on thread timing.
