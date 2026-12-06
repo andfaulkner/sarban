@@ -2078,6 +2078,22 @@ def _turns_module():
     return _TURNS_MODULE
 
 
+_SIDEKICK_MODULE = None
+
+
+def _sidekick_module():
+    """scripts/sb-agents-sidekick.py: installs the sidekick agent and rule
+    for every project."""
+    global _SIDEKICK_MODULE
+    if _SIDEKICK_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            "sb_agents_sidekick", SCRIPT_DIR / "sb-agents-sidekick.py"
+        )
+        _SIDEKICK_MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_SIDEKICK_MODULE)
+    return _SIDEKICK_MODULE
+
+
 def claude_background_tasks(state):
     """How many background tasks (shells, subagents) a Claude state.json
     counts as running, leaving out monitors and scheduled wakes, which never
@@ -6098,6 +6114,45 @@ def cmd_turn_hooks(args):
     print(message)
 
 
+SIDEKICK_STATE_TEXT = {
+    "missing": "missing",
+    "current": "installed",
+    "outdated": "installed, older than this code's (run install to update)",
+    "changed": "not written by this command, or edited since",
+    "linked": "your own link to this code's file",
+}
+
+
+def cmd_sidekick(args):
+    """sidekick status | install | uninstall: the sidekick agent and its rule
+    (.claude/agents/sidekick.md, .claude/rules/sidekick.md), copied to the
+    user's own Claude Code folder so every project has them."""
+    sidekick = _sidekick_module()
+    if args.action == "install":
+        message, error = sidekick.install(config_dir())
+    elif args.action == "uninstall":
+        message, error = sidekick.uninstall(config_dir())
+    else:
+        info = sidekick.status(config_dir())
+        if args.json_output:
+            print(json.dumps(info, indent=2))
+            sys.exit(0 if info["installed"] else 1)
+        if info["installed"]:
+            print(f"Sidekick: installed for every project in {info['claude_home']}")
+        else:
+            print(f"Sidekick: not installed in {info['claude_home']}")
+            print("  Only sessions in a folder with its own "
+                  ".claude/agents/sidekick.md have it. "
+                  "Install with: sb agents-cli sidekick install")
+        for entry in info["files"]:
+            print(f"  {entry['path']}: {SIDEKICK_STATE_TEXT[entry['state']]}")
+        sys.exit(0 if info["installed"] else 1)
+    if error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
+    print(message)
+
+
 def _age_text(epoch, now):
     return "-" if epoch is None else f"{format_duration_short(now - epoch)} ago"
 
@@ -6290,6 +6345,12 @@ def build_parser():
                          choices=["status", "install", "uninstall"])
     p_turns.add_argument("--json", dest="json_output", action="store_true")
 
+    # sidekick: the sidekick agent and rule, for every project
+    p_sidekick = sub.add_parser("sidekick")
+    p_sidekick.add_argument("action", nargs="?", default="status",
+                            choices=["status", "install", "uninstall"])
+    p_sidekick.add_argument("--json", dest="json_output", action="store_true")
+
     # why: where each job's shown state came from
     p_why = sub.add_parser("why")
     p_why.add_argument("job_id", nargs="*")
@@ -6334,6 +6395,7 @@ def main():
         "devin-state": cmd_devin_state,
         "where": cmd_where,
         "turn-hooks": cmd_turn_hooks,
+        "sidekick": cmd_sidekick,
         "why": cmd_why,
     }
 

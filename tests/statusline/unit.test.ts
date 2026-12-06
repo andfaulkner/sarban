@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,9 +22,17 @@ function payload(projectDir: string, over: Record<string, unknown> = {}) {
   });
 }
 
+/**
+ * A HOME with no ~/.claude/agents/sidekick.md, so the user's own installed
+ * sidekick never shows up in a test. The script also writes its rate-limit
+ * cache below HOME.
+ */
+const TEST_HOME = mkdtempSync(path.join(tmpdir(), "statusline-home-"));
+afterAll(() => rmSync(TEST_HOME, { recursive: true, force: true }));
+
 const BASE_ENV: Record<string, string> = {
   PATH: process.env.PATH ?? "",
-  HOME: process.env.HOME ?? "",
+  HOME: TEST_HOME,
   LANG: "en_US.UTF-8",
 };
 
@@ -158,8 +166,21 @@ describe("statusline.sh sidekick segment", () => {
     expect(line1(proj, { SB_SIDEKICK: "0" })).not.toContain("🤝");
   });
 
-  it("is hidden when the project has no sidekick agent file", () => {
+  it("is hidden when neither the project nor the user has a sidekick agent file", () => {
     expect(line1(proj)).not.toContain("🤝");
+  });
+
+  it("falls back to the user's own agent file (~/.claude/agents/sidekick.md)", () => {
+    const home = mkdtempSync(path.join(tmpdir(), "statusline-userhome-"));
+    try {
+      writeAgent(home, ["model: haiku", "effort: low"]);
+      expect(sidekick(line1(proj, { HOME: home }))).toBe("Haiku low");
+      // The project's file wins when both are there.
+      writeAgent(proj, ["model: sonnet", "effort: medium"]);
+      expect(sidekick(line1(proj, { HOME: home }))).toBe("Sonnet medium");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("reads the agent file from CLAUDE_PROJECT_DIR when that is set", () => {

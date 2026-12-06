@@ -314,6 +314,15 @@ class DashReloadMixin:
         except Exception:  # noqa: BLE001 - never stop the dashboard starting
             pass
 
+    def _sidekick_startup(self):
+        """Once at start: keep installed copies of the sidekick agent and
+        rule in step with this code. Does nothing when the sidekick is not
+        installed: `sb agents-cli sidekick status` says so."""
+        try:
+            _helper._sidekick_module().refresh_installed(_helper.config_dir())
+        except Exception:  # noqa: BLE001 - never stop the dashboard starting
+            pass
+
     def _apply_state(self, pins=None, current=None, active=None, groups=None):
         """
         Adopt pins/current/active/groups that were just written and rebuild

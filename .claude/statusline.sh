@@ -120,7 +120,7 @@ if [ -n "$EFFORT" ]; then
 fi
 
 # Sidekick: a cheaper helper agent that Opus/Fable sessions delegate to
-# (.claude/agents/sidekick.md). Shown only when the main model is Opus or Fable
+# (.claude/agents/sidekick.md in the project, else in ~/.claude). Shown only when the main model is Opus or Fable
 # and SB_SIDEKICK is not 0, as "🤝 Sidekick: <model> <effort>". The model and effort follow Claude Code's documented
 # resolution order for subagents, so the bar shows what the sidekick really
 # runs with. The one input it cannot see is a model / effort named on the
@@ -138,7 +138,10 @@ if [ "${SB_SIDEKICK:-1}" != "0" ]; then
   case "$MODEL_ID" in
     *opus*|*fable*)
       PROJ=$(echo "$input" | jq -r '.workspace.project_dir // .workspace.current_dir // empty')
+      # The project's agent file wins over the user's own, as in Claude Code.
+      # The user's is there after `sb agents-cli sidekick install`.
       SK_FILE="${CLAUDE_PROJECT_DIR:-$PROJ}/.claude/agents/sidekick.md"
+      [ -f "$SK_FILE" ] || SK_FILE="$HOME/.claude/agents/sidekick.md"
       if [ -f "$SK_FILE" ]; then
         SK_FRONT=$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$SK_FILE")
         SK_MODEL=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^model:[[:space:]]*//p' | head -1 | tr -d '"'"'")

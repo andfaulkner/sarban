@@ -262,6 +262,7 @@ class DashInitMixin:
         self._undo_load()
         self._await_live_map()
         self._turn_hook_startup()
+        self._sidekick_startup()
         if select_id:
             self._select_by_id(select_id)
         if tab in (TAB_PRS, TAB_JIRA, TAB_DOCKER):

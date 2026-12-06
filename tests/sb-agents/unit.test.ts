@@ -27,6 +27,7 @@ const DASH_JOB_MODEL_OVERRIDE_TESTS = join(__dirname, "test_dash_job_model_overr
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const TURNS_TESTS = join(__dirname, "test_turns.py");
+const SIDEKICK_INSTALL_TESTS = join(__dirname, "test_sidekick_install.py");
 const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_DONE_TESTS = join(__dirname, "test_dash_done.py");
 const DASH_COLUMNS_TESTS = join(__dirname, "test_dash_columns.py");
@@ -1134,6 +1135,12 @@ describe("dash", () => {
   it("turn hook and job state tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [TURNS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("sidekick installer tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [SIDEKICK_INSTALL_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

@@ -54,6 +54,8 @@ PAYLOAD_GLOBS = [
     "scripts/chain-watch.py",
     "docs/prompts/chain-step-preamble.md",
     ".claude/agent-categories.txt",
+    ".claude/agents/sidekick.md",
+    ".claude/rules/sidekick.md",
 ]
 
 

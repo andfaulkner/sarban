@@ -66,6 +66,8 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 
 `sbagents` (`scripts/sbagents.py`, packed by `scripts/sbagents-install.py` into one zipapp file) runs `./sb agents` from any folder; the project is the folder it starts in. It runs the live code of the checkout it was built from while that exists, else its own copy unpacked under `~/.cache/sarban/sbagents/`. `sbagents --where` (or `./sb agents-cli where`) prints which code and settings a run uses. Outside a Sarban workspace the dashboard's temp files go in `./.sarban/` (self-ignored). Never run the real install in a test or job: pass `--bin-dir <temp>` or `--build-only`. Details: `docs/reference/sb-agents-code-map.md`.
 
+The sidekick agent and its rule (`.claude/agents/sidekick.md`, `.claude/rules/sidekick.md`) are project files, so by default only sessions in this workspace have them. `./sb agents-cli sidekick install` copies both to `~/.claude/agents` and `~/.claude/rules`, where Claude Code reads them for every project (`sidekick` shows the state, `sidekick uninstall` removes them; the dashboard updates the copies at start). Keep both files free of Sarban-only assumptions. In a test, set `SB_AGENTS_CLAUDE_HOME` and `SBAGENTS_CONFIG_DIR` to temp folders.
+
 ## Dynamic Repository Context
 
 This workspace is dynamic. The repos present vary per developer and per session.

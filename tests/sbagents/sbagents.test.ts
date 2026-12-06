@@ -34,7 +34,12 @@ const PARTS_DIR = "sb-agents-dash";
 
 // The bundle's input files, as the installer's PAYLOAD_GLOBS lists them.
 const PAYLOAD_RE = /^(sb-agents|sb-agents-.*\.(py|conf|sh)|claude-chain|chain-watch\.py)$/;
-const PAYLOAD_EXTRA = ["docs/prompts/chain-step-preamble.md", ".claude/agent-categories.txt"];
+const PAYLOAD_EXTRA = [
+  "docs/prompts/chain-step-preamble.md",
+  ".claude/agent-categories.txt",
+  ".claude/agents/sidekick.md",
+  ".claude/rules/sidekick.md",
+];
 
 const PYTHON_PATH = execFileSync(PYTHON, ["-c", "import sys; print(sys.executable)"], {
   encoding: "utf8",

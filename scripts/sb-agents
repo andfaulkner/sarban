@@ -25,6 +25,7 @@
 #   sb agents-cli queue [--rm ID]  List jobs queued to run after another job (--json)
 #   sb agents-cli queue --park <id> --after <id>  Park a job (paused) at the end of that job's queue
 #   sb agents-cli turn-hooks [install|uninstall|status]  The Claude Code hook that reports turn starts and ends
+#   sb agents-cli sidekick [install|uninstall|status]  The sidekick agent and rule, for every project
 #   sb agents-cli why [<id>...]    The state each live job shows and what it was worked out from
 #   sb agents-cli help             Show this help message
 
@@ -96,6 +97,8 @@ show_help() {
   _row "where [--json]"            "Code root, mode (checkout / bundle), env and categories files, project"
   _row "turn-hooks [status]"       "Whether the turn hook is installed (it tells the Jobs tab when a turn starts and ends)"
   _row "turn-hooks install"        "Install it in ~/.claude/settings.json, for every project (uninstall removes it)"
+  _row "sidekick [status]"         "Whether the sidekick (a cheaper helper agent and its rule) is installed for every project"
+  _row "sidekick install"          "Copy it to ~/.claude/agents and ~/.claude/rules, for every project (uninstall removes it)"
   _row "why [<id>...]"             "The state each live job shows and what it was worked out from (--json)"
   echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"

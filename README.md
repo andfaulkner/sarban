@@ -339,7 +339,8 @@ The Jobs tab lists the jobs started in the folder you run it from (and below it)
 
 **Limits.**
 
-- The Sarban hooks and `CLAUDE.md` rules (auto-commit, guardrails, the sidekick) apply only to jobs whose folder is this workspace. Jobs in other repos follow that repo's own setup.
+- The Sarban hooks and `CLAUDE.md` rules (auto-commit, guardrails) apply only to jobs whose folder is this workspace. Jobs in other repos follow that repo's own setup.
+- The sidekick is the same until you install it for every project: `./sb agents-cli sidekick install` (or `sbagents cli sidekick install`). See [Subagents](#subagents).
 - `U` (the `/fix-pr-loop` fix) needs the `fix-pr-loop` skill installed for that project or for your user. Without it the dashboard says so and launches nothing. To install it for your user:
 
   ```bash
@@ -386,6 +387,14 @@ Skills live in `.claude/skills/`. Four of them are kept in `.devin/skills/` and 
 
 - **Specialists:** `code-reviewer`, `debugger`, `security-auditor`, `performance-engineer`, `refactoring-specialist`, `test-automator`, `typescript-pro`, `react-specialist`, `frontend-developer`, `php-pro`, `sql-pro`, `docker-expert`
 - **Workspace helpers:** `integration-finder` (writes the integration map), `skill-author` (writes skills and agents in the background), `sidekick` (a cheaper model for mechanical work such as searches, test runs and bulk edits)
+
+The sidekick can work in every project, not only this workspace:
+
+```bash
+./sb agents-cli sidekick install
+```
+
+It copies `.claude/agents/sidekick.md` and `.claude/rules/sidekick.md` to your own `~/.claude/agents/` and `~/.claude/rules/`, which Claude Code reads for every project. That covers every Claude session on this machine, started from the dashboard or by hand. A project with its own `.claude/agents/sidekick.md` keeps using that one. The dashboard updates the copies at start when the files here change. A file there that the command did not write is never overwritten. `./sb agents-cli sidekick` shows whether it is installed; `./sb agents-cli sidekick uninstall` removes it.
 
 ### Rules
 
