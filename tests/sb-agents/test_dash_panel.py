@@ -940,10 +940,12 @@ class SettingsTests(PanelCase):
 
     def test_shift_tab_toggle_saves_and_applies(self):
         d = self.make()
-        d._settings_panel_shift_tab()
-        self.assertFalse(self.read_prefs()["panel_shift_tab"])
-        self.assertIn(("set_shift_tab", (False,), {}), self.fake.calls)
+        self.assertFalse(d.panel_shift_tab)  # off by default: Claude uses Shift-Tab
         self.assertEqual(d._settings_panel_shift_tab_value(), "off")
+        d._settings_panel_shift_tab()
+        self.assertTrue(self.read_prefs()["panel_shift_tab"])
+        self.assertIn(("set_shift_tab", (True,), {}), self.fake.calls)
+        self.assertEqual(d._settings_panel_shift_tab_value(), "on")
 
     def test_prefs_loaded_at_start(self):
         self.write_prefs({"open_mode": "full", "panel_shift_tab": False})
@@ -959,7 +961,8 @@ class SettingsTests(PanelCase):
 
     def test_bad_prefs_fall_back(self):
         self.assertEqual(dash.load_open_mode({"open_mode": "sideways"}), dash.OPEN_MODE_PANEL)
-        self.assertTrue(dash.load_panel_shift_tab({"panel_shift_tab": "yes"}))
+        self.assertFalse(dash.load_panel_shift_tab({"panel_shift_tab": "yes"}))
+        self.assertFalse(dash.load_panel_shift_tab({}))
 
     def test_not_hosted_init_does_nothing(self):
         d = self.make(hosted=False)
@@ -1146,14 +1149,17 @@ class StickyAndFooterPureTests(unittest.TestCase):
         self.assertLessEqual(dash.display_width(t), 30)
 
     def test_footer_hints(self):
-        self.assertEqual(dash.panel_footer_hints(True),
+        self.assertEqual(dash.panel_footer_hints(True, shift_tab=True),
                          " ⇧Tab=panel  o=find open job  O=full  │")
-        self.assertEqual(dash.panel_footer_hints(False, shift_tab=False),
+        self.assertEqual(dash.panel_footer_hints(True),
+                         " ^⇧→=panel  o=find open job  O=full  │")
+        self.assertEqual(dash.panel_footer_hints(False),
                          " ^⇧→=panel  ^⇧↑=full  │")
         # Zoomed with the dashboard showing = a window too narrow to split.
-        self.assertEqual(dash.panel_footer_hints(False, zoomed=True), " ⇧Tab=panel  │")
+        self.assertEqual(dash.panel_footer_hints(False, shift_tab=True, zoomed=True),
+                         " ⇧Tab=panel  │")
         self.assertEqual(dash.panel_footer_hints(True, zoomed=True),
-                         " ⇧Tab=panel  o=find open job  O=full  │")
+                         " ^⇧→=panel  o=find open job  O=full  │")
         # A 60-column dashboard pane keeps room for the tab's own hints.
         self.assertLessEqual(dash.display_width(dash.panel_footer_hints(True)), 40)
 

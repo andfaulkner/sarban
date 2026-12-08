@@ -291,6 +291,7 @@ def scenario_hop_keys():
     h = Host()
     try:
         _, log = h.open(width=70)
+        panel.set_shift_tab(True, env=h.penv)  # off by default: Claude uses Shift-Tab
         for key in ("BTab", "C-S-Left", "C-S-Right"):
             before = h.state()
             h.type(KEYS[key])
@@ -769,6 +770,7 @@ def scenario_dash_open_switch_resize_close():
         check("dash: the dashboard did not quit or prompt on a focus report",
               "Quit the dashboard?" not in h.screen(), h.screen()[-300:])
 
+        panel.set_shift_tab(True, env=h.penv)  # the dashboard starts with it off
         h.type(KEYS["BTab"])
         st2 = _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
         check("dash: Shift-Tab moves to the dashboard", bool(st2), h.state())
