@@ -15,6 +15,11 @@ Now every step waits behind the row listed above it:
   when queued on a job, right below the row when queued on a queued row;
 - move_queue_entry trades places with the row listed next to it.
 
+Q (park) made the same hidden levels: the parked job went behind the row
+listed last, one level down from steps queued on the job itself, and its own
+steps went a level below that. ParkTests and JobsTabParkTests cover a park,
+and a queue.json written by one before this rule.
+
 Run directly:  python3 tests/sb-agents/test_dash_queue_reorder.py
 """
 
@@ -397,6 +402,211 @@ class EnqueueTests(tq.TempDirCase):
                     helper.queue_root_job(e, by_id), ("j1", "j9"), (act, e))
 
 
+def park(jobs_dir, job, root, qid=None):
+    """Q on `job`: park it, with its own queue, at the end of root's queue.
+    The parked entry is renamed to `qid` so tests can name it."""
+    parked, error = helper.hold_job_in_queue(
+        jobs_dir, job, root, backend="claude", name=f"Job {job}",
+        category="", prompt="p", cwd="/tmp",
+        hold={"pid": 0, "mid_turn": False, "at": "2026-01-01T00:00:00.000Z"},
+    )
+    if parked is None:
+        raise AssertionError(error)
+    if qid:
+        queue = json.loads((Path(jobs_dir) / "queue.json").read_text())
+        for e in queue:
+            e["after"] = [
+                f"queued:{qid}" if a == f"queued:{parked['id']}" else a
+                for a in e["after"]
+            ]
+            if e["id"] == parked["id"]:
+                e["id"] = qid
+        (Path(jobs_dir) / "queue.json").write_text(json.dumps(queue))
+    return qid or parked["id"]
+
+
+def parked_level_queue(root="j1"):
+    """A queue.json from before the straight-line rule, after Q. Three steps
+    were queued on the job itself (b1, b2, b3), then a job with two steps of
+    its own (a1, a2) was parked at the end (P, placed behind b3, the row
+    listed last), then one more step was queued on the job (b4). P and its
+    steps sat one level down from b1 … b4, which no row showed.
+    Shown as: b1, b2, b3, b4, P, a1, a2."""
+    return [
+        entry("b1", after=root), entry("b2", after=root),
+        entry("b3", after=root),
+        entry("a1", after="queued:P"), entry("a2", after="queued:P"),
+        entry("P", after="queued:b3", job_id="j3"),
+        entry("b4", after=root),
+    ]
+
+
+PARKED_SHOWN = ["b1", "b2", "b3", "b4", "P", "a1", "a2"]
+
+
+class ParkTests(tq.TempDirCase):
+    """Q: a job parked, with its own queue, at the end of another queue.
+    The report: after it, a row could not be moved past the parked job, and
+    a row moved next to it traded places with some other row."""
+
+    def shown(self, root="j1"):
+        return shown(helper.read_queue(self.jobs_dir), root)
+
+    def write(self, queue):
+        (self.jobs_dir / "queue.json").write_text(json.dumps(queue))
+
+    def assert_one_line(self, order, root="j1"):
+        queue = helper.read_queue(self.jobs_dir)
+        self.assertEqual(forks(queue), [])
+        self.assertEqual(afters(queue), line_of(order, root))
+
+    def test_the_parked_job_and_its_queue_join_the_end_of_the_line(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("a1", after="j3"), entry("a2", after="queued:a1"),
+        ])
+        park(self.jobs_dir, "j3", "j1", qid="P")
+        self.assert_one_line(["b1", "b2", "P", "a1", "a2"])
+        self.assertEqual(self.shown("j3"), [])
+
+    def test_steps_queued_on_the_job_itself_come_along_in_order(self):
+        """Before the rule these were three steps behind the same job."""
+        self.write([
+            entry("b1"), entry("b2"), entry("b3"),
+            entry("a1", after="j3"), entry("a2", after="j3"),
+        ])
+        park(self.jobs_dir, "j3", "j1", qid="P")
+        self.assert_one_line(["b1", "b2", "b3", "P", "a1", "a2"])
+
+    def test_a_paused_step_at_the_top_of_either_queue_changes_nothing(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("b1", paused=True), entry("b2", after="queued:b1"),
+            entry("a1", after="j3", paused=True),
+            entry("a2", after="queued:a1"),
+        ])
+        park(self.jobs_dir, "j3", "j1", qid="P")
+        self.assert_one_line(["b1", "b2", "P", "a1", "a2"])
+        paused = {e["id"] for e in self.queue() if e.get("paused")}
+        self.assertEqual(paused, {"b1", "a1"})
+
+    def test_every_row_moves_one_place_after_a_park(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("a1", after="j3"), entry("a2", after="queued:a1"),
+        ])
+        park(self.jobs_dir, "j3", "j1", qid="P")
+        start = self.shown()
+        stored = (self.jobs_dir / "queue.json").read_text()
+        for i, qid in enumerate(start):
+            for delta in (-1, 1):
+                (self.jobs_dir / "queue.json").write_text(stored)
+                moved = helper.move_queue_entry(self.jobs_dir, qid, delta)
+                if 0 <= i + delta < len(start):
+                    want = swapped(start, i, i + delta)
+                    self.assertTrue(moved, (qid, delta))
+                else:
+                    want = start
+                    self.assertFalse(moved, (qid, delta))
+                self.assertEqual(self.shown(), want, (qid, delta))
+                self.assert_one_line(want)
+
+    def test_the_parked_row_walks_to_the_top_and_back_down(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("a1", after="j3"), entry("a2", after="queued:a1"),
+        ])
+        park(self.jobs_dir, "j3", "j1", qid="P")
+        order = self.shown()
+        for delta, turns in ((-1, 2), (1, 4)):
+            for _ in range(turns):
+                at = order.index("P")
+                order = swapped(order, at, at + delta)
+                self.assertTrue(helper.move_queue_entry(self.jobs_dir, "P", delta))
+                self.assertEqual(self.shown(), order)
+        self.assertEqual(order, ["b1", "b2", "a1", "a2", "P"])
+        self.assertFalse(helper.move_queue_entry(self.jobs_dir, "P", 1))
+        # It is still the parked job, and nothing else became one.
+        self.assertEqual(
+            {e["id"]: e["job_id"] for e in self.queue() if e.get("job_id")},
+            {"P": "j3"})
+
+    def test_an_old_file_with_the_parked_job_a_level_down_reads_as_shown(self):
+        self.write(parked_level_queue())
+        self.assertEqual(self.shown(), PARKED_SHOWN)
+        self.assert_one_line(PARKED_SHOWN)
+
+    def test_a_row_moves_below_the_parked_job_in_an_old_file(self):
+        """b4 was listed above P but said "already last"."""
+        self.write(parked_level_queue())
+        self.assertTrue(helper.move_queue_entry(self.jobs_dir, "b4", 1))
+        self.assertEqual(self.shown(), ["b1", "b2", "b3", "P", "b4", "a1", "a2"])
+
+    def test_the_parked_job_moves_up_one_row_in_an_old_file(self):
+        """P traded places with b3, two rows up, and b3 went below b4."""
+        self.write(parked_level_queue())
+        self.assertTrue(helper.move_queue_entry(self.jobs_dir, "P", -1))
+        self.assertEqual(self.shown(), ["b1", "b2", "b3", "P", "b4", "a1", "a2"])
+
+    def test_no_run_of_parks_and_edits_makes_a_fork_or_a_wrong_move(self):
+        """Parks, adds, moves, removals, pauses and launches, at random.
+        After each one every queue is a straight line; a park puts the job
+        and its queue at the end of the target's; a move changes two rows."""
+        rng = random.Random(20261209)
+        jobs, made = ["j1", "j2", "j3", "j4"], 0
+        for _ in range(600):
+            queue = helper.read_queue(self.jobs_dir)
+            ids = [e["id"] for e in queue]
+            act = rng.choice(["add", "add", "move", "move", "park", "park",
+                              "remove", "launch", "pause"])
+            if act == "add" or not ids:
+                made += 1
+                refs = jobs + [f"queued:{i}" for i in ids]
+                helper.enqueue(self.jobs_dir, entry(
+                    f"n{made}", after=rng.sample(refs, rng.choice([1, 1, 2]))))
+            elif act == "move":
+                qid, delta = rng.choice(ids), rng.choice([-1, 1])
+                line = [e["id"] for e in helper.queue_listed_with(
+                    queue, next(e for e in queue if e["id"] == qid))]
+                at = line.index(qid)
+                want = (swapped(line, at, at + delta)
+                        if 0 <= at + delta < len(line) else line)
+                helper.move_queue_entry(self.jobs_dir, qid, delta)
+                after = helper.read_queue(self.jobs_dir)
+                self.assertEqual([e["id"] for e in helper.queue_listed_with(
+                    after, next(e for e in after if e["id"] == qid))], want)
+            elif act == "park":
+                job = rng.choice(jobs)
+                root = rng.choice([j for j in jobs if j != job])
+                before = shown(queue, root), shown(queue, job)
+                parked, _error = helper.hold_job_in_queue(
+                    self.jobs_dir, job, root, backend="claude", name=job,
+                    category="", prompt="p", cwd="/tmp")
+                if parked is not None:
+                    after = helper.read_queue(self.jobs_dir)
+                    self.assertEqual(
+                        shown(after, root),
+                        before[0] + [parked["id"]] + before[1])
+                    self.assertEqual(shown(after, job), [])
+            elif act == "remove":
+                helper.remove_queue_entry(self.jobs_dir, rng.choice(ids))
+            elif act == "pause":
+                helper.set_queue_paused(
+                    self.jobs_dir, [rng.choice(ids)], rng.choice([True, False]))
+            else:
+                first = rng.choice([
+                    e for e in queue if not e["after"][0].startswith("queued:")])
+                claimed = helper.claim_queue_entry(self.jobs_dir, first["id"])
+                if claimed.get("job_id"):
+                    jid = claimed["job_id"]      # a parked job is resumed
+                else:
+                    made += 1
+                    jid = f"L{made}"
+                    jobs.append(jid)
+                helper.settle_queue_dependents(self.jobs_dir, first["id"], jid)
+            stored = json.loads((self.jobs_dir / "queue.json").read_text())
+            self.assertEqual(forks(stored), [], act)
+
+
 class JobsTabTests(tq.DashBase):
     """A and < / > on the Jobs tab. j2 → head … l4, from an old forked file."""
 
@@ -481,6 +691,107 @@ class JobsTabTests(tq.DashBase):
 
     def test_the_editor_footer_offers_no_nesting(self):
         self.assertNotIn("nest", self.d.QUEUE_EDITOR_FOOTER)
+
+
+class JobsTabParkTests(tq.DashBase):
+    """< / > on the Jobs tab after Q. j1 → b1 → b2, then j3 (with its own
+    queue a1 → a2) parked at the end: b1, b2, P, a1, a2 under j1."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("a1", after="j3"), entry("a2", after="queued:a1"),
+        ])
+        park(self.jobs_dir, "j3", "j1", qid="P")
+        self.d.reload()
+
+    def queued_rows(self):
+        return [r["qid"] for r in self.d.rows if r["kind"] == dash.ROW_QUEUED]
+
+    def press(self, qid, key):
+        self.d.goto(dash.ROW_QUEUED, qid=qid)
+        self.d._handle_key(ord(key))
+
+    def assert_rows_are_the_run_order(self):
+        queue = self.queue()
+        self.assertEqual(forks(queue), [])
+        self.assertEqual(afters(queue), line_of(self.queued_rows(), "j1"))
+
+    def test_one_queue_lists_the_parked_job_between_the_two(self):
+        self.assertEqual(self.queued_rows(), ["b1", "b2", "P", "a1", "a2"])
+        headers = [r for r in self.d.rows if r["kind"] == dash.ROW_QUEUE_HEADER]
+        self.assertEqual([h["parent_id"] for h in headers], ["j1"])
+        parked = next(r for r in self.d.rows if r.get("qid") == "P")
+        self.assertTrue(parked["held"])
+        # The parked row stands in for the job: j3 has no row of its own.
+        self.assertEqual(
+            [r["id"] for r in self.d.rows if r["kind"] == dash.ROW_JOB
+             and r["id"] == "j3"], [])
+        self.assert_rows_are_the_run_order()
+
+    def test_every_queued_row_is_at_the_same_indent(self):
+        rows = [r for r in self.d.rows if r["kind"] == dash.ROW_QUEUED]
+        self.assertEqual(len({r.get("indent") or 0 for r in rows}), 1)
+
+    def test_the_parked_row_moves_up_one_place(self):
+        self.press("P", "<")
+        self.assertEqual(self.d.flash_msg, "Moved up")
+        self.assertEqual(self.queued_rows(), ["b1", "P", "b2", "a1", "a2"])
+        self.assertEqual(self.d.rows[self.d.cursor]["qid"], "P")
+        self.assert_rows_are_the_run_order()
+
+    def test_the_parked_row_moves_down_one_place(self):
+        self.press("P", ">")
+        self.assertEqual(self.d.flash_msg, "Moved down")
+        self.assertEqual(self.queued_rows(), ["b1", "b2", "a1", "P", "a2"])
+        self.assertEqual(self.d.rows[self.d.cursor]["qid"], "P")
+        self.assert_rows_are_the_run_order()
+
+    def test_a_row_moves_below_the_parked_row(self):
+        self.press("b2", ">")
+        self.assertEqual(self.queued_rows(), ["b1", "P", "b2", "a1", "a2"])
+        self.assert_rows_are_the_run_order()
+
+    def test_a_row_moves_above_the_parked_row(self):
+        self.press("a1", "<")
+        self.assertEqual(self.queued_rows(), ["b1", "b2", "a1", "P", "a2"])
+        self.assert_rows_are_the_run_order()
+
+    def test_any_row_walks_the_whole_queue(self):
+        for qid in ("b1", "P", "a2"):
+            order = self.queued_rows()
+            for key, delta in ((">", 1), ("<", -1)):
+                for _ in range(len(order) + 1):
+                    at = order.index(qid)
+                    if 0 <= at + delta < len(order):
+                        order = swapped(order, at, at + delta)
+                    self.press(qid, key)
+                    self.assertEqual(self.queued_rows(), order, (qid, key))
+                    self.assert_rows_are_the_run_order()
+
+    def test_a_paused_parked_row_moves_like_any_other(self):
+        self.press("P", "p")
+        parked = next(r for r in self.d.rows if r.get("qid") == "P")
+        self.assertTrue(parked["paused"])
+        self.press("P", "<")
+        self.press("b1", ">")
+        self.assertEqual(self.queued_rows(), ["P", "b1", "b2", "a1", "a2"])
+        self.assert_rows_are_the_run_order()
+
+    def test_an_old_file_with_the_parked_job_a_level_down(self):
+        (self.jobs_dir / "queue.json").write_text(
+            json.dumps(parked_level_queue()))
+        self.d.reload()
+        self.assertEqual(self.queued_rows(), PARKED_SHOWN)
+        self.press("b4", ">")
+        self.assertEqual(self.d.flash_msg, "Moved down")
+        self.assertEqual(
+            self.queued_rows(), ["b1", "b2", "b3", "P", "b4", "a1", "a2"])
+        self.press("P", "<")
+        self.assertEqual(
+            self.queued_rows(), ["b1", "b2", "P", "b3", "b4", "a1", "a2"])
+        self.assert_rows_are_the_run_order()
 
 
 if __name__ == "__main__":
