@@ -1168,10 +1168,10 @@ class StickyAndFooterPureTests(unittest.TestCase):
         plain = d._footer_text(100)
         self.assertFalse(plain.startswith(" ⇧Tab"))
         d.panel_job = "j1"
-        self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  o=find open job"))
+        self.assertTrue(d._footer_text(100).startswith(" ^⇧→=panel  o=find open job"))
         self.assertTrue(d._footer_text(100).endswith(plain))
         d.tab = dash.TAB_PRS
-        self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  ^⇧↑=full"))
+        self.assertTrue(d._footer_text(100).startswith(" ^⇧→=panel  ^⇧↑=full"))
         d.tab = dash.TAB_JOBS
         d.searching = True
         self.assertFalse(d._footer_text(100).startswith(" ⇧Tab"))
