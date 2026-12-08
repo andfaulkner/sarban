@@ -80,6 +80,8 @@ class DashHelpPromptsMixin:
         ("Shift-Tab", "Switch between the dashboard and the job, on any tab "
                       "(Settings › Shift-Tab switches panels turns it off)"),
         ("Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab"),
+        ("Ctrl-Alt-← / →", "Move to the pane on the left / right, on any tab; past the edge "
+                           "it wraps to the other side (Alt is Option on a Mac)"),
         ("Ctrl-Shift-↑ / ↓", "Full screen / back to the side panel"),
         ("Alt-Shift-← / →", "Panel wider / narrower by 4 columns"),
         ("drag the divider", "Resize the panel; the width is remembered for the next job"),

@@ -171,6 +171,7 @@ Keys in the dashboard (Jobs tab unless noted; all of them also appear in the `.`
 | `o` | Move the cursor to the open job's row, expanding a collapsed chain / group / section that hides it; flash a message when a filter hides it |
 | ← on the open job's row | Close the panel (a second ← does what ← did before) |
 | Shift-Tab, Ctrl-Shift-←, Ctrl-Shift-→ | Switch the active panel (tmux; any tab) |
+| Ctrl-Alt-← / Ctrl-Alt-→ | Move to the pane on the left / right, wrapping at the window edge (tmux `select-pane -L` / `-R`; any tab; added 2026-12-08) |
 | Ctrl-Shift-↑ / Ctrl-Shift-↓ | Full screen / back to the side panel (tmux; any tab) |
 | Alt-Shift-← / Alt-Shift-→ | Move the divider (tmux; any tab) |
 

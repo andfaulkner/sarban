@@ -513,15 +513,23 @@ class TestConf(unittest.TestCase):
     conf = (REPO / "scripts" / "sb-agents-panel.conf").read_text()
 
     def test_bindings_present(self):
-        for key in ("BTab", "C-S-Left", "C-S-Right", "C-S-Up", "C-S-Down", "M-S-Left", "M-S-Right",
-                    "MouseDown1Pane", "DoubleClick1Border"):
+        for key in ("BTab", "C-S-Left", "C-S-Right", "C-M-Left", "C-M-Right", "C-S-Up", "C-S-Down",
+                    "M-S-Left", "M-S-Right", "MouseDown1Pane", "DoubleClick1Border"):
             self.assertRegex(self.conf, rf"\nbind -n {key} ", key)
 
     def test_guarded_pass_through(self):
-        for key in ("BTab", "C-S-Left", "C-S-Right", "C-S-Up", "C-S-Down", "M-S-Left", "M-S-Right"):
+        for key in ("BTab", "C-S-Left", "C-S-Right", "C-M-Left", "C-M-Right", "C-S-Up", "C-S-Down",
+                    "M-S-Left", "M-S-Right"):
             line = next(l for l in self.conf.splitlines() if l.startswith(f"bind -n {key} "))
             self.assertIn("window_panes", line, key)
             self.assertIn(f"send-keys {key} }}", line, key)
+
+    def test_ctrl_alt_arrows_move_by_direction(self):
+        # Ctrl-Alt-← goes left and Ctrl-Alt-→ goes right (tmux wraps at the
+        # window edge), so they stay right when there are more than two panes.
+        for key, flag in (("C-M-Left", "-L"), ("C-M-Right", "-R")):
+            line = next(l for l in self.conf.splitlines() if l.startswith(f"bind -n {key} "))
+            self.assertIn(f"{{ select-pane {flag} }}", line, key)
 
     def test_options(self):
         for opt in ("prefix None", "status off", "escape-time 0", "mouse on", "focus-events on",

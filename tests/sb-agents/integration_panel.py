@@ -219,6 +219,8 @@ KEYS = {
     "BTab": b"\x1b[Z",
     "C-S-Left": b"\x1b[1;6D",
     "C-S-Right": b"\x1b[1;6C",
+    "C-M-Left": b"\x1b[1;7D",
+    "C-M-Right": b"\x1b[1;7C",
     "C-S-Up": b"\x1b[1;6A",
     "C-S-Down": b"\x1b[1;6B",
     "M-S-Left": b"\x1b[1;4D",
@@ -316,6 +318,62 @@ def scenario_hop_keys():
         h.close()
 
 
+def _active_pane(h):
+    out = h.tmux("list-panes", "-t", h.dash_pane, "-F", "#{pane_active} #{pane_id}").stdout
+    return next((l.split()[1] for l in out.splitlines() if l.startswith("1 ")), None)
+
+
+def _hop(h, key, want):
+    """Type a key and wait for the pane `want` to be the active one."""
+    h.type(KEYS[key])
+    return bool(_wait(lambda: _active_pane(h) == want, 2))
+
+
+def scenario_direction_keys():
+    """Ctrl-Alt-← / → move left / right and wrap at the window edge."""
+    h = Host()
+    try:
+        job, log = h.open(width=70)
+        dash = h.dash_pane
+        panel.focus("dash", env=h.penv)
+        check("direction: Ctrl-Alt-→ on the dashboard goes right, to the job",
+              _hop(h, "C-M-Right", job), _active_pane(h))
+        check("direction: Ctrl-Alt-→ on the job wraps to the dashboard",
+              _hop(h, "C-M-Right", dash), _active_pane(h))
+        check("direction: Ctrl-Alt-← on the dashboard wraps to the job",
+              _hop(h, "C-M-Left", job), _active_pane(h))
+        check("direction: Ctrl-Alt-← on the job goes left, to the dashboard",
+              _hop(h, "C-M-Left", dash), _active_pane(h))
+        st = h.state()
+        check("direction: the split is unchanged", st and st.panel_cols == 70 and not st.zoomed, st)
+        # Full screen job: the keys still reach the other pane, as Shift-Tab does.
+        panel.zoom("on", env=h.penv)
+        check("direction: zoomed on the job", h.state().zoomed and not h.state().dash_active, h.state())
+        check("direction: Ctrl-Alt-← from a full screen job goes to the dashboard",
+              _hop(h, "C-M-Left", dash), _active_pane(h))
+        check("direction: and leaves full screen, as Ctrl-Shift-← does", not h.state().zoomed, h.state())
+        rec = read_log(log) + read_log(h.dash_log)
+        check("direction: keys not passed to either pane",
+              not any(KEYS[k].decode() in rec for k in ("C-M-Left", "C-M-Right")), repr(rec))
+        # A third pane on the far right: a direction, not "the other pane".
+        third = h.tmux("split-window", "-h", "-d", "-t", job, "-P", "-F", "#{pane_id}",
+                       "sleep", "60").stdout.strip()
+        check("direction: third pane made", third.startswith("%"), third)
+        h.tmux("select-pane", "-t", dash)
+        check("direction: three panes, → goes dashboard to job", _hop(h, "C-M-Right", job),
+              _active_pane(h))
+        check("direction: three panes, → goes job to the third", _hop(h, "C-M-Right", third),
+              _active_pane(h))
+        check("direction: three panes, → wraps to the dashboard", _hop(h, "C-M-Right", dash),
+              _active_pane(h))
+        check("direction: three panes, ← wraps to the third", _hop(h, "C-M-Left", third),
+              _active_pane(h))
+        check("direction: three panes, ← goes third to job", _hop(h, "C-M-Left", job),
+              _active_pane(h))
+    finally:
+        h.close()
+
+
 def scenario_zoom_resize_keys():
     h = Host()
     try:
@@ -374,7 +432,8 @@ def scenario_zoom_resize_keys():
 def scenario_pass_through():
     h = Host()
     try:
-        for key in ("BTab", "C-S-Left", "C-S-Right", "C-S-Up", "C-S-Down", "M-S-Left", "M-S-Right"):
+        for key in ("BTab", "C-S-Left", "C-S-Right", "C-M-Left", "C-M-Right", "C-S-Up", "C-S-Down",
+                    "M-S-Left", "M-S-Right"):
             h.type(KEYS[key])
             got = _wait(lambda: KEYS[key].decode() in read_log(h.dash_log), 2)
             check(f"one pane: {key} reaches the dashboard", bool(got), repr(read_log(h.dash_log)))
@@ -844,6 +903,13 @@ def scenario_dash_narrow(root):
         check("narrow: the dashboard said why",
               "the side panel needs" in scr or "panel" in scr.lower(),
               scr[-400:])
+        # Ctrl-Alt-← / → flip the same way: one pane at a time, re-zoomed.
+        h.type(KEYS["C-M-Right"], 0.8)
+        st2 = _wait(lambda: (s := h.state()) and not s.dash_active and s.zoomed and s, 4)
+        check("narrow: Ctrl-Alt-→ shows the job alone", bool(st2), h.state())
+        h.type(KEYS["C-M-Left"], 0.8)
+        st2 = _wait(lambda: (s := h.state()) and s.dash_active and s.zoomed and s, 4)
+        check("narrow: Ctrl-Alt-← shows the dashboard alone", bool(st2), h.state())
         h.type(KEYS["BTab"], 0.8)
         h.type(KEYS["C-S-Down"], 0.6)
         st3 = h.state()
@@ -934,7 +1000,7 @@ def main():
         print("SKIP: tmux 3.2+ not installed")
         return 0
     for sc in (scenario_host_starts, scenario_open_and_state, scenario_hop_keys,
-               scenario_zoom_resize_keys, scenario_pass_through, scenario_click_focus,
+               scenario_direction_keys, scenario_zoom_resize_keys, scenario_pass_through, scenario_click_focus,
                scenario_pane_closes, scenario_session_end, scenario_wrapper_hosted,
                scenario_wrapper_crash, scenario_wrapper_off, scenario_wheel_in_job_pane, scenario_devin_nested,
                scenario_dash_suite):

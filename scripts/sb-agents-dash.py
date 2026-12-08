@@ -37,7 +37,8 @@ Side panel (docs/todos/todo-agents-job-panel.md): when `scripts/sb-agents`
 starts the dashboard inside its tmux host (scripts/sb-agents-panel.py, on by
 default with tmux 3.2+; SB_AGENTS_PANEL=0 turns it off), a job opens in a
 pane to the right instead and the table stays live. Shift-Tab /
-Ctrl-Shift-← → switch panes, Ctrl-Shift-↑ ↓ go full screen and back, O opens
+Ctrl-Shift-← → switch panes, Ctrl-Alt-← → move to the pane on that side
+(wrapping at the edge), Ctrl-Shift-↑ ↓ go full screen and back, O opens
 full screen, o finds the open job, ← on its row or in the job closes the
 panel. The dashboard asks tmux for the panel's state only after a focus
 report, a resize or a panel action (plus every 2 s while a panel is open),

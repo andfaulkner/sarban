@@ -1340,7 +1340,8 @@ class PanelHelpTests(unittest.TestCase):
         self.assertIn("Side panel", titles)
         self.assertEqual(titles.index("Side panel"), titles.index("Open a job") + 1)
         keys = self.keys([dash.Dashboard.HELP_PANEL_SECTION])
-        for k in ("O", "o / click ▶ open:", "Shift-Tab", "Ctrl-Shift-← / →", "Ctrl-Shift-↑ / ↓",
+        for k in ("O", "o / click ▶ open:", "Shift-Tab", "Ctrl-Shift-← / →", "Ctrl-Alt-← / →",
+                  "Ctrl-Shift-↑ / ↓",
                   "Alt-Shift-← / →", "← on the open row", "drag the divider",
                   "double-click divider"):
             self.assertIn(k, keys)
