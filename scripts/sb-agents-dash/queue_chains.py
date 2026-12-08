@@ -35,23 +35,33 @@ def chain_cluster_name(title, category=""):
 
 
 def queue_chain_info(entry):
-    """(category, step names) of a chain entry: what it recorded when it was
-    queued or, for an entry that recorded nothing, what its file says now."""
+    """(category, step names, step metadata) of a chain entry: what it
+    recorded when it was queued or, for an entry that recorded nothing, what
+    its file says now. step metadata is a list parallel to step names with
+    {model, effort} per step."""
     if "chain_steps" in entry or "chain_category" in entry:
-        return entry.get("chain_category") or "", list(entry.get("chain_steps") or [])
+        return (
+            entry.get("chain_category") or "",
+            list(entry.get("chain_steps") or []),
+            list(entry.get("chain_step_metadata") or []),
+        )
     path = entry.get("chain_path") or ""
     stamp = _file_stamp(path)
     hit = _QUEUE_CHAIN_FILES.get(path)
     if hit is None or hit[0] != stamp:
         info = _chains.read_chain_file(path) if stamp else {}
         hit = _QUEUE_CHAIN_FILES[path] = (
-            stamp, info.get("category") or "", list(info.get("step_names") or []),
+            stamp,
+            info.get("category") or "",
+            list(info.get("step_names") or []),
+            list(info.get("step_metadata") or []),
         )
-    return hit[1], list(hit[2])
+    return hit[1], list(hit[2]), list(hit[3])
 
 
 def queue_chain_name(entry):
-    return chain_cluster_name(entry.get("name") or "", queue_chain_info(entry)[0])
+    category = queue_chain_info(entry)[0]
+    return chain_cluster_name(entry.get("name") or "", category)
 
 
 def queue_chain_key(qid):
@@ -103,9 +113,10 @@ def queue_chain_clusters(enriched, queue):
 def queue_chain_steps(entry, cluster=None):
     """(steps, total): every step of a queued chain in step order. The jobs
     of its run (`cluster`) as they are, and a pending entry (state `queued`)
-    for each step with no job yet, named from the chain's step names."""
+    for each step with no job yet, named from the chain's step names and
+    carrying each step's model/effort from the chain file."""
     qid = entry["id"]
-    _category, names = queue_chain_info(entry)
+    _category, names, metadata = queue_chain_info(entry)
     cname = queue_chain_name(entry)
     steps = list(cluster["steps"]) if cluster else []
     total = max(
@@ -116,8 +127,11 @@ def queue_chain_steps(entry, cluster=None):
     for n in range(1, total + 1):
         if n in have:
             continue
+        meta = metadata[n - 1] if n <= len(metadata) else {}
         step = _pending_chain_step(
-            cname, n, total, names[n - 1] if n <= len(names) else f"step-{n}"
+            cname, n, total, names[n - 1] if n <= len(names) else f"step-{n}",
+            model=meta.get("model") or "",
+            effort=meta.get("effort") or "",
         )
         step["id"] = f"{QUEUE_CHAIN_PENDING_PREFIX}{qid}:{n}"
         steps.append(step)
@@ -131,7 +145,7 @@ def queue_chain_block(entry, cluster=None, expanded_chains=(), list_jobs=True):
     `queue_chain`. With `list_jobs` off (a grouping that lists chain steps
     flat, among the other jobs) only the steps not launched yet are rows;
     the header still counts every step."""
-    category, _names = queue_chain_info(entry)
+    category, _names, _metadata = queue_chain_info(entry)
     cname = queue_chain_name(entry)
     steps, total = queue_chain_steps(entry, cluster)
     header = _chain_header_for_steps(

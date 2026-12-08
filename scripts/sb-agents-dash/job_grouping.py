@@ -36,7 +36,7 @@ def _cluster_chains(enriched):
     return clusters, standalone
 
 
-def _pending_chain_step(cname, step_num, total, step_name):
+def _pending_chain_step(cname, step_num, total, step_name, model="", effort=""):
     """Synthetic enriched-job entry for a chain step not yet launched."""
     return {
         "id": f"chain_pending:{cname}:{step_num}",
@@ -70,8 +70,8 @@ def _pending_chain_step(cname, step_num, total, step_name):
         "pid": None,
         "alive": None,
         "paused": False,
-        "model": "",
-        "effort": "",
+        "model": model,
+        "effort": effort,
         "prs": [],
         "prs_text": "",
         "pr_sources": {},
@@ -87,7 +87,10 @@ def _augment_chain_pending(cl, pending_names):
     Returns ``cl["steps"]`` unchanged when the chain is complete (every step
     in a terminal state) or has all its steps already. When steps are
     missing and the chain is still running, synthetic entries with
-    ``state="queued"`` are appended in step-number order."""
+    ``state="queued"`` are appended in step-number order.
+
+    ``pending_names`` maps chain name to ``{"names": [...], "metadata":
+    [{model, effort}, ...]}`` or just a list of names for backwards compat."""
     steps = cl["steps"]
     total = cl["total"]
     if len(steps) >= total:
@@ -96,12 +99,23 @@ def _augment_chain_pending(cl, pending_names):
         return steps
     existing = {s["_step_num"] for s in steps}
     cname = cl["name"]
-    names = pending_names.get(cname) or []
+    info = pending_names.get(cname)
+    if isinstance(info, dict):
+        names = info.get("names") or []
+        metadata = info.get("metadata") or []
+    else:
+        names = info or []
+        metadata = []
     pending = []
     for n in range(1, total + 1):
         if n not in existing:
             sname = names[n - 1] if n <= len(names) else f"step-{n}"
-            pending.append(_pending_chain_step(cname, n, total, sname))
+            meta = metadata[n - 1] if n <= len(metadata) else {}
+            pending.append(_pending_chain_step(
+                cname, n, total, sname,
+                model=meta.get("model") or "",
+                effort=meta.get("effort") or "",
+            ))
     return list(steps) + pending
 
 

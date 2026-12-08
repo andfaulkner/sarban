@@ -429,6 +429,7 @@ class DashParkLaunchMixin:
             repo_root, chain_path=chain["path"],
             chain_category=chain.get("category") or "",
             chain_steps=chain.get("step_names") or [],
+            chain_step_metadata=chain.get("step_metadata") or [],
         )
         try:
             entry = _helper.enqueue(self.jobs_dir, entry)

@@ -108,15 +108,17 @@ class NameTests(unittest.TestCase):
                             "-----[NEXT_PROMPT]-----\n## build\n\nmore\n")
             legacy = entry("c1", backend="chain", prompt="", name="Demo",
                            chain_path=str(path))
-            self.assertEqual(dash.queue_chain_info(legacy), ("AIW", ["plan", "build"]))
+            cat, names, meta = dash.queue_chain_info(legacy)
+            self.assertEqual((cat, names), ("AIW", ["plan", "build"]))
+            self.assertEqual(len(meta), 2)
             self.assertEqual(dash.queue_chain_name(legacy), "[AIW] Demo")
         gone = entry("c2", backend="chain", prompt="", name="Demo",
                      chain_path="/no/such-prompt.md")
-        self.assertEqual(dash.queue_chain_info(gone), ("", []))
+        self.assertEqual(dash.queue_chain_info(gone), ("", [], []))
 
     def test_recorded_steps_win_over_the_file(self):
         self.assertEqual(dash.queue_chain_info(chain()),
-                         ("C", ["plan", "build", "verify"]))
+                         ("C", ["plan", "build", "verify"], []))
 
     def test_chain_file_category(self):
         chains = dash._chains
@@ -248,6 +250,27 @@ class QueuedChainRowTests(unittest.TestCase):
         pending = next(r for r in rows if r.get("_pending"))
         cells = dict(dash.job_row_cells(pending))
         self.assertEqual(cells["id"].strip(), "")
+
+    def test_pending_steps_carry_model_and_effort_from_metadata(self):
+        meta = [
+            {"model": "sonnet", "effort": "high"},
+            {"model": "opus", "effort": "low"},
+            {"model": "haiku", "effort": "medium"},
+        ]
+        q = [chain(chain_step_metadata=meta), FOLLOW]
+        rows = rows_for(q, expanded={KEY})
+        steps = [r for r in rows if r.get("queue_chain") == "c1"]
+        self.assertEqual(len(steps), 3)
+        self.assertEqual(
+            [(s["model"], s["effort"]) for s in steps],
+            [("sonnet", "high"), ("opus", "low"), ("haiku", "medium")],
+        )
+
+    def test_pending_steps_without_metadata_have_empty_model_effort(self):
+        q = [chain(), FOLLOW]
+        rows = rows_for(q, expanded={KEY})
+        steps = [r for r in rows if r.get("queue_chain") == "c1"]
+        self.assertTrue(all(s["model"] == "" and s["effort"] == "" for s in steps))
 
 
 class QueueHeaderTests(unittest.TestCase):
@@ -813,14 +836,18 @@ class LauncherTests(tq.DashBase):
 
     def test_pending_names_are_found_under_the_cluster_name(self):
         d = self.d
-        found = [{**self.CHAIN, "all_step_names": self.CHAIN["step_names"]},
+        found = [{**self.CHAIN, "all_step_names": self.CHAIN["step_names"],
+                  "step_metadata": [{"model": "sonnet", "effort": "high"}] * 3},
                  {**self.CHAIN, "title": "Widget Chain", "category": "",
-                  "all_step_names": ["a"]}]
+                  "all_step_names": ["a"],
+                  "step_metadata": [{"model": "opus", "effort": "low"}]}]
         with mock.patch.object(dash._chains, "collect_chains", return_value=found):
             names = d._build_chain_pending_names()
-        self.assertEqual(names["[C] Demo"], ["plan", "build", "verify"])
-        self.assertEqual(names["Demo"], ["plan", "build", "verify"])
-        self.assertEqual(names["Widget"], ["a"])
+        self.assertEqual(names["[C] Demo"]["names"], ["plan", "build", "verify"])
+        self.assertEqual(names["Demo"]["names"], ["plan", "build", "verify"])
+        self.assertEqual(names["Widget"]["names"], ["a"])
+        self.assertEqual(len(names["[C] Demo"]["metadata"]), 3)
+        self.assertEqual(names["Widget"]["metadata"][0]["model"], "opus")
 
 
 if __name__ == "__main__":

@@ -80,10 +80,12 @@ def list_chain_files(repo_root):
 
 def read_chain_file(path):
     """What a chain file says about itself: {title, category, steps,
-    step_names}. `title` is the first `# ` heading (the file name without
-    one), `category` the chain-level `category:` line, which the runner puts
-    in front of every step job's name. An unreadable file gives the file
-    name, one step and no names."""
+    step_names, step_metadata}. `title` is the first `# ` heading (the file
+    name without one), `category` the chain-level `category:` line, which
+    the runner puts in front of every step job's name. `step_metadata` is a
+    list parallel to `step_names` with {model, effort} per step, resolved
+    with chain-level defaults. An unreadable file gives the file name, one
+    step and no names."""
     try:
         text = Path(path).read_text()
     except OSError:
@@ -98,6 +100,7 @@ def read_chain_file(path):
         "category": parse_chain_category(text),
         "steps": text.count(STEP_SEPARATOR) + 1,
         "step_names": parse_step_names(text),
+        "step_metadata": parse_step_metadata(text),
     }
 
 
@@ -168,6 +171,87 @@ def parse_step_names(text):
     if not in_header and (current_name or has_content):
         names.append(current_name or f"step-{len(names) + 1}")
     return names
+
+
+def parse_step_metadata(text):
+    """Extract per-step {model, effort} from a chain markdown file's text.
+
+    Reads chain-level defaults and per-step overrides the same way
+    scripts/claude-chain does. Returns one dict per step, in file order,
+    with chain-level values filled in where the step sets nothing."""
+    chain_model, chain_effort = "", ""
+    steps = []
+    in_header = True
+    cur_model, cur_effort = "", ""
+    in_step_meta = True
+    has_step = False
+
+    for line in (text or "").splitlines():
+        if in_header:
+            if line.startswith("# "):
+                continue
+            if line.startswith("## "):
+                in_header = False
+                has_step = True
+                cur_model, cur_effort = "", ""
+                in_step_meta = True
+                continue
+            if line == STEP_SEPARATOR:
+                steps.append({"model": "", "effort": ""})
+                in_header = False
+                cur_model, cur_effort = "", ""
+                in_step_meta = True
+                continue
+            m = re.match(r"^([a-z_]+):\s*(.+)$", line)
+            if m:
+                key, val = m.group(1), m.group(2).strip()
+                if key == "model":
+                    chain_model = val
+                elif key == "effort":
+                    chain_effort = val
+                continue
+            stripped = line.strip()
+            if stripped and not re.match(r"^[a-z_]+:\s", stripped):
+                in_header = False
+                has_step = True
+                in_step_meta = False
+            continue
+
+        if line == STEP_SEPARATOR:
+            if has_step:
+                steps.append({"model": cur_model, "effort": cur_effort})
+            cur_model, cur_effort = "", ""
+            in_step_meta = True
+            has_step = True
+            continue
+
+        if line.startswith("## "):
+            has_step = True
+            in_step_meta = True
+            continue
+
+        if has_step and in_step_meta:
+            if not line.strip():
+                continue
+            m = re.match(r"^([a-z_]+):\s*(.+)$", line)
+            if m:
+                key, val = m.group(1), m.group(2).strip()
+                if key == "model":
+                    cur_model = val
+                elif key == "effort":
+                    cur_effort = val
+                continue
+            in_step_meta = False
+
+    if has_step:
+        steps.append({"model": cur_model, "effort": cur_effort})
+
+    for s in steps:
+        if not s["model"]:
+            s["model"] = chain_model
+        if not s["effort"]:
+            s["effort"] = chain_effort
+    return steps
 
 
 def read_state_steps(state_file):
@@ -437,6 +521,7 @@ def collect_chains(repo_root, jobs, now=None):
         else:
             run_ts = started or 0.0
         all_names = item.get("step_names") or []
+        all_meta = item.get("step_metadata") or []
         total = item["steps"]
         pending = []
         if status == "running":
@@ -444,11 +529,14 @@ def collect_chains(repo_root, jobs, now=None):
             for step_num in range(1, total + 1):
                 if step_num not in existing:
                     name = all_names[step_num - 1] if step_num <= len(all_names) else f"step-{step_num}"
+                    meta = all_meta[step_num - 1] if step_num <= len(all_meta) else {}
                     pending.append({
                         "step": step_num,
                         "total": total,
                         "name": name,
                         "state": "queued",
+                        "model": meta.get("model") or "",
+                        "effort": meta.get("effort") or "",
                     })
         chains.append({
             **item,

@@ -427,6 +427,80 @@ class ParseStepNamesTests(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+class ParseStepMetadataTests(unittest.TestCase):
+    def test_chain_level_defaults(self):
+        text = "# Chain\nmodel: opus\neffort: high\n\n## A\nprompt\n-----[NEXT_PROMPT]-----\n## B\nprompt"
+        meta = ch.parse_step_metadata(text)
+        self.assertEqual(len(meta), 2)
+        self.assertEqual(meta[0], {"model": "opus", "effort": "high"})
+        self.assertEqual(meta[1], {"model": "opus", "effort": "high"})
+
+    def test_per_step_overrides(self):
+        text = (
+            "# Chain\nmodel: sonnet\neffort: high\n\n"
+            "## A\nmodel: sonnet\neffort: high\nprompt\n"
+            "-----[NEXT_PROMPT]-----\n"
+            "## B\neffort: low\nprompt\n"
+            "-----[NEXT_PROMPT]-----\n"
+            "## C\nprompt"
+        )
+        meta = ch.parse_step_metadata(text)
+        self.assertEqual(len(meta), 3)
+        self.assertEqual(meta[0], {"model": "sonnet", "effort": "high"})
+        self.assertEqual(meta[1], {"model": "sonnet", "effort": "low"})
+        self.assertEqual(meta[2], {"model": "sonnet", "effort": "high"})
+
+    def test_no_metadata(self):
+        text = "# Chain\n\n## A\nprompt\n-----[NEXT_PROMPT]-----\n## B\nprompt"
+        meta = ch.parse_step_metadata(text)
+        self.assertEqual(len(meta), 2)
+        self.assertEqual(meta[0], {"model": "", "effort": ""})
+
+    def test_empty_text(self):
+        self.assertEqual(ch.parse_step_metadata(""), [])
+        self.assertEqual(ch.parse_step_metadata(None), [])
+
+    def test_header_only(self):
+        self.assertEqual(ch.parse_step_metadata("# Chain\neffort: low"), [])
+
+    def test_parallel_to_step_names(self):
+        text = (
+            "# Chain\nmodel: sonnet\n\n"
+            "## Plan\neffort: high\nprompt\n"
+            "-----[NEXT_PROMPT]-----\n"
+            "## Build\nprompt"
+        )
+        names = ch.parse_step_names(text)
+        meta = ch.parse_step_metadata(text)
+        self.assertEqual(len(names), len(meta))
+
+    def test_step_without_heading(self):
+        text = "# Chain\nmodel: sonnet\n\njust a prompt"
+        meta = ch.parse_step_metadata(text)
+        names = ch.parse_step_names(text)
+        self.assertEqual(len(meta), len(names))
+        self.assertEqual(meta[0]["model"], "sonnet")
+
+    def test_included_in_read_chain_file(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            prompts = os.path.join(tmp, "docs", "prompts")
+            os.makedirs(prompts)
+            Path(os.path.join(prompts, "a-prompt.md")).write_text(
+                "# Chain\nmodel: opus\neffort: high\n\n"
+                "## A\nprompt\n-----[NEXT_PROMPT]-----\n"
+                "## B\nmodel: haiku\nprompt"
+            )
+            items = ch.list_chain_files(tmp)
+            meta = items[0]["step_metadata"]
+            self.assertEqual(len(meta), 2)
+            self.assertEqual(meta[0], {"model": "opus", "effort": "high"})
+            self.assertEqual(meta[1], {"model": "haiku", "effort": "high"})
+        finally:
+            import shutil
+            shutil.rmtree(tmp)
+
+
 class ReadStateStepsTests(unittest.TestCase):
     def test_basic_state_file(self):
         with tempfile.NamedTemporaryFile(mode="w", suffix=".state", delete=False) as f:
