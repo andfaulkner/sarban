@@ -564,22 +564,36 @@ class DashSettingsModelsMixin:
             elif ch == ord("q"):
                 return
 
-    def _action_pick_job_model_effort(self):
+    def _action_pick_job_model_effort(self, title=None, keep=None):
         """Modal for picking per-job model + effort override. Returns
         (model, effort) or (None, None) on cancel. Used by the prompt
         editor's Ctrl-O hotkey (Claude jobs; Devin sessions use
-        _action_pick_job_devin_model)."""
-        cur_model = getattr(self, "_job_model_override", "") or _get_model()
-        cur_effort = getattr(self, "_job_effort_override", "") or _get_effort_level()
+        _action_pick_job_devin_model). `title` replaces the heading.
+        `keep` = (model label, effort label) puts a first row in each list
+        that means "leave it as it is": it is returned as '' and is where
+        the cursor starts unless an override is set (a parked job, whose
+        own model need not be in the list)."""
+        models = list(CLAUDE_MODELS)
+        efforts = [(lvl, lvl) for lvl in EFFORT_LEVELS]
+        cur_model = getattr(self, "_job_model_override", "")
+        cur_effort = getattr(self, "_job_effort_override", "")
+        if keep:
+            models.insert(0, ("", keep[0]))
+            efforts.insert(0, ("", keep[1]))
+        else:
+            cur_model = cur_model or _get_model()
+            cur_effort = cur_effort or _get_effort_level()
+        model_w = max(16, *(display_width(alias) for _, alias in models))
+        effort_w = max(8, *(display_width(label) for _, label in efforts))
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         field = 0  # 0=model, 1=effort
         model_sel = 0
-        for i, (mid, _) in enumerate(CLAUDE_MODELS):
+        for i, (mid, _) in enumerate(models):
             if mid == cur_model:
                 model_sel = i
                 break
         effort_sel = 0
-        for i, lvl in enumerate(EFFORT_LEVELS):
+        for i, (lvl, _) in enumerate(efforts):
             if lvl == cur_effort:
                 effort_sel = i
                 break
@@ -587,13 +601,14 @@ class DashSettingsModelsMixin:
         chosen_effort = cur_effort
         while True:
             h, w, put = self._menu_frame()
-            put(0, 0, " Job model & effort (one-time override)", curses.A_BOLD)
+            put(0, 0, title or " Job model & effort (one-time override)",
+                curses.A_BOLD)
             put(1, 0, "─" * min(w, 50), curses.A_DIM)
 
             # Model section
             section_attr = curses.A_BOLD if field == 0 else dim
             put(3, 2, "Model:", section_attr)
-            for i, (mid, alias) in enumerate(CLAUDE_MODELS):
+            for i, (mid, alias) in enumerate(models):
                 y = 4 + i
                 is_sel = (field == 0 and i == model_sel)
                 attr = curses.A_REVERSE if is_sel else 0
@@ -602,15 +617,15 @@ class DashSettingsModelsMixin:
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
-                put(y, 4, f" {alias:<16}", attr | label_attr)
+                put(y, 4, " " + _cell_pad(alias, model_w), attr | label_attr)
                 if marker:
-                    put(y, 22, marker, dim)
+                    put(y, 6 + model_w, marker, dim)
 
             # Effort section
-            effort_y = 4 + len(CLAUDE_MODELS) + 1
+            effort_y = 4 + len(models) + 1
             section_attr = curses.A_BOLD if field == 1 else dim
             put(effort_y, 2, "Effort:", section_attr)
-            for i, lvl in enumerate(EFFORT_LEVELS):
+            for i, (lvl, label) in enumerate(efforts):
                 y = effort_y + 1 + i
                 is_sel = (field == 1 and i == effort_sel)
                 attr = curses.A_REVERSE if is_sel else 0
@@ -619,9 +634,9 @@ class DashSettingsModelsMixin:
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
-                put(y, 4, f" {lvl:<8}", attr | label_attr)
+                put(y, 4, " " + _cell_pad(label, effort_w), attr | label_attr)
                 if marker:
-                    put(y, 14, marker, dim)
+                    put(y, 6 + effort_w, marker, dim)
 
             put(
                 h - 1, 0,
@@ -641,23 +656,23 @@ class DashSettingsModelsMixin:
                     ch = decoded
             if ch == 9:  # Tab
                 if field == 0:
-                    chosen_model = CLAUDE_MODELS[model_sel][0]
+                    chosen_model = models[model_sel][0]
                     field = 1
                 else:
-                    chosen_effort = EFFORT_LEVELS[effort_sel]
+                    chosen_effort = efforts[effort_sel][0]
                     field = 0
             elif (nav := (
-                menu_nav(ch, model_sel, len(CLAUDE_MODELS), len(CLAUDE_MODELS), vi=True)
+                menu_nav(ch, model_sel, len(models), len(models), vi=True)
                 if field == 0 else
-                menu_nav(ch, effort_sel, len(EFFORT_LEVELS), len(EFFORT_LEVELS), vi=True)
+                menu_nav(ch, effort_sel, len(efforts), len(efforts), vi=True)
             )) is not None:
                 if field == 0:
                     model_sel = nav
                 else:
                     effort_sel = nav
             elif ch in (10, curses.KEY_ENTER):
-                chosen_model = CLAUDE_MODELS[model_sel][0]
-                chosen_effort = EFFORT_LEVELS[effort_sel]
+                chosen_model = models[model_sel][0]
+                chosen_effort = efforts[effort_sel][0]
                 return chosen_model, chosen_effort
             elif ch == ord("q"):
                 return None, None

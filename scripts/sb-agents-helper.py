@@ -4043,12 +4043,105 @@ def stop_parked_job(job_id):
     return ""
 
 
+# ── A parked job's model ────────────────────────────────────────────────────
+#
+# `model` / `effort` on a held entry of a Claude job ask for a different
+# model from the job's turn on. A running session cannot change its model,
+# and flags on `claude --bg --resume` do not change it either: Claude Code
+# then starts a copy under a new job id ("keeps its own saved options").
+# Those saved options are `respawnFlags` in the job's state.json, read each
+# time the session is woken. So the change is made while the session is
+# stopped: `claude stop`, rewrite the two flags, wake it with no flags.
+# Measured on Claude Code 2.1.339: same job id, same transcript, and the
+# next reply came from the new model.
+
+def respawn_model_effort(flags):
+    """(model, effort) named in a job's `respawnFlags`; '' for one that is
+    not there (the session default applies)."""
+    found = {"--model": "", "--effort": ""}
+    flags = flags if isinstance(flags, list) else []
+    i = 0
+    while i < len(flags) - 1:
+        if flags[i] in found and isinstance(flags[i + 1], str):
+            found[flags[i]] = flags[i + 1]
+            i += 2
+        elif flags[i] == "--name":
+            i += 2  # a name may itself read like a flag
+        else:
+            i += 1
+    return found["--model"], found["--effort"]
+
+
+def respawn_flags_with(flags, model="", effort=""):
+    """`flags` with --model / --effort set -> a new list. An empty value
+    leaves that flag as it is."""
+    out = list(flags) if isinstance(flags, list) else []
+    for flag, value in (("--model", model), ("--effort", effort)):
+        if not value:
+            continue
+        i, at = 0, -1
+        while i < len(out) - 1:
+            if out[i] == flag:
+                at = i
+                i += 2
+            elif out[i] == "--name":
+                i += 2
+            else:
+                i += 1
+        if at >= 0:
+            out[at + 1] = value
+        else:
+            out += [flag, value]
+    return out
+
+
+def parked_model_change(entry, jobs_dir):
+    """(model, effort) a held entry asks for that its job does not have yet;
+    '' for each one that stays. ('', '') for a Devin session or a job with
+    no state file."""
+    if not entry_is_held(entry) or entry.get("backend") == "devin":
+        return "", ""
+    want_model, want_effort = entry.get("model") or "", entry.get("effort") or ""
+    if not (want_model or want_effort):
+        return "", ""
+    state = _read_state_file(Path(jobs_dir) / entry["job_id"] / "state.json")
+    if state is None:
+        return "", ""
+    model, effort = respawn_model_effort(state.get("respawnFlags"))
+    return (want_model if want_model != model else "",
+            want_effort if want_effort != effort else "")
+
+
+def write_parked_model(jobs_dir, job_id, model, effort):
+    """Save a new model / effort in a stopped job's `respawnFlags` -> error
+    text. Only for a job that is off the daemon roster: a live one's daemon
+    writes the file again from memory."""
+    path = Path(jobs_dir) / job_id / "state.json"
+    state = _read_state_file(path)
+    if state is None:
+        return "parked job not found"
+    state["respawnFlags"] = respawn_flags_with(
+        state.get("respawnFlags"), model, effort)
+    tmp = path.with_name(f"state.json.model-{os.getpid()}")
+    try:
+        with open(tmp, "w") as f:
+            json.dump(state, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        return f"could not save the new model: {exc}"
+    return ""
+
+
 def wake_parked_job(entry, jobs_dir, prompt, why="process gone"):
     """Continue a parked job whose process is gone as the same session ->
     (job_id, error). Claude: `claude --bg --resume <session> <prompt>`; a
     different id in its output means Claude started a copy, and that id is
-    returned so the steps behind follow it. Devin: `devin --resume`, detached,
-    no prompt. Never launches the entry's own prompt."""
+    returned so the steps behind follow it. With an empty prompt the session
+    comes up idle (used for a job that was idle when parked). Devin:
+    `devin --resume`, detached, no prompt. Never launches the entry's own
+    prompt."""
     jid, qid = entry["job_id"], entry.get("id", "-")
     entry_cwd = entry.get("cwd") or ""
     if entry.get("backend") == "devin":
@@ -4075,9 +4168,9 @@ def wake_parked_job(entry, jobs_dir, prompt, why="process gone"):
                 if d and os.path.isdir(d)), os.getcwd())
     try:
         proc = subprocess.run(
-            ["claude", "--bg", "--resume", session, prompt],
+            ["claude", "--bg", "--resume", session] + ([prompt] if prompt else []),
             cwd=cwd, capture_output=True, text=True,
-            timeout=QUEUE_WAKE_TIMEOUT_SECS,
+            stdin=subprocess.DEVNULL, timeout=QUEUE_WAKE_TIMEOUT_SECS,
         )
     except (subprocess.SubprocessError, OSError) as exc:
         return "", str(exc)
@@ -4091,12 +4184,42 @@ def wake_parked_job(entry, jobs_dir, prompt, why="process gone"):
     return new_id, ""
 
 
+def _resume_with_model(entry, jobs_dir, model, effort, *, alive, mid_turn,
+                       unfreeze):
+    """Continue a parked Claude job on a new model / effort -> (job_id,
+    error): stop its process when it has one (`unfreeze` lets a frozen one
+    go first, so the stop reaches it), save the flags, wake the session.
+    A job that was idle when parked is woken with no prompt, so it comes up
+    idle; one with no process either is left stopped, and the saved model
+    applies when it is next opened."""
+    jid, qid = entry["job_id"], entry.get("id", "-")
+    if alive:
+        unfreeze()
+        error = stop_parked_job(jid)
+        if error:
+            return "", error
+    error = write_parked_model(jobs_dir, jid, model, effort)
+    if error:
+        return "", error
+    what = " ".join(x for x in (model, effort) if x)
+    _quiet_queue_log(jobs_dir, f"{qid} model of {jid} set to {what}")
+    if not alive and not mid_turn:
+        return jid, ""
+    new_id, error = wake_parked_job(
+        entry, jobs_dir, QUEUE_WAKE_PROMPT if mid_turn else "",
+        why="model changed")
+    if not error and new_id == jid and any(parked_model_change(entry, jobs_dir)):
+        _quiet_queue_log(jobs_dir, f"{qid} model change of {jid} did not take")
+    return new_id, error
+
+
 def resume_held_job(entry, jobs_dir):
     """Continue a parked job's session -> (job_id, error). Never relaunches
     the entry's prompt. SIGCONT when the frozen process is still there; a
     wake of the same session when its process is gone or was replaced while
     it was in the middle of a turn; nothing when it was idle and nothing was
-    lost."""
+    lost. An entry that asks for another model (parked_model_change) always
+    goes through a stop and a wake instead."""
     jid = entry["job_id"]
     hold = entry.get("hold") if isinstance(entry.get("hold"), dict) else {}
     held_pid = _as_int(hold.get("pid"))
@@ -4105,6 +4228,12 @@ def resume_held_job(entry, jobs_dir):
     procs, children = read_process_table()
     alive = bool(pid) and pid in procs
     paused = alive and job_paused(backend, pid, procs, children)
+    model, effort = parked_model_change(entry, jobs_dir)
+    if model or effort:
+        return _resume_with_model(
+            entry, jobs_dir, model, effort, alive=alive, mid_turn=mid_turn,
+            unfreeze=lambda: paused and resume_tree(backend, pid, procs, children),
+        )
     if alive and held_pid in (0, pid):
         if paused and not resume_tree(backend, pid, procs, children):
             return "", "could not resume the parked job"

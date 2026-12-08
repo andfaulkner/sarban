@@ -1192,3 +1192,63 @@ with `sb agents-cli queue --pause <id>` / `--resume <id>`):
   pending, so the watcher now also stays up for one (`queue_needs_watcher`): it is
   what re-freezes a parked job that something resumed (`enforce_holds`).
 - `HELD_PAUSE_MSG` is gone.
+
+## 2026-12-08: Ctrl-O changes a parked job's model
+
+Asked for: "allow changing the model of a parked job, if possible". It is possible
+for a Claude job, but not on the running process: the session has to be stopped and
+woken. So the pick is saved on the queue step and applied when the job is resumed.
+
+### Measured (Claude Code 2.1.339, real throwaway `claude-haiku-5-5` jobs)
+
+- `claude --bg --resume <session> --model <other> "<prompt>"` on a stopped job does
+  **not** change its model. It prints `note: background session <id> keeps its own
+  saved options, so the flags you passed started a copy as <new id>` and runs a new
+  job. The copy has the history and the new model, but a new id.
+- The saved options are `respawnFlags` in the job's `state.json`
+  (`["--name", …, "--model", …]`). With the job stopped, rewriting `--model` /
+  `--effort` there and running `claude --bg --resume <session> "<prompt>"` with no
+  flags printed `note: woke session <id> with its saved options (--name, --model,
+  --effort)`: same job id, same transcript, and the next reply came from the new
+  model. Claude Code then wrote the flags back itself, in its own order.
+- The same with no prompt gives a live idle session (`idle — send a prompt to start`)
+  with the new flags saved.
+
+### What was built
+
+- Ctrl-O on a parked row (and `Model & effort (from its turn on)…` in its `.` menu)
+  opens the model picker with a `keep …` row first in each list. Enter at once
+  changes nothing. This matters because a job's own model (an alias, a `[1m]` id) or
+  effort need not be in the lists; without the keep rows a bare Enter picked the first
+  row.
+- The pick goes on the queue entry as `model` / `effort`, only where it differs from
+  the job's own flags. The row shows it. The job is not touched.
+- At the job's turn, or on `Z`, `resume_held_job` sees the pick and, in place of
+  SIGCONT: lets the frozen process go, `claude stop`s it, rewrites the two flags in
+  `state.json`, and wakes the session. Mid-turn when parked: woken with the usual
+  wake prompt (the command that was running is cut off, as in any wake). Idle when
+  parked: woken with no prompt. Idle with no process: flags saved, left stopped.
+- A pick equal to the job's own model changes nothing and the job resumes by SIGCONT
+  as before.
+- `x` drops the pick with the step (the confirm says so). A parked Devin session is
+  refused.
+
+### Checked
+
+- `tests/sb-agents/test_dash_parked_model.py`.
+- End to end with a real job in a private jobs dir: a Haiku job running a heartbeat
+  loop was parked mid-turn (`queue --park`), Sonnet 5.5 + `low` picked with Ctrl-O in
+  the real dashboard under `ht` (the row then read `sonnet 5.5  low`, the job's flags
+  and its frozen process untouched), and the real `queue-watch` resumed it:
+  `model of 9fe6559d set to claude-sonnet-5-5 low`, `woke 9fe6559d (model changed)`,
+  `resumed 9fe6559d`. Same job id and session id, the transcript went on with
+  `claude-sonnet-5-5` replies, and the heartbeat file kept growing.
+
+### Limits
+
+- It writes `respawnFlags` in Claude Code's own `state.json`. That is what makes the
+  job keep its id. If a later Claude Code stops reading the flags from there, the job
+  resumes on its old model and the watcher logs `model change of <job> did not take`.
+- Not checked: a job that was idle when parked, end to end (the no-prompt wake was
+  measured by hand, and the path has unit tests).
+- No CLI for it (`sb agents-cli queue` has no `--model`).

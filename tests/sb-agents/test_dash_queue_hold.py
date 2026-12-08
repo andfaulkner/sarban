@@ -815,8 +815,9 @@ class HeldGuardTests(HeldDashBase):
         d._input_prompt = mock.Mock(return_value="new name")
         d._edit_text = mock.Mock(return_value="new prompt")
         d._action_pick_job_model_effort = mock.Mock(return_value=("m", "e"))
-        for action in (d._action_rename, d._action_queued_backend,
-                       d._action_queued_model_effort):
+        # Ctrl-O is not here: a parked job's model can change
+        # (test_dash_parked_model.py).
+        for action in (d._action_rename, d._action_queued_backend):
             d.flash_msg = ""
             action()
             self.assertEqual(d.flash_msg, dash.HELD_EDIT_MSG, action.__name__)
@@ -934,8 +935,7 @@ class HeldGuardTests(HeldDashBase):
         row = self.d.rows[self.d.cursor]
         entries = dash.job_action_entries(row, 0)
         methods = [m for _, _, m, _ in entries]
-        for refused in ("_action_queued_model_effort", "_action_rename",
-                        "_action_queued_backend"):
+        for refused in ("_action_rename", "_action_queued_backend"):
             self.assertNotIn(refused, methods)
         self.assertEqual(
             [(label, key, method) for label, key, method, _ in entries],
@@ -944,6 +944,8 @@ class HeldGuardTests(HeldDashBase):
                 ("Resume now (ahead of the queue)…", "Z", "_action_pause"),
                 ("Pause (the queue will skip it)", "p", "_action_pin"),
                 ("View original prompt", "i", "_action_view_prompt"),
+                ("Model & effort (from its turn on)…", "Ctrl-O",
+                 "_action_queued_model_effort"),
                 ("Move up in the queue", "<", "_action_move"),
                 ("Move down in the queue", ">", "_action_move"),
                 ("Queue a Claude job after this one…", "A", "_action_queue_after"),
@@ -980,15 +982,16 @@ class HeldGuardTests(HeldDashBase):
         self.assertFalse(hasattr(dash, "HELD_PAUSE_MSG"))
         self.assertEqual(
             dash.HELD_EDIT_MSG,
-            "A parked job can't be edited — take it out of the queue first",
+            "A parked job can't be edited (Ctrl-O changes its model) — "
+            "take it out of the queue first",
         )
 
-    def test_ctrl_r_b_ctrl_o_keys_refused(self):
+    def test_ctrl_r_and_b_keys_refused(self):
         d = self.d
         d._input_prompt = mock.Mock()
         d._edit_text = mock.Mock()
         d._action_pick_job_model_effort = mock.Mock()
-        for key in (18, ord("B"), 15):
+        for key in (18, ord("B")):
             d.flash_msg = ""
             self.goto_held()
             d._handle_key(key)
@@ -1032,7 +1035,8 @@ class ParkedHelpTests(unittest.TestCase):
         self.assertEqual(
             keys,
             ["Enter / → / v (on a parked row)", "Z (on a parked row)",
-             "p (on a parked row)", "x (on a parked row)"],
+             "p (on a parked row)", "Ctrl-O (on a parked row)",
+             "x (on a parked row)"],
         )
         every = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "")
         self.assertFalse(

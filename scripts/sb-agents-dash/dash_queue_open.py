@@ -147,7 +147,10 @@ class DashQueueOpenMixin:
                 "Take this job out of the queue? It stays paused — Z resumes it"
                 if alive else "Take this job out of the queue?"
             )
-            if not self._confirm(question, [row["name"]]):
+            lines = [row["name"]]
+            if row.get("model_pending"):
+                lines.append("The model picked for it is dropped.")
+            if not self._confirm(question, lines):
                 return
             _helper.remove_queue_entry(self.jobs_dir, row["qid"])
             self.reload()
@@ -408,10 +411,13 @@ class DashQueueOpenMixin:
         row = self.rows[self.cursor] if self.rows else None
         if not row or row.get("kind") != ROW_QUEUED:
             return
-        if self._refuse_held_edit(row) or self._refuse_chain_edit(row):
+        if self._refuse_chain_edit(row):
             return
         entry = self._queued_entry(row["qid"])
-        if entry is None or self._refuse_held_edit(entry):
+        if entry is None:
+            return
+        if _helper.entry_is_held(entry):
+            self._parked_model_effort(row, entry)
             return
         self._job_backend = entry.get("backend") or "claude"
         self._job_model_override = entry.get("model") or ""
@@ -426,6 +432,45 @@ class DashQueueOpenMixin:
         _helper.update_queue_entry(self.jobs_dir, entry["id"], model=m, effort=e)
         tag = _queued_model_text({"model": m, "effort": e})
         self.flash_msg = "Queued job model → " + (tag or "default")
+        self._queued_reload_to(row["id"])
+
+    def _parked_model_effort(self, row, entry):
+        """Ctrl-O on a parked row: pick the model and effort the job carries
+        on with. Only the pick is saved, on the queue entry, and only where
+        it differs from what the job has; the helper applies it when the
+        job is resumed (resume_held_job). The first row of each list keeps
+        the job's own, which clears a pick made earlier."""
+        if entry.get("backend") == "devin":
+            self.flash_msg = PARKED_DEVIN_MODEL_MSG
+            return
+        state = _helper._read_state_file(
+            Path(self.jobs_dir) / entry["job_id"] / "state.json")
+        if state is None:
+            self.flash_msg = "Parked job not found"
+            return
+        own_model, own_effort = _helper.respawn_model_effort(
+            state.get("respawnFlags"))
+        self._job_backend = "claude"
+        self._job_model_override = entry.get("model") or ""
+        self._job_effort_override = entry.get("effort") or ""
+        m, e = self._action_pick_job_model_effort(
+            title=PARKED_MODEL_TITLE,
+            keep=(f"keep {short_model(own_model)}" if own_model else PARKED_KEEP_OWN,
+                  f"keep {own_effort}" if own_effort else PARKED_KEEP_OWN),
+        )
+        # The seed was for this picker only: the next new-job editor must
+        # not start from a parked job's pick.
+        self._job_model_override = self._job_effort_override = ""
+        if m is None:
+            return
+        m = "" if m == own_model else m
+        e = "" if e == own_effort else e
+        _helper.update_queue_entry(self.jobs_dir, entry["id"], model=m, effort=e)
+        tag = _queued_model_text({"model": m, "effort": e})
+        self.flash_msg = (
+            f"Parked job carries on with {tag} — its session restarts at its turn"
+            if tag else "Parked job keeps its own model and effort"
+        )
         self._queued_reload_to(row["id"])
 
     def _queued_toggle_backend(self, entry):

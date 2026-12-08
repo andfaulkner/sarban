@@ -173,7 +173,12 @@ def job_action_entries(row, n_selected):
              "_action_clear_failed_queues", ()),
         ]
     if kind == ROW_QUEUED and row.get("held"):
-        # Only what works on a parked job; the edits are refused.
+        # Only what works on a parked job; the edits are refused. Its model
+        # can change, but only a Claude job's.
+        model = [] if row.get("backend") == "devin" else [
+            ("Model & effort (from its turn on)…", "Ctrl-O",
+             "_action_queued_model_effort", ()),
+        ]
         return [
             ("Open transcript (read-only)", "Enter", "_enter_job", ()),
             ("Resume now (ahead of the queue)…", "Z", "_action_pause", ()),
@@ -181,6 +186,7 @@ def job_action_entries(row, n_selected):
             ("Unpause (the queue resumes it at its turn)" if row.get("paused")
              else "Pause (the queue will skip it)", "p", "_action_pin", ()),
             ("View original prompt", "i", "_action_view_prompt", ()),
+            *model,
             ("Move up in the queue", "<", "_action_move", (-1,)),
             ("Move down in the queue", ">", "_action_move", (1,)),
             ("Queue a Claude job after this one…", "A",

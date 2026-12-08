@@ -15,6 +15,7 @@ const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
 const DASH_NESTED_CHAINS_TESTS = join(__dirname, "test_dash_nested_chains.py");
 const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
 const DASH_QUEUE_HOLD_TESTS = join(__dirname, "test_dash_queue_hold.py");
+const DASH_PARKED_MODEL_TESTS = join(__dirname, "test_dash_parked_model.py");
 const DASH_QUEUE_MOVE_TESTS = join(__dirname, "test_dash_queue_move.py");
 const DASH_QUEUE_REORDER_TESTS = join(__dirname, "test_dash_queue_reorder.py");
 const DASH_QUEUE_CHAIN_PARK_TESTS = join(__dirname, "test_dash_queue_chain_park.py");
@@ -1060,6 +1061,12 @@ describe("dash", () => {
   it("held-job queue row unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_QUEUE_HOLD_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("parked-job model change unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_PARKED_MODEL_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

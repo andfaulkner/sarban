@@ -555,6 +555,8 @@ class RenderCliTests(unittest.TestCase):
             SB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
             SB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
             SB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
+            # Not the real prefs: a PRs column hidden there hides the count.
+            SB_AGENTS_DASH_PREFS=str(self.dir / "prefs.json"),
         )
 
     def render(self, *args):

@@ -426,6 +426,12 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
         row.update(held=True, job_id=entry["job_id"])
         if job:
             _copy_held_job_fields(row, job)
+        # A model picked for a parked job (Ctrl-O) is what it carries on
+        # with, so the row shows it in place of the job's own.
+        for key in ("model", "effort"):
+            if entry.get(key) and entry.get("backend") != "devin":
+                row[key] = entry[key]
+                row["model_pending"] = True
     return row
 
 

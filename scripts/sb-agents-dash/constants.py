@@ -90,7 +90,13 @@ PENDING_ROW_MSG = "Still starting — try again in a moment (x removes it)"
 # A held row: a job parked as a queue step (queue.json entry with job_id),
 # shown with state `parked`. The code keeps the name "held".
 HELD_ROW_MSG = "Parked in a queue — Z resumes it now, x takes it out"
-HELD_EDIT_MSG = "A parked job can't be edited — take it out of the queue first"
+HELD_EDIT_MSG = (
+    "A parked job can't be edited (Ctrl-O changes its model) — "
+    "take it out of the queue first"
+)
+PARKED_DEVIN_MODEL_MSG = "A parked Devin session keeps its model"
+PARKED_MODEL_TITLE = " Parked job: model & effort from its turn on"
+PARKED_KEEP_OWN = "keep its own"
 HELD_STOP_MSG = "Parked job — x takes it out of the queue first"
 MOVE_NOT_LIVE_MSG = "Only an unfinished job can be moved to a queue"
 
