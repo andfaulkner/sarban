@@ -56,7 +56,7 @@ Choices made without asking. A step that finds one of them wrong records what it
 
 1. "Full screen" inside the host means the job pane zoomed to the whole window. The old exit-and-relaunch path stays as the fallback when tmux is missing or the panel is switched off.
 2. ← closes the panel only where it leaves a job today: at an empty prompt. With text in the prompt it moves the cursor, as now.
-3. Shift-Tab is taken by the panel switch while a panel is open, so it no longer reaches Claude Code in the panel (where it cycles the permission mode) or the Jira tab (previous group). The user asked for Shift-Tab; a Settings toggle (`panel_shift_tab`) turns it off, leaving the Ctrl-Shift-arrow keys.
+3. Shift-Tab is taken by the panel switch while a panel is open, so it no longer reaches Claude Code in the panel (where it cycles the permission mode) or the Jira tab (previous group). The user first asked for Shift-Tab, then (2026-12-08) reversed it: it now passes through by default, and the Settings toggle (`panel_shift_tab`) turns the switch on. The Ctrl-Shift-arrow keys always switch.
 4. A click that activates the dashboard panel only activates it. It does not also open the row under the pointer; the next click does.
 5. Opening a second job while one is open replaces the panel's job in place. For a Devin session this detaches the tmux client; the session keeps running, as a mid-turn ← does today.
 6. The saved width is the panel's width in columns plus the window width it was measured at. In a window of a different width the panel is scaled by the same ratio, then clamped.
@@ -179,7 +179,7 @@ Keys in the dashboard (Jobs tab unless noted; all of them also appear in the `.`
 
 Menus: the job Actions menu (`.`) gains "Open in side panel" and "Open full screen" (`O`). The global menu (`global_action_entries`) gains, while a panel is open: "Switch panel", "Full screen / back to side panel", "Find the open job" (`o`), "Close panel", "Panel wider", "Panel narrower", "Reset panel width".
 
-Settings › General: "Open jobs in" (side panel / full screen, pref `open_mode`) and "Shift-Tab switches panels" (pref `panel_shift_tab`, default on; applied with `set_shift_tab` at start and on change). Both rows are hidden when not hosted.
+Settings › General: "Open jobs in" (side panel / full screen, pref `open_mode`) and "Shift-Tab switches panels" (pref `panel_shift_tab`, default off since 2026-12-08; applied with `set_shift_tab` at start and on change). Both rows are hidden when not hosted.
 
 Quit: the confirm prompt says the open panel closes too; on yes, `close_panel()` first.
 
