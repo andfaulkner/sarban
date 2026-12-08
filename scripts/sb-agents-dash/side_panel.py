@@ -114,7 +114,7 @@ def sticky_open_text(state, name, width):
     return fit_cells(lead + state + name + hint, width)
 
 
-def panel_footer_hints(tab_jobs, shift_tab=True, zoomed=False):
+def panel_footer_hints(tab_jobs, shift_tab=False, zoomed=False):
     """Footer lead while a panel is open: the panel keys, before the tab's own
     hints, since a narrow pane clips the footer from the right. Kept short:
     a 60-column dashboard pane has room for little else. The resize keys
@@ -160,15 +160,15 @@ def load_open_mode(prefs=None):
 
 def load_panel_shift_tab(prefs=None):
     prefs = _load_dash_prefs() if prefs is None else prefs
-    val = prefs.get("panel_shift_tab", True)
-    return val if isinstance(val, bool) else True
+    val = prefs.get("panel_shift_tab", False)
+    return val if isinstance(val, bool) else False
 
 
-def panel_switch_keys(shift_tab=True):
+def panel_switch_keys(shift_tab=False):
     return "Shift-Tab / Ctrl-Shift-← →" if shift_tab else "Ctrl-Shift-← / →"
 
 
-def panel_menu_entries(shift_tab=True):
+def panel_menu_entries(shift_tab=False):
     """Global-menu entries (label, key, method, args) while a panel is open."""
     return [
         ("Switch panel", panel_switch_keys(shift_tab), "_action_panel_switch", ()),
@@ -220,7 +220,7 @@ def global_action_entries(tab, all_projects, panel=None):
         (i for i, e in enumerate(entries) if e[2] == "_action_settings"),
         len(entries),
     )
-    return [*entries[:at], *panel_menu_entries(panel.get("shift_tab", True)),
+    return [*entries[:at], *panel_menu_entries(panel.get("shift_tab", False)),
             *entries[at:]]
 
 

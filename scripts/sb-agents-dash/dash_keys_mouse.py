@@ -794,7 +794,7 @@ class DashKeysMouseMixin:
         entries = global_action_entries(
             getattr(self, "tab", TAB_JOBS), self._all_projects(),
             panel=(
-                {"shift_tab": getattr(self, "panel_shift_tab", True)}
+                {"shift_tab": getattr(self, "panel_shift_tab", False)}
                 if getattr(self, "panel_job", None) else None
             ),
         )

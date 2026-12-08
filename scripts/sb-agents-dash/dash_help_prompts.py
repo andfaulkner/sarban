@@ -77,8 +77,8 @@ class DashHelpPromptsMixin:
                               "that hides it"),
         ("← on the open row", "Close the panel; in the job, ← at an empty prompt closes "
                               "it too and lands on its row"),
-        ("Shift-Tab", "Switch between the dashboard and the job, on any tab "
-                      "(Settings › Shift-Tab switches panels turns it off)"),
+        ("Shift-Tab", "Off by default, so it reaches the job (Claude uses it to cycle "
+                      "modes); Settings › Shift-Tab switches panels turns it on"),
         ("Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab"),
         ("Ctrl-Alt-← / →", "Move to the pane on the left / right, on any tab; past the edge "
                            "it wraps to the other side (Alt is Option on a Mac)"),
@@ -92,7 +92,7 @@ class DashHelpPromptsMixin:
         ("", "▶ at a row's right edge (row underlined) = the job open in the panel; "
              "▶ open: above the footer when that row is off screen"),
         ("", "Below 121 columns jobs open full screen, and a split window that shrinks "
-             "shows one pane at a time (Shift-Tab flips)"),
+             "shows one pane at a time (Ctrl-Shift-← / → flips)"),
         ("", "A narrow dashboard drops ID, Mem, Date/Time, Run, Group, Category, PRs, Pin, "
              "then Age to keep names readable; your column settings are unchanged"),
         ("", "Every panel action is also in the ≡ / right-click menu"),

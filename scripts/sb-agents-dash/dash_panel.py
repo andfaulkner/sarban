@@ -467,6 +467,6 @@ class DashPanelMixin:
         return [
             ("Open jobs in: side panel / full screen (O always opens full screen)",
              self._settings_open_mode, self._settings_open_mode_value),
-            ("Shift-Tab switches panels (Ctrl-Shift-← / → always do)",
+            ("Shift-Tab switches panels (off: Claude uses it; Ctrl-Shift-← / → always switch)",
              self._settings_panel_shift_tab, self._settings_panel_shift_tab_value),
         ]

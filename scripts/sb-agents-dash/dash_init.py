@@ -150,7 +150,7 @@ class DashInitMixin:
     panel_active = False      # the job pane is the active one
     panel_zoomed = False      # the window is zoomed (one pane shown)
     open_mode = OPEN_MODE_PANEL
-    panel_shift_tab = True
+    panel_shift_tab = False
     _panel_dirty = False      # a focus report / resize asked for a re-query
     _panel_last_poll = 0.0
     _panel_width_due = None   # monotonic time the moved divider is saved
