@@ -181,8 +181,8 @@ def job_action_entries(row, n_selected):
             ("Unpause (the queue resumes it at its turn)" if row.get("paused")
              else "Pause (the queue will skip it)", "p", "_action_pin", ()),
             ("View original prompt", "i", "_action_view_prompt", ()),
-            ("Move up among siblings", "<", "_action_move", (-1,)),
-            ("Move down among siblings", ">", "_action_move", (1,)),
+            ("Move up in the queue", "<", "_action_move", (-1,)),
+            ("Move down in the queue", ">", "_action_move", (1,)),
             ("Queue a Claude job after this one…", "A",
              "_action_queue_after", ()),
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",
@@ -213,8 +213,8 @@ def job_action_entries(row, n_selected):
             ]
         entries += [
             ("View chain file", "v / i", "_peek_job", ()),
-            ("Move up among siblings", "<", "_action_move", (-1,)),
-            ("Move down among siblings", ">", "_action_move", (1,)),
+            ("Move up in the queue", "<", "_action_move", (-1,)),
+            ("Move down in the queue", ">", "_action_move", (1,)),
             ("Queue a Claude job after this chain…", "A",
              "_action_queue_after", ()),
             ("Queue a Devin session after this chain…", "Ctrl-Alt-A",
@@ -234,8 +234,8 @@ def job_action_entries(row, n_selected):
             ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
             ("Pause / resume", "p", "_action_pin", ()),
             ("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ()),
-            ("Move up among siblings", "<", "_action_move", (-1,)),
-            ("Move down among siblings", ">", "_action_move", (1,)),
+            ("Move up in the queue", "<", "_action_move", (-1,)),
+            ("Move down in the queue", ">", "_action_move", (1,)),
             ("Queue a Claude job after this one…", "A",
              "_action_queue_after", ()),
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",

@@ -763,8 +763,10 @@ class DashActionsLaunchMixin:
                              model=job_model, effort=job_effort)
 
     def _action_queue_after(self, backend="claude"):
-        """A: queue a Claude background job to start once the job
-        under the cursor (or the queued row it chains behind) finishes."""
+        """A: queue a Claude background job behind the row under the
+        cursor. On a job it goes to the end of the job's queue, on a queued
+        row right below that row (_helper.enqueue places it: a queue is
+        always one straight line)."""
         picked = [
             r["id"] for r in self.rows
             if r["id"] in self.selected

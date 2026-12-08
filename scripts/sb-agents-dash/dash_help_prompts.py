@@ -196,9 +196,11 @@ class DashHelpPromptsMixin:
                   "opens it straight away)"),
             ("N / Ctrl-Alt-N", "New Devin session (runs in tmux; Enter opens it)"),
             ("d", "Duplicate: relaunch with the same prompt"),
-            ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
+            ("A", "Queue a Claude job behind the job under the cursor: it goes to the end of that job's queue, a ↳ row under it. "
+                  "A on a queued row puts the new step right below that row. A queue is one straight line, run top to bottom "
+                  "(with jobs selected: the step also waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
-            ("C", "Queue editor: tree of a job and everything queued behind it, with every queue edit in place"),
+            ("C", "Queue editor: a job and everything queued behind it, in run order, with every queue edit in place"),
             ("Q", "Park in a queue: put the job under the cursor, or every selected job (in screen "
                   "order), at the end of a queue, or behind any running job (that starts a queue). "
                   "On a chain header or chain step, parks the chain's running step (the whole chain "
@@ -213,8 +215,8 @@ class DashHelpPromptsMixin:
                   "Starts ./sb chain --stop-on-fail, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
-            ("p (on a queued row)", "Pause / resume it — the watcher skips paused rows and everything nested under them"),
-            ("< / > (on a queued row)", "Reorder among its siblings"),
+            ("p (on a queued row)", "Pause / resume it — the watcher skips a paused row, and the rows below it wait"),
+            ("< / > (on a queued row)", "Move it one row up / down in its queue (that is the order the queue runs in)"),
             ("Ctrl-R (on a queued row)", "Rename it ([CAT] prefix sets the category)"),
             ("i (on a queued row)", "Edit its prompt (the name is unchanged — Ctrl-R renames)"),
             ("v (on a queued row)", "Read-only view of the prompt and what it waits on"),

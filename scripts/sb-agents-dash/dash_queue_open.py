@@ -471,13 +471,13 @@ class DashQueueOpenMixin:
         return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
     QUEUE_EDITOR_FOOTER = (
-        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  n/a=+Claude  Ctrl-Alt-A=+Devin  "
+        " ↑/↓=move  </>=reorder  n/a=+Claude  Ctrl-Alt-A=+Devin  "
         "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch / open parent  Esc=close"
     )
 
     def _action_queue_editor(self):
-        """C: full-screen tree of the job under the cursor and everything
-        queued behind it, with every queue edit available in place."""
+        """C: full-screen list of the job under the cursor and everything
+        queued behind it, in run order, with every queue edit in place."""
         row = self.rows[self.cursor] if self.rows else None
         if not row or row.get("kind") not in JOB_ROW_KINDS + (ROW_QUEUED,):
             self.flash_msg = "Move to a job row first"

@@ -16,6 +16,7 @@ const DASH_NESTED_CHAINS_TESTS = join(__dirname, "test_dash_nested_chains.py");
 const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
 const DASH_QUEUE_HOLD_TESTS = join(__dirname, "test_dash_queue_hold.py");
 const DASH_QUEUE_MOVE_TESTS = join(__dirname, "test_dash_queue_move.py");
+const DASH_QUEUE_REORDER_TESTS = join(__dirname, "test_dash_queue_reorder.py");
 const DASH_QUEUE_CHAIN_PARK_TESTS = join(__dirname, "test_dash_queue_chain_park.py");
 const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const CLI_DEVIN_TESTS = join(__dirname, "test_cli_devin.py");
@@ -1065,6 +1066,12 @@ describe("dash", () => {
   it("move-to-a-queue action unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_QUEUE_MOVE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("straight-line queue and reorder unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_QUEUE_REORDER_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

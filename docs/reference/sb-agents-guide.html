@@ -536,17 +536,17 @@
       <p class="sub">Line up work to start when other work finishes.</p>
 
       <h3>Queue a job</h3>
-      <p>Press <kbd>A</kbd> on a job to queue a Claude job behind it, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd> for a Devin session. The queued row sits under the job it waits for, with its ↳ right below that job's state, also inside a group or a chain. With several jobs selected, it waits for all of them. A background watcher (<code>./sb agents-cli queue-watch</code>) checks every 5 seconds and launches rows whose parents have finished.</p>
+      <p>Press <kbd>A</kbd> on a job to queue a Claude job behind it, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd> for a Devin session. The queued row sits under the job it waits for, with its ↳ right below that job's state, also inside a group or a chain. A queue is one straight line that runs top to bottom, one step at a time: <kbd>A</kbd> on a job that already has a queue adds the new step at the end of it. With several jobs selected, it also waits for all of them. A background watcher (<code>./sb agents-cli queue-watch</code>) checks every 5 seconds and launches rows whose parents have finished.</p>
       <p>"Finished" means done, stopped, final answer written, or idle and unchanged for 2 minutes. Blocked jobs are waited on. A parent that failed holds the row; <kbd>Enter</kbd> launches it anyway.</p>
       <table class="keys">
-        <tr><td><kbd>A</kbd> on a queued row</td><td>Queue a sub-step behind it, so A → B → C runs in order.</td></tr>
+        <tr><td><kbd>A</kbd> on a queued row</td><td>Queue a step right below it. The row that was below now waits for the new step.</td></tr>
+        <tr><td><kbd>&lt;</kbd> / <kbd>&gt;</kbd> on a queued row</td><td>Move it one row up or down. The order shown is the order the queue runs in.</td></tr>
         <tr><td><kbd>Enter</kbd> on a queued row</td><td>Launch it now without waiting.</td></tr>
-        <tr><td><kbd>p</kbd> on a queued row</td><td>Pause or resume it. The watcher skips paused rows and everything under them.</td></tr>
-        <tr><td><kbd>}</kbd> / <kbd>{</kbd></td><td>Nest under the sibling above, or move back out a level.</td></tr>
+        <tr><td><kbd>p</kbd> on a queued row</td><td>Pause or resume it. The watcher skips a paused row, and the rows below it wait.</td></tr>
         <tr><td><kbd>i</kbd> / <kbd>v</kbd></td><td>Edit or view its prompt.</td></tr>
         <tr><td><kbd>B</kbd></td><td>Switch it between Claude and Devin.</td></tr>
         <tr><td><kbd>x</kbd></td><td>Remove it from the queue.</td></tr>
-        <tr><td><kbd>C</kbd></td><td>Queue editor: a tree of the job and everything queued behind it, editable in place.</td></tr>
+        <tr><td><kbd>C</kbd></td><td>Queue editor: the job and everything queued behind it, in run order, editable in place.</td></tr>
       </table>
 
       <h3>Chain files</h3>

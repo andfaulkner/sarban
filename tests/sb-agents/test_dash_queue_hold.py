@@ -892,13 +892,11 @@ class HeldGuardTests(HeldDashBase):
         self.assertEqual(sections[0], ("Original prompt", "Do the j3 thing"))
 
     def test_move_keys_work_on_the_entry(self):
-        helper.enqueue(self.jobs_dir, entry("q5", after="queued:q2"))
         d = self.d
-        d.reload()
-        self.goto_held()
         d._action_move(1)
-        sibs = [e["id"] for e in self.queue() if e["after"] == ["queued:q2"]]
-        self.assertEqual(sibs, ["q5", "h3"])
+        line = [e["id"] for e in helper.queue_listed(self.queue(), "j1")]
+        self.assertEqual(line, ["q2", "q4", "h3"])
+        self.assertEqual(d.rows[d.cursor]["qid"], "h3")
 
     def test_space_selects_it(self):
         self.d._toggle_select()
@@ -946,8 +944,8 @@ class HeldGuardTests(HeldDashBase):
                 ("Resume now (ahead of the queue)…", "Z", "_action_pause"),
                 ("Pause (the queue will skip it)", "p", "_action_pin"),
                 ("View original prompt", "i", "_action_view_prompt"),
-                ("Move up among siblings", "<", "_action_move"),
-                ("Move down among siblings", ">", "_action_move"),
+                ("Move up in the queue", "<", "_action_move"),
+                ("Move down in the queue", ">", "_action_move"),
                 ("Queue a Claude job after this one…", "A", "_action_queue_after"),
                 ("Queue a Devin session after this one…", "Ctrl-Alt-A",
                  "_action_queue_after_devin"),

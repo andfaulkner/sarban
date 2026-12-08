@@ -3574,6 +3574,7 @@ def read_queue(jobs_dir):
                 or not all(isinstance(a, str) and a for a in after)):
             continue
         entries.append({**e, "after": after})
+    straighten_queue(entries)
     return entries
 
 
@@ -3773,22 +3774,110 @@ def held_job_ids(entries):
     return {e["job_id"]: e for e in entries if entry_is_held(e)}
 
 
-def queue_tail_ref(entries, root_id):
-    """What a step added at the end of root_id's queue waits behind: the last
-    entry in breadth-first order over first parents (the dashboard's
-    _collect_queue_entries order), or root_id when nothing waits behind it."""
+def queue_listed(entries, parent_ref):
+    """The entries that wait behind parent_ref (a job id or `queued:<id>`),
+    in the order a queue is listed: breadth-first over first parents, file
+    order among entries that share one. The dashboard draws a queue as this
+    one flat list (_collect_queue_entries, chain_tree_nodes), also when two
+    steps wait behind the same step, so the end of a queue (queue_tail_ref)
+    and a move (move_queue_entry) go by it too."""
     by_after = {}
     for e in entries:
         by_after.setdefault((entry_parents(e) or [""])[0], []).append(e)
-    pending, seen, last = list(by_after.get(root_id, [])), set(), None
+    pending, seen, listed = list(by_after.get(parent_ref, [])), set(), []
     while pending:
         e = pending.pop(0)
         if e["id"] in seen:
             continue
         seen.add(e["id"])
-        last = e
+        listed.append(e)
         pending.extend(by_after.get(f"{QUEUE_PREFIX}{e['id']}", []))
-    return f"{QUEUE_PREFIX}{last['id']}" if last else root_id
+    return listed
+
+
+def queue_tail_ref(entries, root_id):
+    """What a step added at the end of root_id's queue waits behind: the last
+    entry of the queue as listed (queue_listed), or root_id when nothing
+    waits behind it."""
+    listed = queue_listed(entries, root_id)
+    return f"{QUEUE_PREFIX}{listed[-1]['id']}" if listed else root_id
+
+
+# ── A queue is a straight line ──────────────────────────────────────────────
+# Each step waits behind exactly one other thing in its queue: the job the
+# queue hangs off, or the step listed just above it. Two steps never wait
+# behind the same one, so the order a queue is listed in is the order it runs
+# in. read_queue and write_queue both run straighten_queue, so no caller sees
+# or stores anything else, and a queue.json written before this rule (when A
+# on a row that already had a step behind it made a fork) is read as the
+# list it was shown as. enqueue gives a new step its place (_place_in_line).
+# An entry may still name parents outside its queue after the first (A on a
+# selection of jobs): those are extra things to wait for, not a place.
+
+def _queue_top_refs(entries):
+    """What each queue hangs off, in file order: every first parent that is
+    not a step still in the queue (a job id, or a queued id that is gone)."""
+    ids = {e["id"] for e in entries}
+    tops = []
+    for e in entries:
+        ref = e["after"][0]
+        if ref.startswith(QUEUE_PREFIX) and ref[len(QUEUE_PREFIX):] in ids:
+            continue
+        if ref not in tops:
+            tops.append(ref)
+    return tops
+
+
+def straighten_queue(entries):
+    """Make every queue a straight line, in place -> True when anything
+    changed. Each queue keeps its listed order (queue_listed): every step is
+    re-pointed at the step listed above it, the first at what the queue hangs
+    off. Parents after the first are kept unless they are in the same queue
+    (already implied by the order, or a deadlock). Entries whose parents
+    loop hang off nothing and are left as they are."""
+    lines = [(top, queue_listed(entries, top)) for top in _queue_top_refs(entries)]
+    changed = False
+    for top, listed in lines:
+        own = {top} | {f"{QUEUE_PREFIX}{e['id']}" for e in listed}
+        prev = top
+        for e in listed:
+            after = [prev] + list(dict.fromkeys(
+                a for a in e["after"][1:] if a not in own
+            ))
+            if after != e["after"]:
+                e["after"] = after
+                changed = True
+            prev = f"{QUEUE_PREFIX}{e['id']}"
+    return changed
+
+
+def _place_in_line(entries, entry):
+    """Give a new entry (not yet in `entries`, a straight-line queue) its
+    place, changing both in place. It goes behind the parent it names that
+    is listed last in that queue: right after it when that is a queued step
+    (the step that waited there now waits behind the new one), or at the end
+    of the queue when it is the job the queue hangs off. Its other parents
+    in that queue are dropped; parents outside it are kept. An entry nothing
+    else shares a first parent with stays as it is: that covers a step put
+    back after a failed launch, whose followers still name it."""
+    first = entry["after"][0]
+    by_id = {e["id"]: e for e in entries}
+    parent = by_id.get(first[len(QUEUE_PREFIX):]) if first.startswith(QUEUE_PREFIX) else None
+    listed = queue_listed_with(entries, parent) if parent else queue_listed(entries, first)
+    if not listed:
+        return
+    top = listed[0]["after"][0]
+    refs = [top] + [f"{QUEUE_PREFIX}{e['id']}" for e in listed]
+    anchor = max((a for a in entry["after"] if a in refs), key=refs.index)
+    others = [a for a in entry["after"] if a not in refs]
+    if anchor == top:
+        anchor = refs[-1]
+    else:
+        ref = f"{QUEUE_PREFIX}{entry['id']}"
+        for e in listed:
+            if e["after"][0] == anchor:
+                e["after"][0] = ref
+    entry["after"] = [anchor] + others
 
 
 def hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
@@ -4087,7 +4176,9 @@ def sync_queue_groups(jobs_dir, group_of, known_jobs):
 
 
 def write_queue(jobs_dir, entries):
-    """Atomic replace of queue.json."""
+    """Atomic replace of queue.json. Every queue is written as a straight
+    line (straighten_queue, which changes `entries` in place)."""
+    straighten_queue(entries)
     path = _queue_path(jobs_dir)
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w") as f:
@@ -4104,10 +4195,13 @@ def _queue_stamp(now=None):
 
 
 def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
-                    now=None, chain_path="", chain_category="", chain_steps=None):
+                    now=None, chain_path="", chain_category="", chain_steps=None,
+                    chain_step_metadata=None):
     """A queue entry. With `chain_path` it is a chain step (see "Chains as
     queue steps"): `name` is the chain's title, `chain_category` and
-    `chain_steps` (step names) what its file said when it was queued."""
+    `chain_steps` (step names) what its file said when it was queued.
+    `chain_step_metadata` is a list parallel to `chain_steps` with
+    {model, effort} per step."""
     created = _queue_stamp(now)
     entry = {
         "id": uuid.uuid4().hex[:8],
@@ -4124,6 +4218,11 @@ def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
         entry["chain_path"] = chain_path
         entry["chain_category"] = chain_category or ""
         entry["chain_steps"] = [str(s) for s in chain_steps or []]
+        if chain_step_metadata:
+            entry["chain_step_metadata"] = [
+                {"model": m.get("model") or "", "effort": m.get("effort") or ""}
+                for m in chain_step_metadata
+            ]
     return entry
 
 
@@ -4134,8 +4233,12 @@ def enqueue(jobs_dir, entry):
     entry = {**entry, "after": entry_parents(entry)}
     with queue_lock(jobs_dir):
         _forget_gone(jobs_dir, entry["id"])
-        entries = read_queue(jobs_dir) + [entry]
-        resolve_gone_parents(entries, read_queue_gone(jobs_dir))
+        gone = read_queue_gone(jobs_dir)
+        entries = read_queue(jobs_dir)
+        resolve_gone_parents(entries + [entry], gone)
+        straighten_queue(entries)
+        _place_in_line(entries, entry)
+        entries.append(entry)
         write_queue(jobs_dir, entries)
     return entry
 
@@ -4260,109 +4363,69 @@ def set_queue_paused(jobs_dir, qids, paused):
         return changed
 
 
-def queue_siblings(entries, entry):
-    """Entries sharing this one's first parent, in file order."""
-    first = entry["after"][0]
-    return [e for e in entries if e["after"][0] == first]
-
-
 def _chain_swap(entries, a, b):
-    """Swap two entries in the chain, rewiring all ``after`` references so
-    the execution order reflects the new positions.  Works for siblings
-    (same parent — a no-op on ``after`` values) and for parent-child pairs
-    (the child becomes the parent and vice-versa)."""
+    """Make two entries trade places in a queue: each takes the other's
+    first parent, every entry listed behind one is now listed behind the
+    other, and they swap file positions. The shape of the queue stays as it
+    was, so in the listed order (queue_listed) only these two change places,
+    whatever they are to each other. Parents after the first are not a
+    place: they stay with their entry."""
     ref_a, ref_b = f"{QUEUE_PREFIX}{a['id']}", f"{QUEUE_PREFIX}{b['id']}"
-    old_a_after, old_b_after = list(a["after"]), list(b["after"])
-    a["after"] = [ref_b if v == ref_a else ref_a if v == ref_b else v
-                  for v in old_b_after]
-    b["after"] = [ref_b if v == ref_a else ref_a if v == ref_b else v
-                  for v in old_a_after]
+    trade = {ref_a: ref_b, ref_b: ref_a}
+    first_a, first_b = a["after"][0], b["after"][0]
+    a["after"][0] = trade.get(first_b, first_b)
+    b["after"][0] = trade.get(first_a, first_a)
     for e in entries:
-        if e is a or e is b:
-            continue
-        e["after"] = [ref_b if v == ref_a else ref_a if v == ref_b else v
-                      for v in e["after"]]
+        if e is not a and e is not b:
+            e["after"][0] = trade.get(e["after"][0], e["after"][0])
     i, j = entries.index(a), entries.index(b)
     entries[i], entries[j] = entries[j], entries[i]
 
 
+def queue_listed_with(entries, entry):
+    """The whole queue `entry` is in, in listed order (queue_listed); empty
+    when its parents loop. A queue whose top step waits behind a queued
+    step that is gone is listed as that step and what waits behind it."""
+    by_id = {e["id"]: e for e in entries}
+    top, seen = entry, {entry["id"]}
+    while True:
+        ref = top["after"][0]
+        parent = (
+            by_id.get(ref[len(QUEUE_PREFIX):])
+            if ref.startswith(QUEUE_PREFIX) else None
+        )
+        if parent is None:
+            break
+        if parent["id"] in seen:
+            return []
+        seen.add(parent["id"])
+        top = parent
+    if ref.startswith(QUEUE_PREFIX):
+        return [top] + queue_listed(entries, f"{QUEUE_PREFIX}{top['id']}")
+    return queue_listed(entries, ref)
+
+
 def move_queue_entry(jobs_dir, qid, delta):
-    """Move a queued entry up (delta<0) or down (delta>0) in the execution
-    order.  Tries a sibling swap first; when no sibling exists in that
-    direction, swaps with the queued parent (up) or first child (down),
-    rewiring the chain so the new visual order matches the run order."""
+    """Move a queued entry one place up (delta<0) or down (delta>0) in its
+    queue as listed, by trading places with the entry listed next to it.
+    False when it is already first / last, or is not in the queue."""
+    if not delta:
+        return False
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
         entry = next((e for e in entries if e["id"] == qid), None)
         if entry is None:
             return False
-        sibs = queue_siblings(entries, entry)
-        at = sibs.index(entry) + delta
-        if 0 <= at < len(sibs):
-            _chain_swap(entries, entry, sibs[at])
-            write_queue(jobs_dir, entries)
-            return True
-        if delta < 0:
-            parent_ref = entry["after"][0]
-            if not parent_ref.startswith(QUEUE_PREFIX):
-                return False
-            parent = next(
-                (e for e in entries
-                 if e["id"] == parent_ref[len(QUEUE_PREFIX):]), None)
-            if parent is None:
-                return False
-            _chain_swap(entries, entry, parent)
-            write_queue(jobs_dir, entries)
-            return True
-        if delta > 0:
-            child_ref = f"{QUEUE_PREFIX}{entry['id']}"
-            children = [e for e in entries if e["after"][0] == child_ref]
-            if not children:
-                return False
-            _chain_swap(entries, entry, children[0])
-            write_queue(jobs_dir, entries)
-            return True
-        return False
-
-
-def nest_queue_entry(jobs_dir, qid):
-    """Make the entry a sub-step of the sibling above it -> (entry, message)."""
-    with queue_lock(jobs_dir):
-        entries = read_queue(jobs_dir)
-        entry = next((e for e in entries if e["id"] == qid), None)
-        if entry is None:
-            return None, "Queued job is gone"
-        sibs = queue_siblings(entries, entry)
-        at = sibs.index(entry)
-        if at == 0:
-            return None, "Nothing above to nest under"
-        entry["after"] = [f"{QUEUE_PREFIX}{sibs[at - 1]['id']}"]
-        entry.pop("error", None)
+        listed = queue_listed_with(entries, entry)
+        at = next((i for i, e in enumerate(listed) if e is entry), None)
+        if at is None:
+            return False
+        to = at + (-1 if delta < 0 else 1)
+        if not 0 <= to < len(listed):
+            return False
+        _chain_swap(entries, entry, listed[to])
         write_queue(jobs_dir, entries)
-        return entry, ""
-
-
-def unnest_queue_entry(jobs_dir, qid):
-    """Move the entry up to its queued parent's level, right below it."""
-    with queue_lock(jobs_dir):
-        entries = read_queue(jobs_dir)
-        entry = next((e for e in entries if e["id"] == qid), None)
-        if entry is None:
-            return None, "Queued job is gone"
-        first = entry["after"][0]
-        if not first.startswith(QUEUE_PREFIX):
-            return None, "Already directly under a job"
-        parent = next(
-            (e for e in entries if e["id"] == first[len(QUEUE_PREFIX):]), None
-        )
-        if parent is None:
-            return None, "Parent queued job is gone"
-        entries.remove(entry)
-        entry["after"] = list(parent["after"])
-        entry.pop("error", None)
-        entries.insert(entries.index(parent) + 1, entry)
-        write_queue(jobs_dir, entries)
-        return entry, ""
+        return True
 
 
 def _as_int(value):

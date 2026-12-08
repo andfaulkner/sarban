@@ -1595,8 +1595,8 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                 ("Pause / resume", "p", "_action_pin", ()),
                 ("Switch backend (Claude ↔ Devin)", "B",
                  "_action_queued_backend", ()),
-                ("Move up among siblings", "<", "_action_move", (-1,)),
-                ("Move down among siblings", ">", "_action_move", (1,)),
+                ("Move up in the queue", "<", "_action_move", (-1,)),
+                ("Move down in the queue", ">", "_action_move", (1,)),
                 ("Queue a Claude job after this one…", "A",
                  "_action_queue_after", ()),
                 ("Queue a Devin session after this one…", "Ctrl-Alt-A",
@@ -1670,11 +1670,11 @@ class HelperSemanticsTests(TempDirCase):
             {"id": "a", "after": "j1", "prompt": "p"},
             {"id": "b", "after": [], "prompt": "p"},
             {"id": "c", "after": ["j1", ""], "prompt": "p"},
-            {"id": "d", "after": ["j1", "j2"], "prompt": "p"},
+            {"id": "d", "after": ["j3", "j2"], "prompt": "p"},
         ]))
         self.assertEqual(
             [(e["id"], e["after"]) for e in self.queue()],
-            [("a", ["j1"]), ("d", ["j1", "j2"])],
+            [("a", ["j1"]), ("d", ["j3", "j2"])],
         )
 
     def test_new_queue_entry_accepts_list(self):
@@ -1706,7 +1706,7 @@ class HelperSemanticsTests(TempDirCase):
         self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "b"], False), 2)
         self.assertEqual([e.get("paused") for e in self.queue()], [None, None])
 
-    def test_move_swaps_siblings(self):
+    def test_move_trades_places_with_the_next_step(self):
         helper.write_queue(self.jobs_dir, [
             entry("a"), entry("x", after="j9"), entry("b"), entry("c"),
         ])
@@ -1750,31 +1750,6 @@ class HelperSemanticsTests(TempDirCase):
             entry("a"), entry("b", after="queued:a"),
         ])
         self.assertFalse(helper.move_queue_entry(self.jobs_dir, "b", 1))
-
-    def test_nest_and_unnest(self):
-        helper.write_queue(self.jobs_dir, [
-            entry("a", after=["j1", "j2"]), entry("b", after=["j1", "j2"]),
-            entry("c", after="queued:b"),
-        ])
-        e, why = helper.nest_queue_entry(self.jobs_dir, "a")
-        self.assertEqual((e, why), (None, "Nothing above to nest under"))
-        e, why = helper.nest_queue_entry(self.jobs_dir, "b")
-        self.assertEqual(e["after"], ["queued:a"])
-        self.assertEqual(self.queue()[2]["after"], ["queued:b"])
-        helper.set_queue_error(self.jobs_dir, "b", "x")
-        e, why = helper.unnest_queue_entry(self.jobs_dir, "b")
-        self.assertEqual(e["after"], ["j1", "j2"])
-        self.assertNotIn("error", e)
-        self.assertEqual([x["id"] for x in self.queue()], ["a", "b", "c"])
-        e, why = helper.unnest_queue_entry(self.jobs_dir, "b")
-        self.assertEqual((e, why), (None, "Already directly under a job"))
-
-    def test_unnest_repositions_right_after_parent(self):
-        helper.write_queue(self.jobs_dir, [
-            entry("p"), entry("z"), entry("k", after="queued:p"),
-        ])
-        helper.unnest_queue_entry(self.jobs_dir, "k")
-        self.assertEqual([x["id"] for x in self.queue()], ["p", "k", "z"])
 
 
 class EntryVerdictTests(TempDirCase):
@@ -2272,11 +2247,14 @@ class QueueViewStateFollowsTests(DashBase):
         self.assertEqual(self.d.queue_names, {"new2": "Nightly"})
         self.assertEqual(self.header()["name"], "Nightly")
 
-    def test_stays_while_the_job_still_heads_a_queue(self):
+    def test_a_step_added_on_the_job_joins_the_queue_and_moves_with_it(self):
+        """A job heads one queue, a straight line: a step queued on the job
+        goes to the end of it, so nothing is left behind on j1."""
         helper.enqueue(self.jobs_dir, entry("side", after="j1"))
         self.advance()
         self.d.reload()
-        self.assertEqual(self.d.queue_names, {"j1": "Nightly"})
+        self.assertEqual(self.d.queue_names, {"new1": "Nightly"})
+        self.assertEqual(self.header()["qids"], ["b", "side"])
 
     def test_does_not_replace_a_name_the_new_queue_already_has(self):
         self.advance()
