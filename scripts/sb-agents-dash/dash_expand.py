@@ -20,14 +20,22 @@ class DashExpandMixin:
         nrows = len(self.rows)
         if nrows == 0:
             return
+        start = self.cursor
         self.cursor = max(0, min(nrows - 1, self.cursor + delta))
-        # Skip non-selectable group headers
+        # Skip non-selectable rows (dividers, the line that closes a block)
         while (
             0 <= self.cursor < nrows
             and not self.rows[self.cursor].get("selectable", True)
         ):
             self.cursor += (1 if delta > 0 else -1)
-        self.cursor = max(0, min(nrows - 1, self.cursor))
+        if not 0 <= self.cursor < nrows:
+            # Nothing selectable that way (the list ends on a closing
+            # line): stay on the last selectable row before it.
+            self.cursor = max(0, min(nrows - 1, self.cursor))
+            back = -1 if delta > 0 else 1
+            while (self.cursor != start
+                   and not self.rows[self.cursor].get("selectable", True)):
+                self.cursor += back
         self._clamp_scroll()
 
     def _jump_cursor(self, count):

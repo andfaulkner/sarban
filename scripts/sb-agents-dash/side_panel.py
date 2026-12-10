@@ -134,12 +134,12 @@ def hollow_cursor_x(row, hidden):
     """Column of the hollow cursor marker for `row`: a cell that is always
     blank on that kind of row, so the marker never covers a glyph."""
     kind = row.get("kind")
-    indent = 4 * (row.get("indent") or 0)
+    indent = ROW_INDENT_CELLS * row_pad(row)
     lead = column_x("sel", hidden)         # the done and icon columns
     if kind == ROW_PR_JOB:
         return 3                   # "     ├ " (never indented)
-    if kind == ROW_QUEUED:         # laid out as a job row at the parent's indent
-        return lead + 4 * queued_col_indent(row) + 1
+    if kind == ROW_QUEUED:         # laid out as a job row at the parent's level
+        return lead + ROW_INDENT_CELLS * queued_layout(row)["pad"] + 1
     if kind == ROW_JOB_PR:
         return indent + 3          # inside the blank run before ├
     if kind == ROW_QUEUE_HEADER:

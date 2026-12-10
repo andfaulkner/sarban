@@ -246,11 +246,12 @@ def _member_rows(members, expanded_chains, children=(), expanded_groups=(),
         all_steps = _pop_all_steps(header)
         header["indent"] = indent
         rows.append(header)
-        if header["expanded"]:
+        if header["expanded"] and all_steps:
             rows.extend(
                 _make_job_row(s, kind=ROW_CHAIN_STEP, indent=indent + 1)
                 for s in all_steps
             )
+            rows.append(block_end_row(header))
     return rows
 
 
@@ -441,11 +442,12 @@ def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=No
                                    pending_chain_names=pending_chain_names)
         all_steps = _pop_all_steps(header)
         rows.append(header)
-        if header["expanded"]:
+        if header["expanded"] and all_steps:
             for step in all_steps:
                 rows.append(_make_job_row(
                     step, kind=ROW_CHAIN_STEP, indent=1
                 ))
+            rows.append(block_end_row(header))
 
     for e in standalone:
         rows.append(_make_job_row(e))
@@ -489,11 +491,12 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
                                    pending_chain_names=pending_chain_names)
         all_steps = _pop_all_steps(header)
         rows.append(header)
-        if header["expanded"]:
+        if header["expanded"] and all_steps:
             for step in all_steps:
                 rows.append(_make_job_row(
                     step, kind=ROW_CHAIN_STEP, indent=1
                 ))
+            rows.append(block_end_row(header))
 
     if enriched and enriched[0].get("_flat"):
         # Prioritize is off: a flat list, no lines between tiers.
@@ -571,10 +574,11 @@ def _split_nested_chains(enriched, parents):
 def _attach_nested_chains(rows, nested, expanded_chains,
                           pending_chain_names=None):
     """Insert each nested chain right after its parent's row (the first
-    ROW_JOB / ROW_JOBGROUP_MEMBER row with that id): the header one level
-    deeper than the parent, its steps two deeper when the chain is expanded.
-    Every inserted row carries `nested_under` = the parent's id. A parent
-    that is not in `rows` (folded away) takes its chains with it."""
+    ROW_JOB / ROW_JOBGROUP_MEMBER row with that id): the header at the
+    parent's level, its steps one deeper when the chain is expanded, then
+    the row that closes its block. Every inserted row carries
+    `nested_under` = the parent's id. A parent that is not in `rows` (folded
+    away) takes its chains with it."""
     if not nested:
         return rows
     out = []
@@ -594,12 +598,13 @@ def _attach_nested_chains(rows, nested, expanded_chains,
             header["indent"] = base
             header["nested_under"] = pid
             out.append(header)
-            if not header["expanded"]:
+            if not header["expanded"] or not all_steps:
                 continue
             for step in all_steps:
                 step_row = _make_job_row(step, kind=ROW_CHAIN_STEP, indent=base + 1)
                 step_row["nested_under"] = pid
                 out.append(step_row)
+            out.append(block_end_row(header, nested_under=pid))
     return out
 
 

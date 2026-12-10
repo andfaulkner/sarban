@@ -3,28 +3,13 @@
 # PARTS there), so imports and names from earlier parts are in scope.
 
 class DashDrawRowsMixin:
-    def _underline_queue_end(self, y, w, row):
-        """Underline the last row of a queue from its State cell to the right
-        edge (a faint rule closing the queue). Keeps each cell's colour."""
-        try:
-            hidden = Dashboard._hidden_cols(self)
-            if row.get("chain_header") or row.get("queue_chain"):
-                # A queued chain's header, or the last step under it.
-                x0 = queue_block_glyph_x(row, hidden)
-            else:
-                prefix, glyph = queued_row_parts(
-                    row, w, hidden, show_group=self._show_group_column(),
-                )[:2]
-                x0 = display_width(prefix)
-            keep = ~(curses.A_CHARTEXT | curses.A_COLOR)
-            for x in range(x0, max(x0, w - 1)):
-                cell = self.scr.inch(y, x)
-                self.scr.chgat(
-                    y, x, 1, (cell & keep) | curses.A_UNDERLINE | curses.A_DIM,
-                    curses.pair_number(cell),
-                )
-        except (curses.error, TypeError, ValueError):
-            pass
+    def _draw_tree_lines(self, y, row, hidden, upto):
+        """The lines of the blocks `row` is in, on a screen line that has
+        nothing else left of `upto` (the wrapped lines of a long name)."""
+        x0 = row_state_x(row, hidden)
+        for off in row.get("tree") or ():
+            if 0 <= x0 + off < upto:
+                self._safe_addstr(y, x0 + off, TREE_LINE, curses.A_DIM)
 
     def _draw_sticky_open(self, y, w):
         """`▶ open: <state> <name>   o = go to it` on the last table line,
@@ -113,6 +98,11 @@ class DashDrawRowsMixin:
             self._safe_addstr(y, 2, "─" * min(w - 4, 80), curses.A_DIM)
             return
 
+        if kind == ROW_BLOCK_END:
+            # The dashed line that closes an unfolded queue or chain.
+            self._safe_addstr(y, 0, block_end_text(row, hidden, w), curses.A_DIM)
+            return
+
         if kind == ROW_PR_SECTION:
             self._safe_addstr(
                 y, 0, f"   {row['name']}"[:w],
@@ -125,6 +115,7 @@ class DashDrawRowsMixin:
             spans = job_pr_button_spans(row, w, name_x)
             reserve = (w - spans[0][0]) if spans else 0
             prefix, label, title = job_pr_row_parts(row, w, name_x, reserve)
+            prefix = tree_overlay(prefix, row, hidden)
             base = curses.A_REVERSE if is_cursor else 0
             suggested = curses.A_DIM if row.get("source") == "jira" else 0
             x = 0
@@ -143,10 +134,10 @@ class DashDrawRowsMixin:
             return
 
         if kind == ROW_QUEUE_HEADER:
-            # Prefix: same done + icon + sel lead as chain / group headers,
-            # so the fold arrow lines up with theirs.
-            prefix = header_row_lead(row, hidden, selected=is_sel)
-            _, x = queue_header_x(row, hidden)
+            # The same lead as a chain header: done + icon + sel, then the
+            # arrow in the two cells left of the State column.
+            prefix, link = block_header_lead(row, hidden, selected=is_sel)
+            arrow_x, x = queue_header_x(row, hidden)
             base = curses.A_REVERSE if is_cursor else 0
             name_attr = base | curses.color_pair(C_BLUE) | curses.A_BOLD
             attrs = {
@@ -158,7 +149,7 @@ class DashDrawRowsMixin:
                 ),
             }
             self._safe_addstr(y, 0, prefix, base)
-            arrow_x = display_width(prefix)
+            self._safe_addstr(y, display_width(prefix), link, base | curses.A_DIM)
             self._safe_addstr(y, arrow_x, queue_header_arrow(row), name_attr)
             for text, style in queue_header_segments(row, w - x):
                 self._safe_addstr(y, x, text, attrs[style])
@@ -197,6 +188,7 @@ class DashDrawRowsMixin:
             # like a job row's. A fresh queued row has not run: they are dim.
             plain_attr = dim if queued_row_is_compact(row) else base
             col_attrs = {
+                "tree": dim,
                 "glyph": dim,
                 "state": base | curses.color_pair(
                     STATE_COLORS.get(row["state"], C_DEFAULT)
@@ -339,6 +331,7 @@ class DashDrawRowsMixin:
         # Each column is drawn once, in its own style: no cell is painted
         # over afterwards (see JOB_COLUMNS). Unlisted columns are plain.
         col_attrs = {
+            "tree": base_attr | curses.A_DIM,
             "state": base_attr | curses.color_pair(state_cp),
             "category": (
                 base_attr if cat_override is None else base_attr | cat_override
@@ -387,6 +380,7 @@ class DashDrawRowsMixin:
             self._safe_addstr(y, x, text, attr)
             x += display_width(text)
         for i, extra in enumerate(name_lines[1:] if name_lines else ()):
+            Dashboard._draw_tree_lines(self, y + 1 + i, row, hidden, name_x)
             self._safe_addstr(y + 1 + i, name_x, extra, base_attr)
         if button:
             self._safe_addstr(
@@ -395,12 +389,13 @@ class DashDrawRowsMixin:
 
     def _draw_chain_header(self, y, w, row, is_cursor, is_sel, hidden,
                            text=None, tail=()):
-        """A chain header line: lead, the ↳ link when it has one, fold arrow,
+        """A chain header line: lead, the cells up to the fold arrow (the
+        lines of the blocks it is in, its ↳ when it has one), fold arrow,
         chain glyph and `text` (the chain header text by default), then the
         `tail` notes as (text, attr) pairs, each in its own style."""
         expanded = row.get("expanded")
         arrow = "▾" if expanded else "▸"
-        prefix = header_row_lead(row, hidden, selected=is_sel)
+        prefix, link = block_header_lead(row, hidden, selected=is_sel)
         glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
         if text is None:
             text = _chain_header_text(row)
@@ -416,9 +411,8 @@ class DashDrawRowsMixin:
         glyph_attr = text_attr | (category_attr("C") or curses.color_pair(C_CYAN))
         self._safe_addstr(y, 0, prefix, attr)
         x = display_width(prefix)
-        # The ↳ of a chain whose job heads a queue: dim, like the ↳ of
-        # the queued rows below it.
-        link = chain_header_link(row, hidden)
+        # Block lines and the ↳ of a chain that hangs off a job: dim, like
+        # the ↳ of the queued rows.
         if link:
             self._safe_addstr(
                 y, x, link,

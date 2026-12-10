@@ -537,12 +537,6 @@ class DashDrawMixin:
                     row_y, w, row, is_cursor, is_sel,
                     name_lines=lines, name_x=name_x,
                 )
-                nxt = self.rows[ri + 1] if ri + 1 < len(self.rows) else None
-                if (queue_block_row(row)
-                        and not (nxt and queue_block_row(nxt))):
-                    Dashboard._underline_queue_end(
-                        self, row_y + max(1, len(lines)) - 1, w, row,
-                    )
                 row_y += max(1, len(lines))
                 ri += 1
 

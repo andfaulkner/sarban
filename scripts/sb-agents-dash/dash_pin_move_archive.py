@@ -214,7 +214,7 @@ class DashPinMoveArchiveMixin:
         i = self.cursor + delta
         while 0 <= i < len(self.rows):
             r = self.rows[i]
-            if (r["kind"] in (ROW_SEPARATOR, ROW_JOB_PR)
+            if (r["kind"] in (ROW_SEPARATOR, ROW_JOB_PR, ROW_BLOCK_END)
                     or r.get("indent", 0) > indent
                     or r.get("nested_under")):
                 i += delta

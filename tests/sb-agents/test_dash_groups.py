@@ -294,7 +294,7 @@ class FoldTests(unittest.TestCase):
         self.assertIs(rows[0]["current"], False)
         self.assertEqual(
             [r["id"] for r in rows],
-            ["jobgroup:g1", "chain:Chain", "c1", "c2", "j3"],
+            ["jobgroup:g1", "chain:Chain", "c1", "c2", "end:chain:Chain", "j3"],
         )
         self.assertFalse([
             r for r in dash._insert_tier_separators(rows)
@@ -358,7 +358,7 @@ class FoldTests(unittest.TestCase):
     def _assert_nested_chain(self, rows):
         self.assertEqual(
             [r["id"] for r in rows],
-            ["jobgroup:g1", "chain:Chain", "c1", "c2", "j3"],
+            ["jobgroup:g1", "chain:Chain", "c1", "c2", "end:chain:Chain", "j3"],
         )
         by_id = {r["id"]: r for r in rows}
         header = by_id["chain:Chain"]
@@ -1019,10 +1019,14 @@ class HeaderTierGlyphTests(unittest.TestCase):
     def assert_glyph_drawn(self, d, kind, header_glyph):
         calls = self.draw(d, kind)
         self.assertTrue(any("🔥" in t or "📌" in t for _, t, _ in calls))
-        first_x, first_text, _ = calls[0]
-        glyph_x = next(x for x, t, _ in calls if header_glyph in t)
-        self.assertEqual(glyph_x, first_x + dash.display_width(first_text))
-        self.assertNotEqual(glyph_x, first_x + len(first_text))
+        first_x = calls[0][0]
+        at = next(i for i, (_, t, _) in enumerate(calls) if header_glyph in t)
+        glyph_x = calls[at][0]
+        # Everything left of the header glyph, written end to end (a chain
+        # header has the blank cells up to its fold arrow after the lead).
+        lead = "".join(t for _, t, _ in calls[:at])
+        self.assertEqual(glyph_x, first_x + dash.display_width(lead))
+        self.assertNotEqual(glyph_x, first_x + len(lead))
         d.hidden_columns = {"pin"}
         d.scr = RecScr()
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
@@ -3282,7 +3286,8 @@ class NestedFoldTests(unittest.TestCase):
         )
         self.assertEqual(
             [r["id"] for r in rows],
-            ["jobgroup:a", "jobgroup:b", "chain:Chain", "c1", "c2", "j3"],
+            ["jobgroup:a", "jobgroup:b", "chain:Chain", "c1", "c2",
+             "end:chain:Chain", "j3"],
         )
         by_id = {r["id"]: r for r in rows}
         self.assertEqual(by_id["chain:Chain"]["indent"], 2)

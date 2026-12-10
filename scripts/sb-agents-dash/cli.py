@@ -327,7 +327,7 @@ def main():
         if args.render_json:
             safe_rows = []
             for r in rows:
-                if r["kind"] == ROW_SEPARATOR:
+                if r["kind"] in (ROW_SEPARATOR, ROW_BLOCK_END):
                     continue
                 sr = {k: v for k, v in r.items()}
                 if "tags" not in sr:

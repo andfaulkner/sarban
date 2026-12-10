@@ -1128,7 +1128,9 @@ class QueuedRowTests(unittest.TestCase):
 
     def test_orphan_rendered_last_with_note(self):
         rows = self.rows([entry("q1", after="nope")])
-        last = rows[-1]
+        # The orphan's queue is the last block: its closing line ends the list.
+        self.assertEqual(rows[-1]["kind"], dash.ROW_BLOCK_END)
+        last = rows[-2]
         self.assertEqual((last["id"], last["orphan"], last["indent"]),
                          ("queued:q1", True, 0))
         text = dash.format_row_plain(last)
@@ -1319,6 +1321,8 @@ class QueuedRowLayoutTests(unittest.TestCase):
         self.assertIn(queued["date_display"], dash.queued_row_parts(queued, 200)[3])
         bare = dash.queued_row({**entry("q9"), "created": ""}, orphan=True)
         self.assertEqual((bare["date_display"], bare["age"]), ("", ""))
+        # Laid out in the same block as the dated row.
+        bare.update({k: queued[k] for k in ("pad", "tree", "shift")})
         self.assertEqual(
             self.width(dash.queued_row_parts(bare, 200)[:6]),
             self.width(dash.queued_row_parts(queued, 200)[:6]),
@@ -1346,7 +1350,14 @@ class QueuedRowLayoutTests(unittest.TestCase):
                 self.assertTrue(
                     lines[queued["id"]][at:].startswith(f"↳ {queued['state']} ")
                 )
-                self.assertEqual(lines[queued["id"]][:at].strip(), "")
+                # Left of it: only the lines of the blocks the row is in.
+                self.assertEqual(
+                    lines[queued["id"]][:at].replace(dash.TREE_LINE, "").strip(), ""
+                )
+                self.assertEqual(
+                    lines[queued["id"]][:at].count(dash.TREE_LINE),
+                    len(queued["tree"]),
+                )
 
     def test_plain_render_with_state_hidden(self):
         rows = self.rows()
@@ -1357,7 +1368,10 @@ class QueuedRowLayoutTests(unittest.TestCase):
                 parent["date_display"]
             )
             self.assertEqual(line.index(dash.QUEUED_GLYPH), date_x - 2)
-            self.assertEqual(line[:date_x].strip(), dash.QUEUED_GLYPH)
+            self.assertEqual(
+                line[:date_x].replace(dash.TREE_LINE, "").strip(),
+                dash.QUEUED_GLYPH,
+            )
 
     def draw(self, rows, hidden=frozenset(), w=170, is_sel=False):
         d = dash.Dashboard.__new__(dash.Dashboard)
@@ -1383,7 +1397,10 @@ class QueuedRowLayoutTests(unittest.TestCase):
                 state_x = grid.cell_x(ys[parent["id"]], "working")
                 y = ys[queued["id"]]
                 self.assertEqual(grid.text[y][state_x], dash.QUEUED_GLYPH)
-                self.assertEqual("".join(grid.text[y][:state_x]).strip(), "")
+                self.assertEqual(
+                    "".join(grid.text[y][:state_x])
+                    .replace(dash.TREE_LINE, "").strip(), "",
+                )
                 # Model and effort have their own cells between the date
                 # and the name, written as on a job row ("opus 4.8").
                 if queued.get("model"):
@@ -1398,7 +1415,7 @@ class QueuedRowLayoutTests(unittest.TestCase):
             plain = self.draw(headers, hidden)
             grid = self.draw(headers, hidden, is_sel=True)
             for y, row in enumerate(headers):
-                x = dash.column_x("sel", hidden, indent=row.get("indent") or 0)
+                x = dash.column_x("sel", hidden, indent=dash.row_pad(row))
                 self.assertEqual(grid.text[y][x], "●")
                 self.assertEqual(plain.text[y][x], " ")
                 # Nothing else on the row moves or is covered.
@@ -1409,8 +1426,8 @@ class QueuedRowLayoutTests(unittest.TestCase):
         for hidden in (set(), {"done", "icon", "id"}):
             for _parent, queued in self.families(self.rows()):
                 prefix = dash.queued_row_parts(queued, 200, hidden)[0]
-                self.assertEqual(prefix.strip(), "")
-                self.assertLess(dash.hollow_cursor_x(queued, hidden), len(prefix))
+                self.assertEqual(prefix.replace(dash.TREE_LINE, "").strip(), "")
+                self.assertEqual(prefix[dash.hollow_cursor_x(queued, hidden)], " ")
 
 
 class QueuedRowActionTests(DashBase):

@@ -155,8 +155,13 @@ class QueuedChainRowTests(unittest.TestCase):
         self.assertEqual(len({r["id"] for r in steps}), 3)
         # One level deeper than the job the queue hangs off.
         self.assertEqual({r["indent"] for r in steps}, {1})
-        # The step queued behind the chain still comes after its steps.
-        self.assertEqual(rows[rows.index(steps[-1]) + 1]["id"], "queued:d1")
+        # The step queued behind the chain still comes after its steps and
+        # the line that closes the chain's block.
+        after = rows[rows.index(steps[-1]) + 1:]
+        self.assertEqual(
+            (after[0]["kind"], after[0]["block"]), (dash.ROW_BLOCK_END, KEY)
+        )
+        self.assertEqual(after[1]["id"], "queued:d1")
 
     def test_an_earlier_run_keeps_its_own_accordion(self):
         rows = rows_for([chain()], expanded={KEY})
@@ -409,14 +414,35 @@ class DrawTests(unittest.TestCase):
         y = next(i for i, r in enumerate(rows) if r.get("chain_header"))
         self.assertIn("⛓", "".join(grid.text[y]))
 
-    def test_queue_block_helpers(self):
+    def test_unfolded_steps_are_a_block_inside_the_queues_block(self):
         rows = rows_for([chain(), FOLLOW], expanded={KEY})
-        block = [r for r in rows if dash.queue_block_row(r)]
-        self.assertEqual(len(block), 5)     # header, 3 steps, the next step
-        self.assertEqual(
-            {dash.queue_block_glyph_x(r) for r in block},
-            {dash.queued_glyph_x(None, 0)},
-        )
+        by_id = {r["id"]: r for r in rows}
+        header, follow = by_id[KEY], by_id["queued:d1"]
+        steps = [r for r in rows if r.get("queue_chain") == "c1"]
+        # The chain and the step behind it: in the queue's block only.
+        self.assertEqual((header["tree"], header["shift"]), ((-2,), 2))
+        self.assertEqual((follow["tree"], follow["shift"]), ((-2,), 2))
+        # Its steps: a second line under the chain's own fold arrow, which
+        # is right of its ↳; their text starts two cells right of its text.
+        self.assertEqual({(r["tree"], r["shift"]) for r in steps}, {((-2, 4), 8)})
+        self.assertEqual({r["pad"] for r in rows if "pad" in r}, {0})
+        grid = self.draw(rows)
+        ys = {r["id"]: y for y, r in enumerate(rows)}
+        link_x = grid.cell_x(ys[KEY], "↳")
+        arrow_x = grid.cell_x(ys[KEY], "▾")
+        self.assertEqual(arrow_x, link_x + 2)
+        self.assertEqual(link_x, grid.cell_x(ys["queued:d1"], "↳"))
+        for step in steps:
+            y = ys[step["id"]]
+            self.assertEqual(grid.text[y][arrow_x], dash.TREE_LINE)
+            self.assertEqual(grid.cell_x(y, "queued"), arrow_x + 4)
+        end = ys[f"end:{KEY}"]
+        self.assertEqual(grid.text[end][arrow_x], dash.BLOCK_END_CORNER)
+        # The queue's own line goes on past the chain, down to its own end.
+        queue_x = link_x - 4
+        for y in range(ys[KEY], ys["queued:d1"] + 1):
+            self.assertEqual(grid.text[y][queue_x], dash.TREE_LINE, y)
+        self.assertEqual(grid.text[ys["queued:d1"] + 1][queue_x], dash.BLOCK_END_CORNER)
 
 
 class ChainDash(tq.DashBase):

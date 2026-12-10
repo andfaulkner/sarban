@@ -175,13 +175,14 @@ def queue_chain_block(entry, cluster=None, expanded_chains=(), list_jobs=True):
 def queued_chain_shell(row, selected=False):
     """A queued chain's row dressed as a chain header at its parent's
     indent, for the code that draws chain headers (header_row_lead,
-    chain_header_link, _chain_header_text). `queue_entry` puts its ↳ under
+    block_header_lead, _chain_header_text). `queue_entry` puts its ↳ under
     the ↳ of the queued rows around it. It never gets the ✅ of a complete
     chain: a chain that completed has left the queue, and one whose steps
     have all ended while it is still here has failed."""
     return {
         "kind": ROW_CHAIN_HEADER, "id": row["id"], "name": row["chain_name"],
-        "indent": queued_col_indent(row), "queue_entry": True,
+        "indent": queued_col_indent(row), **queued_layout(row),
+        "queue_entry": True,
         "expanded": row.get("expanded"), "step_count": row.get("step_count", 0),
         "total": row.get("total", 0), "summary": row.get("summary", ""),
         "all_done": False,
@@ -209,18 +210,3 @@ def queued_chain_tail(row, hidden=None):
     if tail:
         notes.append((tail, "failed" if row.get("error") else "note"))
     return notes
-
-
-def queue_block_row(row):
-    """True for a row that is part of a queue's block under its job: a queued
-    row, or a step row of a queued chain."""
-    return row.get("kind") == ROW_QUEUED or bool(row.get("queue_chain"))
-
-
-def queue_block_glyph_x(row, hidden=None):
-    """Screen x of the queue's ↳ column for a row of a queue block."""
-    if row.get("kind") == ROW_QUEUED:
-        level = queued_col_indent(row)
-    else:
-        level = max(0, (row.get("indent") or 0) - 1)
-    return queued_glyph_x(hidden, level)

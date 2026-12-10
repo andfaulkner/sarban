@@ -57,6 +57,8 @@ ROW_SEPARATOR = "separator"
 ROW_JOB_PR = "job_pr"
 ROW_QUEUED = "queued"
 ROW_QUEUE_HEADER = "queue_header"
+# The dashed line that closes an unfolded queue or chain (see layout_blocks).
+ROW_BLOCK_END = "block_end"
 QUEUED_GLYPH = "↳"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 KEY_MOVE_UP = curses.KEY_MAX + 1

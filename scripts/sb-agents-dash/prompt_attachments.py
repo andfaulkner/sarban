@@ -307,26 +307,26 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         hidden = set()
     if row["kind"] == ROW_SEPARATOR:
         return "  " + "─" * 80
+    if row["kind"] == ROW_BLOCK_END:
+        return block_end_text(row, hidden)
     if row["kind"] == ROW_GROUP_HEADER:
         return " " * column_x("sel", hidden) + _group_header_name(row)
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        lead = header_row_lead(row, hidden, plain=True)
-        link = chain_header_link(row, hidden)
+        lead, link = block_header_lead(row, hidden, plain=True)
         return f"{lead}{link}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         lead = header_row_lead(row, hidden, plain=True)
         return f"{lead}{arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUE_HEADER:
-        lead = header_row_lead(row, hidden, plain=True)
+        lead, link = block_header_lead(row, hidden, plain=True)
         text = "".join(t for t, _ in queue_header_segments(row, 10 ** 6))
-        return f"{lead}{queue_header_arrow(row)}{text}"
+        return f"{lead}{link}{queue_header_arrow(row)}{text}"
     if row["kind"] == ROW_QUEUED and row.get("chain_header"):
         shell = queued_chain_shell(row)
         arrow = "▾" if shell["expanded"] else "▸"
-        lead = header_row_lead(shell, hidden, plain=True)
-        link = chain_header_link(shell, hidden)
+        lead, link = block_header_lead(shell, hidden, plain=True)
         tail = "".join(text for text, _ in queued_chain_tail(row, hidden))
         return (f"{lead}{link}{arrow} {CHAIN_HEADER_GLYPH} "
                 f"{queued_chain_text(row)}{tail}")
@@ -334,7 +334,8 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         return _plain_queued_row(row, hidden, show_group)
     if row["kind"] == ROW_JOB_PR:
         name_x = display_width("".join(_plain_job_parts(row, hidden, show_group)))
-        return "".join(job_pr_row_parts(row, max(120, name_x + 60), name_x)).rstrip()
+        prefix, label, title = job_pr_row_parts(row, max(120, name_x + 60), name_x)
+        return (tree_overlay(prefix, row, hidden) + label + title).rstrip()
     parts = _plain_job_parts(row, hidden, show_group)
     parts.append(row["name"][:max_name])
     return "".join(parts)

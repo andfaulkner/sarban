@@ -393,7 +393,7 @@ class JobPrRowTests(unittest.TestCase):
         self.assertEqual(
             dash.job_pr_row_parts(kids[0], 70, name_x=61)[0], "     ├ "
         )
-        nested = dict(kids[0], indent=1)
+        nested = dict(kids[0], pad=1)
         self.assertEqual(
             dash.job_pr_row_parts(nested, 70, name_x=61)[0], "    " + "     ├ "
         )
@@ -459,10 +459,34 @@ class JobPrDrawTests(unittest.TestCase):
         parent, kid = rows[0], rows[1]
         flat_x = self.draw_case(parent, kid)
         grouped_x = self.draw_case(
-            dict(parent, kind=dash.ROW_JOBGROUP_MEMBER, indent=1),
-            dict(kid, indent=1),
+            dict(parent, kind=dash.ROW_JOBGROUP_MEMBER, indent=1, pad=1),
+            dict(kid, indent=1, pad=1),
         )
         self.assertEqual(grouped_x, flat_x + 4)
+
+    def test_pr_under_a_chain_step_keeps_the_chains_line(self):
+        jobs = [job("stepaaa1", "Chain [1/2] one"),
+                job("stepaaa2", "Chain [2/2] two")]
+        rows = dash.prepare_rows(
+            jobs, {}, set(), pr_links={"stepaaa1": [self.U1]},
+            pr_abbrevs={"my-frontend": "MF"}, expanded_job_prs={"stepaaa1"},
+            expanded_chains={"Chain"},
+        )
+        kinds = [r["kind"] for r in rows]
+        self.assertEqual(kinds, [
+            dash.ROW_CHAIN_HEADER, dash.ROW_CHAIN_STEP, dash.ROW_JOB_PR,
+            dash.ROW_CHAIN_STEP, dash.ROW_BLOCK_END,
+        ])
+        parent, kid = rows[1], rows[2]
+        name_x = self.d._name_geometry(parent, 170)[0]
+        self.writes.clear()
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            self.d._draw_row(0, 170, kid, False, False)
+        prefix = self.writes[0][2]
+        line_x = dash.column_x("state") - 2
+        self.assertEqual(prefix[line_x], dash.TREE_LINE)
+        self.assertEqual(prefix.replace(dash.TREE_LINE, " "), " " * (name_x - 2) + "├ ")
+        self.assertEqual(self.writes[1][1], name_x)
 
 
 def enriched(jid, name="job", state="done"):

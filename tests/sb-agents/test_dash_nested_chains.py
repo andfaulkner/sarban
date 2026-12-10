@@ -94,8 +94,12 @@ def rows_for(jobs=JOBS, links=None, groups=None, expanded_chains=(),
     )
 
 
+# Rows that only draw a line: tier dividers and the end of a block.
+LINE_ROWS = (dash.ROW_SEPARATOR, dash.ROW_BLOCK_END)
+
+
 def ids(rows):
-    return [r["id"] for r in rows if r["kind"] != dash.ROW_SEPARATOR]
+    return [r["id"] for r in rows if r["kind"] not in LINE_ROWS]
 
 
 def kinds(rows):
@@ -368,9 +372,9 @@ class TierTests(unittest.TestCase):
     def test_pinned_parent_takes_chain_with_it(self):
         rows = rows_for(links=LINKS, pins=["p1"], expanded_chains={"Feat"})
         self.assertEqual(
-            [r["kind"] for r in rows][:5],
+            [r["kind"] for r in rows][:6],
             [dash.ROW_JOB, dash.ROW_CHAIN_HEADER, dash.ROW_CHAIN_STEP,
-             dash.ROW_CHAIN_STEP, dash.ROW_SEPARATOR],
+             dash.ROW_CHAIN_STEP, dash.ROW_BLOCK_END, dash.ROW_SEPARATOR],
         )
         self.assertEqual(ids(rows), ["p1", CHAIN, "s1", "s2", "o1"])
 
@@ -676,10 +680,13 @@ class QueueChainLinkTests(unittest.TestCase):
                     queued = dash.format_row_plain(by_id(rows, qid), hidden=hidden)
                     self.assertEqual(cell_x(chain, "↳"), cell_x(queued, "↳") + 2)
                 if "state" not in hidden:
-                    # Two cells in from the state of the job it hangs off.
+                    # Two cells in from the state of the job it hangs off,
+                    # which is itself two cells in: it is in its queue's block.
+                    parent = dash.format_row_plain(by_id(rows, "p1"), hidden=hidden)
                     self.assertEqual(
-                        cell_x(chain, "↳"), dash.column_x("state", hidden) + 2
+                        cell_x(parent, "done"), dash.column_x("state", hidden) + 2
                     )
+                    self.assertEqual(cell_x(chain, "↳"), cell_x(parent, "done") + 2)
 
     def test_plain_arrow_follows_the_parent_into_a_group(self):
         rows = self.rows(groups=[group("g1", "G", ["p1"])], expanded_groups={"g1"})
@@ -700,11 +707,20 @@ class QueueChainLinkTests(unittest.TestCase):
             with self.subTest(hidden=sorted(hidden)):
                 with_link = dash.format_row_plain(header, hidden=hidden)
                 without = dash.format_row_plain(bare, hidden=hidden)
-                lead = dash.header_row_lead(header, hidden, plain=True)
+                # The lead cells (its blank end aside, where the lines and
+                # the arrow go) and everything from the fold arrow on.
+                lead = dash.header_row_lead(header, hidden, plain=True).rstrip(" ")
                 self.assertTrue(with_link.startswith(lead))
+                self.assertTrue(without.startswith(lead))
                 self.assertEqual(
-                    with_link[len(lead):].lstrip(" "),
-                    "↳ " + without[len(lead):],
+                    with_link[with_link.index("▸"):], without[without.index("▸"):]
+                )
+                self.assertIn("↳ ▸", with_link)
+                self.assertNotIn("↳", without)
+                # The ↳ and its space push the arrow right, past the cells
+                # the ↳ steps in by.
+                self.assertEqual(
+                    cell_x(with_link, "▸"), cell_x(without, "▸") + 6
                 )
 
     def draw(self, rows, hidden=frozenset(), w=170, cursor=None):
@@ -765,7 +781,12 @@ class QueueChainLinkTests(unittest.TestCase):
         y = [r["id"] for r in rows].index(CHAIN)
         grid = self.draw(rows)
         self.assertNotIn("↳", "".join(grid.text[y]))
-        self.assertEqual(grid.cell_x(y, "▸"), dash.column_x("id"))
+        # The arrow in the two cells left of the State column, the chain
+        # glyph (the start of its text) at the State column.
+        self.assertEqual(grid.cell_x(y, "▸"), dash.column_x("state") - 2)
+        self.assertEqual(
+            grid.cell_x(y, dash.CHAIN_HEADER_GLYPH), dash.column_x("state")
+        )
 
 
 class CellGrid:
@@ -922,27 +943,42 @@ class RevealAncestorTests(unittest.TestCase):
 
 
 class PlainRenderTests(unittest.TestCase):
-    def test_nested_header_indented_four_spaces_per_level(self):
+    def test_nested_header_indented_four_spaces_per_group_level(self):
         rows = rows_for(links=LINKS, expanded_chains={"Feat"})
         header = by_id(rows, CHAIN)
-        self.assertEqual(header["indent"], 0)
-        flat = dash.format_row_plain(dict(header, indent=0))
-        indented = dash.format_row_plain(dict(header, indent=1))
+        self.assertEqual((header["indent"], header["pad"]), (0, 0))
+        flat = dash.format_row_plain(dict(header, pad=0))
+        indented = dash.format_row_plain(dict(header, pad=1))
         self.assertEqual(indented.index("▾"), flat.index("▾") + 4)
-        deeper = dash.format_row_plain(dict(header, indent=2))
+        deeper = dash.format_row_plain(dict(header, pad=2))
         self.assertEqual(deeper.index("▾"), flat.index("▾") + 8)
 
-    def test_nested_steps_four_more(self):
+    def test_nested_steps_are_a_block_under_the_chains_arrow(self):
         rows = rows_for(links=LINKS, expanded_chains={"Feat"})
         parent = dash.format_row_plain(by_id(rows, "p1"))
-        step = dash.format_row_plain(by_id(rows, "s1"))
-        self.assertEqual(step.index("s1"), parent.index("p1") + 4)
+        header = dash.format_row_plain(by_id(rows, CHAIN))
+        arrow_x = header.index("▾")
+        # ↳ where the parent's state starts, the fold arrow right after it.
+        self.assertEqual(header.index("↳"), parent.index("done"))
+        self.assertEqual(arrow_x, parent.index("done") + 2)
+        for sid in ("s1", "s2"):
+            step = dash.format_row_plain(by_id(rows, sid))
+            # The lead cells stay in their columns: only a job group indents.
+            self.assertEqual(step.index(sid), parent.index("p1"))
+            self.assertEqual(step[arrow_x], dash.TREE_LINE)
+            self.assertEqual(step.index("done"), arrow_x + 4)
+        end = next(r for r in rows if r.get("block") == CHAIN)
+        self.assertEqual(end["nested_under"], "p1")
+        end_line = dash.format_row_plain(end)
+        self.assertEqual(end_line.index(dash.BLOCK_END_CORNER), arrow_x)
+        self.assertEqual(end_line[:arrow_x].strip(), "")
 
     def test_header_in_group_indent_one(self):
         rows = rows_for(links=LINKS, groups=[group("g1", "G", ["p1"])],
                         expanded_groups={"g1"})
         header = by_id(rows, CHAIN)
-        flat = dash.format_row_plain(dict(header, indent=0))
+        self.assertEqual(header["pad"], 1)
+        flat = dash.format_row_plain(dict(header, pad=0))
         self.assertEqual(dash.format_row_plain(header).index("▸"),
                          flat.index("▸") + 4)
 
@@ -1025,7 +1061,7 @@ class RealDash(dash.Dashboard):
         return self.rows[self.cursor]
 
     def ids(self):
-        return [r["id"] for r in self.rows if r["kind"] != dash.ROW_SEPARATOR]
+        return [r["id"] for r in self.rows if r["kind"] not in LINE_ROWS]
 
 
 def write_jobs(jobs_dir, jobs):
@@ -1416,9 +1452,19 @@ class RenderCliTests(unittest.TestCase):
                 self.assertIn("↳", lines[p + 1])
                 self.assertIn("alpha", lines[p + 2])
                 self.assertIn("beta", lines[p + 3])
+                # The steps keep their lead cells under the parent's and
+                # hang off a line under the chain's fold arrow, down to the
+                # dashed line that closes the chain.
                 parent = lines[p].index("p1")
-                self.assertEqual(lines[p + 2].index("s1"), parent + 4)
-                self.assertEqual(lines[p + 3].index("s2"), parent + 4)
+                self.assertEqual(lines[p + 2].index("s1"), parent)
+                self.assertEqual(lines[p + 3].index("s2"), parent)
+                arrow_x = lines[p + 1].index("▾")
+                self.assertEqual(lines[p + 2][arrow_x], dash.TREE_LINE)
+                self.assertEqual(lines[p + 3][arrow_x], dash.TREE_LINE)
+                self.assertEqual(
+                    lines[p + 4][arrow_x:arrow_x + 2],
+                    dash.BLOCK_END_CORNER + dash.BLOCK_END_DASH,
+                )
 
     def test_category_grouping_not_nested(self):
         lines = self.render("--expand-chains", "--group", "category")

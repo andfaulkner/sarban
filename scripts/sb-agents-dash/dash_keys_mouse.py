@@ -824,9 +824,7 @@ class DashKeysMouseMixin:
         hidden = Dashboard._hidden_cols(self)
         if "prs" in hidden:
             return False
-        x0 = column_x(
-            "prs", hidden, self._show_group_column(), row.get("indent") or 0
-        )
+        x0 = row_column_x("prs", row, hidden, self._show_group_column())
         return x0 <= mx < x0 + PRS_COL_CELLS
 
     def _handle_search_key(self, ch):

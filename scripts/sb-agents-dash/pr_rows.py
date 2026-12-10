@@ -384,9 +384,19 @@ QUEUED_STATE_CELLS = 6      # queued / paused / parked / failed
 
 
 def queued_col_indent(row):
-    """Indent level a queued row is laid out at: its parent's (a queued row's
-    own `indent` is one deeper; an orphan has no parent and sits at 0)."""
+    """Tree level a queued row sits at: its parent's (a queued row's own
+    `indent` is one deeper; an orphan has no parent and sits at 0)."""
     return max(0, (row.get("indent") or 0) - 1)
+
+
+def queued_layout(row):
+    """The pad / tree / shift a queued row is laid out with (see "Blocks"
+    in job_columns.py): what layout_blocks() wrote on it, else its parent's
+    level with no block."""
+    return {
+        "pad": row["pad"] if "pad" in row else queued_col_indent(row),
+        "tree": row.get("tree") or (), "shift": row.get("shift") or 0,
+    }
 
 
 def queued_model_cell(row):
@@ -401,7 +411,7 @@ def queued_model_cell(row):
 
 
 def _queued_shell(row, selected=False):
-    """A queued row dressed as a job row at its parent's indent, so
+    """A queued row dressed as a job row at its parent's level, so
     job_row_cells() puts its cells under the parent's columns. The state
     cell carries the ↳: glyph + space + a 6-char state fill the 8-cell State
     column exactly, so the ↳ lands under the first cell of the parent's
@@ -409,6 +419,7 @@ def _queued_shell(row, selected=False):
     dates, run, mem, PRs, marks, icon); a fresh queued row leaves them blank."""
     shell = {
         "kind": ROW_QUEUED, "id": " " * 8, "indent": queued_col_indent(row),
+        **queued_layout(row),
         "state": f"{QUEUED_GLYPH} {row['state'][:QUEUED_STATE_CELLS]}",
         "date_display": row.get("date_display") or "",
         "age": row.get("age") or "", "run": " ", "mem": " ", "prs": [],
@@ -455,23 +466,27 @@ def queued_row_is_compact(row):
     return not row.get("job_known")
 
 
+QUEUED_LEAD_CELLS = LEAD_COLUMNS | {"tree"}
+
+
 def queued_row_cells(row, hidden=None, show_group=False, plain=False,
                      selected=False, width=None):
     """[(col_id, text)] for everything left of a queued row's name: the one
     description of the row that the curses draw, the --render line and
     queued_row_parts() all use. The lead cells are a job row's at the
-    parent's indent, then come the ↳ ("glyph") and the state, so the ↳ sits
-    under the parent's state whatever the nesting or the hidden columns.
-    With State hidden the ↳ takes the last two blank cells of the lead
-    instead, so the later columns do not shift.
+    parent's level (with the "tree" cell of the queue's block), then come
+    the ↳ ("glyph") and the state, so the ↳ sits under the parent's state
+    whatever the nesting or the hidden columns. With State hidden the ↳
+    takes the last two blank cells before the first column instead, so the
+    later columns do not shift.
     After the state every queued row has the full set of job columns, so
     Name, Model and Effort line up with parked and regular job rows."""
     hidden = set() if hidden is None else hidden
     cells = job_row_cells(
         _queued_shell(row, selected), hidden, show_group, plain=plain,
     )
-    lead = [(col, text) for col, text in cells if col in LEAD_COLUMNS]
-    rest = [(col, text) for col, text in cells if col not in LEAD_COLUMNS]
+    lead = [(col, text) for col, text in cells if col in QUEUED_LEAD_CELLS]
+    rest = [(col, text) for col, text in cells if col not in QUEUED_LEAD_CELLS]
     glyph = QUEUED_GLYPH + " "
     if rest and rest[0][0] == "state":
         out = lead + [("glyph", glyph), ("state", rest.pop(0)[1][len(glyph):])]
@@ -505,7 +520,7 @@ def _queued_label_tail(row, hidden):
     return label, tail
 
 
-_QUEUED_PART = {"glyph": 1, "state": 2, "category": 4, "group": 5}
+_QUEUED_PART = {"tree": 0, "glyph": 1, "state": 2, "category": 4, "group": 5}
 
 
 def queued_row_parts(row, width, hidden=None, show_group=False, selected=False):
@@ -536,7 +551,7 @@ def _job_pr_prefix_label(row, width, name_x):
     """The ├ hangs just left of the parent's name column (name_x); left margin when that
     leaves too few cells."""
     if name_x is None or width - name_x < JOB_PR_MIN_CELLS:
-        prefix = "    " * (row.get("indent") or 0) + "     ├ "
+        prefix = "    " * row_pad(row) + "     ├ "
     else:
         prefix = " " * max(0, name_x - 2) + "├ "
     return prefix, row["name"]

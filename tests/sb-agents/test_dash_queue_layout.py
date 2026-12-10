@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """How a queue is laid out in the Jobs tab.
 
-The header: its fold arrow aligns with chain and job-group headers (right
-after the done + icon + sel prefix, at column_x("id")), the name follows
-the arrow, and the notes after the name (step count, failures, the head
-job's state when folded) give way to the name on a narrow screen.
+The header: its name starts at the State column, where a regular job's
+state starts, with the fold arrow in the two cells left of it (as on a
+chain header), and the notes after the name (step count, failures, the head
+job's state when folded) give way to the name on a narrow screen. Unfolded,
+a line runs down from the arrow to a dashed line that closes the queue, and
+the rows between start two cells right of the header's name
+(test_dash_blocks.py has the chain side of this).
 
 The queued rows: a fresh one has only State, Date/Time and, when a step of
 its queue sets one, Model and Effort, each followed by the column gap, then
@@ -221,7 +224,7 @@ class QueueHeaderLayoutTests(unittest.TestCase):
                 for x in (arrow_x, name_x):
                     self.assertEqual(grid.attrs[y][x] & 0xFF00, dash.C_BLUE << 8)
 
-    def test_drawn_arrow_aligns_with_chain_headers(self):
+    def test_drawn_name_starts_at_the_state_column(self):
         for mode in ("none", "state", "category"):
             for hidden in self.HIDDEN_SETS:
                 rows = self.rows(group_mode=mode)
@@ -231,16 +234,94 @@ class QueueHeaderLayoutTests(unittest.TestCase):
                 for header, head, queued in self.queues(rows, depths):
                     msg = (mode, sorted(hidden), header["id"])
                     y = ys[header["id"]]
-                    indent = header.get("indent") or 0
                     arrow_x, name_x = dash.queue_header_x(header, hidden)
+                    # Where a regular job beside the header has its state.
                     self.assertEqual(
-                        arrow_x, dash.column_x("id", hidden, indent=indent), msg
+                        name_x,
+                        dash.column_x("state", hidden, indent=dash.row_pad(header))
+                        + header["shift"], msg,
                     )
+                    self.assertEqual(arrow_x, name_x - 2, msg)
                     self.assertEqual(grid.text[y][arrow_x], "▾", msg)
                     self.assertEqual(grid.text[y][arrow_x + 1], " ", msg)
                     self.assertEqual(
                         grid.cell_x(y, header["name"]), name_x, msg
                     )
+
+    def test_top_level_header_name_is_under_a_regular_jobs_state(self):
+        rows = self.rows(collapsed={"job1aaaa", "job2bbbb", "chn1cccc"})
+        regular = dash._make_job_row({
+            "id": "plain001", "name": "Plain", "state": "working",
+            "date_display": "", "age": "", "category": "", "pinned": False,
+        })
+        header = next(r for r in rows if r["id"] == "queuehdr:job1aaaa")
+        for hidden in self.HIDDEN_SETS:
+            grid = self.draw([regular, header], hidden)
+            _, name_x = dash.queue_header_x(header, hidden)
+            self.assertEqual(grid.cell_x(1, header["name"]), name_x)
+            if "state" not in hidden:
+                self.assertEqual(grid.cell_x(0, "working"), name_x, sorted(hidden))
+
+    def test_block_rows_start_two_cells_right_of_the_header_name(self):
+        for hidden in ((), {"id"}, {"id", "pin"}, self.NARROW):
+            rows = self.rows()
+            grid = self.draw(rows, hidden)
+            ys = {r["id"]: y for y, r in enumerate(rows)}
+            for header, head, queued in self.queues(rows):
+                msg = (sorted(hidden), header["id"])
+                arrow_x, name_x = dash.queue_header_x(header, hidden)
+                self.assertEqual(
+                    grid.cell_x(ys[head["id"]], "working"), name_x + 2, msg
+                )
+                for q in queued:
+                    self.assertEqual(grid.cell_x(ys[q["id"]], "↳"), name_x + 2, msg)
+
+    def test_a_line_runs_from_the_arrow_to_a_dashed_end(self):
+        for hidden in ((), {"id", "pin"}, {"state"}, self.NARROW):
+            rows = self.rows()
+            grid = self.draw(rows, hidden)
+            for i, header in enumerate(rows):
+                if header["kind"] != dash.ROW_QUEUE_HEADER:
+                    continue
+                msg = (sorted(hidden), header["id"])
+                arrow_x, _ = dash.queue_header_x(header, hidden)
+                end = next(
+                    j for j, r in enumerate(rows) if r.get("block") == header["id"]
+                )
+                self.assertGreater(end, i + 1, msg)
+                for y in range(i + 1, end):
+                    self.assertEqual(grid.text[y][arrow_x], dash.TREE_LINE, msg)
+                self.assertEqual(rows[end]["kind"], dash.ROW_BLOCK_END, msg)
+                self.assertFalse(rows[end]["selectable"])
+                self.assertEqual(grid.text[end][arrow_x], dash.BLOCK_END_CORNER, msg)
+                dashes = self.line(grid, end)[arrow_x + 1:].rstrip()
+                self.assertEqual(set(dashes), {dash.BLOCK_END_DASH}, msg)
+                # Partway across: it stops well short of the right edge.
+                self.assertLess(arrow_x + 1 + len(dashes), 170 * 2 // 3, msg)
+                self.assertGreaterEqual(len(dashes), dash.BLOCK_END_MIN_CELLS, msg)
+
+    def test_folded_queue_has_no_line_and_no_end_row(self):
+        rows = self.rows(collapsed={"job1aaaa", "job2bbbb", "chn1cccc"})
+        self.assertFalse([r for r in rows if r["kind"] == dash.ROW_BLOCK_END
+                          and r["block"].startswith("queuehdr:")])
+        for row in rows:
+            if row["kind"] == dash.ROW_QUEUE_HEADER:
+                self.assertNotIn(
+                    dash.TREE_LINE,
+                    dash.format_row_plain(row)[dash.queue_header_x(row, set())[0]:],
+                )
+
+    def test_plain_render_closes_the_block_with_a_dashed_line(self):
+        rows = self.rows()
+        header = next(r for r in rows if r["id"] == "queuehdr:job1aaaa")
+        end = next(r for r in rows if r.get("block") == header["id"])
+        arrow_x, _ = dash.queue_header_x(header, set())
+        line = dash.format_row_plain(end)
+        self.assertEqual(line[:arrow_x].strip(), "")
+        self.assertEqual(
+            line[arrow_x:],
+            dash.BLOCK_END_CORNER + dash.BLOCK_END_DASH * dash.BLOCK_END_MAX_CELLS,
+        )
 
     def test_drawn_name_with_the_state_column_hidden(self):
         hidden = {"state"}
@@ -249,15 +330,23 @@ class QueueHeaderLayoutTests(unittest.TestCase):
         ys = {r["id"]: y for y, r in enumerate(rows)}
         for header, head, queued in self.queues(rows):
             y = ys[header["id"]]
-            indent = header.get("indent") or 0
             arrow_x, name_x = dash.queue_header_x(header, hidden)
+            # State hidden: the name starts where a regular job's next
+            # column does (the same x: column_x answers for a hidden column).
+            pad = dash.row_pad(header)
             self.assertEqual(
-                arrow_x, dash.column_x("id", hidden, indent=indent),
+                dash.column_x("state", hidden, indent=pad),
+                dash.column_x("datetime", hidden, indent=pad),
             )
+            self.assertEqual(
+                name_x,
+                dash.column_x("datetime", hidden, indent=pad) + header["shift"],
+            )
+            self.assertEqual(arrow_x, name_x - 2)
             self.assertEqual(grid.text[y][arrow_x], "▾")
             self.assertEqual(grid.cell_x(y, header["name"]), name_x)
 
-    def test_plain_render_arrow_aligns_with_chain_headers(self):
+    def test_plain_render_puts_the_arrow_and_name_where_they_are_drawn(self):
         for hidden in self.HIDDEN_SETS:
             rows = self.rows()
             lines = {r["id"]: dash.format_row_plain(r, hidden=hidden) for r in rows}
@@ -394,12 +483,18 @@ class QueuedRowColumnTests(unittest.TestCase):
 
     def test_model_and_effort_line_up_with_the_parent_job(self):
         rows, grid, ys = self.drawn()
-        head_y = ys["job2bbbb"]
-        head_model_x = dash.column_x("model", indent=grid.cell_x(head_y, "working") == dash.column_x("state"))
-        head_effort_x = dash.column_x("effort", indent=0)
+        by_id = {r["id"]: r for r in rows}
+        head = by_id["job2bbbb"]
         y = ys["queued:b2"]
-        self.assertEqual(grid.cell_x(y, "opus 4.8"), dash.column_x("model"))
-        self.assertEqual(grid.cell_x(y, "high"), dash.column_x("effort"))
+        # Both rows are in the queue's block, two cells right of the header.
+        self.assertEqual(head["shift"], 2)
+        self.assertEqual(
+            grid.cell_x(y, "opus 4.8"), dash.row_column_x("model", head)
+        )
+        self.assertEqual(grid.cell_x(y, "high"), dash.row_column_x("effort", head))
+        self.assertEqual(
+            dash.row_column_x("model", head), dash.column_x("model") + 2
+        )
 
     def test_every_cell_is_followed_by_the_column_gap(self):
         rows, grid, ys = self.drawn()
@@ -501,11 +596,12 @@ class QueuedRowColumnTests(unittest.TestCase):
             self.assertEqual(dash.display_width(self.line(grid, y).rstrip()), w)
 
     def test_category_in_its_column_not_the_name(self):
-        _, grid, ys = self.drawn()
+        rows, grid, ys = self.drawn()
+        row = next(r for r in rows if r["id"] == "queued:b3")
         line = self.line(grid, ys["queued:b3"])
-        cat_x = dash.column_x("category")
+        cat_x = dash.row_column_x("category", row)
         self.assertEqual(line[cat_x:cat_x + 5], "[FOO]")
-        name_x = dash.column_x("name")
+        name_x = dash.row_column_x("name", row)
         self.assertTrue(line[name_x:].startswith("beta three"))
 
 

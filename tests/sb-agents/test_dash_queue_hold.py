@@ -401,6 +401,8 @@ class ParkedCellsTests(unittest.TestCase):
         self.assertEqual(dash._queued_shell(fresh), {
             "kind": dash.ROW_QUEUED, "id": " " * 8,
             "indent": dash.queued_col_indent(fresh),
+            # In its queue's block: one line, two cells in.
+            "pad": 0, "tree": (-2,), "shift": 2,
             "state": f"{dash.QUEUED_GLYPH} queued",
             "date_display": helper.format_date("2026-01-02T00:20:00Z"),
             "age": fresh["age"], "run": " ", "mem": " ", "prs": [],

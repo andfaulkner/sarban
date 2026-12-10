@@ -1,4 +1,4 @@
-# Part of scripts/sb-agents-dash.py: Col, JOB_COLUMNS, row cells, queue header row.
+# Part of scripts/sb-agents-dash.py: Col, JOB_COLUMNS, row cells, queue and chain blocks.
 # Not a module. sb-agents-dash.py runs this file in its own namespace (see
 # PARTS there), so imports and names from earlier parts are in scope.
 
@@ -151,10 +151,12 @@ def visible_segments(hidden=None, show_group=False):
     ]
 
 
-def column_x(col_id, hidden=None, show_group=False, indent=0):
+def column_x(col_id, hidden=None, show_group=False, indent=0, shift=0):
     """Screen x where column `col_id` starts on a row at tree depth `indent`
     (0 = the header's own x). Counts the visible columns left of it, so it
-    also answers for a hidden column: where that one would start."""
+    also answers for a hidden column: where that one would start. `shift` is
+    how far a row inside a queue or chain block is moved right from the
+    State column on (see row_column_x and block_shift_cells)."""
     x = 0
     for col in visible_columns(hidden, show_group):
         if _COL_ORDER[col.id] >= _COL_ORDER[col_id]:
@@ -162,7 +164,19 @@ def column_x(col_id, hidden=None, show_group=False, indent=0):
         x += col.cells + col.gap
     if _COL_ORDER[col_id] >= _COL_ORDER["sel"]:
         x += ROW_INDENT_CELLS * indent
+    if _COL_ORDER[col_id] >= _COL_ORDER["state"]:
+        x += block_shift_cells(shift, hidden)
     return x
+
+
+def block_shift_cells(shift, hidden=None):
+    """Cells the columns from State on move right on a row whose block is
+    `shift` cells in. With State hidden such a row keeps two more: the cells
+    the ↳ of a queued row goes in, so every row of the block still has its
+    columns at the same x."""
+    if shift and "state" in (hidden or ()):
+        return shift + QUEUE_ARROW_CELLS
+    return shift
 
 
 def _col_cell(col, text):
@@ -243,28 +257,45 @@ def job_row_cells(row, hidden=None, show_group=False, plain=False, width=None):
     left to right: the one description of a row that the curses draw, the
     --render line and job_row_parts() all use. Each text is the column's
     cell plus its gap (see _col_cell); the Sel cell also has the row's tree
-    indent in front. `plain` is the --render form: the same cells, with
-    letters for the done and pin marks. With `width`, cells past that many
-    screen cells are cut."""
+    indent in front. A row inside a queue or chain block has a "tree" cell
+    between the lead cells and State: the lines of its blocks, then blanks
+    up to where its first text starts (it takes the two blank cells that end
+    the lead). `plain` is the --render form: the same cells, with letters
+    for the done and pin marks. With `width`, cells past that many screen
+    cells are cut."""
     return _job_row_cells(row, hidden, show_group, plain, width)[0]
 
 
 def _job_row_cells(row, hidden, show_group, plain=False, width=None):
     """job_row_cells() plus the screen cells they take: (cells, used)."""
-    cells, used = [], 0
+    sized = []
     for col in visible_columns(hidden, show_group):
         if col.id == "name":
             continue
         text = _col_cell(col, _CELL_TEXT[col.id](row, plain))
         cells_w = col.cells + col.gap
         if col.id == "sel":
-            indent = ROW_INDENT_CELLS * (row.get("indent") or 0)
+            indent = ROW_INDENT_CELLS * row_pad(row)
             text = " " * indent + text
             cells_w += indent
+        sized.append((col.id, text, cells_w))
+    shift = block_shift_cells(row_shift(row), hidden)
+    if shift:
+        at = sum(1 for col_id, _, _ in sized if col_id in LEAD_COLUMNS)
+        col_id, text, cells_w = sized[at - 1]
+        sized[at - 1] = (
+            col_id, text[:-QUEUE_ARROW_CELLS], cells_w - QUEUE_ARROW_CELLS,
+        )
+        sized.insert(at, (
+            "tree", tree_cells(row.get("tree"), -QUEUE_ARROW_CELLS, shift),
+            shift + QUEUE_ARROW_CELLS,
+        ))
+    cells, used = [], 0
+    for col_id, text, cells_w in sized:
         if width is not None and used + cells_w > width:
             text = fit_cells(text, max(0, width - used))
             cells_w = display_width(text)
-        cells.append((col.id, text))
+        cells.append((col_id, text))
         used += cells_w
     return cells, used
 
@@ -278,7 +309,7 @@ def header_row_lead(row, hidden=None, selected=False, plain=False):
     lead = done_cell(row, hidden)
     if "icon" not in hidden:
         lead += icon_cell_for_row(row)
-    lead += " " * (ROW_INDENT_CELLS * (row.get("indent") or 0))
+    lead += " " * (ROW_INDENT_CELLS * row_pad(row))
     return lead + _col_cell(_COLS["sel"], _sel_text(selected, tier_glyph(row, hidden)))
 
 
@@ -314,18 +345,122 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     return (*parts, fit_cells(row.get("name") or "", max(0, width - used)))
 
 
-_ROW_PART = {"state": 1, "category": 3, "group": 4}
+_ROW_PART = {"tree": 0, "state": 1, "category": 3, "group": 4}
 
 
-# ── Queue header row ───────────────────────────────────────────────────────
-# The fold arrow of a queue header aligns with the fold arrow of a chain
-# header: right after the done + icon + indent + sel prefix that
-# header_row_lead() builds. Both header types use header_row_lead() for
-# their prefix, so a queue's "▾ Name" starts at the same x as a chain's
-# "▸ ⛓ Name".
+# ── Blocks: an unfolded queue or chain ─────────────────────────────────────
+# A queue header and a chain header look alike. The fold arrow sits in the
+# two blank cells left of the State column and the header's text starts at
+# the State column, where a regular job's state starts. Unfolded, the rows
+# under the header are its block: a line runs down from the arrow, every
+# row of the block starts two cells right of the header's text, and a
+# dashed line (a ROW_BLOCK_END row) closes the block. A block inside a
+# block does the same one step further right.
+#
+# layout_blocks() works this out once per rebuild and writes it on the rows:
+#   pad    tree depth the lead cells (Sel, ID, Pin) are drawn at. Only job
+#          groups indent those; a chain or a queue does not.
+#   tree   cell offsets from the State column of the lines that pass
+#          through the row, one per block it is in
+#   shift  cells its first text is right of the State column
+# A row that has not been through layout_blocks() (built by hand in a test)
+# is laid out by its `indent` alone, with no lines.
 
 QUEUE_ARROW_CELLS = 2          # arrow + space
 QUEUE_NAME_MIN_CELLS = 10      # the name is never cut below this for a note
+BLOCK_STEP_IN = 2              # a block's rows start this far right of its header's text
+TREE_LINE = "│"                # one cell, like the ─ of the separators
+BLOCK_END_CORNER = "└"
+BLOCK_END_DASH = "╌"
+BLOCK_END_MAX_CELLS = 70       # the closing line goes partway across, never further
+BLOCK_END_MIN_CELLS = 8
+
+
+def row_pad(row):
+    return row["pad"] if "pad" in row else (row.get("indent") or 0)
+
+
+def row_shift(row):
+    return row.get("shift") or 0
+
+
+def row_state_x(row, hidden=None):
+    """Screen x of the State column for a row at this row's pad: where a
+    regular job beside it has its state. `tree` and `shift` count from it."""
+    return column_x("state", hidden, indent=row_pad(row))
+
+
+def row_column_x(col_id, row, hidden=None, show_group=False):
+    """Screen x where column `col_id` starts on this row, block shift included."""
+    return column_x(col_id, hidden, show_group, row_pad(row), row_shift(row))
+
+
+def tree_cells(tree, start, end):
+    """The cells from offset `start` up to `end` (both counted from the State
+    column): blank, with a line at each offset in `tree`."""
+    if end <= start:
+        return ""
+    cells = [" "] * (end - start)
+    for off in tree or ():
+        if start <= off < end:
+            cells[off - start] = TREE_LINE
+    return "".join(cells)
+
+
+def tree_overlay(text, row, hidden=None):
+    """`text` (a row's leading cells, one cell a character) with the row's
+    tree lines put in wherever the cell is blank."""
+    tree = row.get("tree")
+    if not tree:
+        return text
+    x0 = row_state_x(row, hidden)
+    chars = list(text)
+    for off in tree:
+        x = x0 + off
+        if 0 <= x < len(chars) and chars[x] == " ":
+            chars[x] = TREE_LINE
+    return "".join(chars)
+
+
+def header_link_offset(row):
+    """Offset of the ↳ on a chain header that hangs off a job, None for a
+    header with no ↳. A chain nested under the job that launched it has it
+    where that job's state starts; when the job also heads a queue
+    (`queue_nested`) it steps in, clear of the ↳ of the queued rows. A chain
+    that is itself a queue step (`queue_entry`) has it under theirs."""
+    if not (row.get("nested_under") or row.get("queue_nested")
+            or row.get("queue_entry")):
+        return None
+    step = row.get("queue_nested") and not row.get("queue_entry")
+    return row_shift(row) + (QUEUE_CHAIN_STEP_IN if step else 0)
+
+
+def header_arrow_offset(row):
+    """Offset of a queue or chain header's fold arrow: the two cells left of
+    its text, or right after its ↳. The line of its block runs down from it."""
+    link = header_link_offset(row)
+    if link is None:
+        return row_shift(row) - QUEUE_ARROW_CELLS
+    return link + QUEUE_ARROW_CELLS
+
+
+def block_header_lead(row, hidden=None, selected=False, plain=False):
+    """(lead, link) of a queue or chain header: its done, icon and Sel cells
+    (header_row_lead), then the cells up to its fold arrow: blank, with the
+    lines of the blocks it is in and its ↳ when it has one. With ID and Pin
+    hidden the arrow takes the last blank cells of the lead."""
+    lead = header_row_lead(row, hidden, selected=selected, plain=plain)
+    x0 = row_state_x(row, hidden)
+    start = display_width(lead)
+    first = min(start, max(0, x0 - QUEUE_ARROW_CELLS))
+    if first < start:
+        lead = lead[:first - start]
+    arrow = header_arrow_offset(row)
+    link_at = header_link_offset(row)
+    if link_at is None:
+        return lead, tree_cells(row.get("tree"), first - x0, arrow)
+    return lead, (tree_cells(row.get("tree"), first - x0, link_at)
+                  + QUEUED_GLYPH + " ")
 
 
 def queue_header_arrow(row):
@@ -333,13 +468,9 @@ def queue_header_arrow(row):
 
 
 def queue_header_x(row, hidden):
-    """(arrow_x, name_x) of a queue header row, drawn or in --render.
-    Aligned with chain headers: the arrow starts right after the
-    done + icon + indent + sel prefix (column_x("id"))."""
-    arrow_x = max(
-        QUEUE_ARROW_CELLS,
-        column_x("id", hidden, indent=row.get("indent") or 0),
-    )
+    """(arrow_x, name_x) of a queue header row, drawn or in --render: the
+    name starts at the State column, the arrow two cells left of it."""
+    arrow_x = max(0, row_state_x(row, hidden) + header_arrow_offset(row))
     return arrow_x, arrow_x + QUEUE_ARROW_CELLS
 
 
@@ -374,46 +505,100 @@ def queue_header_segments(row, room):
     return [(name, "name")] + [seg for group in notes for seg in group]
 
 
-# ── Chain nested under its launching job ───────────────────────────────────
 # A chain launched by a job shows under that job (see _attach_nested_chains)
-# with a ↳ at the parent job's State column, so the ↳ aligns with the
-# parent's status text. When the job also heads a queue the chain is part
-# of that queue's block (see attach_queued_rows), and the ↳ steps two cells
-# right of the queued rows' glyph.
-
+# with a ↳ where the job's state starts. When the job also heads a queue the
+# chain is part of that queue's block (see attach_queued_rows), and the ↳
+# steps two cells right of the queued rows' glyph.
 QUEUE_CHAIN_STEP_IN = 2
 
 
-def queued_glyph_x(hidden=None, indent=0):
-    """Screen x of the ↳ on the queued rows of a job at tree depth `indent`:
-    the first cell of the State column or, with State hidden, the last two
-    blank cells of the lead (see queued_row_cells)."""
-    x = column_x("state", hidden, indent=indent)
+def queued_glyph_x(hidden=None, indent=0, shift=0):
+    """Screen x of the ↳ on the queued rows of a job at tree depth `indent`
+    whose block is `shift` cells in: the first cell of their state or, with
+    State hidden, the two cells left of their first column (see
+    queued_row_cells)."""
+    x = column_x("state", hidden, indent=indent, shift=shift)
     if "state" in (hidden or ()):
         x = max(0, x - QUEUE_ARROW_CELLS)
     return x
 
 
-def chain_header_link(row, hidden=None):
-    """The cells between a chain header's lead (header_row_lead) and its fold
-    arrow: blanks and "↳ " when the chain is nested under a job. The ↳ sits
-    at the parent's State column so it aligns with the parent job's state
-    text; when the chain's job also heads a queue (`queue_nested`), it steps
-    two cells right of the queued rows' glyph. A chain that is itself a step
-    of the queue (`queue_entry`, see queue_chains.py) has its ↳ under the
-    queued rows' own. Drawn and --render both use it."""
-    if not (row.get("nested_under") or row.get("queue_nested")
-            or row.get("queue_entry")):
-        return ""
-    indent = row.get("indent") or 0
-    lead_end = column_x("id", hidden, indent=indent)
-    if row.get("queue_nested") and not row.get("queue_entry"):
-        x = queued_glyph_x(hidden, indent) + QUEUE_CHAIN_STEP_IN
-    else:
-        x = queued_glyph_x(hidden, indent)
-    return " " * max(0, x - lead_end) + QUEUED_GLYPH + " "
+def block_end_row(header, **extra):
+    """The row that closes the block under `header` (an unfolded queue or
+    chain header): a dashed line, drawn by block_end_text(). It is one level
+    deeper than the header, like the rows it closes, so everything that
+    walks rows by indent keeps it with them. Never selectable."""
+    return {
+        "kind": ROW_BLOCK_END, "id": f"end:{header['id']}",
+        "block": header["id"], "name": "", "selectable": False,
+        "indent": (header.get("indent") or 0) + 1,
+        "state": "", "date_display": "", "age": "", "run": "", "mem": "",
+        "category": "", "pinned": False, "current": False, **extra,
+    }
 
 
+def block_end_text(row, hidden=None, width=None):
+    """A block's closing line: blank up to the block's own line (with the
+    lines of the blocks around it), a corner, then dashes partway across
+    (half of what is left of `width`, at most BLOCK_END_MAX_CELLS)."""
+    x0 = row_state_x(row, hidden)
+    corner = row.get("corner", -QUEUE_ARROW_CELLS)
+    first = min(-QUEUE_ARROW_CELLS, corner)
+    lead = " " * max(0, x0 + first) + tree_cells(row.get("tree"), first, corner)
+    dashes = BLOCK_END_MAX_CELLS
+    if width is not None:
+        # What is left after the corner, less the last screen column.
+        room = width - display_width(lead) - 2
+        dashes = max(min(BLOCK_END_MIN_CELLS, room), min(dashes, room // 2))
+    return lead + BLOCK_END_CORNER + BLOCK_END_DASH * max(0, dashes)
+
+
+def _opens_block(row):
+    kind = row["kind"]
+    return bool(row.get("expanded")) and (
+        kind in (ROW_QUEUE_HEADER, ROW_CHAIN_HEADER)
+        or (kind == ROW_QUEUED and row.get("chain_header"))
+    )
+
+
+def layout_blocks(rows):
+    """Write `pad`, `tree` and `shift` on every row (see the top of this
+    section) from the blocks it is in: a block runs from an unfolded queue or
+    chain header to the ROW_BLOCK_END row the builders put after its last
+    row. A closing row with no open header is dropped; a header with no
+    closing row opens no block. Returns the rows."""
+    closing = {r["block"] for r in rows if r["kind"] == ROW_BLOCK_END}
+    stack = []      # (header id, line offset, is a chain, pad) per open block
+    out = []
+    for row in rows:
+        kind = row["kind"]
+        if kind == ROW_BLOCK_END:
+            if not any(b[0] == row["block"] for b in stack):
+                continue
+            while stack[-1][0] != row["block"]:
+                stack.pop()
+            _, corner, _, pad = stack.pop()
+            row.update(pad=pad, tree=tuple(b[1] for b in stack),
+                       shift=stack[-1][1] + QUEUE_ARROW_CELLS + BLOCK_STEP_IN
+                       if stack else 0, corner=corner)
+            out.append(row)
+            continue
+        indent = row.get("indent") or 0
+        if kind == ROW_QUEUED:
+            indent = max(0, indent - 1)     # laid out at its parent's depth
+        row["pad"] = max(0, indent - sum(1 for b in stack if b[2]))
+        row["tree"] = tuple(b[1] for b in stack)
+        row["shift"] = (
+            stack[-1][1] + QUEUE_ARROW_CELLS + BLOCK_STEP_IN if stack else 0
+        )
+        if row.get("id") in closing and _opens_block(row):
+            header = queued_chain_shell(row) if kind == ROW_QUEUED else row
+            stack.append((
+                row["id"], header_arrow_offset(header),
+                kind != ROW_QUEUE_HEADER, row["pad"],
+            ))
+        out.append(row)
+    return out
 
 
 # Columns a narrow dashboard drops (side panel open), first to last, until
