@@ -446,12 +446,13 @@ class DashRowsViewsMixin:
         gets a ★ column. A default view says `default` where a saved one
         says when it was saved."""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
+        default_attr = curses.color_pair(C_RED)
 
         def label(v):
             if v.get("locked"):
                 return [(
                     f'"{v["name"]}" is a default view: save under another name',
-                    dim,
+                    curses.color_pair(C_RED) | curses.A_DIM,
                 )]
             if v.get("bad"):
                 return [(
@@ -467,10 +468,11 @@ class DashRowsViewsMixin:
                 star = "★ " if v["name"].casefold() in {
                     n.casefold() for n in pinned
                 } else "  "
-            when = ("default" if _views.is_default_view(v)
-                    else view_saved_when(v["saved_at"]))
+            is_default = _views.is_default_view(v)
+            when = "default" if is_default else view_saved_when(v["saved_at"])
+            name_attr = default_attr if is_default else 0
             return [
-                (star + v["name"], 0),
+                (star + v["name"], name_attr),
                 (f"  {when}  {view_settings_summary(v['settings'])}", dim),
             ]
 
