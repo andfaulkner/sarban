@@ -223,3 +223,23 @@ In the load box, Ctrl-P or a right click pins or unpins the highlighted view. Pi
 and are listed first, in pin order. Plain `p` still types into the filter. Pins are the dash pref
 `pinned_views` (view names, matched case-insensitively), so they survive overwriting a view.
 The save box is unchanged.
+
+## Status — 2026-12-10 — default views
+
+Six views are now built in: `Last opened`, `Last opened - prioritized`, `Job state`, `Memory`,
+`Chains only` and `Queues only`. They are the six views that were saved on 2026-12-10, copied as
+they were (all hide the age, category, id, prs and run columns and use the flat view).
+
+- They are written in the code (`DEFAULT_VIEWS` in `scripts/sb-agents-views.py`), not in the views
+  file, so they are there on a first run with no file.
+- The Load box lists them first, in the order above, then the saved views, newest first. Pinned
+  views still come ahead of both. A default says `default` where a saved view shows its date.
+- They cannot be saved over. The Save box does not list them. A default's name typed there shows
+  `"<name>" is a default view: save under another name`, and Enter writes nothing. The name
+  prompt refuses the name too, and `save_view` raises as the last guard.
+- A view in the file with a default's name (the six in the file these were copied from) is no
+  longer shown. It stays on disk: saves and deletes rewrite the whole file and keep it.
+- Counts: the Save box still counts saved views only. The Load box reads
+  `6 default, 2 saved views`, or `6 default views, none saved yet`.
+- `Load` no longer says `No saved views yet (use Save)`: there is always something to load.
+- To change a default, load it, change the view, and save it under a new name.
