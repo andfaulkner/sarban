@@ -188,7 +188,7 @@ def menu_nav(ch, sel, count, page, vi=False):
 # zombie sub-view poll the jobs dir on their idle tick, so state changes show
 # up without pressing r. SB_AGENTS_REFRESH_SECS overrides it; 0 or less turns
 # polling off (tests set it to keep the loop deterministic).
-AUTO_REFRESH_SECS = 30
+AUTO_REFRESH_SECS = 15
 
 
 def auto_refresh_secs():
