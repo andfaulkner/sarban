@@ -988,17 +988,28 @@ class HeaderTierGlyphTests(unittest.TestCase):
         return dash.display_width(prefix[: prefix.index(dash.DEVIN_GLYPH)])
 
     def test_header_tier_glyph_aligns_with_devin_margin(self):
-        headers = (
-            (self.group_header({"current": True}), "🔥"),
-            (self.chain_header(pins=["k1"]), "📌"),
-        )
+        header = self.group_header({"current": True})
         for hidden in (set(), {"icon"}):
-            margin_x = self.devin_margin_x(hidden)
-            for header, glyph in headers:
-                plain = dash.format_row_plain(header, hidden=hidden)
-                self.assertEqual(
-                    dash.display_width(plain[: plain.index(glyph)]), margin_x, hidden
-                )
+            plain = dash.format_row_plain(header, hidden=hidden)
+            self.assertEqual(
+                dash.display_width(plain[: plain.index("🔥")]),
+                self.devin_margin_x(hidden), hidden,
+            )
+
+    def test_chain_header_tier_glyph_is_in_the_pin_column(self):
+        # A chain header's text starts at the State column, so its Pin cell
+        # is free: the mark goes where a job row has its own.
+        header = self.chain_header(pins=["k1"])
+        for hidden in (set(), {"icon"}, {"id"}, {"done", "icon", "id"}):
+            plain = dash.format_row_plain(header, hidden=hidden)
+            self.assertEqual(
+                dash.display_width(plain[: plain.index("📌")]),
+                dash.column_x("pin", hidden), sorted(hidden),
+            )
+            self.assertEqual(
+                dash.display_width(plain[: plain.index("▸")]),
+                dash.column_x("state", hidden) - 2, sorted(hidden),
+            )
 
     def test_drawn_header_tier_glyph_aligns_with_devin_margin(self):
         d = FakeDash(JOBS, [{**group("g1", "Grp", ["j2", "j4"]), "current": True}])

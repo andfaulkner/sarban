@@ -16,6 +16,7 @@ class DashLegendScrollMixin:
             ("⛓", "Chain header / chain step"),
             ("▸ / ▾", "Collapsed / expanded section"),
             ("▣", "Job group header"),
+            ("⏳", "Queue header (I column)"),
             ("↳", "Queued step (waiting in a queue)"),
             ("│ └╌", "Open queue or chain: its rows, down to the dashed line"),
             ("⛅", "Devin session (left margin)"),

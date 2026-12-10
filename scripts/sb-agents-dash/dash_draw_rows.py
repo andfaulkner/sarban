@@ -139,7 +139,7 @@ class DashDrawRowsMixin:
             prefix, link = block_header_lead(row, hidden, selected=is_sel)
             arrow_x, x = queue_header_x(row, hidden)
             base = curses.A_REVERSE if is_cursor else 0
-            name_attr = base | curses.color_pair(C_BLUE) | curses.A_BOLD
+            name_attr = base | queue_header_attr()
             attrs = {
                 "name": name_attr,
                 "note": base | curses.A_DIM,

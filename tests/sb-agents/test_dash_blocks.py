@@ -356,6 +356,173 @@ class QueueOnAChainStepTests(unittest.TestCase):
         self.assertEqual(grid.text[ys[f"end:{CHAIN}"]][x0 - 2], dash.BLOCK_END_CORNER)
 
 
+class HeaderMarkTests(unittest.TestCase):
+    """What a queue header shows left of its arrow, and its colour."""
+
+    QUEUE = [entry("q1", after="last0001")]
+    HEADER = "queuehdr:last0001"
+
+    def drawn(self, hidden=frozenset(), **kw):
+        rows = rows_for(queue=self.QUEUE, **kw)
+        return rows, draw(rows, hidden), {r["id"]: y for y, r in enumerate(rows)}
+
+    def test_pin_mark_is_in_the_pin_column(self):
+        # The queue's own job and a job outside the queue are both pinned.
+        marks = (("pin_set", "📌"), ("current_set", "🔥"), ("active_set", "⭐"))
+        for hidden in (set(), {"id"}, {"done", "icon"}, {"id", "done", "icon"}):
+            for arg, glyph in marks:
+                tiers = {"pin_set": set(), arg: {"plain001", "last0001"}}
+                rows = dash.prepare_rows(
+                    JOBS, {}, tiers.pop("pin_set"), sort_key="date",
+                    queue=self.QUEUE, **tiers,
+                )
+                grid = draw(rows, hidden)
+                ys = {r["id"]: y for y, r in enumerate(rows)}
+                msg = (sorted(hidden), glyph)
+                pin_x = dash.column_x("pin", hidden)
+                self.assertEqual(grid.cell_x(ys["plain001"], glyph), pin_x, msg)
+                self.assertEqual(grid.cell_x(ys[self.HEADER], glyph), pin_x, msg)
+                # Once on the line, and not in the Sel cell any more.
+                self.assertEqual(line(grid, ys[self.HEADER]).count(glyph), 1, msg)
+                self.assertEqual(
+                    grid.cell_x(ys[self.HEADER], "▾"), dash.column_x("state", hidden) - 2
+                )
+                header = rows[ys[self.HEADER]]
+                plain = dash.format_row_plain(header, hidden=hidden)
+                self.assertEqual(
+                    dash.display_width(plain[:plain.index(glyph)]), pin_x, msg
+                )
+
+    def test_no_pin_mark_when_the_pin_column_is_hidden(self):
+        rows = dash.prepare_rows(
+            JOBS, {}, {"last0001"}, sort_key="date", queue=self.QUEUE,
+        )
+        header = next(r for r in rows if r["id"] == self.HEADER)
+        self.assertTrue(header["pinned"])
+        self.assertIn("📌", dash.format_row_plain(header))
+        self.assertNotIn("📌", dash.format_row_plain(header, hidden={"pin"}))
+        grid = draw(rows, {"pin"})
+        y = [r["id"] for r in rows].index(self.HEADER)
+        self.assertNotIn("📌", line(grid, y))
+        self.assertEqual(grid.cell_x(y, "▾"), dash.column_x("state", {"pin"}) - 2)
+
+    def test_queue_header_has_an_icon_in_the_icon_column(self):
+        icon = dash.QUEUE_HEADER_ICON
+        self.assertEqual(dash.display_width(icon), 2)
+        # A wide-class base, so curses and the terminal agree on its width.
+        self.assertNotEqual(icon, dash.ICON_CELL_BLANK)
+        self.assertNotIn(icon, dash.TAG_ICONS.values())
+        for hidden in (set(), {"done"}, {"id", "pin"}):
+            rows, grid, ys = self.drawn(hidden)
+            y = ys[self.HEADER]
+            self.assertEqual(
+                grid.cell_x(y, icon[0]), dash.column_x("icon", hidden), sorted(hidden)
+            )
+            plain = dash.format_row_plain(rows[y], hidden=hidden)
+            self.assertEqual(
+                dash.display_width(plain[:plain.index(icon[0])]),
+                dash.column_x("icon", hidden),
+            )
+            # Only the header: not the job at its head, not the queued rows.
+            others = "".join(line(grid, i) for i in range(len(rows)) if i != y)
+            self.assertNotIn(icon[0], others)
+        rows, grid, ys = self.drawn({"icon"})
+        self.assertNotIn(icon[0], line(grid, ys[self.HEADER]))
+        self.assertEqual(
+            grid.cell_x(ys[self.HEADER], "▾"), dash.column_x("state", {"icon"}) - 2
+        )
+
+    def test_folded_queue_header_keeps_the_icon(self):
+        rows = rows_for(queue=self.QUEUE, collapsed_queues={"last0001"})
+        grid = draw(rows)
+        y = [r["id"] for r in rows].index(self.HEADER)
+        self.assertEqual(
+            grid.cell_x(y, dash.QUEUE_HEADER_ICON[0]), dash.column_x("icon")
+        )
+
+    def test_chain_header_keeps_its_own_icon(self):
+        rows = rows_for()
+        header = next(r for r in rows if r["id"] == CHAIN)
+        self.assertNotIn(dash.QUEUE_HEADER_ICON[0], dash.format_row_plain(header))
+
+    def test_header_colour_is_its_own_with_256_colours(self):
+        import curses
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8):
+            with mock.patch.object(dash, "_queue_pair_ok", True):
+                self.assertEqual(
+                    dash.queue_header_attr(), (dash.C_QUEUE << 8) | curses.A_BOLD
+                )
+            with mock.patch.object(dash, "_queue_pair_ok", False):
+                self.assertEqual(
+                    dash.queue_header_attr(), (dash.C_BLUE << 8) | curses.A_BOLD
+                )
+        # No other pair has this number, and no state or tag uses it.
+        pairs = [getattr(dash, n) for n in dir(dash)
+                 if n.startswith("C_") and isinstance(getattr(dash, n), int)]
+        self.assertEqual(pairs.count(dash.C_QUEUE), 1)
+        self.assertNotIn(dash.C_QUEUE, dash.STATE_COLORS.values())
+        self.assertNotIn(dash.C_QUEUE, dash.COLOR_CHOICES.values())
+
+    def test_init_sets_the_header_colour_only_with_256_colours(self):
+        import os
+
+        def init(colors, no_color=False):
+            env = {"NO_COLOR": "1"} if no_color else {}
+            with mock.patch.object(dash.curses, "start_color"), \
+                    mock.patch.object(dash.curses, "use_default_colors"), \
+                    mock.patch.object(dash.curses, "init_pair") as ip, \
+                    mock.patch.object(dash.curses, "COLORS", colors, create=True), \
+                    mock.patch.dict(os.environ, env):
+                if not no_color:
+                    os.environ.pop("NO_COLOR", None)
+                dash._init_colors()
+                return ip.call_args_list
+
+        try:
+            calls = init(256)
+            self.assertTrue(dash._queue_pair_ok)
+            self.assertIn(
+                mock.call(dash.C_QUEUE, dash.QUEUE_HEADER_COLOR, -1), calls
+            )
+            for colors, no_color in ((16, False), (8, False), (256, True)):
+                calls = init(colors, no_color)
+                self.assertFalse(dash._queue_pair_ok, (colors, no_color))
+                self.assertNotIn(dash.C_QUEUE, [c.args[0] for c in calls])
+        finally:
+            dash._queue_pair_ok = False
+            dash._dark_pair_ok = False
+
+    def test_drawn_arrow_and_name_use_the_header_colour(self):
+        import curses
+        rows = rows_for(queue=self.QUEUE)
+        y = [r["id"] for r in rows].index(self.HEADER)
+
+        class Attrs(tq.Grid):
+            def __init__(self, h, w):
+                super().__init__(h, w)
+                self.attrs = [[0] * w for _ in range(h)]
+
+            def addnstr(self, yy, x, text, n, attr=0):
+                for cx in range(x, min(self.w, x + dash.display_width(text))):
+                    self.attrs[yy][cx] = attr
+                super().addnstr(yy, x, text, n, attr)
+
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = Attrs(len(rows) + 1, 170)
+        d.hidden_columns = set()
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8), \
+                mock.patch.object(dash, "_queue_pair_ok", True):
+            d._draw_row_body(y, 170, rows[y], False, False)
+        arrow_x, name_x = dash.queue_header_x(rows[y], set())
+        for x in (arrow_x, name_x):
+            self.assertEqual(d.scr.attrs[y][x] & 0xFF00, dash.C_QUEUE << 8)
+            self.assertTrue(d.scr.attrs[y][x] & curses.A_BOLD)
+        # The "(1 queued)" note stays dim, in no colour.
+        note_x = d.scr.cell_x(y, "(1 queued)")
+        self.assertEqual(d.scr.attrs[y][note_x] & 0xFF00, 0)
+        self.assertTrue(d.scr.attrs[y][note_x] & curses.A_DIM)
+
+
 class LayoutBlocksTests(unittest.TestCase):
     @staticmethod
     def header(rid="chain:X", **kw):

@@ -423,7 +423,14 @@ def icon_for_tag(tag):
     return TAG_ICONS.get(tag or "", "")
 
 
+# The I column of a queue header: work waiting its turn. A fixed mark, not
+# a tag icon, so no tag's icon setting changes it.
+QUEUE_HEADER_ICON = icon_cell("⏳")
+
+
 def _row_icon(row):
+    if row.get("kind") == ROW_QUEUE_HEADER:
+        return QUEUE_HEADER_ICON
     if row.get("kind") == ROW_QUEUED and not row.get("held"):
         return ICON_CELL_BLANK         # nothing left of a queued row's ↳
     return icon_cell(icon_for_tag(row.get("category")))

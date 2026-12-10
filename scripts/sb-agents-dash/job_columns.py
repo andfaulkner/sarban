@@ -300,17 +300,19 @@ def _job_row_cells(row, hidden, show_group, plain=False, width=None):
     return cells, used
 
 
-def header_row_lead(row, hidden=None, selected=False, plain=False):
-    """The cells left of the ▾ on a chain or job-group header: a job row's
-    done, icon and Sel cells, with the row's tier glyph as the Sel cell's
-    glyph (so it sits where a Devin row has its ⛅). `plain` is the --render
-    form, which is the same."""
+def header_row_lead(row, hidden=None, selected=False, plain=False, tier=True):
+    """The cells left of the ▾ on a job-group header: a job row's done, icon
+    and Sel cells, with the row's tier glyph as the Sel cell's glyph (so it
+    sits where a Devin row has its ⛅). `plain` is the --render form, which
+    is the same. A queue or chain header has its tier glyph in the Pin
+    column instead (block_header_lead, which passes tier=False)."""
     hidden = hidden or ()
     lead = done_cell(row, hidden)
     if "icon" not in hidden:
         lead += icon_cell_for_row(row)
     lead += " " * (ROW_INDENT_CELLS * row_pad(row))
-    return lead + _col_cell(_COLS["sel"], _sel_text(selected, tier_glyph(row, hidden)))
+    glyph = tier_glyph(row, hidden) if tier else ""
+    return lead + _col_cell(_COLS["sel"], _sel_text(selected, glyph))
 
 
 def sort_key_at_x(x, hidden=None, show_group=False):
@@ -445,11 +447,20 @@ def header_arrow_offset(row):
 
 
 def block_header_lead(row, hidden=None, selected=False, plain=False):
-    """(lead, link) of a queue or chain header: its done, icon and Sel cells
-    (header_row_lead), then the cells up to its fold arrow: blank, with the
-    lines of the blocks it is in and its ↳ when it has one. With ID and Pin
-    hidden the arrow takes the last blank cells of the lead."""
-    lead = header_row_lead(row, hidden, selected=selected, plain=plain)
+    """(lead, link) of a queue or chain header. The lead is a job row's
+    cells left of State: done, icon and Sel (header_row_lead), a blank ID
+    cell, and the Pin cell with the header's tier glyph, so its ⭐ / 🔥 / 📌
+    is in the Pin column like that of a job outside the block. It stops two
+    cells short of the State column: with ID and Pin hidden the arrow takes
+    the last blank cells of the Sel cell. The link is the cells from there
+    up to the fold arrow: blank, with the lines of the blocks the header is
+    in and its ↳ when it has one."""
+    hidden = hidden or ()
+    lead = header_row_lead(row, hidden, selected=selected, plain=plain, tier=False)
+    if "id" not in hidden:
+        lead += _col_cell(_COLS["id"], "")
+    if "pin" not in hidden:
+        lead += _col_cell(_COLS["pin"], tier_glyph(row))
     x0 = row_state_x(row, hidden)
     start = display_width(lead)
     first = min(start, max(0, x0 - QUEUE_ARROW_CELLS))

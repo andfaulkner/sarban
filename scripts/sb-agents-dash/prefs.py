@@ -14,6 +14,7 @@ C_DIM = 6
 C_MAGENTA = 7
 C_BLACK_ON_WHITE = 8
 C_DARK = 9
+C_QUEUE = 10                    # a queue header's arrow and name
 
 TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
 # SB_AGENTS_DASH_PREFS points tests and manual runs at their own prefs file.
@@ -778,10 +779,16 @@ def _save_tag_colors(overrides):
 # True once C_DARK is initialised: only on terminals with a real grey
 # (≥16 colours) and not under NO_COLOR; dark_attr() falls back otherwise.
 _dark_pair_ok = False
+# True once C_QUEUE is initialised: only with 256 colours and not under
+# NO_COLOR; queue_header_attr() falls back to blue otherwise.
+_queue_pair_ok = False
+# Orange from the fixed part of the 256-colour table, so a theme cannot
+# remap it onto one of the eight colours the other pairs use.
+QUEUE_HEADER_COLOR = 208
 
 
 def _init_colors():
-    global _dark_pair_ok
+    global _dark_pair_ok, _queue_pair_ok
     curses.start_color()
     curses.use_default_colors()
     hues = {
@@ -798,6 +805,17 @@ def _init_colors():
     _dark_pair_ok = not no_color and colors >= 16
     if _dark_pair_ok:
         curses.init_pair(C_DARK, 240 if colors >= 256 else 8, -1)
+    _queue_pair_ok = not no_color and colors >= 256
+    if _queue_pair_ok:
+        curses.init_pair(C_QUEUE, QUEUE_HEADER_COLOR, -1)
+
+
+def queue_header_attr():
+    """Attribute of a queue header's fold arrow and name: bold, in a colour
+    nothing else in the table uses (orange); bold blue on a terminal with
+    fewer than 256 colours."""
+    pair = C_QUEUE if _queue_pair_ok else C_BLUE
+    return curses.color_pair(pair) | curses.A_BOLD
 
 
 def dark_attr():

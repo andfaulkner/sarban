@@ -709,7 +709,10 @@ class QueueChainLinkTests(unittest.TestCase):
                 without = dash.format_row_plain(bare, hidden=hidden)
                 # The lead cells (its blank end aside, where the lines and
                 # the arrow go) and everything from the fold arrow on.
-                lead = dash.header_row_lead(header, hidden, plain=True).rstrip(" ")
+                lead = dash.block_header_lead(header, hidden, plain=True)[0].rstrip(" ")
+                if "pin" not in hidden:
+                    # Pinned through its step: the mark is in the Pin column.
+                    self.assertEqual(cell_x(lead, "📌"), dash.column_x("pin", hidden))
                 self.assertTrue(with_link.startswith(lead))
                 self.assertTrue(without.startswith(lead))
                 self.assertEqual(
