@@ -201,6 +201,108 @@ class TestSettings(unittest.TestCase):
                                 hidden_columns=["group"]))["sort_mode"], "date")
 
 
+class TestDefaultViews(ViewsTestBase):
+    """Default views are in the code: there with no file, listed first, and
+    never saved over or deleted."""
+
+    NAMES = [
+        "Last opened", "Last opened - prioritized", "Job state", "Memory",
+        "Chains only", "Queues only",
+    ]
+
+    def test_present_with_no_file_and_listed_first(self):
+        self.assertFalse(self.path.exists())
+        self.assertEqual([v["name"] for v in vw.all_views(self.path)], self.NAMES)
+        self.assertEqual(vw.load_views(self.path), [])  # nothing saved yet
+        vw.save_view("Mine", settings(), self.path, now=T0)
+        self.assertEqual(
+            [v["name"] for v in vw.all_views(self.path)], self.NAMES + ["Mine"])
+        self.assertEqual([v["name"] for v in vw.load_views(self.path)], ["Mine"])
+
+    def test_entries_are_complete_and_marked(self):
+        for view in vw.default_views():
+            self.assertTrue(vw.is_default_view(view), view["name"])
+            self.assertEqual(view["saved_at"], "")
+            self.assertEqual(set(view["settings"]), set(vw.SETTING_KEYS), view["name"])
+            self.assertEqual(vw.clean_name(view["name"]), view["name"])
+        self.assertFalse(vw.is_default_view({"name": "x", "settings": {}}))
+        names = [v["name"].casefold() for v in vw.default_views()]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_what_each_default_sets(self):
+        by_name = {v["name"]: v["settings"] for v in vw.default_views()}
+        for s in by_name.values():
+            self.assertEqual(s["hidden_columns"], ["age", "category", "id", "prs", "run"])
+            self.assertTrue(s["flat_view"])
+            self.assertTrue(s["group_clustering"])
+            self.assertFalse(s["only_groups"])
+
+        def brief(name):
+            s = by_name[name]
+            return (s["sort_mode"], s["group_mode"], s["hide_done"], s["prioritize"],
+                    s["only_chains"], s["only_queues"])
+
+        self.assertEqual(brief("Last opened"), ("opened", "none", True, False, False, False))
+        self.assertEqual(
+            brief("Last opened - prioritized"), ("opened", "none", True, True, False, False))
+        self.assertEqual(brief("Job state"), ("state", "state", True, True, False, False))
+        self.assertEqual(brief("Memory"), ("mem", "state", False, False, False, False))
+        self.assertEqual(brief("Chains only"), ("opened", "chain", True, False, True, False))
+        self.assertEqual(brief("Queues only"), ("opened", "none", True, True, False, True))
+
+    def test_a_caller_cannot_change_the_defaults(self):
+        first = vw.default_views()[0]
+        first["settings"]["sort_mode"] = "changed"
+        first["settings"]["hidden_columns"].append("mem")
+        again = vw.default_views()[0]["settings"]
+        self.assertEqual(again["sort_mode"], "opened")
+        self.assertNotIn("mem", again["hidden_columns"])
+
+    def test_default_name_lookup(self):
+        self.assertEqual(vw.default_view_name("  job   STATE "), "Job state")
+        self.assertIsNone(vw.default_view_name("Job states"))
+        self.assertIsNone(vw.default_view_name(""))
+        self.assertIsNone(vw.default_view_name(None))
+
+    def test_saving_over_a_default_is_refused(self):
+        for name in ("Memory", "  memory ", "QUEUES ONLY"):
+            with self.assertRaises(ValueError) as caught:
+                vw.save_view(name, settings(), self.path, now=T0)
+            self.assertIn("default view", str(caught.exception))
+        self.assertFalse(self.path.exists())
+        self.assertEqual(
+            vw.find_view(vw.all_views(self.path), "memory")["settings"]["sort_mode"], "mem")
+
+    def test_deleting_a_default_is_refused(self):
+        self.assertFalse(vw.delete_view("Memory", self.path))
+        self.assertIn("Memory", [v["name"] for v in vw.all_views(self.path)])
+
+    def test_a_file_view_with_a_default_name_is_hidden_but_kept_on_disk(self):
+        # A file from before the defaults existed can hold these names.
+        mine = {"name": "Memory", "saved_at": "2026-12-02T06:42:42Z",
+                "settings": settings(sort_mode="name")}
+        other = {"name": "Mine", "saved_at": "2026-12-03T00:00:00Z", "settings": settings()}
+        self.path.write_text(json.dumps({"version": 1, "views": [mine, other]}))
+        self.assertEqual([v["name"] for v in vw.load_views(self.path)], ["Mine"])
+        shown = vw.all_views(self.path)
+        self.assertEqual([v["name"] for v in shown], self.NAMES + ["Mine"])
+        self.assertEqual(vw.find_view(shown, "Memory")["settings"]["sort_mode"], "mem")
+        # A later save or delete rewrites the file and must not drop it.
+        vw.save_view("Third", settings(), self.path, now=T0)
+        vw.delete_view("Mine", self.path)
+        on_disk = json.loads(self.path.read_text())["views"]
+        self.assertEqual([v["name"] for v in on_disk], ["Memory", "Third"])
+        self.assertEqual(on_disk[0], mine)
+
+    def test_render_marks_defaults(self):
+        vw.save_view("Mine", settings(), self.path, now=T0)
+        lines = vw.render(vw.all_views(self.path)).splitlines()
+        self.assertEqual(len(lines), 7)
+        self.assertIn("Last opened  (default)", lines[0])
+        self.assertIn("queues-only", lines[5])
+        self.assertIn("Mine  (2026-11-29T12:00:00Z)", lines[6])
+
+
 class TestRender(ViewsTestBase):
     def test_render_lists_views(self):
         vw.save_view("Alpha", settings(), self.path, now=T0)

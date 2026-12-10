@@ -220,8 +220,14 @@ def picker_rows(d, title):
 # ─── Scenarios ─────────────────────────────────────────────────────────────
 
 
-LAST_OPENED = {
-    "name": "Last opened", "saved_at": "2026-12-01T05:03:00Z",
+# The default views (DEFAULT_VIEWS in scripts/sb-agents-views.py), in the
+# order the Load box lists them. They are in the code, not the views file.
+DEFAULTS = ["Last opened", "Last opened - prioritized", "Job state", "Memory",
+            "Chains only", "Queues only"]
+
+# The one view the user has saved when most scenarios start.
+SEED_VIEW = {
+    "name": "My recent", "saved_at": "2026-12-01T05:03:00Z",
     "settings": {"hidden_columns": ["age", "id"], "sort_mode": "opened", "group_mode": "none",
                  "hide_done": True, "prioritize": False, "flat_view": True,
                  "group_clustering": True, "only_chains": False, "only_groups": False},
@@ -251,14 +257,25 @@ def count_line(d, title):
 
 
 def both_boxes(d, label, names):
-    """Save and Load must list exactly `names` and give the same count."""
-    want = f"{len(names)} saved view" + ("" if len(names) == 1 else "s")
+    """Save must list exactly the saved views `names`; Load the default views
+    first and then `names`. Both give the same count of saved views."""
+    saved = f"{len(names)} saved view" + ("" if len(names) == 1 else "s")
     for key, title in ((CTRL_S, "Save view"), (CTRL_L, "Load view")):
+        load = title == "Load view"
         check(f"{label}: {title} opens", open_box(d, key, title), d.screen()[-600:])
         rows = [r for r in picker_rows(d, title) if not r.startswith("＋")]
-        check(f"{label}: {title} lists {len(names)} view(s)",
+        if load:
+            head, rows = rows[:len(DEFAULTS)], rows[len(DEFAULTS):]
+            check(f"{label}: {title} lists the default views first, in order",
+                  len(head) == len(DEFAULTS)
+                  and all(r.startswith(n + "  default") for r, n in zip(head, DEFAULTS)), head)
+        else:
+            check(f"{label}: {title} lists no default view",
+                  not any(r.startswith(n + "  ") for r in rows for n in DEFAULTS), rows)
+        check(f"{label}: {title} lists {len(names)} saved view(s)",
               len(rows) == len(names) and all(any(r.startswith(n) for r in rows) for n in names),
               rows)
+        want = f"{len(DEFAULTS)} default, {saved}" if load else saved
         check(f"{label}: {title} says \"{want}\"", count_line(d, title) == want,
               count_line(d, title))
         check(f"{label}: {title} closes on Esc", close_box(d, title))
@@ -266,21 +283,21 @@ def both_boxes(d, label, names):
 
 def scenario_second_view_by_keys():
     """The report: one view is saved; save a second; both boxes show two."""
-    d = Dash(views=[LAST_OPENED])
+    d = Dash(views=[SEED_VIEW])
     try:
         check("keys: dashboard is up in the panel host", d.up, d.screen()[-400:])
-        both_boxes(d, "keys, before", ["Last opened"])
+        both_boxes(d, "keys, before", ["My recent"])
         # ＋ New view… → the name prompt → Enter
         open_box(d, CTRL_S, "Save view")
         d.type(ENTER)
         check("keys: ＋ New view… asks for a name", d.wait_for("New view name"))
         d.type("By state")
         d.type(ENTER)
-        check("keys: the second view is in the file", d.views() == ["Last opened", "By state"],
+        check("keys: the second view is in the file", d.views() == ["My recent", "By state"],
               d.views())
         check("keys: the message counts two",
               d.wait_for('Saved view "By state" (2 views saved)'), d.screen()[:900])
-        both_boxes(d, "keys, after New view…", ["By state", "Last opened"])
+        both_boxes(d, "keys, after New view…", ["By state", "My recent"])
         # a name typed into the box → Enter
         open_box(d, CTRL_S, "Save view")
         d.type("Third one")
@@ -288,17 +305,17 @@ def scenario_second_view_by_keys():
               d.wait_for('＋ Save as new view "Third one"'))
         d.type(ENTER)
         check("keys: the third view is in the file",
-              d.views() == ["Last opened", "By state", "Third one"], d.views())
+              d.views() == ["My recent", "By state", "Third one"], d.views())
         check("keys: the message counts three",
               d.wait_for('Saved view "Third one" (3 views saved)'), d.screen()[:900])
-        both_boxes(d, "keys, after a typed name", ["Third one", "By state", "Last opened"])
+        both_boxes(d, "keys, after a typed name", ["Third one", "By state", "My recent"])
         d.show("end")
     finally:
         d.close()
 
 
 def scenario_second_view_by_mouse():
-    d = Dash(views=[LAST_OPENED])
+    d = Dash(views=[SEED_VIEW])
     try:
         check("mouse: dashboard is up in the panel host", d.up, d.screen()[-400:])
         for n, (name, gap) in enumerate((("Slow clicks", 0.7), ("Fast clicks", 0.15)), 2):
@@ -332,21 +349,80 @@ def scenario_second_view_by_mouse():
         d.click(x + 1, y)
         check("mouse: the load box opens", d.wait_for("│ Load view"))
         rows = picker_rows(d, "Load view")
-        check("mouse: Load lists all four", len(rows) == 4, rows)
-        check("mouse: Load says \"4 saved views\"", count_line(d, "Load view") == "4 saved views",
+        check("mouse: Load lists the six defaults and all four saved", len(rows) == 10, rows)
+        check("mouse: Load says \"6 default, 4 saved views\"",
+              count_line(d, "Load view") == "6 default, 4 saved views",
               count_line(d, "Load view"))
-        pos = d.find("Last opened  ")
+        pos = d.find("My recent  ")
         d.click(pos[0] + 2, pos[1])
-        check("mouse: a click on a view loads it", d.wait_for('Loaded view "Last opened"'),
+        check("mouse: a click on a view loads it", d.wait_for('Loaded view "My recent"'),
               d.screen()[:900])
         check("mouse: the loaded view is applied", d.wait_for("sort: opened"), d.screen()[:900])
     finally:
         d.close()
 
 
+def scenario_default_views_on_a_first_run():
+    """No views file at all: the default views are there to load, and they
+    cannot be saved over."""
+    d = Dash()
+    try:
+        check("defaults: dashboard is up in the panel host", d.up, d.screen()[-400:])
+        check("defaults: there is no views file", not d.views_path.exists())
+        check("defaults: Load opens", open_box(d, CTRL_L, "Load view"), d.screen()[-600:])
+        rows = picker_rows(d, "Load view")
+        check("defaults: Load lists the six default views, in order",
+              len(rows) == len(DEFAULTS)
+              and all(r.startswith(n + "  default") for r, n in zip(rows, DEFAULTS)), rows)
+        check("defaults: Load says none are saved yet",
+              count_line(d, "Load view") == "6 default views, none saved yet",
+              count_line(d, "Load view"))
+        d.show("load box, first run")
+        d.type("memory")
+        d.type(ENTER)
+        check("defaults: a default view loads", d.wait_for('Loaded view "Memory"'),
+              d.screen()[:900])
+        check("defaults: the loaded default is applied", d.wait_for("sort: mem"),
+              d.screen()[:900])
+        # Save: no default is offered, and a default's name is refused.
+        check("defaults: Save opens", open_box(d, CTRL_S, "Save view"), d.screen()[-600:])
+        check("defaults: Save says nothing is saved yet",
+              count_line(d, "Save view") == "no saved views yet", count_line(d, "Save view"))
+        check("defaults: Save lists no default view",
+              [r for r in picker_rows(d, "Save view") if not r.startswith("＋")] == [],
+              picker_rows(d, "Save view"))
+        d.type("job state")
+        check("defaults: a default's name typed into Save is marked as taken",
+              d.wait_for('"Job state" is a default view: save under another name'),
+              d.screen()[-900:])
+        d.show("save box, a default's name typed")
+        d.type(ENTER)
+        check("defaults: Enter on it says the view was not saved",
+              d.wait_for('Not saved: "Job state" is a default view'), d.screen()[:900])
+        check("defaults: nothing was written", not d.views_path.exists(), d.views())
+        # The name prompt refuses it too.
+        open_box(d, CTRL_S, "Save view")
+        d.type(ENTER)
+        d.wait_for("New view name")
+        d.type("Chains only")
+        d.type(ENTER)
+        check("defaults: the name prompt refuses a default's name",
+              d.wait_for('Not saved: "Chains only" is a default view'), d.screen()[:900])
+        check("defaults: still nothing written", not d.views_path.exists(), d.views())
+        # A changed default is saved under a new name, after the defaults.
+        open_box(d, CTRL_S, "Save view")
+        d.type("Memory, mine")
+        d.type(ENTER)
+        check("defaults: a new name saves", d.wait_for('Saved view "Memory, mine" (1 view saved)'),
+              d.screen()[:900])
+        both_boxes(d, "defaults, after a save", ["Memory, mine"])
+    finally:
+        d.close()
+
+
 def scenario_nothing_saved_says_so():
     """Every way out of Save that writes nothing leaves a message saying so."""
-    d = Dash(views=[LAST_OPENED])
+    d = Dash(views=[SEED_VIEW])
     try:
         check("quiet: dashboard is up in the panel host", d.up, d.screen()[-400:])
         open_box(d, CTRL_S, "Save view")
@@ -365,7 +441,7 @@ def scenario_nothing_saved_says_so():
         d.type(ENTER)
         check("quiet: a blank name says so",
               d.wait_for("No name given: view not saved"), d.screen()[:900])
-        check("quiet: the file still holds one view", d.views() == ["Last opened"], d.views())
+        check("quiet: the file still holds one view", d.views() == ["My recent"], d.views())
         # Ctrl-S in the name prompt saves (it used to stash the name away).
         open_box(d, CTRL_S, "Save view")
         d.type(ENTER)
@@ -373,22 +449,22 @@ def scenario_nothing_saved_says_so():
         d.type("Saved with ctrl-s")
         d.type(CTRL_S)
         check("quiet: Ctrl-S in the name prompt saves the view",
-              d.views() == ["Last opened", "Saved with ctrl-s"], d.views())
+              d.views() == ["My recent", "Saved with ctrl-s"], d.views())
         # Overwrite: No leaves it, Yes replaces it; the count stays at two.
         open_box(d, CTRL_S, "Save view")
-        d.type("last opened")
+        d.type("my recent")
         d.type(ENTER)
         check("quiet: an existing name asks before overwriting",
-              d.wait_for('Overwrite view "Last opened"?'), d.screen()[-900:])
+              d.wait_for('Overwrite view "My recent"?'), d.screen()[-900:])
         d.type("n")
-        check("quiet: No leaves the view", d.wait_for('View "Last opened" left as it was'))
+        check("quiet: No leaves the view", d.wait_for('View "My recent" left as it was'))
         open_box(d, CTRL_S, "Save view")
-        d.type("last opened")
+        d.type("my recent")
         d.type(ENTER)
-        d.wait_for('Overwrite view "Last opened"?')
+        d.wait_for('Overwrite view "My recent"?')
         d.type("y")
         check("quiet: Yes says Updated and still counts two",
-              d.wait_for('Updated view "Last opened" (2 views saved)'), d.screen()[:900])
+              d.wait_for('Updated view "My recent" (2 views saved)'), d.screen()[:900])
         check("quiet: two views in the file", len(d.views()) == 2, d.views())
     finally:
         d.close()
@@ -396,19 +472,19 @@ def scenario_nothing_saved_says_so():
 
 def scenario_views_shared_between_dashboards():
     """A view saved in one open dashboard shows in another without a restart."""
-    a = Dash(views=[LAST_OPENED])
+    a = Dash(views=[SEED_VIEW])
     b = None
     try:
         check("shared: first dashboard is up", a.up)
-        b = Dash(views=[LAST_OPENED])
+        b = Dash(views=[SEED_VIEW])
         check("shared: second dashboard is up", b.up)
         b.views_path.unlink()
         b.views_path.symlink_to(a.views_path)
         open_box(a, CTRL_S, "Save view")
         a.type("From A")
         a.type(ENTER)
-        check("shared: A saved a second view", a.views() == ["Last opened", "From A"], a.views())
-        both_boxes(b, "shared, in B", ["From A", "Last opened"])
+        check("shared: A saved a second view", a.views() == ["My recent", "From A"], a.views())
+        both_boxes(b, "shared, in B", ["From A", "My recent"])
     finally:
         a.close()
         if b:
@@ -417,7 +493,7 @@ def scenario_views_shared_between_dashboards():
 
 def scenario_restart_into_new_code():
     """A dashboard whose code changed on disk says so, and a click restarts it."""
-    d = Dash(views=[LAST_OPENED], own_code=True)
+    d = Dash(views=[SEED_VIEW], own_code=True)
     try:
         check("restart: dashboard is up in the panel host", d.up, d.screen()[-400:])
         check("restart: no notice while the code is unchanged",
@@ -439,12 +515,12 @@ def scenario_restart_into_new_code():
         time.sleep(1.0)
         check("restart: it now runs the code on disk (no notice)",
               "code: restart" not in d.screen(), d.screen()[:700])
-        both_boxes(d, "restart, after", ["Last opened"])
+        both_boxes(d, "restart, after", ["My recent"])
         open_box(d, CTRL_S, "Save view")
         d.type("After restart")
         d.type(ENTER)
         check("restart: saving works in the restarted dashboard",
-              d.views() == ["Last opened", "After restart"], d.views())
+              d.views() == ["My recent", "After restart"], d.views())
     finally:
         d.close()
 
@@ -452,7 +528,7 @@ def scenario_restart_into_new_code():
 def scenario_restart_after_a_part_changes():
     """A change to one of the dashboard's parts (scripts/sb-agents-dash/)
     brings up the notice too, and the restart runs the changed part."""
-    d = Dash(views=[LAST_OPENED], own_code=True)
+    d = Dash(views=[SEED_VIEW], own_code=True)
     try:
         check("part restart: dashboard is up in the panel host", d.up, d.screen()[-400:])
         check("part restart: no notice while the code is unchanged",

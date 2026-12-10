@@ -30,9 +30,19 @@ VIEW_ACTIONS = [
 
 
 class TempFiles(unittest.TestCase):
-    """Each test gets its own dash prefs file and views file."""
+    """Each test gets its own dash prefs file and views file.
+
+    DEFAULTS False takes the default views out, so a class can test saved
+    views by themselves (and name one "Last opened"). DefaultViewsTests and
+    the classes after it run with the real ones."""
+
+    DEFAULTS = False
 
     def setUp(self):
+        if not self.DEFAULTS:
+            patch = mock.patch.object(dash._views, "DEFAULT_VIEWS", ())
+            patch.start()
+            self.addCleanup(patch.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
@@ -668,6 +678,196 @@ class SavedMessageTests(unittest.TestCase):
         self.assertEqual(msg("A", 1), 'Saved view "A" (1 view saved)')
         self.assertEqual(msg("B", 2), 'Saved view "B" (2 views saved)')
         self.assertEqual(msg("B", 2, replaced=True), 'Updated view "B" (2 views saved)')
+
+
+DEFAULT_NAMES = [
+    "Last opened", "Last opened - prioritized", "Job state", "Memory",
+    "Chains only", "Queues only",
+]
+
+
+class DefaultViewsTests(TempFiles):
+    """The default views: in the Load box before anything is saved, listed
+    ahead of the saved views, and never saved over."""
+
+    DEFAULTS = True
+
+    def save(self, *names):
+        for i, name in enumerate(names):
+            dash._views.save_view(name, SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1 + i))
+
+    def load_names(self, choose=lambda items: None):
+        d = make()
+        d._fuzzy_pick = PickerStub(choose)
+        d._action_load_view()
+        return d, [v["name"] for v in d._fuzzy_pick.calls[0][1]]
+
+    def test_the_real_defaults_are_loaded(self):
+        self.assertEqual([n for n, _ in dash._views.DEFAULT_VIEWS], DEFAULT_NAMES)
+
+    def test_every_default_is_valid_for_this_dashboard(self):
+        # A renamed sort mode, group mode or column must fail here, not be
+        # repaired without a word when the view is loaded.
+        for view in dash._views.default_views():
+            cleaned = dash._views.sanitize_settings(
+                view["settings"], [c for c, _ in dash.HIDEABLE_COLUMNS],
+                dash.SORT_MODES, dash.GROUP_MODES, dash.GROUP_COLUMN_MODES,
+            )
+            self.assertEqual(cleaned, view["settings"], view["name"])
+
+    def test_first_load_lists_the_defaults_with_no_views_file(self):
+        self.assertFalse(self.views_file.exists())
+        d, names = self.load_names()
+        self.assertEqual(names, DEFAULT_NAMES)
+        self.assertEqual(d.flash_msg, "")
+        self.assertFalse(self.views_file.exists())  # opening the box writes nothing
+
+    def test_defaults_come_before_saved_views(self):
+        self.save("Older", "Newer")
+        _, names = self.load_names()
+        self.assertEqual(names, DEFAULT_NAMES + ["Newer", "Older"])
+
+    def test_loading_a_default_applies_it(self):
+        d, _ = self.load_names(lambda items: items[3])
+        self.assertEqual(d.flash_msg, 'Loaded view "Memory"')
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "mem")
+        self.assertEqual(dash.GROUP_MODES[d.group_idx], "state")
+        self.assertFalse(d.hide_done)
+        self.assertFalse(d.prioritize)
+        self.assertTrue(d.flat_view)
+        self.assertEqual(d.hidden_columns, {"age", "category", "id", "prs", "run"})
+        self.assertEqual(self.prefs()["sort_mode"], "mem")
+
+    def test_each_default_loads_as_written(self):
+        for i, view in enumerate(dash._views.default_views()):
+            d, _ = self.load_names(lambda items, i=i: items[i])
+            self.assertEqual(d._current_view_settings(), view["settings"], view["name"])
+
+    def test_pinned_views_still_come_first(self):
+        self.save("Mine")
+        dash._save_pinned_views(["Queues only", "mine", "Job state"])
+        _, names = self.load_names()
+        self.assertEqual(names, [
+            "Queues only", "Mine", "Job state", "Last opened",
+            "Last opened - prioritized", "Memory", "Chains only",
+        ])
+
+    def test_a_default_can_be_pinned(self):
+        d = typing(make(), "", curses.KEY_DOWN, curses.KEY_DOWN, 16, ENTER)
+        d._action_load_view()
+        self.assertEqual(self.prefs()["pinned_views"], ["Job state"])
+        self.assertEqual(d.flash_msg, 'Loaded view "Job state"')
+
+    def test_the_save_box_does_not_offer_defaults_to_overwrite(self):
+        self.save("Mine")
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: None)
+        d._action_save_view()
+        self.assertEqual(
+            [e["name"] for e in d._fuzzy_pick.calls[0][1]], ["＋ New view…", "Mine"])
+
+    def test_typed_default_name_is_refused(self):
+        for text in ("Job state", "job  STATE"):
+            d = typing(make(), text, ENTER)
+            d._action_save_view()
+            self.assertEqual(
+                d.flash_msg,
+                'Not saved: "Job state" is a default view. Save under another name',
+            )
+            d._confirm.assert_not_called()
+            d._input_prompt.assert_not_called()
+            self.assertFalse(self.views_file.exists())
+
+    def test_typed_default_name_says_so_in_the_box(self):
+        shown = picker_text(make(), "_action_save_view", "memory")
+        self.assertIn('"Memory" is a default view: save under another name', shown)
+        self.assertNotIn('Save as new view "memory"', shown)
+
+    def test_default_name_in_the_name_prompt_is_refused(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[0])
+        d._input_prompt = mock.Mock(return_value=" chains  only ")
+        d._confirm = mock.Mock()
+        d._action_save_view()
+        self.assertEqual(
+            d.flash_msg,
+            'Not saved: "Chains only" is a default view. Save under another name',
+        )
+        d._confirm.assert_not_called()
+        self.assertFalse(self.views_file.exists())
+
+    def test_a_name_that_only_contains_a_default_name_saves(self):
+        d = typing(make(), "Memory by group", ENTER)
+        d._action_save_view()
+        self.assertEqual(d.flash_msg, 'Saved view "Memory by group" (1 view saved)')
+        self.assertEqual([v["name"] for v in self.views()], ["Memory by group"])
+
+    def test_a_file_view_with_a_default_name_does_not_replace_the_default(self):
+        self.views_file.write_text(json.dumps({"version": 1, "views": [
+            {"name": "Memory", "saved_at": "2026-12-02T06:42:42Z", "settings": SETTINGS_A},
+        ]}))
+        d, names = self.load_names(lambda items: items[3])
+        self.assertEqual(names, DEFAULT_NAMES)
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "mem")  # not SETTINGS_A's "name"
+
+    def test_typed_entry_helper(self):
+        self.assertEqual(
+            dash.view_typed_entry(" queues ONLY ", []),
+            {"name": "Queues only", "typed": True, "locked": True},
+        )
+        self.assertEqual(
+            dash.view_typed_entry("Queues", []), {"name": "Queues", "typed": True})
+
+    def test_row_kinds(self):
+        default = dash._views.default_views()[0]
+        saved = {"name": "x", "saved_at": "", "settings": {}}
+        self.assertTrue(dash.is_view_row(default))
+        self.assertTrue(dash.is_view_row(saved))
+        self.assertFalse(dash.is_view_row(dash.VIEW_NEW_ENTRY))
+        self.assertFalse(dash.is_saved_view(default))
+        self.assertTrue(dash.is_saved_view(saved))
+
+
+class DefaultViewsCountTests(TempFiles):
+    """What the two boxes say beside the filter line once defaults exist:
+    "saved" always means views the user saved, in both boxes."""
+
+    DEFAULTS = True
+
+    def test_count_text(self):
+        text = dash.saved_views_count_text
+        self.assertEqual(text(6, 0, defaults=6), "6 default views, none saved yet")
+        self.assertEqual(text(1, 0, defaults=1), "1 default view, none saved yet")
+        self.assertEqual(text(7, 1, defaults=6), "6 default, 1 saved view")
+        self.assertEqual(text(8, 2, defaults=6), "6 default, 2 saved views")
+        self.assertEqual(text(3, 2, filtering=True, defaults=6), "3 of 8 views match")
+
+    def test_first_load_box(self):
+        shown = picker_text(make(), "_action_load_view")
+        self.assertIn("6 default views, none saved yet", shown)
+        for name in DEFAULT_NAMES:
+            self.assertIn(name, shown)
+        self.assertIn("  default  sort opened · group none · active only", shown)
+        self.assertNotIn("unknown", shown)  # a default has no saved date to show
+
+    def test_first_save_box(self):
+        shown = picker_text(make(), "_action_save_view")
+        self.assertIn("no saved views yet", shown)
+        self.assertIn("＋ New view…", shown)
+        self.assertNotIn("Job state", shown)
+
+    def test_saved_views_read_the_same_in_both_boxes(self):
+        dash._views.save_view("Mine", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1))
+        dash._views.save_view("Other", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 2))
+        self.assertIn("2 saved views", picker_text(make(), "_action_save_view"))
+        shown = picker_text(make(), "_action_load_view")
+        self.assertIn("6 default, 2 saved views", shown)
+        self.assertIn("Mine", shown)
+
+    def test_filtering_the_load_box_counts_every_view(self):
+        dash._views.save_view("My chains", SETTINGS_A)
+        shown = picker_text(make(), "_action_load_view", "chains")
+        self.assertIn("2 of 7 views match", shown)
 
 
 class SecondViewTests(TempFiles):
