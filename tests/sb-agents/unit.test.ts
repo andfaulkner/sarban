@@ -3920,9 +3920,10 @@ print("UNPINNED=" + json.dumps(
         return [l.slice(0, i), l.slice(i + 1)];
       }),
     );
-    // header + 3 steps together, then the separator, then the standalone job
+    // header + 3 steps together and the line that closes the chain's block,
+    // then the separator, then the standalone job
     expect(JSON.parse(res.KINDS)).toEqual([
-      "chain_header", "chain_step", "chain_step", "chain_step",
+      "chain_header", "chain_step", "chain_step", "chain_step", "block_end",
       "separator", "job",
     ]);
     expect(res.NEW_PINNED).toBe("True");
@@ -3948,7 +3949,8 @@ print("AFTER_UNPIN=" + json.dumps(read("pins.json")))
 `);
     expect(JSON.parse(res.PINS)).toEqual(["a0000001", "a0000002", "a0000003"]);
     expect(JSON.parse(res.ROWS)).toEqual([
-      "chain:Alpha", "a0000001", "a0000002", "a0000003", "", "z0000001",
+      "chain:Alpha", "a0000001", "a0000002", "a0000003", "end:chain:Alpha",
+      "", "z0000001",
     ]);
     expect(res.FLASH).toBe("Unpinned chain (3 steps)");
     expect(JSON.parse(res.AFTER_UNPIN)).toEqual([]);
@@ -3981,6 +3983,8 @@ print("AFTER=" + json.dumps(read("current.json")))
       ["a0000001", true, false],
       ["a0000002", true, false],
       ["a0000003", true, false],
+      // the chain's closing line is on no tier
+      ["end:chain:Alpha", false, false],
       ["", false, false],
       ["z0000001", false, true],
     ]);

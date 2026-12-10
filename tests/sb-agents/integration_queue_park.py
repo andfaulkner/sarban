@@ -218,6 +218,9 @@ def goto(text):
     lines = view().splitlines()
     top = next(i for i, line in enumerate(lines) if line.startswith("✓")) + 2
     idx = next(i for i, line in enumerate(lines[top:]) if text in line)
+    # The dashed line that closes a queue or chain is not a row the cursor
+    # stops on.
+    idx -= sum(1 for line in lines[top:top + idx] if "└╌" in line)
     if idx:
         send(*["<Down>"] * idx)
 

@@ -238,6 +238,9 @@ def goto(text):
     lines = view().splitlines()
     top = next(i for i, line in enumerate(lines) if line.startswith("✓")) + 2
     idx = next(i for i, line in enumerate(lines[top:]) if text in line)
+    # The dashed line that closes a queue or chain is not a row the cursor
+    # stops on.
+    idx -= sum(1 for line in lines[top:top + idx] if "└╌" in line)
     if idx:
         send(*["<Down>"] * idx)
 
@@ -269,10 +272,11 @@ try:
     time.sleep(1.5)
     launcher = view()
     show("launcher after Q", launcher, BOX)
-    # The launcher's own row: in its box, not the table row behind it.
+    # The launcher's own row: in its box (the line ends with the box's
+    # border), not the table row behind it, which has a block's line.
     demo_line = next(
         (line for line in lines_with(launcher, "Demo")
-         if "│" in line and "3 steps" in line), "")
+         if line.rstrip().endswith("│") and "3 steps" in line), "")
     check("A the launcher says the chain is queued",
           "↳ Demo" in demo_line and "queued" in demo_line, demo_line)
     check("A a queued chain that never ran has nothing to unfold there",

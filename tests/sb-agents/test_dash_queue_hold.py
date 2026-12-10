@@ -410,7 +410,8 @@ class ParkedCellsTests(unittest.TestCase):
             "_selected": False, "model": "", "effort": "",
         })
         prefix, glyph, state_text, mid, *_ = dash.queued_row_parts(fresh, 200)
-        self.assertEqual(prefix.strip(), "")
+        # Nothing but the line of its queue's block left of the ↳.
+        self.assertEqual(prefix.strip(), dash.TREE_LINE)
         self.assertEqual(state_text.strip(), "queued")
         self.assertNotIn("PR", mid)
         self.assertNotIn("-", mid.replace(fresh["date_display"], ""))
