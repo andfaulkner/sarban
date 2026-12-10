@@ -323,6 +323,11 @@ class DashKeysMouseMixin:
             # Any other key exits the view block and falls through
             self._view_focus = None
 
+        if ch == KEY_PANEL_SWITCH:
+            if getattr(self, "panel_job", None):
+                self._action_panel_switch()
+            return True
+
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             return self._handle_prs_key(ch)
         if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:

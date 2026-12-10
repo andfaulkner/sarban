@@ -64,6 +64,7 @@ KEY_MOVE_DOWN = curses.KEY_MAX + 2
 KEY_NEW_DEVIN = curses.KEY_MAX + 3
 KEY_QUEUE_DEVIN = curses.KEY_MAX + 4
 KEY_TOOLTIP = curses.KEY_MAX + 5
+KEY_PANEL_SWITCH = curses.KEY_MAX + 6
 BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 PR_DIFF_GLYPH = "±"
 
