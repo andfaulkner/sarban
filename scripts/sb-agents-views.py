@@ -45,13 +45,13 @@ SETTING_KEYS = (
 )
 
 # Columns every default view hides.
-_DEFAULT_HIDDEN = ("age", "category", "id", "prs", "run")
+_DEFAULT_HIDDEN = ("age", "category", "datetime", "id", "prs", "run")
 
 
 def _default(name, sort_mode, group_mode, hide_done=True, prioritize=False,
-             only_chains=False, only_queues=False):
+             only_chains=False, only_queues=False, extra_hidden=()):
     return name, {
-        "hidden_columns": list(_DEFAULT_HIDDEN),
+        "hidden_columns": sorted(set(_DEFAULT_HIDDEN) | set(extra_hidden)),
         "sort_mode": sort_mode,
         "group_mode": group_mode,
         "hide_done": hide_done,
@@ -72,7 +72,7 @@ DEFAULT_VIEWS = (
     _default("Last opened", "opened", "none"),
     _default("Last opened - prioritized", "opened", "none", prioritize=True),
     _default("Job state", "state", "state", prioritize=True),
-    _default("Memory", "mem", "state", hide_done=False),
+    _default("Memory", "mem", "state", hide_done=False, extra_hidden=("group",)),
     _default("Chains only", "opened", "chain", only_chains=True),
     _default("Queues only", "opened", "none", prioritize=True, only_queues=True),
 )

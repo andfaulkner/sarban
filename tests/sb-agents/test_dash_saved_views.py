@@ -735,7 +735,7 @@ class DefaultViewsTests(TempFiles):
         self.assertFalse(d.hide_done)
         self.assertFalse(d.prioritize)
         self.assertTrue(d.flat_view)
-        self.assertEqual(d.hidden_columns, {"age", "category", "id", "prs", "run"})
+        self.assertEqual(d.hidden_columns, {"age", "category", "datetime", "group", "id", "prs", "run"})
         self.assertEqual(self.prefs()["sort_mode"], "mem")
 
     def test_each_default_loads_as_written(self):

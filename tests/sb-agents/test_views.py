@@ -231,8 +231,10 @@ class TestDefaultViews(ViewsTestBase):
 
     def test_what_each_default_sets(self):
         by_name = {v["name"]: v["settings"] for v in vw.default_views()}
-        for s in by_name.values():
-            self.assertEqual(s["hidden_columns"], ["age", "category", "id", "prs", "run"])
+        base_hidden = ["age", "category", "datetime", "id", "prs", "run"]
+        for name, s in by_name.items():
+            expected = sorted(set(base_hidden) | ({"group"} if name == "Memory" else set()))
+            self.assertEqual(s["hidden_columns"], expected, name)
             self.assertTrue(s["flat_view"])
             self.assertTrue(s["group_clustering"])
             self.assertFalse(s["only_groups"])
