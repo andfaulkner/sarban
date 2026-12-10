@@ -367,25 +367,49 @@ def view_typed_entry(query, views):
     """The Save picker's first row for a name typed into its filter line: a
     new view with that name, or the view that already has the name (the same
     object as in `views`). None when nothing is typed; `bad` marks a name
-    that cannot be saved."""
+    that cannot be saved, `locked` the name of a default view."""
     if not query.strip():
         return None
     name = _views.clean_name(query)
     if name is None:
         return {"name": " ".join(query.split()), "typed": True, "bad": True}
+    taken = _views.default_view_name(name)
+    if taken is not None:
+        return {"name": taken, "typed": True, "locked": True}
     return _views.find_view(views, name) or {"name": name, "typed": True}
 
 
-def is_saved_view(entry):
-    """True for a picker row that is a view on disk, not `＋ New view…` or
-    the row for a name being typed."""
+def view_locked_message(name):
+    """Flash line when a save names a default view."""
+    return f'Not saved: "{name}" is a default view. Save under another name'
+
+
+def is_view_row(entry):
+    """True for a picker row that is a view (default or saved), not
+    `＋ New view…` or the row for a name being typed."""
     return isinstance(entry, dict) and isinstance(entry.get("settings"), dict)
 
 
-def saved_views_count_text(shown, total, filtering=False):
-    """The count beside a view picker's filter line. It counts saved views
-    only, so the Save box (which also lists `＋ New view…`) and the Load box
-    give the same number for the same file."""
+def is_saved_view(entry):
+    """True for a picker row that is a view the user saved (on disk): not a
+    default view, `＋ New view…` or the row for a name being typed."""
+    return is_view_row(entry) and not _views.is_default_view(entry)
+
+
+def saved_views_count_text(shown, total, filtering=False, defaults=0):
+    """The count beside a view picker's filter line. `total` counts saved
+    views only, so the Save box (which also lists `＋ New view…`) and the Load
+    box give the same number for the same file. The Load box also lists the
+    default views: it passes how many as `defaults`, names them apart
+    ("6 default, 2 saved views"), and `shown` then counts every view row."""
+    if defaults:
+        if filtering:
+            return f"{shown} of {defaults + total} views match"
+        if total == 0:
+            noun = "default view" if defaults == 1 else "default views"
+            return f"{defaults} {noun}, none saved yet"
+        noun = "saved view" if total == 1 else "saved views"
+        return f"{defaults} default, {total} {noun}"
     if total == 0:
         return "no saved views yet"
     noun = "saved view" if total == 1 else "saved views"

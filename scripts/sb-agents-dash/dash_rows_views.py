@@ -443,10 +443,16 @@ class DashRowsViewsMixin:
         filter line (the Save picker: the name to save under), so Enter on
         a typed name saves that name and never a view it merely filters to.
         With `pinned` (a list of names, kept current by `on_pin`), each view
-        gets a ★ column."""
+        gets a ★ column. A default view says `default` where a saved one
+        says when it was saved."""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
 
         def label(v):
+            if v.get("locked"):
+                return [(
+                    f'"{v["name"]}" is a default view: save under another name',
+                    dim,
+                )]
             if v.get("bad"):
                 return [(
                     f"Name too long: {len(v['name'])} characters, "
@@ -461,18 +467,20 @@ class DashRowsViewsMixin:
                 star = "★ " if v["name"].casefold() in {
                     n.casefold() for n in pinned
                 } else "  "
+            when = ("default" if _views.is_default_view(v)
+                    else view_saved_when(v["saved_at"]))
             return [
                 (star + v["name"], 0),
-                (f"  {view_saved_when(v['saved_at'])}  "
-                 f"{view_settings_summary(v['settings'])}", dim),
+                (f"  {when}  {view_settings_summary(v['settings'])}", dim),
             ]
 
         total = sum(1 for v in entries if is_saved_view(v))
+        defaults = sum(1 for v in entries if _views.is_default_view(v))
 
         def count(shown, query):
             return saved_views_count_text(
-                sum(1 for v in shown if is_saved_view(v)), total,
-                filtering=bool(query.strip()),
+                sum(1 for v in shown if is_view_row(v)), total,
+                filtering=bool(query.strip()), defaults=defaults,
             )
 
         return self._fuzzy_pick(
@@ -487,7 +495,8 @@ class DashRowsViewsMixin:
     def _action_save_view(self):
         """The save box: `＋ New view…`, a new name typed into the filter
         line, or an existing view to overwrite. Overwriting (picked, or a
-        typed name that exists) asks first."""
+        typed name that exists) asks first. Default views are not listed
+        and their names are refused: they are never saved over."""
         views = _views.load_views()
         too_long = f"Not saved: view names are 1 to {_views.MAX_NAME_LEN} characters"
         choice = self._pick_saved_view(
@@ -497,6 +506,9 @@ class DashRowsViewsMixin:
         )
         if choice is None:
             self.flash_msg = "Save cancelled: no view saved"
+            return
+        if choice.get("locked"):
+            self.flash_msg = view_locked_message(choice["name"])
             return
         if choice.get("bad"):
             self.flash_msg = too_long
@@ -517,6 +529,10 @@ class DashRowsViewsMixin:
             name = _views.clean_name(raw)
             if name is None:
                 self.flash_msg = too_long
+                return
+            taken = _views.default_view_name(name)
+            if taken is not None:
+                self.flash_msg = view_locked_message(taken)
                 return
             existing = _views.find_view(views, name)
         else:
@@ -551,13 +567,16 @@ class DashRowsViewsMixin:
         )
 
     def _action_load_view(self):
-        """The load box: pick a saved view and apply it at once. Pinned
-        views (★, Ctrl-P or right click) are listed first, in pin order."""
-        views = _views.load_views()
-        if not views:
+        """The load box: pick a view and apply it at once. The default
+        views come first, in their own order, then the saved ones, newest
+        first. Pinned views (★, Ctrl-P or right click) are listed ahead of
+        both, in pin order."""
+        newest = _views.default_views() + self._views_newest_first(
+            _views.load_views()
+        )
+        if not newest:
             self.flash_msg = "No saved views yet (use Save)"
             return
-        newest = self._views_newest_first(views)
         pinned = _load_pinned_views()
 
         def ordered():

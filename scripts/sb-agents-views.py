@@ -9,6 +9,10 @@ clustering. Views live in one JSON file:
     {"version": 1, "views": [{"name": ..., "saved_at": ISO, "settings": {...}}]}
 
 oldest first. Names are unique (case-insensitive), trimmed, 1 to 40 characters.
+
+Default views (DEFAULT_VIEWS) are written here, in the code, not in the file.
+They are there before anything is saved, are listed ahead of the saved views
+(all_views), and cannot be saved over or deleted: their names are taken.
 The dashboard (scripts/sb-agents-dash.py) imports this file via importlib, the
 same way it imports sb-agents-chains.py; nothing here touches curses.
 
@@ -40,6 +44,39 @@ SETTING_KEYS = (
     "only_chains", "only_groups", "only_queues",
 )
 
+# Columns every default view hides.
+_DEFAULT_HIDDEN = ("age", "category", "id", "prs", "run")
+
+
+def _default(name, sort_mode, group_mode, hide_done=True, prioritize=False,
+             only_chains=False, only_queues=False):
+    return name, {
+        "hidden_columns": list(_DEFAULT_HIDDEN),
+        "sort_mode": sort_mode,
+        "group_mode": group_mode,
+        "hide_done": hide_done,
+        "prioritize": prioritize,
+        "flat_view": True,
+        "group_clustering": True,
+        "only_chains": only_chains,
+        "only_groups": False,
+        "only_queues": only_queues,
+    }
+
+
+# The default views, in the order they are listed. Each is (name, settings).
+# A name here is taken: a view in the file with the same name is not shown.
+# tests/sb-agents/test_dash_saved_views.py checks every value against the
+# dashboard's own sort modes, group modes and columns.
+DEFAULT_VIEWS = (
+    _default("Last opened", "opened", "none"),
+    _default("Last opened - prioritized", "opened", "none", prioritize=True),
+    _default("Job state", "state", "state", prioritize=True),
+    _default("Memory", "mem", "state", hide_done=False),
+    _default("Chains only", "opened", "chain", only_chains=True),
+    _default("Queues only", "opened", "none", prioritize=True, only_queues=True),
+)
+
 
 def views_path():
     """The views file: $SB_AGENTS_VIEWS if set, else ~/.claude/aiw-agents-views.json."""
@@ -55,6 +92,33 @@ def clean_name(name):
     if not cleaned or len(cleaned) > MAX_NAME_LEN:
         return None
     return cleaned
+
+
+def default_views():
+    """The default views as view entries (fresh copies), in list order. Each
+    has `default: True` and an empty `saved_at`."""
+    return [
+        {"name": name, "saved_at": "", "default": True,
+         "settings": dict(settings, hidden_columns=list(settings["hidden_columns"]))}
+        for name, settings in DEFAULT_VIEWS
+    ]
+
+
+def default_view_name(name):
+    """The default view's own spelling of `name` (trimmed, case-insensitive),
+    or None when no default view has that name."""
+    cleaned = clean_name(name)
+    if cleaned is None:
+        return None
+    for default_name, _ in DEFAULT_VIEWS:
+        if default_name.casefold() == cleaned.casefold():
+            return default_name
+    return None
+
+
+def is_default_view(entry):
+    """True for an entry that default_views() made."""
+    return isinstance(entry, dict) and entry.get("default") is True
 
 
 def snapshot_settings(prefs):
@@ -150,10 +214,9 @@ def _valid_entry(entry):
     }
 
 
-def load_views(path=None):
-    """Valid saved views, oldest first. A missing, unreadable or malformed file gives
-    []; a bad entry is skipped and a repeated name keeps the first one."""
-    path = Path(path) if path else views_path()
+def _file_views(path):
+    """Every valid view in the file, oldest first, one per name. Includes a
+    view that has a default view's name (load_views leaves those out)."""
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -169,6 +232,21 @@ def load_views(path=None):
         seen.add(view["name"].casefold())
         views.append(view)
     return views
+
+
+def load_views(path=None):
+    """The views the user saved, oldest first. A missing, unreadable or
+    malformed file gives []; a bad entry is skipped and a repeated name keeps
+    the first one. A view with a default view's name is left out: the default
+    view stands in its place. Default views are not in this list (all_views)."""
+    path = Path(path) if path else views_path()
+    return [v for v in _file_views(path) if default_view_name(v["name"]) is None]
+
+
+def all_views(path=None):
+    """Every view there is to load: the default views first, in their own
+    order, then the saved ones, oldest first."""
+    return default_views() + load_views(path)
 
 
 def find_view(views, name):
@@ -204,11 +282,15 @@ def save_view(name, settings, path=None, now=None):
 
     A replaced view keeps its place in the list and takes the new spelling of
     the name. `now` is a datetime for tests. Returns the saved entry; raises
-    ValueError for a bad name.
+    ValueError for a bad name or the name of a default view, which is never
+    saved over.
     """
     cleaned = clean_name(name)
     if cleaned is None:
         raise ValueError(f"view name must be 1 to {MAX_NAME_LEN} characters")
+    taken = default_view_name(cleaned)
+    if taken is not None:
+        raise ValueError(f'"{taken}" is a default view and cannot be overwritten')
     path = Path(path) if path else views_path()
     now = now or datetime.datetime.now(datetime.timezone.utc)
     entry = {
@@ -216,7 +298,8 @@ def save_view(name, settings, path=None, now=None):
         "saved_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "settings": dict(settings),
     }
-    views = load_views(path)
+    # The whole file, so a view hidden behind a default view's name stays in it.
+    views = _file_views(path)
     for i, view in enumerate(views):
         if view["name"].casefold() == cleaned.casefold():
             views[i] = entry
@@ -228,9 +311,12 @@ def save_view(name, settings, path=None, now=None):
 
 
 def delete_view(name, path=None):
-    """Remove the view called `name`. Returns True if one was removed."""
+    """Remove the saved view called `name`. Returns True if one was removed;
+    False for a default view, which is never removed."""
+    if default_view_name(name) is not None:
+        return False
     path = Path(path) if path else views_path()
-    views = load_views(path)
+    views = _file_views(path)
     kept = [v for v in views if clean_name(name) is None
             or v["name"].casefold() != clean_name(name).casefold()]
     if len(kept) == len(views):
@@ -251,8 +337,9 @@ def render(views):
             extra += " groups-only"
         if s.get("only_queues"):
             extra += " queues-only"
+        when = "default" if is_default_view(view) else view["saved_at"] or "-"
         lines.append(
-            f"{view['name']}  ({view['saved_at'] or '-'})  sort={s.get('sort_mode')} "
+            f"{view['name']}  ({when})  sort={s.get('sort_mode')} "
             f"group={s.get('group_mode')} active={s.get('hide_done')} "
             f"hidden={','.join(s.get('hidden_columns') or []) or '-'}{extra}"
         )
@@ -260,7 +347,7 @@ def render(views):
 
 
 def _main(argv):
-    print(render(load_views()))
+    print(render(all_views()))
     return 0
 
 
