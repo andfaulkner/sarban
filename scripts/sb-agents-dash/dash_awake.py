@@ -7,6 +7,7 @@ class DashAwakeMixin:
     # Logic lives in sb-agents-awake.py; this is only the UI around it.
 
     AWAKE_IDLE_LABEL = " ☕ Stay Awake "
+    AWAKE_FOCUS_MARKS = ("▸", "◂")  # 1-cell, text presentation, drawn outside the chip
     AWAKE_POLL_SECS = 1.0
     AWAKE_CUSTOM_PROMPT = "Keep awake for (90m, 3h, 2h30m)"
 
@@ -40,14 +41,22 @@ class DashAwakeMixin:
         bx = clock_x - 2 - display_width(label)
         if bx <= tabs_end + 2:
             return
+        end = bx + display_width(label)
         if self._awake_focus:
-            attr = curses.A_REVERSE | curses.A_BOLD | curses.A_UNDERLINE
+            # Focus: the cyan fill the Models-row buttons use, plus a pointer
+            # in the free cell on each side, so it still shows without colour.
+            # The pointers sit outside the chip: the span, and so the click
+            # target, is the same focused or not.
+            focus = curses.color_pair(C_CYAN) | curses.A_BOLD
+            attr = focus | curses.A_REVERSE
+            self._safe_addstr(TABS_TOP_Y, bx - 1, self.AWAKE_FOCUS_MARKS[0], focus)
+            self._safe_addstr(TABS_TOP_Y, end, self.AWAKE_FOCUS_MARKS[1], focus)
         elif on:
             attr = curses.color_pair(C_GREEN) | curses.A_REVERSE | curses.A_BOLD
         else:
             attr = curses.A_REVERSE | curses.A_DIM  # filled chip = clickable
         self._safe_addstr(TABS_TOP_Y, bx, label, attr)
-        self._awake_span = (bx, bx + display_width(label))
+        self._awake_span = (bx, end)
 
     def _awake_start(self, seconds):
         """Start (or replace) keep-awake. Errors go to the flash line."""

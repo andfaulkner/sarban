@@ -182,6 +182,53 @@ class ButtonDrawTests(Base):
         x0, _ = d._awake_span
         self.assertTrue(d.scr.attrs[(0, x0)] & curses.A_REVERSE)
 
+    def test_focused_button_is_filled_in_the_focus_colour(self):
+        """Idle and on, the focused chip is cyan, bold and never dim."""
+        fill = curses.A_BOLD | curses.A_REVERSE
+        for state in (IDLE, active_state()):
+            d = make_dash(120)
+            d._awake_focus = True
+            with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8):
+                draw_header(d, state)
+            x0, x1 = d._awake_span
+            for x in (x0, x1 - 1):
+                attr = d.scr.attrs[(0, x)]
+                self.assertEqual(attr & fill, fill)
+                self.assertFalse(attr & curses.A_DIM)
+                self.assertEqual(attr & ~fill, dash.C_CYAN << 8)
+
+    def test_focused_button_has_a_pointer_on_each_side(self):
+        d = make_dash(120)
+        d._awake_focus = True
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8):
+            clock_x = draw_header(d)
+        x0, x1 = d._awake_span
+        self.assertEqual(d.scr.span(0, x0 - 1, x1 + 1), "▸ ☕ Stay Awake ◂")
+        for x in (x0 - 1, x1):
+            attr = d.scr.attrs[(0, x)]
+            self.assertEqual(attr, (dash.C_CYAN << 8) | curses.A_BOLD)
+        # One blank cell still separates the right pointer from the clock.
+        self.assertEqual(d.scr.span(0, x1 + 1, clock_x), " ")
+
+    def test_focus_does_not_move_or_resize_the_button(self):
+        d = make_dash(120)
+        draw_header(d)
+        plain = d._awake_span
+        d._awake_focus = True
+        draw_header(d)
+        self.assertEqual(d._awake_span, plain)
+        self.assertEqual(d.scr.span(0, *plain), " ☕ Stay Awake ")
+
+    def test_unfocused_button_has_no_pointers(self):
+        for state in (IDLE, active_state()):
+            d = make_dash(120)
+            draw_header(d, state)
+            x0, x1 = d._awake_span
+            self.assertEqual(d.scr.cells[0][x0 - 1], " ")
+            self.assertEqual(d.scr.cells[0][x1], " ")
+            self.assertNotIn("▸", d.scr.row(0))
+            self.assertNotIn("◂", d.scr.row(0))
+
     def test_hidden_on_narrow_terminal_but_clock_stays(self):
         d = make_dash(60)
         clock_x = draw_header(d)
