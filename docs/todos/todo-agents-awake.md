@@ -244,3 +244,25 @@ Not verified:
 - Linux paths (`systemd-inhibit`, `elogind-inhibit`, `gnome-session-inhibit`, package-manager installs): fake-tool tests only.
 - `./sb test` not run.
 - The `?` help overlay and footer still do not mention the awake button.
+
+## Status — 2026-12-10 — clearer focus on the button
+
+The focused button was hard to tell from the unfocused one: both were filled chips, white (`reverse+bold+underline`) against grey (`reverse+dim`).
+
+Done:
+
+- Focused, the chip is now filled in cyan (`C_CYAN | reverse | bold`), the focus colour of the tabs and the Models-row buttons, idle or on. The countdown stays in the label, so "on" is still readable.
+- A pointer is drawn in the free cell on each side: `▸ ☕ Stay Awake ◂` (`AWAKE_FOCUS_MARKS`, cyan bold). This is what shows the focus under `NO_COLOR`, where the cyan fill is a plain fill.
+- The pointers are outside the chip. `_awake_span`, the click target and the tooltip anchor are the same focused or not, and nothing moves when focus arrives.
+- `ht_frames.py` `AWAKE_RE` also strips the pointers from row 0.
+
+Verified:
+
+- `test_dash_awake` (38, 4 new: focus colour idle and on, pointers and the gap before the clock, span unchanged by focus, no pointers when unfocused), `test_dash_view_focus`, `test_dash_tab_focus`, `test_dash_clock`: OK.
+- Real dashboard under `ht` (130x16, temp root, fake tool): focused row 0 is `▸ ☕ Stay Awake ◂ 00:12:37` with the chip `bold reverse cyan` and both pointers `bold cyan`; unfocused it is the old `dim reverse` chip (`bold reverse green` while on) with blank cells there. With `NO_COLOR=1` the focused chip is `bold reverse` with both pointers.
+- `npx vitest run --project sb-agents` in the sandbox: 244 passed, 10 failed, all from the sandbox (no pty devices, tmux socket, local port bind); none name this feature.
+- `test_dash_jira_frames.py` outside the sandbox (it uses `AWAKE_RE`): 13 of 14 frames match. `board__80x24__cl2__07-help-p1` differs (`1-20/224` in the golden, `1-20/225` drawn) and fails the same way on a clean copy of `HEAD` (2fa8b397), so the golden was already stale.
+
+Not verified:
+
+- The glyphs in the tmux side panel host in iTerm2. `▸` and `◂` are already drawn elsewhere in the dash (job rows, settings), so the font has them.
