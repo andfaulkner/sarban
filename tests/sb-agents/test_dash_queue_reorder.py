@@ -719,6 +719,86 @@ class ParkAfterTheQueueMovedOnTests(tq.TempDirCase):
         self.assertEqual(self.afters(), line_of(["b2", "b3"], "j3"))
 
 
+class QueueAfterAJobWhoseQueueMovedOnTests(tq.TempDirCase):
+    """A on a job: the step goes to the end of that job's queue. The prompt
+    takes a while to type, and the watcher may move the queue on meanwhile
+    (j1 finished, b1 launched): the step then went behind j1, outside the
+    queue, and was launched at once. enqueue gets the last step the
+    dashboard saw in the queue (seen_tail) and follows it."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("b3", after="queued:b2"),
+        ])
+
+    def launch(self, qid, job=None):
+        self.assertIsNotNone(helper.claim_queue_entry(self.jobs_dir, qid))
+        if job:
+            helper.settle_queue_dependents(self.jobs_dir, qid, job)
+
+    def add(self, after="j1", seen_tail="queued:b3"):
+        return helper.enqueue(
+            self.jobs_dir, entry("new", after=after), seen_tail=seen_tail)
+
+    def afters(self):
+        return afters(helper.read_queue(self.jobs_dir))
+
+    def test_the_first_step_launched_while_the_prompt_was_typed(self):
+        self.launch("b1", "L1")
+        stored = self.add()
+        self.assertEqual(stored["after"], ["queued:b3"])
+        self.assertEqual(self.afters(), line_of(["b2", "b3", "new"], "L1"))
+
+    def test_the_first_step_is_still_launching(self):
+        self.launch("b1")
+        self.add()
+        self.assertEqual(
+            self.afters(), line_of(["b2", "b3", "new"], "queued:b1"))
+        helper.settle_queue_dependents(self.jobs_dir, "b1", "L1")
+        self.assertEqual(self.afters(), line_of(["b2", "b3", "new"], "L1"))
+
+    def test_every_step_seen_launched(self):
+        for qid, job in (("b1", "L1"), ("b2", "L2"), ("b3", "L3")):
+            self.launch(qid, job)
+        self.add()
+        self.assertEqual(self.afters(), {"new": ["L3"]})
+
+    def test_the_last_step_seen_is_still_launching(self):
+        for qid, job in (("b1", "L1"), ("b2", "L2"), ("b3", None)):
+            self.launch(qid, job)
+        self.add()
+        self.assertEqual(self.afters(), {"new": ["queued:b3"]})
+        helper.settle_queue_dependents(self.jobs_dir, "b3", "L3")
+        self.assertEqual(self.afters(), {"new": ["L3"]})
+
+    def test_a_queue_that_did_not_move_gets_it_at_the_end(self):
+        self.add()
+        self.assertEqual(self.afters(), line_of(["b1", "b2", "b3", "new"]))
+
+    def test_a_step_added_since_is_still_ahead(self):
+        helper.enqueue(self.jobs_dir, entry("b4", after="j1"))
+        self.launch("b1", "L1")
+        self.add()
+        self.assertEqual(
+            self.afters(), line_of(["b2", "b3", "b4", "new"], "L1"))
+
+    def test_other_jobs_to_wait_for_are_kept(self):
+        self.launch("b1", "L1")
+        self.add(after=["j1", "j9"])
+        self.assertEqual(self.afters()["new"], ["queued:b3", "j9"])
+
+    def test_no_step_seen_goes_by_the_job(self):
+        self.launch("b1", "L1")
+        self.add(seen_tail="")
+        self.assertEqual(self.afters()["new"], ["j1"])
+
+    def test_a_on_a_queued_row_still_goes_right_below_it(self):
+        self.add(after="queued:b2")
+        self.assertEqual(self.afters(), line_of(["b1", "b2", "new", "b3"]))
+
+
 class QueueRootWhileLaunchingTests(tq.TempDirCase):
     """queue_root_job with the gone records: a queue whose first step is
     launching still belongs to the job that step waited behind."""
@@ -848,6 +928,78 @@ class JobsTabTests(tq.DashBase):
 
     def test_the_editor_footer_offers_no_nesting(self):
         self.assertNotIn("nest", self.d.QUEUE_EDITOR_FOOTER)
+
+
+class JobsTabQueueMovedOnTests(tq.DashBase):
+    """A on the Jobs tab and in the queue editor (C, then a on the job)
+    when the watcher moves the queue on. j1 → b1 → b2 as last read."""
+
+    TEXT = "[FOO] Follow up\nmore"
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+        ])
+        self.d.reload()
+
+    def move_on(self):
+        """j1 finished and b1 launched as L1: b2 waits behind L1."""
+        helper.claim_queue_entry(self.jobs_dir, "b1")
+        helper.settle_queue_dependents(self.jobs_dir, "b1", "L1")
+
+    def typed_while_the_queue_moves_on(self, *a, **k):
+        self.move_on()
+        return self.TEXT
+
+    def assert_new_step_is_last(self):
+        after = afters(self.queue())
+        [new] = [qid for qid in after if qid != "b2"]
+        self.assertEqual(after, {"b2": ["L1"], new: ["queued:b2"]})
+
+    def test_the_queue_moves_on_while_the_prompt_is_typed(self):
+        d = self.d
+        d._edit_text = self.typed_while_the_queue_moves_on
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_queue_after()
+        self.assert_new_step_is_last()
+
+    def test_the_queue_moved_on_before_a_was_pressed(self):
+        """The screen still shows the queue under j1."""
+        d = self.d
+        self.move_on()
+        d._edit_text = lambda *a, **k: self.TEXT
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_queue_after()
+        self.assert_new_step_is_last()
+
+    def test_a_on_several_selected_jobs(self):
+        d = self.d
+        d._edit_text = self.typed_while_the_queue_moves_on
+        d.selected = {"j1", "j3"}
+        d._action_queue_after()
+        after = afters(self.queue())
+        [new] = [qid for qid in after if qid != "b2"]
+        first, other = [r["id"] for r in d.rows if r["id"] in ("j1", "j3")]
+        # Only the first job picked gives the step its place in a queue.
+        want = ["queued:b2", "j3"] if first == "j1" else ["j3", "j1"]
+        self.assertEqual(after[new], want)
+
+    def test_the_queue_editor_adds_after_the_job(self):
+        d = self.d
+        d._edit_text = self.typed_while_the_queue_moves_on
+        new = d._queue_editor_add({"id": "j1", "kind": "root"}, False)
+        self.assert_new_step_is_last()
+        self.assertTrue(new.startswith("queued:"))
+
+    def test_a_job_with_no_queue_is_queued_behind_as_before(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: self.TEXT
+        d.goto(dash.ROW_JOB, id="j2")
+        d._action_queue_after()
+        after = afters(self.queue())
+        [new] = [qid for qid in after if qid not in ("b1", "b2")]
+        self.assertEqual(after[new], ["j2"])
 
 
 class JobsTabParkTests(tq.DashBase):
