@@ -688,7 +688,7 @@ class DashActionsLaunchMixin:
 
     def _edit_and_launch(self, label, initial="", backend="claude",
                          name=None, link_pr_url=None, link_jira_key=None,
-                         after=None):
+                         after=None, seen_tail=None):
         """
         Shared tail of new-job and duplicate: run the prompt editor (with
         image attachments enabled), then launch. The job name is the
@@ -702,7 +702,14 @@ class DashActionsLaunchMixin:
         intact and the missing path flashed so the marker can be fixed
         or removed. With `after` (a job or queued-row id) the prompt is
         queued to run once that job finishes instead of launching now.
+        `seen_tail` is the last step of that job's queue as the caller
+        showed it (_seen_queue_tail; worked out here from the dashboard's
+        last read when not given): it is taken before the editor opens,
+        because the queue may move on to another job while the prompt is
+        typed.
         """
+        if after and seen_tail is None:
+            seen_tail = self._seen_queue_tail(after)
         group_id = self._group_id_at_cursor()
         pr_group_url = self._pr_group_url(group_id) if group_id else None
         if pr_group_url:
@@ -752,7 +759,7 @@ class DashActionsLaunchMixin:
             final_prompt, images = prompt_with_attachments(stripped_prompt)
             self._enqueue_after(
                 after, backend, cat, name, final_prompt, group_id, len(images),
-                model=job_model, effort=job_effort,
+                model=job_model, effort=job_effort, seen_tail=seen_tail or "",
             )
         elif backend == "devin":
             self._launch_devin(cat, stripped_prompt, group_id=group_id,

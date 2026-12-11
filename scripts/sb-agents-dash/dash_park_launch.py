@@ -459,8 +459,24 @@ class DashParkLaunchMixin:
         self.flash_msg = f"Queued chain in {where}: {chain['title']}"
         return True
 
+    def _seen_queue_tail(self, after, queue=None):
+        """The last step of the queue behind the job `after` names first,
+        as `queue` lists it (default: the dashboard's last read), as a
+        `queued:<id>` ref. "" when nothing is queued behind that job or
+        `after` starts with a queued row. Taken before the prompt editor
+        opens and given to _helper.enqueue with the entry, so the step
+        still goes to the end of that queue when the watcher has moved it
+        on to another job by the time the prompt is typed."""
+        first = (after or [""])[0]
+        if not first or first.startswith(_helper.QUEUE_PREFIX):
+            return ""
+        if queue is None:
+            queue = getattr(self, "queue", None) or []
+        tail = _helper.queue_tail_ref(queue, first)
+        return tail if tail != first else ""
+
     def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
-                       n_images=0, model="", effort=""):
+                       n_images=0, model="", effort="", seen_tail=""):
         entry = _helper.new_queue_entry(
             after, backend, cat, name, prompt, os.getcwd(), group_id or ""
         )
@@ -470,8 +486,9 @@ class DashParkLaunchMixin:
             entry["effort"] = effort
         try:
             # The stored entry: a parent that launched or was removed while
-            # the prompt was being typed has been swapped for what it became.
-            entry = _helper.enqueue(self.jobs_dir, entry)
+            # the prompt was being typed has been swapped for what it became,
+            # and a job's queue that moved on is followed (seen_tail).
+            entry = _helper.enqueue(self.jobs_dir, entry, seen_tail=seen_tail)
         except OSError as exc:
             self.flash_msg = f"Could not write queue.json: {exc}"
             return

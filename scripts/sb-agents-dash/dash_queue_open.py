@@ -599,10 +599,14 @@ class DashQueueOpenMixin:
         if devin and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return None
-        before = {e["id"] for e in _helper.read_queue(self.jobs_dir)}
+        queue = _helper.read_queue(self.jobs_dir)
+        before = {e["id"] for e in queue}
         self._edit_and_launch(
             "Queue after this step — prompt",
             backend="devin" if devin else "claude", after=[node["id"]],
+            # The editor lists the queue as read just now, not as the Jobs
+            # tab last read it.
+            seen_tail=self._seen_queue_tail([node["id"]], queue),
         )
         added = [
             e for e in _helper.read_queue(self.jobs_dir) if e["id"] not in before

@@ -4396,10 +4396,14 @@ def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
     return entry
 
 
-def enqueue(jobs_dir, entry):
+def enqueue(jobs_dir, entry, seen_tail=""):
     """Append an entry and return it as stored. A parent that left the queue
     while the entry was being written (it launched, or was removed) is
-    swapped for what it became."""
+    swapped for what it became. `seen_tail`, for an entry whose first parent
+    is a job (A on a job: the end of that job's queue), is the last step the
+    caller saw in that queue: the entry goes to the end of the queue that
+    step is in now (queue_end_now), also when the watcher moved the queue
+    on to another job while the prompt was being typed."""
     entry = {**entry, "after": entry_parents(entry)}
     with queue_lock(jobs_dir):
         _forget_gone(jobs_dir, entry["id"])
@@ -4407,6 +4411,10 @@ def enqueue(jobs_dir, entry):
         entries = read_queue(jobs_dir)
         resolve_gone_parents(entries + [entry], gone)
         straighten_queue(entries)
+        first = entry["after"][0]
+        if seen_tail and not first.startswith(QUEUE_PREFIX):
+            end = queue_end_now(entries, gone, first, seen_tail)
+            entry["after"] = list(dict.fromkeys([end] + entry["after"][1:]))
         _place_in_line(entries, entry)
         entries.append(entry)
         write_queue(jobs_dir, entries)
