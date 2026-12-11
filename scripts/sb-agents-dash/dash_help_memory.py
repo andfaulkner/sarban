@@ -176,7 +176,7 @@ class DashHelpMemoryMixin:
 
             h, w = self.scr.getmaxyx()
             has_expanded = bool(expanded)
-            box_w = min(w - 2, 120) if has_expanded else min(w - 4, 60)
+            box_w = min(w - 2, 120) if has_expanded else min(w - 4, 68)
             inner = box_w - 2
             cmd_wrap_w = max(20, inner - CMD_INDENT)
 
