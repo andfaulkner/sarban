@@ -1252,3 +1252,28 @@ woken. So the pick is saved on the queue step and applied when the job is resume
 - Not checked: a job that was idle when parked, end to end (the no-prompt wake was
   measured by hand, and the path has unit tests).
 - No CLI for it (`sb agents-cli queue` has no `--model`).
+
+## 2026-12-11: `x` deletes, `X` takes out as a paused job
+
+`x` used to take a parked job out of its queue. It now deletes, on every queue row, and
+the new key `X` takes a row out of the queue and leaves a paused job. The key tables
+above describe the keys as first built.
+
+| Row | `x` | `X` |
+|-----|-----|-----|
+| Parked | Deletes the job with its step. Asks `Delete this parked job? (cannot undo)` | Takes it out of the queue. A live job stays paused (`Z` resumes it); one with no process is left as it was. The old `x` |
+| Queued, not started | Deletes the step (as before; the text now says Delete) | Launches it and pauses it at once, outside the queue |
+| Queued chain | Unchanged | Refused |
+
+In every case the steps behind the row wait on what it waited on. `x` on a selection
+deletes the jobs of the parked rows in it. Both keys are in the `.` menu, the `?` help
+and the queue editor. Code and tests: the "`x` and `X` on a queue row" row of
+`docs/reference/sb-agents-code-map.md`.
+
+A queued row has no session, so the only way to leave a paused job is to start one and
+freeze it. Measured with one real throwaway `claude-haiku-5-5` job (Claude Code on this
+machine, 2026-12-11): `launch_queued` returned in 0.4 s, `pause_launched_job` froze the
+session's process on its first look, the job was still frozen and on the roster 25 s
+later, and after SIGCONT it finished its prompt in 4 s. Stopped and removed after.
+
+Not checked with real jobs: `X` on a queued Devin session (unit tests only).
