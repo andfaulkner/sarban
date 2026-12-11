@@ -219,6 +219,26 @@ class ParkChainFromHeaderTests(ChainParkBase):
         self.assertEqual(held[0]["job_id"], "s2")
         self.assertIn("Parked chain", d.flash_msg)
 
+    def test_the_queue_moved_on_since_the_dashboard_last_read_it(self):
+        """j4 → q1 → q2 when last read; q1 has launched as L1 since. The
+        chain's step goes to the end of the queue, which hangs off L1."""
+        d = self.d
+        helper.write_queue(self.jobs_dir, [
+            tq.entry("q1", after="j4"), tq.entry("q2", after="queued:q1"),
+        ])
+        d.reload()
+        self._mark_alive("s2", 60)
+        helper.claim_queue_entry(self.jobs_dir, "q1")
+        helper.settle_queue_dependents(self.jobs_dir, "q1", "L1")
+        d.goto(dash.ROW_CHAIN_HEADER, name=CHAIN_NAME)
+        self.act()
+        [held] = [e for e in self.queue() if helper.entry_is_held(e)]
+        self.assertEqual(held["job_id"], "s2")
+        self.assertEqual(
+            {e["id"]: e["after"] for e in self.queue()},
+            {"q2": ["L1"], held["id"]: ["queued:q2"]},
+        )
+
     def test_q_on_chain_header_no_running_step_flashes(self):
         d = self.d
         for r in d.rows:

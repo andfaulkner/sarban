@@ -397,6 +397,50 @@ class TargetTests(MoveBase):
             [("j1", "Job 2", "Job j1", 2, False), ("j2", "Nightly", "Job j2", 1, False)],
         )
 
+    def test_a_queue_target_names_the_last_step_it_has(self):
+        """What park_job gets as seen_tail; a job with no queue has none."""
+        helper.write_queue(self.jobs_dir, [
+            entry("q2", after="j1", name="Job 2"),
+            entry("q5", after="queued:q2", name="Job 5"),
+            entry("q4", after="j3", name="Job 4"),
+        ])
+        write_state(self.jobs_dir, "j5", name="Job j5", state="working",
+                    createdAt="2026-01-01T05:00:00Z")
+        d = self.d
+        d.reload()
+        self.live("j5", pid=55)
+        self.assertEqual(
+            [(t["root"], t["tail"]) for t in d._move_targets({"j3"})],
+            [("j1", "queued:q5"), ("j5", "")],
+        )
+
+    def test_a_queue_whose_first_step_is_launching_is_still_offered(self):
+        """q2 is out of the queue and has no job yet. Its queue is still
+        j1's: listed under j1, and j1 is not offered as a job with no
+        queue (a job parked "after j1" would run at once, outside it)."""
+        helper.write_queue(self.jobs_dir, [
+            entry("q2", after="j1", name="Job 2"),
+            entry("q5", after="queued:q2", name="Job 5"),
+            entry("q6", after="queued:q5", name="Job 6"),
+        ])
+        helper.claim_queue_entry(self.jobs_dir, "q2")
+        d = self.d
+        d.reload()
+        self.live("j1", pid=51)
+        self.assertEqual(
+            [(t["root"], t["steps"], t["tail"], t["new"])
+             for t in d._move_targets({"j3"})],
+            [("j1", 2, "queued:q6", False)],
+        )
+        self.move()
+        e = self.held_entry()
+        self.assertEqual(e["after"], ["queued:q6"])
+        helper.settle_queue_dependents(self.jobs_dir, "q2", "L1")
+        self.assertEqual(
+            {x["id"]: x["after"] for x in self.queue()},
+            {"q5": ["L1"], "q6": ["queued:q5"], e["id"]: ["queued:q6"]},
+        )
+
     def test_queues_first_then_live_jobs_with_no_queue(self):
         d = self.d
         for jid, n in (("j5", "05"), ("j6", "06"), ("j7", "07"), ("j8", "08")):
@@ -558,6 +602,7 @@ class ParkTests(MoveBase):
         self.assertEqual(kw["name"], "Job j3")
         self.assertEqual(kw["prompt"], "From the transcript")
         self.assertEqual(kw["cwd"], os.getcwd())
+        self.assertEqual(kw["seen_tail"], "queued:q2")
         self.assertEqual(self.held_entry()["group_id"], "g1")
 
     def test_pause_not_confirmed_by_ps_is_not_moved(self):
@@ -761,6 +806,78 @@ class WorkedExampleTests(MoveBase):
         self.assertEqual([(x["id"], x["after"]) for x in self.queue()],
                          [("q4", ["j3"])])
         run.assert_not_called()
+
+    def moved_on(self):
+        """j1 → q2 → q5 as the dashboard last read it; since then the
+        watcher has launched q2 as L1, so the queue hangs off L1."""
+        helper.write_queue(self.jobs_dir, [
+            entry("q2", after="j1", name="Job 2"),
+            entry("q5", after="queued:q2", name="Job 5"),
+            entry("q4", after="j3", name="Job 4"),
+        ])
+        self.d.reload()
+        write_state(self.jobs_dir, "L1", name="Job L1", state="working",
+                    createdAt="2026-01-01T06:00:00Z",
+                    updatedAt="2026-01-01T06:00:00Z")
+        helper.claim_queue_entry(self.jobs_dir, "q2")
+
+    def test_the_queue_moved_on_since_the_dashboard_last_read_it(self):
+        """The report: the parked job went behind j1, a queue of its own
+        above or below the one picked, and ran at once (j1 had finished)."""
+        self.moved_on()
+        helper.settle_queue_dependents(self.jobs_dir, "q2", "L1")
+        self.move()
+        e = self.held_entry()
+        hid = e["id"]
+        self.assertEqual(
+            {x["id"]: x["after"] for x in self.queue()},
+            {"q5": ["L1"], hid: ["queued:q5"], "q4": [f"queued:{hid}"]},
+        )
+        ids = self.d.ids()
+        start = ids.index("queuehdr:L1")
+        self.assertEqual(
+            ids[start:start + 5],
+            ["queuehdr:L1", "L1", "queued:q5", f"queued:{hid}", "queued:q4"],
+        )
+        self.assertEqual(
+            [r["parent_id"] for r in self.d.rows
+             if r["kind"] == dash.ROW_QUEUE_HEADER],
+            ["L1"],
+        )
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], f"queued:{hid}")
+
+    def test_the_queues_first_step_is_launching_when_the_job_is_parked(self):
+        self.moved_on()
+        self.move()
+        e = self.held_entry()
+        self.assertEqual(e["after"], ["queued:q5"])
+        helper.settle_queue_dependents(self.jobs_dir, "q2", "L1")
+        self.assertEqual(
+            {x["id"]: x["after"] for x in self.queue()},
+            {"q5": ["L1"], e["id"]: ["queued:q5"],
+             "q4": [f"queued:{e['id']}"]},
+        )
+
+    def test_three_jobs_parked_in_a_queue_that_moved_on(self):
+        self.moved_on()
+        helper.settle_queue_dependents(self.jobs_dir, "q2", "L1")
+        for jid, n in (("j5", "09"), ("j6", "08"), ("j7", "07")):
+            write_state(self.jobs_dir, jid, name=f"Job {jid}", state="stopped",
+                        createdAt=f"2026-01-01T{n}:00:00Z",
+                        updatedAt=f"2026-01-01T{n}:00:00Z")
+        # Only the job files are new to the dashboard; the queue it shows
+        # is still the one from before the launch.
+        stale = list(self.d.queue)
+        with mock.patch.object(helper, "read_queue", return_value=stale):
+            self.d.reload()
+        order = [r["id"] for r in self.d.rows if r["id"] in ("j5", "j6", "j7")]
+        self.d.selected = {"j5", "j6", "j7"}
+        self.act()
+        held = {e["job_id"]: e for e in self.held_entries()}
+        first, second, third = (held[j] for j in order)
+        self.assertEqual(first["after"], ["queued:q5"])
+        self.assertEqual(second["after"], [f"queued:{first['id']}"])
+        self.assertEqual(third["after"], [f"queued:{second['id']}"])
 
     def test_job_with_no_steps(self):
         helper.write_queue(self.jobs_dir, [entry("q2", after="j1", name="Job 2")])

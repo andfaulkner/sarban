@@ -97,6 +97,7 @@ class DashParkLaunchMixin:
                 category=step_row.get("category") or "",
                 prompt=self._move_prompt_for_row(step_row),
                 cwd=step_row.get("cwd") or os.getcwd(),
+                seen_tail=target.get("tail") or "",
             )
         except OSError as exc:
             entry, error = None, f"could not write queue.json: {exc}"
@@ -189,11 +190,17 @@ class DashParkLaunchMixin:
 
     def _move_targets(self, job_ids):
         """Where Q can park the jobs in job_ids, in picker order: every
-        queue in scope ({root, name, root_name, steps, new: False}; not a
-        queue whose root is one of the jobs or is unknown or parked), then
-        every other live job in scope with no queue behind it ({..., new:
-        True}; not a job being moved, a parked job or a chain step). Live
-        jobs come in screen order, then the ones the screen doesn't show."""
+        queue in scope ({root, name, root_name, steps, tail, new: False};
+        not a queue whose root is one of the jobs or is unknown or parked),
+        then every other live job in scope with no queue behind it ({...,
+        tail: "", new: True}; not a job being moved, a parked job or a chain
+        step). Live jobs come in screen order, then the ones the screen
+        doesn't show. `tail` is the queue's last step as read here
+        (`queued:<id>`): park_job gets it as seen_tail, so the job still
+        goes to the end of that queue when the watcher has moved it on to
+        another job by the time a target is picked. A queue whose first
+        step is launching right now is still listed under the job that step
+        waited behind (queue_root_job with the gone records)."""
         if isinstance(job_ids, str):
             job_ids = {job_ids}
         moving = set(job_ids)
@@ -201,9 +208,10 @@ class DashParkLaunchMixin:
         by_id = {e["id"]: e for e in full}
         known = {j["_id"] for j in self.jobs}
         held = _helper.held_job_ids(full)
+        gone = _helper.read_queue_gone(self.jobs_dir)
         by_root = OrderedDict()
         for e in self._scoped_queue():
-            root = _helper.queue_root_job(e, by_id)
+            root = _helper.queue_root_job(e, by_id, gone)
             if not root or root in moving or root not in known or root in held:
                 continue
             by_root.setdefault(root, []).append(e)
@@ -215,15 +223,19 @@ class DashParkLaunchMixin:
                 (e for e in entries if (_helper.entry_parents(e) or [""])[0] == root),
                 entries[0],
             )
+            # The whole queue as listed, also while its first step launches
+            # (nothing waits behind `root` itself then).
+            line = _helper.queue_listed_with(full, entries[0])
             targets.append({
                 "root": root,
                 "name": names.get(root) or first.get("name") or "Queue",
                 "root_name": self._job_label(root),
                 "steps": len(entries),
+                "tail": f"{_helper.QUEUE_PREFIX}{line[-1]['id']}" if line else "",
                 "new": False,
             })
 
-        has_queue = {_helper.queue_root_job(e, by_id) for e in full}
+        has_queue = {_helper.queue_root_job(e, by_id, gone) for e in full}
         rows_by_id = {}
         for r in self.rows:
             if r.get("kind") in (ROW_JOB, ROW_JOBGROUP_MEMBER):
@@ -249,7 +261,7 @@ class DashParkLaunchMixin:
             label = self._job_label(job["_id"])
             targets.append({
                 "root": job["_id"], "name": label, "root_name": label,
-                "steps": 0, "new": True,
+                "steps": 0, "tail": "", "new": True,
             })
         return targets
 
@@ -352,6 +364,7 @@ class DashParkLaunchMixin:
                     category=row.get("category") or "",
                     prompt=self._move_prompt_for_row(row),
                     cwd=row.get("cwd") or os.getcwd(),
+                    seen_tail=target.get("tail") or "",
                 )
             except OSError as exc:
                 entry, error = None, f"could not write queue.json: {exc}"
@@ -420,9 +433,9 @@ class DashParkLaunchMixin:
         )
         if target is None:
             return False
-        root = target["root"]
-        queue = getattr(self, "queue", None) or []
-        tail = _helper.queue_tail_ref(queue, root)
+        # The queue's last step as the picker read it: enqueue follows it
+        # if it has launched or been taken out since.
+        tail = target.get("tail") or target["root"]
         repo_root = _chains.project_root()
         entry = _helper.new_queue_entry(
             tail, "chain", "", chain["title"], "",

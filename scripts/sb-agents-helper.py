@@ -3722,17 +3722,27 @@ def resolve_gone_parents(entries, gone):
     return changed
 
 
-def queue_root_job(entry, by_id):
+def queue_root_job(entry, by_id, gone=None):
     """The real job an entry ultimately waits behind: its first parent,
-    followed through queued parents. None on a missing parent or a cycle."""
+    followed through queued parents. None on a missing parent or a cycle.
+    With `gone` (read_queue_gone), a parent that is launching counts as
+    still there: it is out of the queue and has no job yet, so until it
+    does its queue is still the queue of the job it waited behind."""
     rid, seen = (entry_parents(entry) or [""])[0], set()
     while rid.startswith(QUEUE_PREFIX):
         if rid in seen:
             return None
         seen.add(rid)
-        parent = by_id.get(rid[len(QUEUE_PREFIX):])
+        qid = rid[len(QUEUE_PREFIX):]
+        parent = by_id.get(qid)
         if parent is None:
-            return None
+            rec = (gone or {}).get(qid)
+            if not (rec and rec["to"] is None and not rec["lost"]
+                    and rec.get("after")
+                    and time.time() - rec["at"] < QUEUE_LAUNCH_GRACE_SECS):
+                return None
+            rid = rec["after"][0]
+            continue
         rid = (entry_parents(parent) or [""])[0]
     return rid
 
@@ -3880,22 +3890,50 @@ def _place_in_line(entries, entry):
     entry["after"] = [anchor] + others
 
 
+def queue_end_now(entries, gone, root, seen_tail=""):
+    """What a step added at the end of a queue waits behind, when the caller
+    chose that queue from an older read of queue.json: `root` is the job it
+    hung off then and `seen_tail` the last step it had (a `queued:<id>` ref;
+    "" when it had none). The watcher may have moved the queue on since:
+    the root finished and the first step launched, so the queue hangs off
+    the new job and nothing waits behind `root` any more. The last step
+    seen says where the queue is now: still in it, launching (its ref is
+    kept, settle_queue_dependents re-points it), launched (the job it
+    became) or taken out (what it waited behind). The answer is the end of
+    the queue that is in now. With no step seen, or one nothing is known
+    of, it is the end of what waits behind `root`."""
+    anchor = root
+    if seen_tail.startswith(QUEUE_PREFIX):
+        live = {e["id"] for e in entries}
+        now = _follow_gone([seen_tail], live, gone)[0]
+        qid = now[len(QUEUE_PREFIX):] if now.startswith(QUEUE_PREFIX) else ""
+        rec = gone.get(qid)
+        if not qid or qid in live or (rec and not rec["lost"]):
+            anchor = now
+    return queue_tail_ref(entries, anchor)
+
+
 def hold_job_in_queue(jobs_dir, job_id, target_root, *, backend, name,
-                      category, prompt, cwd, group_id="", hold=None):
+                      category, prompt, cwd, group_id="", hold=None,
+                      seen_tail=""):
     """Put a job at the end of target_root's queue as a held (parked) step,
     and move the steps queued behind it along, order kept -> (entry, error).
-    `hold`, when given, is stored on the entry as is."""
+    `hold`, when given, is stored on the entry as is. `seen_tail` is the
+    last step the caller saw in that queue: the job goes to the end of the
+    queue that step is in now (queue_end_now), also when the queue no longer
+    hangs off target_root."""
     if target_root == job_id:
         return None, "the job is the root of that queue"
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
-        resolve_gone_parents(entries, read_queue_gone(jobs_dir))
+        gone = read_queue_gone(jobs_dir)
+        resolve_gone_parents(entries, gone)
         held = held_job_ids(entries)
         if job_id in held:
             return None, "the job is already parked in a queue"
         if target_root in held:
             return None, "that queue's root is a parked job"
-        tail = queue_tail_ref(entries, target_root)
+        tail = queue_end_now(entries, gone, target_root, seen_tail)
         by_id = {e["id"]: e for e in entries}
         if queue_root_job({"after": [tail]}, by_id) == job_id:
             return None, "moving the job there would make a cycle"
@@ -3935,11 +3973,14 @@ _CAT_PREFIX_RE = re.compile(r"^\[[A-Z0-9-]+\]\s*")
 
 
 def park_job(jobs_dir, job_id, target_root, *, sidecar_path=None, group_id="",
-             backend="", name="", category="", prompt="", cwd=""):
+             backend="", name="", category="", prompt="", cwd="",
+             seen_tail=""):
     """Park a job at the end of target_root's queue -> (entry, error). A live
     job that is not paused yet is paused first (and resumed again when the
     entry cannot be written). A stopped or stale Claude job is parked with
-    no signal. The dashboard and `queue --park` both come through here."""
+    no signal. The dashboard and `queue --park` both come through here.
+    `seen_tail`: the last step the caller saw in that queue, so the job
+    still goes to its end when the queue has moved on (queue_end_now)."""
     state = None
     sess = None
     # Only "claude" and "devin" narrow the lookup; anything else (a row that
@@ -4000,7 +4041,7 @@ def park_job(jobs_dir, job_id, target_root, *, sidecar_path=None, group_id="",
         entry, error = hold_job_in_queue(
             jobs_dir, job_id, target_root, backend=backend, name=name,
             category=category, prompt=prompt, cwd=cwd, group_id=group_id,
-            hold=hold,
+            hold=hold, seen_tail=seen_tail,
         )
     except OSError as exc:
         entry, error = None, f"could not write queue.json: {exc}"

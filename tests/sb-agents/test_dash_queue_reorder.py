@@ -28,6 +28,7 @@ import json
 import random
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
 
@@ -402,13 +403,14 @@ class EnqueueTests(tq.TempDirCase):
                     helper.queue_root_job(e, by_id), ("j1", "j9"), (act, e))
 
 
-def park(jobs_dir, job, root, qid=None):
+def park(jobs_dir, job, root, qid=None, **kw):
     """Q on `job`: park it, with its own queue, at the end of root's queue.
     The parked entry is renamed to `qid` so tests can name it."""
     parked, error = helper.hold_job_in_queue(
         jobs_dir, job, root, backend="claude", name=f"Job {job}",
         category="", prompt="p", cwd="/tmp",
         hold={"pid": 0, "mid_turn": False, "at": "2026-01-01T00:00:00.000Z"},
+        **kw,
     )
     if parked is None:
         raise AssertionError(error)
@@ -605,6 +607,161 @@ class ParkTests(tq.TempDirCase):
                 helper.settle_queue_dependents(self.jobs_dir, first["id"], jid)
             stored = json.loads((self.jobs_dir / "queue.json").read_text())
             self.assertEqual(forks(stored), [], act)
+
+
+class ParkAfterTheQueueMovedOnTests(tq.TempDirCase):
+    """Q picks a queue from what the dashboard last read: the job it hung
+    off (j1) and its last step (b3, passed as seen_tail). The watcher may
+    have moved the queue on since: j1 finished and b1 launched, so the
+    queue hangs off the new job. The report: the parked job then went
+    behind j1, on its own, above or below the queue it was meant for."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("b3", after="queued:b2"),
+        ])
+
+    def launch(self, qid, job=None):
+        """The watcher takes step `qid`; with `job`, it has launched as it."""
+        self.assertIsNotNone(helper.claim_queue_entry(self.jobs_dir, qid))
+        if job:
+            helper.settle_queue_dependents(self.jobs_dir, qid, job)
+
+    def park(self, seen_tail="queued:b3", root="j1"):
+        return park(self.jobs_dir, "j3", root, qid="P", seen_tail=seen_tail)
+
+    def afters(self):
+        return afters(helper.read_queue(self.jobs_dir))
+
+    def test_the_first_step_launched_since(self):
+        self.launch("b1", "L1")
+        self.park()
+        self.assertEqual(self.afters(), line_of(["b2", "b3", "P"], "L1"))
+
+    def test_the_first_step_is_still_launching(self):
+        self.launch("b1")
+        self.park()
+        self.assertEqual(
+            self.afters(), line_of(["b2", "b3", "P"], "queued:b1"))
+        helper.settle_queue_dependents(self.jobs_dir, "b1", "L1")
+        self.assertEqual(self.afters(), line_of(["b2", "b3", "P"], "L1"))
+
+    def test_every_step_seen_launched_since(self):
+        for qid, job in (("b1", "L1"), ("b2", "L2"), ("b3", "L3")):
+            self.launch(qid, job)
+        self.park()
+        self.assertEqual(self.afters(), {"P": ["L3"]})
+
+    def test_the_last_step_seen_is_still_launching(self):
+        for qid, job in (("b1", "L1"), ("b2", "L2"), ("b3", None)):
+            self.launch(qid, job)
+        self.park()
+        self.assertEqual(self.afters(), {"P": ["queued:b3"]})
+        helper.settle_queue_dependents(self.jobs_dir, "b3", "L3")
+        self.assertEqual(self.afters(), {"P": ["L3"]})
+
+    def test_a_step_queued_behind_the_last_one_seen_is_still_ahead(self):
+        helper.enqueue(self.jobs_dir, entry("b4", after="queued:b3"))
+        self.launch("b1", "L1")
+        self.park()
+        self.assertEqual(self.afters(), line_of(["b2", "b3", "b4", "P"], "L1"))
+
+    def test_steps_queued_behind_the_job_the_last_step_became(self):
+        for qid, job in (("b1", "L1"), ("b2", "L2"), ("b3", "L3")):
+            self.launch(qid, job)
+        helper.enqueue(self.jobs_dir, entry("n1", after="L3"))
+        self.park()
+        self.assertEqual(self.afters(), line_of(["n1", "P"], "L3"))
+
+    def test_the_last_step_seen_was_taken_out(self):
+        helper.remove_queue_entry(self.jobs_dir, "b3")
+        self.launch("b1", "L1")
+        self.park()
+        self.assertEqual(self.afters(), line_of(["b2", "P"], "L1"))
+
+    def test_the_parked_jobs_own_steps_still_come_along(self):
+        helper.enqueue(self.jobs_dir, entry("a1", after="j3"))
+        self.launch("b1", "L1")
+        self.park()
+        self.assertEqual(
+            self.afters(), line_of(["b2", "b3", "P", "a1"], "L1"))
+
+    def test_a_queue_that_did_not_move_is_parked_in_as_before(self):
+        self.park()
+        self.assertEqual(self.afters(), line_of(["b1", "b2", "b3", "P"]))
+
+    def test_a_step_nothing_is_known_of_falls_back_to_the_job(self):
+        self.park(seen_tail="queued:nope")
+        self.assertEqual(self.afters(), line_of(["b1", "b2", "b3", "P"]))
+
+    def test_a_step_whose_launch_was_lost_falls_back_to_the_job(self):
+        self.launch("b3")
+        helper.settle_queue_dependents(self.jobs_dir, "b3", "")
+        self.park()
+        self.assertEqual(self.afters(), line_of(["b1", "b2", "P"]))
+
+    def test_no_step_seen_goes_by_the_job(self):
+        self.launch("b1", "L1")
+        self.park(seen_tail="")
+        self.assertEqual(self.afters()["P"], ["j1"])
+
+    def test_the_queue_now_hangs_off_the_job_being_parked(self):
+        """b1 launched as j3 itself: parking j3 there would wait on itself."""
+        self.launch("b1", "j3")
+        parked, error = helper.hold_job_in_queue(
+            self.jobs_dir, "j3", "j1", backend="claude", name="Job j3",
+            category="", prompt="p", cwd="/tmp", seen_tail="queued:b3",
+        )
+        self.assertIsNone(parked)
+        self.assertEqual(error, "moving the job there would make a cycle")
+        self.assertEqual(self.afters(), line_of(["b2", "b3"], "j3"))
+
+
+class QueueRootWhileLaunchingTests(tq.TempDirCase):
+    """queue_root_job with the gone records: a queue whose first step is
+    launching still belongs to the job that step waited behind."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("b1"), entry("b2", after="queued:b1"),
+            entry("b3", after="queued:b2"),
+        ])
+
+    def root(self, qid="b3", with_gone=True):
+        queue = helper.read_queue(self.jobs_dir)
+        by_id = {e["id"]: e for e in queue}
+        gone = helper.read_queue_gone(self.jobs_dir) if with_gone else None
+        return helper.queue_root_job(by_id[qid], by_id, gone)
+
+    def test_a_step_that_is_launching_counts_as_still_there(self):
+        helper.claim_queue_entry(self.jobs_dir, "b1")
+        self.assertIsNone(self.root(with_gone=False))
+        self.assertEqual(self.root(), "j1")
+        self.assertEqual(self.root("b2"), "j1")
+
+    def test_two_steps_launching_one_after_the_other(self):
+        helper.claim_queue_entry(self.jobs_dir, "b1")
+        helper.claim_queue_entry(self.jobs_dir, "b2")
+        self.assertEqual(self.root(), "j1")
+
+    def test_once_launched_it_is_the_new_job(self):
+        helper.claim_queue_entry(self.jobs_dir, "b1")
+        helper.settle_queue_dependents(self.jobs_dir, "b1", "L1")
+        self.assertEqual(self.root(), "L1")
+
+    def test_a_launch_given_up_on_is_no_root(self):
+        helper.claim_queue_entry(self.jobs_dir, "b1")
+        late = helper.time.time() + helper.QUEUE_LAUNCH_GRACE_SECS + 1
+        with mock.patch.object(helper.time, "time", return_value=late):
+            self.assertIsNone(self.root())
+
+    def test_a_step_with_no_record_is_no_root(self):
+        queue = [entry("b2", after="queued:nope")]
+        self.assertIsNone(
+            helper.queue_root_job(queue[0], {"b2": queue[0]}, {}))
 
 
 class JobsTabTests(tq.DashBase):

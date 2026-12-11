@@ -843,6 +843,24 @@ class LauncherTests(tq.DashBase):
                          (f"queued:{e['id']}", "[C] Demo"))
         self.assertIn("Queued chain", d.flash_msg)
 
+    def test_q_while_the_queues_first_step_is_launching(self):
+        """j2 → q1 → q2, and q1 is out of the queue with no job yet. The
+        chain goes behind q2, not behind j2 on its own."""
+        d = self.d
+        helper.write_queue(self.jobs_dir, [
+            tq.entry("q1", after="j2"), tq.entry("q2", after="queued:q1"),
+        ])
+        helper.claim_queue_entry(self.jobs_dir, "q1")
+        d.reload()
+        d._fuzzy_pick = lambda title, targets, *a, **k: next(
+            t for t in targets if t["root"] == "j2"
+        )
+        with mock.patch.object(d, "_job_live", return_value=True):
+            self.assertTrue(d._enqueue_chain(self.CHAIN))
+        after = {e["id"]: e["after"] for e in self.queue()}
+        [new] = [qid for qid in after if qid != "q2"]
+        self.assertEqual(after, {"q2": ["queued:q1"], new: ["queued:q2"]})
+
     def collect(self, queue, status="done"):
         d = self.d
         d.queue = queue
