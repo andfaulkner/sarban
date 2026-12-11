@@ -4436,6 +4436,76 @@ def remove_queue_entry(jobs_dir, qid):
         return True
 
 
+def release_queue_dependents(jobs_dir, qid, after):
+    """A claimed entry left its queue for good without becoming a step of
+    it (launched on its own, see launch_queued_paused): the steps queued
+    behind it now wait on `after`, what it waited on."""
+    with queue_lock(jobs_dir):
+        _note_gone(jobs_dir, qid, to=list(after))
+        entries = read_queue(jobs_dir)
+        if resolve_gone_parents(entries, read_queue_gone(jobs_dir)):
+            write_queue(jobs_dir, entries)
+
+
+QUEUE_PAUSE_WAIT_SECS = 20
+
+
+def pause_launched_job(job_id, backend, wait=QUEUE_PAUSE_WAIT_SECS,
+                       sleep=time.sleep):
+    """Pause a job that was launched a moment ago -> True once it is frozen.
+    Its session may not have a process yet, so this waits up to `wait`
+    seconds for one to pause."""
+    deadline = time.monotonic() + wait
+    while True:
+        if backend == "devin":
+            pid = devin_lock_pid(job_id) or 0
+        else:
+            pid = read_roster().get(job_id) or 0
+        procs, children = read_process_table()
+        if pid and pid in procs:
+            if not job_paused(backend, pid, procs, children):
+                pause_tree(backend, pid, procs, children)
+                procs, children = read_process_table()
+            if job_paused(backend, pid, procs, children):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        sleep(0.5)
+
+
+def launch_queued_paused(jobs_dir, qid, sidecar_path, launch=None, pause=None):
+    """Take a queued job out of its queue as a paused job ->
+    (outcome, job_id, detail). A queued job has no session yet, so it is
+    launched and paused at once; the steps queued behind it go on without
+    it (they wait on what it waited on). Outcomes: `paused`; `running`
+    (launched, but it could not be paused); `lost` (a Devin session that
+    started but could not be identified); `error` (the launch failed: the
+    entry is back in its place with the error); `refused` (a chain or a
+    parked job, left alone); `gone` (already launched or removed)."""
+    launch = launch or launch_queued
+    pause = pause or pause_launched_job
+    entry = next((e for e in read_queue(jobs_dir) if e["id"] == qid), None)
+    if entry is None:
+        return "gone", "", ""
+    if entry_is_chain(entry) or entry_is_held(entry):
+        return "refused", "", "not a queued job"
+    claimed = claim_queue_entry(jobs_dir, qid)
+    if claimed is None:
+        return "gone", "", ""
+    try:
+        jid, err = launch(claimed, jobs_dir, sidecar_path)
+    except Exception as exc:
+        jid, err = "", f"launch error: {exc}"[:200]
+    if err:
+        enqueue(jobs_dir, {**claimed, "error": err})
+        return "error", "", err
+    release_queue_dependents(jobs_dir, qid, entry_parents(claimed))
+    if not jid:
+        return "lost", "", ""
+    backend = "devin" if claimed.get("backend") == "devin" else "claude"
+    return ("paused" if pause(jid, backend) else "running"), jid, ""
+
+
 def set_queue_error(jobs_dir, qid, text):
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)

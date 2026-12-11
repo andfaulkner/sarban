@@ -164,6 +164,128 @@ class StorageTests(TempDirCase):
         self.assertFalse(helper.remove_queue_entry(self.jobs_dir, "a"))
         self.assertEqual(self.queue(), [])
 
+    def launch_paused(self, qid, launch, pause):
+        return helper.launch_queued_paused(
+            self.jobs_dir, qid, self.jobs_dir / "sidecar.json",
+            launch=launch, pause=pause,
+        )
+
+    def test_launch_paused_takes_the_step_out_and_pauses_the_job(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), entry("b", after="queued:a"), entry("c", after="queued:b"),
+        ])
+        seen = {}
+
+        def launch(claimed, jobs_dir, sidecar_path):
+            # While it launches it is out of the queue, and the step behind
+            # it still names it, so the watcher waits.
+            seen["queue"] = [(e["id"], e["after"]) for e in self.queue()]
+            return "job-b", ""
+
+        pause = mock.Mock(return_value=True)
+        self.assertEqual(self.launch_paused("b", launch, pause),
+                         ("paused", "job-b", ""))
+        pause.assert_called_once_with("job-b", "claude")
+        self.assertEqual(seen["queue"], [("a", ["j1"]), ("c", ["queued:b"])])
+        # The step behind it goes on without it, not behind the new job.
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("a", ["j1"]), ("c", ["queued:a"])])
+        # A step taken out is no heir of the queue.
+        self.assertEqual(
+            helper.queue_heirs(helper.read_queue_gone(self.jobs_dir)), {})
+
+    def test_launch_paused_outcomes(self):
+        ok = lambda *a: ("job-a", "")
+        for launch, pause, want in (
+            (ok, lambda *a: False, ("running", "job-a", "")),
+            (lambda *a: ("", ""), None, ("lost", "", "")),
+        ):
+            helper.write_queue(self.jobs_dir, [entry("a", backend="devin")])
+            self.assertEqual(self.launch_paused("a", launch, pause), want)
+            self.assertEqual(self.queue(), [])
+        self.assertEqual(self.launch_paused("a", ok, None), ("gone", "", ""))
+
+    def test_launch_paused_pauses_a_devin_session_as_devin(self):
+        helper.write_queue(self.jobs_dir, [entry("a", backend="devin")])
+        pause = mock.Mock(return_value=True)
+        self.launch_paused("a", lambda *a: ("sess-1", ""), pause)
+        pause.assert_called_once_with("sess-1", "devin")
+
+    def test_launch_paused_failure_puts_the_step_back_in_place(self):
+        helper.write_queue(self.jobs_dir, [entry("a"), entry("b", after="queued:a")])
+
+        def boom(*a):
+            raise RuntimeError("no claude")
+
+        for launch, text in ((lambda *a: ("", "bad flag"), "bad flag"),
+                             (boom, "launch error: no claude")):
+            pause = mock.Mock()
+            self.assertEqual(self.launch_paused("a", launch, pause),
+                             ("error", "", text))
+            pause.assert_not_called()
+            by_id = {e["id"]: e for e in self.queue()}
+            self.assertEqual(by_id["a"]["error"], text)
+            self.assertEqual((by_id["a"]["after"], by_id["b"]["after"]),
+                             (["j1"], ["queued:a"]))
+            helper.update_queue_entry(self.jobs_dir, "a", after=["j1"])
+
+    def test_launch_paused_refuses_a_parked_job_and_a_chain(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", job_id="j2"),
+            entry("b", after="queued:a", prompt="", backend="chain",
+                  chain_path="/tmp/x-prompt.md"),
+        ])
+        launch = mock.Mock()
+        for qid in ("a", "b"):
+            self.assertEqual(self.launch_paused(qid, launch, None)[0], "refused")
+        launch.assert_not_called()
+        self.assertEqual([e["id"] for e in self.queue()], ["a", "b"])
+
+    def test_pause_launched_job_waits_for_the_session_process(self):
+        # No roster entry yet, then a host with no session under it, then
+        # the session: paused on the third look.
+        rosters = iter([{}, {"j9": 50}, {"j9": 50}])
+        stopped = {"on": False}
+
+        def table():
+            if not children:
+                return {50: {}}, {}
+            return {50: {}, 51: {"stopped": stopped["on"]}}, {50: [51]}
+
+        children = []
+
+        def read_roster():
+            roster = next(rosters)
+            if roster and looks["n"] >= 2:
+                children.append(51)
+            looks["n"] += 1
+            return roster
+
+        looks = {"n": 0}
+
+        def pause_tree(backend, pid, procs, kids):
+            stopped["on"] = True
+            return 1
+
+        naps = []
+        with mock.patch.object(helper, "read_roster", side_effect=read_roster), \
+                mock.patch.object(helper, "read_process_table", side_effect=table), \
+                mock.patch.object(helper, "pause_tree", side_effect=pause_tree) as pt:
+            self.assertTrue(helper.pause_launched_job("j9", "claude", wait=30,
+                                                      sleep=naps.append))
+        self.assertEqual(naps, [0.5, 0.5])
+        pt.assert_called_once()
+        self.assertEqual(pt.call_args[0][:2], ("claude", 50))
+
+    def test_pause_launched_job_gives_up(self):
+        with mock.patch.object(helper, "read_roster", return_value={}), \
+                mock.patch.object(helper, "read_process_table",
+                                  return_value=({}, {})), \
+                mock.patch.object(helper, "pause_tree") as pt:
+            self.assertFalse(helper.pause_launched_job("j9", "claude", wait=0,
+                                                       sleep=lambda s: None))
+        pt.assert_not_called()
+
     def test_set_error(self):
         helper.write_queue(self.jobs_dir, [entry("a")])
         helper.set_queue_error(self.jobs_dir, "a", "bad")
@@ -1437,12 +1559,119 @@ class QueuedRowActionTests(DashBase):
         self.d.reload()
         self.d.goto(dash.ROW_QUEUED, qid="q1")
 
-    def test_x_removes_and_lands_on_parent(self):
+    def test_x_deletes_and_lands_on_parent(self):
         d = self.d
-        d._action_kill()
+        asked = []
+        d._confirm = lambda question, items=(), **k: asked.append(question) or True
+        d._handle_key(ord("x"))
+        self.assertEqual(asked, ["Delete the queued job? (it will not run)"])
         self.assertEqual(self.queue(), [])
-        self.assertIn("Removed queued job", d.flash_msg)
+        self.assertEqual(d.flash_msg, "Deleted queued job: name q1")
         self.assertEqual(d.rows[d.cursor]["id"], "j2")
+
+    def test_x_on_a_selection_deletes_them(self):
+        d = self.d
+        helper.enqueue(self.jobs_dir, entry("q2", after="queued:q1"))
+        d.reload()
+        d.selected = {"queued:q1", "queued:q2"}
+        asked = []
+        d._confirm = lambda question, items=(), **k: asked.append(question) or True
+        d._action_kill()
+        self.assertEqual(asked, ["Delete 2 queued job(s)? (they will not run)"])
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(d.flash_msg, "Deleted 2 queued job(s)")
+
+    def launched(self, jid="j9"):
+        """A launch_queued stand-in that leaves a real job behind."""
+        def launch(claimed, jobs_dir, sidecar_path):
+            write_state(self.jobs_dir, jid, name="Job " + jid,
+                        createdAt="2026-01-01T09:00:00Z",
+                        updatedAt="2026-01-01T09:00:00Z")
+            return jid, ""
+        return launch
+
+    def test_shift_x_launches_it_paused_outside_the_queue(self):
+        d = self.d
+        helper.enqueue(self.jobs_dir, entry("q2", after="queued:q1"))
+        d.reload()
+        d.goto(dash.ROW_QUEUED, qid="q1")
+        asked = []
+
+        def confirm(question, items=(), **k):
+            asked.append((question, list(items)))
+            return True
+
+        d._confirm = confirm
+        d._show_working = mock.Mock()
+        with mock.patch.object(helper, "launch_queued",
+                               side_effect=self.launched()) as launch, \
+                mock.patch.object(helper, "pause_launched_job",
+                                  return_value=True) as pause:
+            d._handle_key(ord("X"))
+        self.assertEqual(asked[0][0], "Take this job out of the queue and pause it?")
+        self.assertEqual(asked[0][1][0], "name q1")
+        self.assertIn("launched now and paused at once", asked[0][1][1])
+        self.assertEqual(launch.call_args[0][0]["id"], "q1")
+        pause.assert_called_once_with("j9", "claude")
+        # The step behind it goes on without it: it waits on what q1 waited on.
+        [q2] = self.queue()
+        self.assertEqual((q2["id"], q2["after"]), ("q2", ["j2"]))
+        self.assertEqual(d.rows[d.cursor]["id"], "j9")
+        self.assertEqual(d.flash_msg,
+                         "Out of the queue, paused: name q1 — Z resumes it")
+        d._show_working.assert_called_once()
+
+    def test_shift_x_says_when_the_new_job_could_not_be_paused(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued",
+                               side_effect=self.launched()), \
+                mock.patch.object(helper, "pause_launched_job", return_value=False):
+            d._action_unqueue_paused()
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(d.flash_msg,
+                         "Out of the queue and launched, but not paused: name q1")
+
+    def test_shift_x_launch_failure_keeps_the_entry(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued",
+                               return_value=("", "boom")), \
+                mock.patch.object(helper, "pause_launched_job") as pause:
+            d._action_unqueue_paused()
+        pause.assert_not_called()
+        [e] = self.queue()
+        self.assertEqual((e["id"], e["after"], e["error"]), ("q1", ["j2"], "boom"))
+        self.assertEqual(d.flash_msg, "Launch failed: boom")
+        self.assertEqual(d.rows[d.cursor]["id"], "queued:q1")
+
+    def test_shift_x_declined_keeps_entry(self):
+        self.d._confirm = lambda *a, **k: False
+        with mock.patch.object(helper, "launch_queued") as launch:
+            self.d._action_unqueue_paused()
+        launch.assert_not_called()
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_shift_x_off_a_queue_row_is_refused(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j1")
+        with mock.patch.object(helper, "launch_queued") as launch:
+            d._handle_key(ord("X"))
+        launch.assert_not_called()
+        self.assertEqual(d.flash_msg, "Move to a queued or parked row first")
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_shift_x_in_queue_editor(self):
+        d = self.d
+        node = next(n for n in dash.chain_tree_nodes(
+            "j2", "Job j2", "working", self.queue()) if n.get("qid") == "q1")
+        d._show_working = mock.Mock()
+        with mock.patch.object(helper, "launch_queued",
+                               side_effect=self.launched()), \
+                mock.patch.object(helper, "pause_launched_job", return_value=True):
+            d._queue_editor_key(ord("X"), node, node["id"])
+        self.assertEqual(self.queue(), [])
+        self.assertIn("Out of the queue, paused", d.flash_msg)
+        self.assertIn("X=take out paused", d.QUEUE_EDITOR_FOOTER)
+        self.assertIn("x=delete", d.QUEUE_EDITOR_FOOTER)
 
     def test_x_declined_keeps_entry(self):
         self.d._confirm = lambda *a, **k: False
@@ -1619,7 +1848,9 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                 ("Queue a Devin session after this one…", "Ctrl-Alt-A",
                  "_action_queue_after_devin", ()),
                 ("Queue editor…", "C", "_action_queue_editor", ()),
-                ("Remove from queue", "x", "_action_kill", ()),
+                ("Take out of the queue (launches it paused)…", "X",
+                 "_action_unqueue_paused", ()),
+                ("Delete", "x", "_action_kill", ()),
             ],
         )
 

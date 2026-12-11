@@ -665,10 +665,10 @@ class HeldGuardTests(HeldDashBase):
         self.assertEqual(d.flash_msg, "No running jobs to pause")
         self.assertIn("h3", [e["id"] for e in self.queue()])
 
-    def test_x_takes_a_live_job_out_and_selects_it(self):
+    def test_shift_x_takes_a_live_job_out_and_selects_it(self):
         d = self.d
         d.rows[d.cursor]["alive"] = True
-        d._action_kill()
+        d._handle_key(ord("X"))
         self.assertEqual(
             self.asked[0][0],
             "Take this job out of the queue? It stays paused — Z resumes it",
@@ -680,17 +680,22 @@ class HeldGuardTests(HeldDashBase):
         self.assertEqual(d.flash_msg, "Taken out of the queue (still paused): Job j3")
         self.resume_tree.assert_not_called()
 
-    def test_x_takes_a_dead_job_out(self):
+    def test_shift_x_takes_a_dead_job_out(self):
         d = self.d
         d.rows[d.cursor]["alive"] = False
-        d._action_kill()
+        d._action_unqueue_paused()
         self.assertEqual(self.asked[0][0], "Take this job out of the queue?")
         self.assertNotIn("h3", [e["id"] for e in self.queue()])
         self.assertEqual(d.rows[d.cursor]["id"], "j3")
         self.assertEqual(d.flash_msg, "Taken out of the queue: Job j3")
         self.resume_tree.assert_not_called()
 
-    def test_x_on_a_live_devin_session(self):
+    def test_shift_x_declined_keeps_it_parked(self):
+        self.d._confirm = lambda *a, **k: False
+        self.d._action_unqueue_paused()
+        self.assertIn("h3", [e["id"] for e in self.queue()])
+
+    def test_held_row_alive_on_a_devin_session(self):
         d = self.d
         row = d.rows[d.cursor]
         row.update(backend="devin", alive=None, pid=77)
@@ -698,17 +703,126 @@ class HeldGuardTests(HeldDashBase):
         row.update(pid=None)
         self.assertFalse(d._held_row_alive(row))
 
-    def test_x_in_queue_editor_takes_it_out(self):
+    def test_shift_x_in_queue_editor_takes_it_out(self):
         d = self.d
         d.rows[d.cursor]["alive"] = True
         node = next(n for n in dash.chain_tree_nodes(
             "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
         # The stub has no job fields: the table row says whether it is alive.
-        d._queue_editor_key(ord("x"), node, node["id"])
+        d._queue_editor_key(ord("X"), node, node["id"])
         self.assertEqual(
             self.asked[0][0],
             "Take this job out of the queue? It stays paused — Z resumes it",
         )
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+
+    def claude_calls(self, run):
+        """The claude / devin commands run (a reload also runs git)."""
+        return [c.args[0] for c in run.call_args_list
+                if c.args and c.args[0][0] in ("claude", dash.DEVIN_BIN)]
+
+    def test_x_deletes_a_live_parked_job(self):
+        d = self.d
+        d.rows[d.cursor].update(alive=True, pid=4242)
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._handle_key(ord("x"))
+        question, items = self.asked[0]
+        self.assertEqual(question, "Delete this parked job? (cannot undo)")
+        self.assertEqual(items[0], "Job j3")
+        self.assertIn("X takes it out of the queue", items[1])
+        # Out of the queue, and the steps behind it wait on what it waited on.
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+        self.assertEqual(self.entry("q4")["after"], ["queued:q2"])
+        # A frozen process cannot act on a stop: it is let go first.
+        self.resume_tree.assert_called_once()
+        self.assertEqual(self.resume_tree.call_args[0][:2], ("claude", 4242))
+        self.assertEqual(self.claude_calls(run),
+                         [["claude", "stop", "j3"], ["claude", "rm", "j3"]])
+        self.assertEqual(d.flash_msg, "Deleted parked job: Job j3")
+        self.assertEqual(d.rows[d.cursor]["id"], "queued:q2")
+
+    def test_x_deletes_a_dead_parked_job_without_a_signal(self):
+        d = self.d
+        d.rows[d.cursor].update(alive=False, pid=None, raw_state="stopped")
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._action_kill()
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+        self.resume_tree.assert_not_called()
+        self.assertEqual(self.claude_calls(run), [["claude", "rm", "j3"]])
+        self.assertEqual(d.flash_msg, "Deleted parked job: Job j3")
+
+    def test_x_declined_keeps_the_parked_job(self):
+        self.d._confirm = lambda *a, **k: False
+        with mock.patch.object(dash.subprocess, "run") as run:
+            self.d._action_kill()
+        self.assertEqual(self.claude_calls(run), [])
+        self.assertIn("h3", [e["id"] for e in self.queue()])
+        self.resume_tree.assert_not_called()
+
+    def test_x_on_a_parked_devin_session_that_will_not_stop(self):
+        d = self.d
+        d.rows[d.cursor].update(backend="devin", alive=None, pid=77)
+        with mock.patch.object(dash.subprocess, "run") as run, \
+                mock.patch.object(helper, "stop_devin_session",
+                                  return_value=False) as stop:
+            d._action_kill()
+        stop.assert_called_once_with(77)
+        self.assertEqual(self.claude_calls(run), [])
+        # It is out of the queue either way, and the message says so.
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+        self.assertTrue(
+            d.flash_msg.startswith("Taken out of the queue, but not deleted: j3"),
+            d.flash_msg,
+        )
+
+    def test_x_in_queue_editor_deletes_the_job(self):
+        d = self.d
+        d.rows[d.cursor].update(alive=True, pid=4242)
+        node = next(n for n in dash.chain_tree_nodes(
+            "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
+        # The stub has no job fields: the table row has the job's process.
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._queue_editor_key(ord("x"), node, node["id"])
+        self.assertEqual(self.asked[0][0], "Delete this parked job? (cannot undo)")
+        self.assertEqual(self.resume_tree.call_args[0][:2], ("claude", 4242))
+        self.assertEqual(self.claude_calls(run),
+                         [["claude", "stop", "j3"], ["claude", "rm", "j3"]])
+        self.assertNotIn("h3", [e["id"] for e in self.queue()])
+
+    def test_x_in_queue_editor_with_the_queue_folded(self):
+        """A folded queue has no table row for the step: the roster and the
+        process table say whether the job has a process to let go."""
+        d = self.d
+        node = next(n for n in dash.chain_tree_nodes(
+            "j1", "Job j1", "working", self.queue()) if n["qid"] == "h3")
+        d.rows = [r for r in d.rows if r.get("id") != "queued:h3"]
+        with mock.patch.object(dash.subprocess, "run") as run, \
+                mock.patch.object(helper, "read_roster", return_value={"j3": 55}), \
+                mock.patch.object(helper, "read_process_table", return_value=(
+                    {55: {"ppid": 1, "rss": 0, "cpu": 0.0, "stopped": True,
+                          "comm": "claude"}}, {})):
+            job = d._parked_job_row(d._queued_stub(node))
+            d._queue_editor_key(ord("x"), node, node["id"])
+        self.assertEqual((job["id"], job["backend"], job["pid"], job["state"]),
+                         ("j3", "claude", 55, "paused"))
+        self.assertEqual(self.resume_tree.call_args[0][:2], ("claude", 55))
+        self.assertEqual(self.claude_calls(run),
+                         [["claude", "stop", "j3"], ["claude", "rm", "j3"]])
+
+    def test_x_on_a_selection_deletes_the_parked_job_too(self):
+        d = self.d
+        d.rows[d.cursor].update(alive=True, pid=4242)
+        d.selected = {"queued:h3", "queued:q4"}
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._action_kill()
+        question, items = self.asked[0]
+        self.assertEqual(question, "Delete 2 queued job(s)? (cannot undo)")
+        self.assertIn("Job j3  (parked: the job is deleted)", items)
+        self.assertEqual([e["id"] for e in self.queue()], ["q2"])
+        self.assertEqual(self.claude_calls(run),
+                         [["claude", "stop", "j3"], ["claude", "rm", "j3"]])
+        self.assertEqual(d.flash_msg, "Deleted 2 queued job(s)")
+        self.assertEqual(d.selected, set())
 
     def test_x_on_queue_header_mentions_held_jobs(self):
         d = self.d
@@ -961,7 +1075,9 @@ class HeldGuardTests(HeldDashBase):
                 ("Queue a Devin session after this one…", "Ctrl-Alt-A",
                  "_action_queue_after_devin"),
                 ("Queue editor…", "C", "_action_queue_editor"),
-                ("Take out of the queue", "x", "_action_kill"),
+                ("Take out of the queue (stays paused)", "X",
+                 "_action_unqueue_paused"),
+                ("Delete", "x", "_action_kill"),
             ],
         )
         self.assertFalse(any("held" in label.lower() for label, *_ in entries))
@@ -984,9 +1100,9 @@ class HeldGuardTests(HeldDashBase):
 
     def test_refusal_texts(self):
         self.assertEqual(dash.HELD_ROW_MSG,
-                         "Parked in a queue — Z resumes it now, x takes it out")
+                         "Parked in a queue — Z resumes it now, X takes it out")
         self.assertEqual(dash.HELD_STOP_MSG,
-                         "Parked job — x takes it out of the queue first")
+                         "Parked job — X takes it out of the queue first (x deletes it)")
         # p pauses a parked row like any queue row: there is no refusal.
         self.assertFalse(hasattr(dash, "HELD_PAUSE_MSG"))
         self.assertEqual(
@@ -1045,7 +1161,7 @@ class ParkedHelpTests(unittest.TestCase):
             keys,
             ["Enter / → / v (on a parked row)", "Z (on a parked row)",
              "p (on a parked row)", "Ctrl-O (on a parked row)",
-             "x (on a parked row)"],
+             "X (on a parked row)", "x (on a parked row)"],
         )
         every = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "")
         self.assertFalse(

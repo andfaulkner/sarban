@@ -224,7 +224,7 @@ class DashRenameStopMixin:
                 and self.rows[self.cursor]["kind"] == ROW_QUEUED):
             self.flash_msg = (
                 HELD_STOP_MSG if self.rows[self.cursor].get("held")
-                else "Queued job is not running — x removes it"
+                else "Queued job is not running — x deletes it"
             )
             return
         ids = chain_ids or self._resolve_ids(self._get_action_ids())
@@ -303,17 +303,29 @@ class DashRenameStopMixin:
             if r["kind"] == ROW_QUEUED and r["id"] in self.selected
         ]
         if queued:
+            # A parked row is a real job: x deletes it with its queue step.
+            parked = [r for r in queued if r.get("held")]
             if not self._confirm(
-                f"Remove {len(queued)} queued job(s)? (they will not run)",
-                [r["name"][:60] for r in queued],
+                f"Delete {len(queued)} queued job(s)? "
+                + ("(cannot undo)" if parked else "(they will not run)"),
+                [r["name"][:60] + ("  (parked: the job is deleted)"
+                                   if r.get("held") else "")
+                 for r in queued],
             ):
                 return
+            parked_jobs = [self._parked_job_row(r) for r in parked]
             for r in queued:
                 _helper.remove_queue_entry(self.jobs_dir, r["qid"])
+            failures = self._delete_job_rows(parked_jobs)[1] if parked_jobs else []
             self.selected -= {r["id"] for r in queued}
             if not self.selected:
-                self.reload()
-                self.flash_msg = f"Removed {len(queued)} queued job(s)"
+                if parked_jobs:
+                    self.reload(force_devin=True)
+                else:
+                    self.reload()
+                self.flash_msg = f"Deleted {len(queued)} queued job(s)"
+                if failures:
+                    self.flash_msg += f" — {len(failures)} failed: {failures[0]}"
                 return
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
@@ -339,12 +351,21 @@ class DashRenameStopMixin:
         ):
             return
 
-        self._resume_rows([r for r in eligible if r.get("state") == "paused"])
-        deleted = 0
+        deleted_ids, failures = self._delete_job_rows(eligible)
+        self.selected.clear()
+        self.reload(force_devin=True)
+        self.flash_msg = f"Deleted {len(deleted_ids)} job(s)"
+        if failures:
+            self.flash_msg += f" — {len(failures)} failed: {failures[0]}"
+
+    def _delete_job_rows(self, rows):
+        """Stop and delete the jobs of `rows` (job rows) -> (ids deleted,
+        failure texts). The caller asks first and reloads after."""
+        self._resume_rows([r for r in rows if r.get("state") == "paused"])
         deleted_ids = []
         failures = []
         sidecar_dirty = False
-        for row in eligible:
+        for row in rows:
             jid = row["id"]
             if row.get("backend") == "devin":
                 if row.get("pid") and not _helper.stop_devin_session(row["pid"]):
@@ -366,7 +387,6 @@ class DashRenameStopMixin:
                         f"{jid[:8]}: {err[0] if err else f'exit {res.returncode}'}"
                     )
                     continue
-                deleted += 1
                 deleted_ids.append(jid)
                 _helper.remove_devin_lock(jid)
                 if self.sidecar.pop(jid, None) is not None:
@@ -382,7 +402,6 @@ class DashRenameStopMixin:
                     ["claude", "rm", jid],
                     capture_output=True, timeout=10,
                 )
-                deleted += 1
                 deleted_ids.append(jid)
             except (subprocess.SubprocessError, FileNotFoundError):
                 pass
@@ -391,8 +410,121 @@ class DashRenameStopMixin:
             self._save_sidecar()
         self._prune_groups(deleted_ids)
         _helper.prune_pr_links_cache(deleted_ids)
+        return deleted_ids, failures
+
+    def _parked_job_row(self, row):
+        """The job behind a parked row, as _delete_job_rows reads a job row.
+        A queue-editor stub carries no job fields: the table's row for the
+        same entry does, and when the table hides it (a folded queue) the
+        queue entry and the process table say what is needed."""
+        entry = self._queued_entry(row["qid"]) or {}
+        jid = row.get("job_id") or entry.get("job_id") or ""
+        table = row
+        if "alive" not in row:
+            table = next((r for r in getattr(self, "rows", None) or []
+                          if r.get("id") == row.get("id")), row)
+        backend = table.get("backend") or entry.get("backend") or "claude"
+        if "alive" in table:
+            pid = table.get("pid") or 0
+            alive = self._held_row_alive(table)
+        else:
+            if backend == "devin":
+                pid = _helper.devin_lock_pid(jid) or 0
+            else:
+                pid = _helper.read_roster().get(jid) or 0
+            alive = bool(pid) and pid in _helper.read_process_table()[0]
+        return {
+            "kind": ROW_JOB, "id": jid, "backend": backend, "pid": pid,
+            # Alive means frozen: _delete_job_rows lets it go before the stop.
+            "state": "paused" if alive else (table.get("raw_state") or "stale"),
+            "name": row["name"],
+        }
+
+    def _delete_parked_job(self, row):
+        """x on a parked row: delete the job, queue step and all. The steps
+        queued behind it go on (they wait on what it waited on)."""
+        if not self._confirm(
+            "Delete this parked job? (cannot undo)",
+            [row["name"], "X takes it out of the queue instead and keeps it, paused."],
+        ):
+            return
+        job = self._parked_job_row(row)
+        # Out of the queue first: the watcher keeps a parked job frozen, and
+        # a frozen process cannot act on a stop.
+        _helper.remove_queue_entry(self.jobs_dir, row["qid"])
+        deleted_ids, failures = self._delete_job_rows([job])
         self.selected.clear()
         self.reload(force_devin=True)
-        self.flash_msg = f"Deleted {deleted} job(s)"
+        if deleted_ids:
+            self._select_by_id(row["after_primary"])
+            self.flash_msg = f"Deleted parked job: {row['name']}"
+            return
+        self._select_by_id(job["id"])
+        self.flash_msg = "Taken out of the queue, but not deleted"
         if failures:
-            self.flash_msg += f" — {len(failures)} failed: {failures[0]}"
+            self.flash_msg += f": {failures[0]}"
+
+    def _action_unqueue_paused(self):
+        """X on a queued or parked row: take it out of its queue as a paused
+        job (x deletes it instead)."""
+        row = self.rows[self.cursor] if self.rows else None
+        if not row or row.get("kind") != ROW_QUEUED:
+            self.flash_msg = UNQUEUE_ROW_MSG
+            return
+        self._unqueue_paused(row)
+
+    def _unqueue_paused(self, row):
+        if row.get("chain_header"):
+            self.flash_msg = UNQUEUE_CHAIN_MSG
+        elif row.get("held"):
+            self._unqueue_parked(row)
+        else:
+            self._unqueue_queued(row)
+
+    def _unqueue_parked(self, row):
+        """Taking a parked job out leaves it a normal job: paused when its
+        process is alive, else as it was (stopped / stale)."""
+        alive = self._held_row_alive(row)
+        question = (
+            "Take this job out of the queue? It stays paused — Z resumes it"
+            if alive else "Take this job out of the queue?"
+        )
+        lines = [row["name"]]
+        if row.get("model_pending"):
+            lines.append("The model picked for it is dropped.")
+        if not self._confirm(question, lines):
+            return
+        _helper.remove_queue_entry(self.jobs_dir, row["qid"])
+        self.reload()
+        self._select_by_id(row["job_id"])
+        self.flash_msg = (
+            f"Taken out of the queue (still paused): {row['name']}" if alive
+            else f"Taken out of the queue: {row['name']}"
+        )
+
+    def _unqueue_queued(self, row):
+        """X on a queued row that has not started. It has no job to pause
+        yet, so it is launched and paused at once; the steps queued behind
+        it go on without it."""
+        if not self._confirm(
+            "Take this job out of the queue and pause it?",
+            [row["name"],
+             "It has not started: it is launched now and paused at once.",
+             "Z resumes it. What is queued behind it goes on without it."],
+        ):
+            return
+        name = row["name"]
+        self._show_working(f"Launching {name[:50]}, then pausing it…")
+        outcome, jid, detail = _helper.launch_queued_paused(
+            self.jobs_dir, row["qid"], self.sidecar_path
+        )
+        self.selected.clear()
+        self.reload(force_devin=True)
+        self._select_by_id(jid or row["id"])
+        self.flash_msg = {
+            "paused": f"Out of the queue, paused: {name} — Z resumes it",
+            "running": f"Out of the queue and launched, but not paused: {name}",
+            "lost": f"Out of the queue and launched, session not found to pause: {name}",
+            "error": f"Launch failed: {detail[:70]}",
+            "refused": UNQUEUE_CHAIN_MSG,
+        }.get(outcome, "Already launched or removed")

@@ -139,38 +139,22 @@ class DashQueueOpenMixin:
         self._remove_queues(dead)
 
     def _remove_queued(self, row):
+        """x on a queued row: delete it. A parked row's job is deleted with
+        its queue step (X takes a row out of the queue and keeps the job)."""
         if row.get("held"):
-            # Taking a parked job out leaves it a normal job: paused when its
-            # process is alive, else as it was (stopped / stale).
-            alive = self._held_row_alive(row)
-            question = (
-                "Take this job out of the queue? It stays paused — Z resumes it"
-                if alive else "Take this job out of the queue?"
-            )
-            lines = [row["name"]]
-            if row.get("model_pending"):
-                lines.append("The model picked for it is dropped.")
-            if not self._confirm(question, lines):
-                return
-            _helper.remove_queue_entry(self.jobs_dir, row["qid"])
-            self.reload()
-            self._select_by_id(row["job_id"])
-            self.flash_msg = (
-                f"Taken out of the queue (still paused): {row['name']}" if alive
-                else f"Taken out of the queue: {row['name']}"
-            )
+            self._delete_parked_job(row)
             return
         if row.get("chain_header"):
             self._remove_queued_chain(row)
             return
         if not self._confirm(
-            "Remove the queued job? (it will not run)", [row["name"]]
+            "Delete the queued job? (it will not run)", [row["name"]]
         ):
             return
         _helper.remove_queue_entry(self.jobs_dir, row["qid"])
         self.reload()
         self._select_by_id(row["after_primary"])
-        self.flash_msg = f"Removed queued job: {row['name']}"
+        self.flash_msg = f"Deleted queued job: {row['name']}"
 
     def _remove_queued_chain(self, row):
         """x on a queued chain. One that is running keeps running: it only
@@ -517,7 +501,8 @@ class DashQueueOpenMixin:
 
     QUEUE_EDITOR_FOOTER = (
         " ↑/↓=move  </>=reorder  n/a=+Claude  Ctrl-Alt-A=+Devin  "
-        "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch / open parent  Esc=close"
+        "r=rename  e=prompt  b=backend  p=pause  x=delete  X=take out paused  "
+        "Enter=launch / open parent  Esc=close"
     )
 
     def _action_queue_editor(self):
@@ -637,6 +622,8 @@ class DashQueueOpenMixin:
             _helper.set_queue_paused(self.jobs_dir, [qid], not entry.get("paused"))
         elif ch == ord("x"):
             self._remove_queued(self._queued_stub(node))
+        elif ch == ord("X"):
+            self._unqueue_paused(self._queued_stub(node))
         elif ch in (10, curses.KEY_ENTER, ord("l")):
             self._action_launch_queued_now(self._queued_stub(node))
         return sel_id

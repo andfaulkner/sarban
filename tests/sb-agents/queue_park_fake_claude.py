@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Stand-in for `claude` in integration_queue_park.py: `--bg` makes a job dir
-with a live fake process, `--bg --resume` brings a session's process back,
-`stop` ends one. Everything lives under $E2E_ROOT; each call is logged to
-logs/fake-claude.log and each process it starts to pids.txt."""
-import fcntl, json, os, subprocess, sys, time, uuid
+"""Stand-in for `claude` in integration_queue_park.py and
+integration_queue_unqueue.py: `--bg` makes a job dir with a live fake
+process, `--bg --resume` brings a session's process back, `stop` ends one,
+`rm` removes its job dir. Everything lives under $E2E_ROOT; each call is
+logged to logs/fake-claude.log and each process it starts to pids.txt."""
+import fcntl, json, os, shutil, subprocess, sys, time, uuid
 from datetime import datetime, timezone
 
 args = sys.argv[1:]
@@ -49,6 +50,9 @@ def write_state(jid, **fields):
 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 if args[:1] == ["stop"]:
     roster_set(args[1], 0)
+    sys.exit(0)
+if args[:1] == ["rm"]:
+    shutil.rmtree(os.path.join(jobs, args[1]), ignore_errors=True)
     sys.exit(0)
 if "--bg" in args and "--resume" in args:
     session = args[args.index("--resume") + 1]

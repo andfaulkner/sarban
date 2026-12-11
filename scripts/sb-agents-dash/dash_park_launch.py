@@ -125,7 +125,7 @@ class DashParkLaunchMixin:
         """Why Q can't park this row ("" when it can)."""
         kind = row.get("kind")
         if kind == ROW_QUEUED:
-            return ("Already in a queue — x takes it out first" if row.get("held")
+            return ("Already in a queue — X takes it out first" if row.get("held")
                     else "Queued job is not running yet")
         if kind in (ROW_CHAIN_STEP, ROW_CHAIN_HEADER):
             return "A chain step can't be moved to a queue"

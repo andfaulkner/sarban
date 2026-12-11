@@ -201,7 +201,9 @@ def job_action_entries(row, n_selected):
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",
              "_action_queue_after_devin", ()),
             ("Queue editor…", "C", "_action_queue_editor", ()),
-            ("Take out of the queue", "x", "_action_kill", ()),
+            ("Take out of the queue (stays paused)", "X",
+             "_action_unqueue_paused", ()),
+            ("Delete", "x", "_action_kill", ()),
         ]
     if kind == ROW_QUEUED and row.get("chain_header"):
         # A chain queued as a queue step: a chain header that takes the
@@ -254,7 +256,9 @@ def job_action_entries(row, n_selected):
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",
              "_action_queue_after_devin", ()),
             ("Queue editor…", "C", "_action_queue_editor", ()),
-            ("Remove from queue", "x", "_action_kill", ()),
+            ("Take out of the queue (launches it paused)…", "X",
+             "_action_unqueue_paused", ()),
+            ("Delete", "x", "_action_kill", ()),
         ]
     flags = [
         ("Toggle active ⭐", "!", "_action_active", ()),

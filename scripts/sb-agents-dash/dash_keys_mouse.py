@@ -500,6 +500,8 @@ class DashKeysMouseMixin:
             self._action_pause()
         elif ch == ord("x"):
             self._action_kill()
+        elif ch == ord("X"):
+            self._action_unqueue_paused()
         elif ch == ord("z"):
             self._action_zombie()
         elif ch == ord("r"):

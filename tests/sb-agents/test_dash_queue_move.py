@@ -215,7 +215,7 @@ class RefusalTests(MoveBase):
 
     def test_parked_row(self):
         msg = self.run_on({"kind": dash.ROW_QUEUED, "id": "queued:h", "held": True})
-        self.assertEqual(msg, "Already in a queue — x takes it out first")
+        self.assertEqual(msg, "Already in a queue — X takes it out first")
 
     def test_queued_row(self):
         msg = self.run_on({"kind": dash.ROW_QUEUED, "id": "queued:q2"})

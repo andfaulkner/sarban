@@ -457,20 +457,20 @@ class ParkedModelDashTests(th.HeldDashBase):
                    dash.job_action_entries({**row, "backend": "devin"}, 0)]
         self.assertNotIn("_action_queued_model_effort", methods)
 
-    def test_x_says_the_pick_is_dropped(self):
+    def test_shift_x_says_the_pick_is_dropped(self):
         self.pick(SONNET, "high")
         asked = []
         self.d._confirm = lambda title, items, **kw: asked.append(items) or False
         self.goto_held()
-        self.d._action_kill()
+        self.d._action_unqueue_paused()
         [items] = asked
         self.assertEqual(items[1:], ["The model picked for it is dropped."])
         self.assertEqual(self.entry()["model"], SONNET, "declined: still there")
 
-    def test_x_without_a_pick_says_nothing_more(self):
+    def test_shift_x_without_a_pick_says_nothing_more(self):
         asked = []
         self.d._confirm = lambda title, items, **kw: asked.append(items) or False
-        self.d._action_kill()
+        self.d._action_unqueue_paused()
         self.assertEqual(len(asked[0]), 1)
 
     def test_a_fresh_queued_row_is_untouched_by_all_this(self):
@@ -558,7 +558,7 @@ class ParkedModelTextTests(unittest.TestCase):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "Ctrl-O (on a parked")
         [line] = [ln for ln in lines if ln[0] == "key"]
         self.assertIn("same job and history", line[2])
-        self.assertIn("x drops the pick", line[2])
+        self.assertIn("X drops the pick", line[2])
 
     def test_refusal_names_the_way_to_change_the_model(self):
         self.assertIn("Ctrl-O changes its model", dash.HELD_EDIT_MSG)
