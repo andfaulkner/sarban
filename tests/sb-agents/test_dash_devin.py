@@ -772,6 +772,7 @@ class ActionDash:
     _action_archive = dash.Dashboard._action_archive
     _action_stop = dash.Dashboard._action_stop
     _action_kill = dash.Dashboard._action_kill
+    _delete_job_rows = dash.Dashboard._delete_job_rows
     _resume_rows = dash.Dashboard._resume_rows
     _resolve_ids = dash.Dashboard._resolve_ids
     _prune_groups = dash.Dashboard._prune_groups

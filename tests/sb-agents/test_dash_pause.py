@@ -29,6 +29,7 @@ class PauseDash:
     _action_pause = dash.Dashboard._action_pause
     _action_stop = dash.Dashboard._action_stop
     _action_kill = dash.Dashboard._action_kill
+    _delete_job_rows = dash.Dashboard._delete_job_rows
     _open_in_claude = dash.Dashboard._open_in_claude
     _pause_eligible_rows = dash.Dashboard._pause_eligible_rows
     _resume_rows = dash.Dashboard._resume_rows
