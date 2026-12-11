@@ -92,7 +92,9 @@ class DashPinMoveArchiveMixin:
         elif to_pin and chain_steps:
             self.flash_msg = f"Pinned chain ({chain_steps} steps)"
         elif to_pin:
-            self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
+            self.flash_msg = f"Pinned {len(to_pin)} job(s)" + (
+                self._queue_mark_note(to_pin) or " — moved to top"
+            )
         elif chain_steps:
             self.flash_msg = f"Unpinned chain ({chain_steps} steps)"
         else:
@@ -398,7 +400,23 @@ class DashPinMoveArchiveMixin:
         elif chain_steps and len(changed) == 1 and sum(changed.values()) == chain_steps:
             self.flash_msg = f"{verb} chain ({chain_steps} steps) to {next(iter(changed))}"
         else:
-            self.flash_msg = f"{verb} {summary}"
+            self.flash_msg = f"{verb} {summary}" + self._queue_mark_note(ids)
+
+    def _queue_mark_note(self, ids):
+        """QUEUE_MARK_NOTE when one of `ids` now has a pin or mark that does
+        not move its row: a job a queue hangs off, under the opened sort
+        with tiers on. Else ''."""
+        if not getattr(self, "prioritize", True):
+            return ""
+        ids = set(ids)
+        for row in self.rows:
+            jid = (
+                row.get("parent_id") if row["kind"] == ROW_QUEUE_HEADER
+                else row["id"]
+            )
+            if row.get("untiered") and jid in ids and self._job_tier(jid):
+                return QUEUE_MARK_NOTE
+        return ""
 
     @_undoable
     def _action_archive(self):

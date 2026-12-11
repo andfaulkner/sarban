@@ -153,7 +153,7 @@ class DashHelpPromptsMixin:
             ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
-            ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used"),
+            ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used. Under sort: opened a queue is not kept in a tier: it is listed by when its newest job was opened, among the unmarked jobs, so a job opened later goes above it; its ⭐ / 🔥 / 📌 still shows and counts again in every other sort"),
             ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
             ("click ⛓ Chains (beside ≡)", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
             ("click queues", "Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)"),

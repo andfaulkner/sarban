@@ -282,14 +282,18 @@ def prepare_rows(
             [j for j in shown if j["_id"] not in hidden_ids]
         )
 
-    # A queue is as recently opened as the newest job inside it.
+    # A queue is as recently opened as the newest job inside it, and the
+    # opened sort places it by that time alone (see queue_untiered_ids).
     queue_opened = queue_opened_times(
         queue, held_jobs, queue_clusters if nests else None,
     )
-    if queue_opened:
+    untiered = queue_untiered_ids(enriched, queue, sort_key)
+    if queue_opened or untiered:
         for e in enriched:
             if e["id"] in queue_opened:
                 e["queue_opened"] = queue_opened[e["id"]]
+            if e["id"] in untiered:
+                e["untiered"] = True
         enriched = _sort_enriched(enriched, sort_key, manual_order)
 
     pnames = pending_chain_names or {}
@@ -536,6 +540,7 @@ def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
         "pinned": parent.get("pinned", False) if parent else False,
         "current": parent.get("current", False) if parent else False,
         "active": parent.get("active", False) if parent else False,
+        "untiered": parent.get("untiered", False) if parent else False,
         "group_name": "", "prs": [],
     }
 
@@ -714,7 +719,9 @@ def _insert_tier_separators(rows):
                 or row.get("nested_under")):
             result.append(row)
             continue
-        if row.get("active"):
+        if row.get("untiered"):
+            tier = "regular"
+        elif row.get("active"):
             tier = "active"
         elif row.get("current"):
             tier = "current"
@@ -764,6 +771,8 @@ def _tier(e):
             else 2 if e.get("group_current")
             else 1 if e.get("group_pinned") else 0
         )
+    if e.get("untiered"):
+        return 0
     return 3 if e["active"] else 2 if e["current"] else 1 if e["pinned"] else 0
 
 
@@ -801,12 +810,37 @@ def queue_opened_times(queue, held_jobs, queue_clusters=None):
     return out
 
 
+# Flash tail when a job a queue hangs off is pinned or marked under the
+# opened sort: the queue stays where it is (see queue_untiered_ids).
+QUEUE_MARK_NOTE = " · sort: opened lists a queue by opened time, not by its mark"
+
+
+def queue_untiered_ids(enriched, queue, sort_key):
+    """Ids of the jobs whose own pin, current or active mark does not place
+    them under the `opened` sort: each job a queue hangs off.
+    A queue is drawn at that job's row, so in its tier it would stay above
+    every unmarked job, however recently one was opened. Under this sort a
+    queue goes by opened time alone, among the unmarked jobs; the mark still
+    shows on its header and counts again in every other sort.
+    Left as they are: a job in a job group (the group's own mark places it)
+    and a chain step (a chain keeps one tier for all its steps)."""
+    if sort_key != "opened" or not queue:
+        return set()
+    heads = queue_base_ids(queue)
+    return {
+        e["id"] for e in enriched
+        if e["id"] in heads and not e.get("grouped")
+        and not _helper.match_chain(e["name"])
+    }
+
+
 def _sort_enriched(items, sort_key, manual_order=None):
     """Sort enriched jobs; current > pinned > unpinned. Within a tier the
     date/age/run/mem sorts put blocked, then working, then idle jobs first.
     The opened sort does not: inside a tier it is newest-opened first and
     nothing else, so a job opened just now is above a working job (and the
-    queue behind it) that was opened earlier.
+    queue behind it) that was opened earlier. A job a queue hangs off has
+    no tier under it (`untiered`, see queue_untiered_ids).
     Jobs that tie on the chosen sort (no memory, same category, same state)
     are listed newest-opened first: every sort below is stable and starts
     from that order, never from the order the job folders were read in.
@@ -903,6 +937,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "current": e.get("current", False),
         "group_name": e.get("group_name", ""),
         "pinned": e["pinned"],
+        "untiered": e.get("untiered", False),
         "done": e.get("done", False),
         "opened_at": e.get("opened_at", ""),
         "opened_display": e.get("opened_display", ""),

@@ -755,7 +755,10 @@ class DashParkLaunchMixin:
         elif to_add and chain_steps:
             self.flash_msg = f"Marked chain ({chain_steps} steps) as current task"
         elif to_add:
-            self.flash_msg = f"Marked {len(to_add)} as current task"
+            self.flash_msg = (
+                f"Marked {len(to_add)} as current task"
+                + self._queue_mark_note(to_add)
+            )
         elif chain_steps:
             self.flash_msg = f"Unmarked chain ({chain_steps} steps) current task"
         else:
@@ -847,7 +850,10 @@ class DashParkLaunchMixin:
         elif to_add and chain_steps:
             self.flash_msg = f"Marked chain ({chain_steps} steps) as active"
         elif to_add:
-            self.flash_msg = f"Marked {len(to_add)} as active"
+            self.flash_msg = (
+                f"Marked {len(to_add)} as active"
+                + self._queue_mark_note(to_add)
+            )
         elif chain_steps:
             self.flash_msg = f"Unmarked chain ({chain_steps} steps) active"
         else:

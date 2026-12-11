@@ -2,7 +2,9 @@
 """Tests for the Jobs-tab `opened` sort: inside a tier the order is by last
 opened time alone, never by state, and a queue counts as opened when the
 most recently opened of its jobs was (the job it hangs off, the jobs parked
-in it, the jobs of a chain it is running).
+in it, the jobs of a chain it is running). A queue is placed by that time
+alone: the pin, current or active mark of the job it hangs off does not hold
+it above a job opened later.
 
 Run directly:  python3 tests/sb-agents/test_dash_sort_opened.py
 """
@@ -167,6 +169,86 @@ class OpenedSortQueueTests(unittest.TestCase):
         got = order(rows(jobs, sidecar, queue=queue, sort_key="date",
                          prioritize=False))
         self.assertEqual(got, ["x", "queuehdr:r", "r"])
+
+
+def kinds(rows):
+    """Kind (or id, for a job or a queue header) of each top-level row."""
+    return [
+        r["id"] if r["kind"] in (dash.ROW_JOB, dash.ROW_QUEUE_HEADER)
+        else r["kind"]
+        for r in rows if not r.get("indent")
+    ]
+
+
+class OpenedSortMarkedQueueTests(unittest.TestCase):
+    """The queue hangs off `r`, which is pinned, current or active."""
+
+    MARKS = ("pins", "current_set", "active_set")
+
+    def test_a_job_opened_later_goes_above_a_marked_queue(self):
+        jobs = [job("r", 2, "working"), job("d", 3), job("old", 1)]
+        queue = [entry("q1", "r")]
+        for mark in self.MARKS:
+            with self.subTest(mark=mark):
+                got = order(rows(jobs, queue=queue, **{mark: {"r"}}))
+                self.assertEqual(got, ["d", "queuehdr:r", "r", "old"])
+
+    def test_a_folded_marked_queue_sorts_the_same_way(self):
+        jobs = [job("r", 2, "working"), job("d", 3), job("old", 1)]
+        got = order(rows(
+            jobs, queue=[entry("q1", "r")], collapsed_queues={"r"},
+            active_set={"r"},
+        ))
+        self.assertEqual(got, ["d", "queuehdr:r", "old"])
+
+    def test_a_marked_queue_opened_last_leads_the_unmarked_jobs(self):
+        jobs = [job("r", 5, "working"), job("d", 3), job("old", 1)]
+        got = order(rows(jobs, queue=[entry("q1", "r")], pins={"r"}))
+        self.assertEqual(got, ["queuehdr:r", "r", "d", "old"])
+
+    def test_marked_jobs_without_a_queue_still_lead(self):
+        jobs = [job("p", 1), job("r", 2, "working"), job("d", 3)]
+        got = rows(jobs, queue=[entry("q1", "r")], pins={"p", "r"})
+        self.assertEqual(order(got), ["p", "d", "queuehdr:r", "r"])
+        # One line, under the pinned job: none around the queue.
+        self.assertEqual(
+            [k for k in kinds(got) if k != dash.ROW_BLOCK_END],
+            ["p", dash.ROW_SEPARATOR, "d", "queuehdr:r", "r"],
+        )
+
+    def test_the_queue_header_keeps_its_mark(self):
+        jobs = [job("r", 2, "working"), job("d", 3)]
+        got = rows(jobs, queue=[entry("q1", "r")], active_set={"r"})
+        header = next(r for r in got if r["kind"] == dash.ROW_QUEUE_HEADER)
+        self.assertTrue(header["active"])
+
+    def test_a_parked_job_opened_later_lifts_a_marked_queue(self):
+        jobs = [job("r", 2, "working"), job("p", 1, "idle"),
+                job("x", 3), job("y", 5)]
+        queue = [entry("h1", "r", job_id="p")]
+        sidecar = {"p": {"opened_at": stamp(4)}}
+        got = order(rows(jobs, sidecar, queue=queue, pins={"r"}))
+        self.assertEqual(got, ["y", "queuehdr:r", "r", "x"])
+
+    def test_other_sorts_keep_a_marked_queue_in_its_tier(self):
+        jobs = [job("r", 2), job("d", 3), job("old", 1)]
+        queue = [entry("q1", "r")]
+        for sort_key in ("date", "age", "name", "state", "manual"):
+            with self.subTest(sort=sort_key):
+                got = order(rows(jobs, queue=queue, pins={"r"},
+                                 sort_key=sort_key))
+                self.assertEqual(got[:2], ["queuehdr:r", "r"])
+
+    def test_a_marked_group_keeps_the_queue_of_its_member(self):
+        # `r` is in a pinned group: the group is what is pinned.
+        jobs = [job("r", 2, "working"), job("m", 1), job("d", 3)]
+        groups = [{"id": "g1", "name": "G", "jobs": ["r", "m"],
+                   "pinned": True}]
+        got = rows(jobs, queue=[entry("q1", "r")], groups=groups,
+                   expanded_groups={"g1"})
+        top = [r["id"] for r in got if not r.get("indent")
+               and r["kind"] in (dash.ROW_JOB, dash.ROW_JOBGROUP_HEADER)]
+        self.assertEqual(top, ["jobgroup:g1", "d"])
 
 
 if __name__ == "__main__":

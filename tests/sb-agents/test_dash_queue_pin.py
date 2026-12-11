@@ -110,5 +110,88 @@ class QueueHeaderGlyphTests(tq.DashBase):
         self.assertIn("🔥", plain)
 
 
+class QueueMarkOpenedSortTests(tq.DashBase):
+    """Under the opened sort a mark on a queue does not move it: the flash
+    says so. j1 (the queue's job) was opened before j2 and j3."""
+
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [entry("q1", after="j1", name="Next")])
+        self.d.reload()
+
+    def sort_by(self, key):
+        self.d.sort_idx = dash.SORT_MODES.index(key)
+        self.d._rebuild_rows()
+
+    def top_level(self):
+        return [
+            r["id"] for r in self.d.rows
+            if r["kind"] in (dash.ROW_JOB, dash.ROW_QUEUE_HEADER)
+            and not r.get("indent")
+        ]
+
+    def mark_header(self, action):
+        self.d.goto(dash.ROW_QUEUE_HEADER, parent_id="j1")
+        getattr(self.d, action)()
+
+    def test_each_mark_leaves_the_queue_in_place_and_says_so(self):
+        self.sort_by("opened")
+        before = self.top_level()
+        self.assertEqual(before, ["j3", "j2", "queuehdr:j1", "j1"])
+        for action, held in (("_action_pin", "pin_set"),
+                             ("_action_current", "current_set"),
+                             ("_action_active", "active_set"),
+                             ("_action_tier_up", "active_set")):
+            with self.subTest(action=action):
+                self.d._apply_state(pins=[], current=[], active=[])
+                if action == "_action_tier_up":
+                    self.d._write_current(["j1"])
+                    self.d._apply_state(current=["j1"])
+                    self.d.goto(dash.ROW_QUEUE_HEADER, parent_id="j1")
+                    self.d._action_tier(1)
+                else:
+                    self.mark_header(action)
+                self.assertIn("j1", getattr(self.d, held))
+                self.assertEqual(self.top_level(), before)
+                self.assertIn(dash.QUEUE_MARK_NOTE, self.d.flash_msg)
+                self.assertNotIn("moved to top", self.d.flash_msg)
+
+    def test_a_folded_queue_says_so_too(self):
+        self.sort_by("opened")
+        self.d.collapsed_queues = {"j1"}
+        self.d._rebuild_rows()
+        self.mark_header("_action_active")
+        self.assertEqual(self.top_level(), ["j3", "j2", "queuehdr:j1"])
+        self.assertIn(dash.QUEUE_MARK_NOTE, self.d.flash_msg)
+
+    def test_taking_the_mark_off_has_no_note(self):
+        self.sort_by("opened")
+        self.mark_header("_action_active")
+        self.mark_header("_action_active")
+        self.assertNotIn("j1", self.d.active_set)
+        self.assertNotIn(dash.QUEUE_MARK_NOTE, self.d.flash_msg)
+
+    def test_a_job_with_no_queue_has_no_note(self):
+        self.sort_by("opened")
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_pin()
+        self.assertEqual(self.top_level()[0], "j2")
+        self.assertNotIn(dash.QUEUE_MARK_NOTE, self.d.flash_msg)
+        self.assertIn("moved to top", self.d.flash_msg)
+
+    def test_other_sorts_move_the_queue_and_have_no_note(self):
+        self.sort_by("date")
+        self.mark_header("_action_pin")
+        self.assertEqual(self.top_level()[:2], ["queuehdr:j1", "j1"])
+        self.assertNotIn(dash.QUEUE_MARK_NOTE, self.d.flash_msg)
+
+    def test_no_note_when_not_prioritized(self):
+        self.sort_by("opened")
+        self.d.prioritize = False
+        self.d._rebuild_rows()
+        self.mark_header("_action_pin")
+        self.assertNotIn(dash.QUEUE_MARK_NOTE, self.d.flash_msg)
+
+
 if __name__ == "__main__":
     unittest.main()
