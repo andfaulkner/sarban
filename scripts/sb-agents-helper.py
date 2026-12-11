@@ -5397,6 +5397,21 @@ def start_chain_entry(jobs_dir, qid, start=None):
     return ("error", err) if err else ("chain_started", "")
 
 
+# Modes a new Claude job can start in: the choices of `claude
+# --permission-mode`. The dashboard's M key picks one for the jobs it
+# launches (dash pref `job_mode`); a queued entry keeps the one that was set
+# when it was queued, as `mode`. '' means no flag: Claude Code's own setting.
+PERMISSION_MODES = (
+    "plan", "acceptEdits", "auto", "manual", "dontAsk", "bypassPermissions",
+)
+
+
+def permission_mode_args(mode):
+    """`--permission-mode <mode>` for a `claude --bg` launch; [] for '' or
+    for a value Claude Code has no mode for."""
+    return ["--permission-mode", mode] if mode in PERMISSION_MODES else []
+
+
 def launch_queued(entry, jobs_dir, sidecar_path):
     """Start a queued entry -> (job_id, error). Devin may return ("", "") when
     the session started but could not be identified. A held entry resumes
@@ -5425,6 +5440,7 @@ def launch_queued(entry, jobs_dir, sidecar_path):
             cmd += ["--model", model]
         if effort:
             cmd += ["--effort", effort]
+        cmd += permission_mode_args(entry.get("mode") or "")
         cmd.append(entry["prompt"])
         try:
             proc = subprocess.run(

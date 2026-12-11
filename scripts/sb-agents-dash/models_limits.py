@@ -547,6 +547,101 @@ def _get_model() -> str:
     return val
 
 
+# ── Mode for new jobs (M on the Jobs tab) ───────────────────────────────────
+# The mode a Claude job launched from the dashboard starts in: one of the
+# choices of `claude --permission-mode` (_helper.PERMISSION_MODES), or "" for
+# no flag, which leaves it to Claude Code's own setting. Kept in the dash
+# pref `job_mode`; _launch_job passes it on, and a job queued with A keeps
+# it on its queue entry (`mode`). Devin sessions have no such mode.
+# Each row: (mode, what it means). A row's text has to fit the picker box
+# beside an 18-cell name.
+JOB_MODE_DEFAULT = ""
+JOB_MODES = (
+    (JOB_MODE_DEFAULT, "Claude Code's own setting"),
+    ("plan", "Plans first; changes nothing until you approve"),
+    ("acceptEdits", "Edits files without asking; asks before commands"),
+    ("auto", "Never asks; a classifier blocks risky actions"),
+    ("manual", "Asks before each edit and command"),
+    ("dontAsk", "Never asks; refuses what is not already allowed"),
+    ("bypassPermissions", "Skips every permission check"),
+)
+JOB_MODE_COLORS = {
+    "plan": C_CYAN,
+    "acceptEdits": C_MAGENTA,
+    "auto": C_YELLOW,
+    "manual": C_GREEN,
+    "dontAsk": C_BLUE,
+    "bypassPermissions": C_RED,
+}
+# The one mode that is asked about before it is set.
+JOB_MODE_UNCHECKED = "bypassPermissions"
+
+
+def job_mode_label(mode):
+    """Short name of a mode, for the Models row chip and messages."""
+    if mode == JOB_MODE_UNCHECKED:
+        return "bypass"
+    return mode or "default"
+
+
+def job_mode_chip(mode):
+    """Text of the Models row chip, written like the effort chip beside it."""
+    return f"mode: {job_mode_label(mode)}"
+
+
+def job_mode_message(mode):
+    """What picking `mode` did, in words."""
+    if not mode:
+        return "New Claude jobs start in Claude Code's own mode"
+    return f"New Claude jobs start in {job_mode_label(mode)} mode"
+
+
+def _job_mode_attr(mode):
+    cp = JOB_MODE_COLORS.get(mode, C_DIM)
+    attr = curses.color_pair(cp)
+    return attr | (curses.A_DIM if cp == C_DIM else curses.A_BOLD)
+
+
+def _load_job_mode(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("job_mode", JOB_MODE_DEFAULT)
+    return stored if stored in _helper.PERMISSION_MODES else JOB_MODE_DEFAULT
+
+
+def _save_job_mode(mode):
+    prefs = _load_dash_prefs()
+    if mode:
+        prefs["job_mode"] = mode
+    else:
+        prefs.pop("job_mode", None)
+    _save_dash_prefs(prefs)
+
+
+def resolve_default_mode(settings_list):
+    """`permissions.defaultMode` from a list of parsed settings dicts
+    (highest precedence first); '' when nothing sets it."""
+    for d in settings_list:
+        perms = d.get("permissions") if isinstance(d, dict) else None
+        mode = perms.get("defaultMode") if isinstance(perms, dict) else None
+        if isinstance(mode, str) and mode.strip():
+            return mode.strip()
+    return ""
+
+
+def _get_default_mode() -> str:
+    """The mode Claude Code's settings files ask for, '' when none does:
+    what a job launched with no mode flag starts in."""
+    parsed = []
+    for f in effort_settings_files():
+        try:
+            with open(f) as fh:
+                parsed.append(json.load(fh))
+        except Exception:
+            continue
+    return resolve_default_mode(parsed)
+
+
 def _get_devin_model() -> str:
     """Devin model: dash pref > DEVIN_MODEL env > ''."""
     prefs = _load_dash_prefs()

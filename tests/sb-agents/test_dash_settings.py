@@ -475,6 +475,7 @@ class SettingsSectionsTests(unittest.TestCase):
         ("Model", [
             "Claude Code model",
             "Claude Code effort level",
+            "Mode new Claude jobs start in",
             "Devin model",
         ]),
         ("Account", [

@@ -102,7 +102,7 @@ class DashKeysMouseMixin:
         curses.KEY_SR, curses.KEY_NPAGE, curses.KEY_PPAGE, curses.KEY_HOME,
         curses.KEY_END, ord("G") - 32, ord("/"), ord("f"), ord("s"), 9,
         ord("g"), ord("b"), ord("n"), ord("N"), 14, KEY_NEW_DEVIN, ord("r"),
-        ord("S"), ord("?"), ord("m"), ord("u"), 25, curses.KEY_MOUSE,
+        ord("S"), ord("?"), ord("m"), ord("M"), ord("u"), 25, curses.KEY_MOUSE,
         curses.KEY_RESIZE,
     })
 
@@ -470,6 +470,8 @@ class DashKeysMouseMixin:
             self._action_redo()
         elif ch == ord("H"):
             self._action_chain_launcher()
+        elif ch == ord("M"):
+            self._action_pick_job_mode()
         elif ch == ord("B"):
             self._action_queued_backend()
         elif ch == ord("c"):

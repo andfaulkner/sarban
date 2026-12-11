@@ -106,6 +106,11 @@ def job_scope_entry(all_projects):
     )
 
 
+# ≡ / right-click menu on the Jobs tab: the mode is the dashboard's, not a row's.
+JOB_MODE_MENU_ENTRY = (
+    "Mode for new Claude jobs…", "M", "_action_pick_job_mode", (),
+)
+
 # Shown in every Jobs-tab actions menu: undo is not tied to a row.
 UNDO_MENU_ENTRIES = [
     ("Undo last change", "u", "_action_undo", ()),

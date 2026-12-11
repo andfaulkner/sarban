@@ -113,7 +113,7 @@ class DashHelpPromptsMixin:
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to top / bottom"),
             ("", "Shift+↓/↑, PgUp/PgDn and Home/End also work in every menu, picker and viewer"),
-            ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
+            ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, mode of new jobs, Devin model); ↓/Esc exits"),
         ]),
         ("Search & filter", [
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
@@ -160,6 +160,11 @@ class DashHelpPromptsMixin:
                   "opens it straight away)"),
             ("N / Ctrl-Alt-N", "New Devin session (runs in tmux; Enter opens it)"),
             ("d", "Duplicate: relaunch with the same prompt"),
+            ("M / click mode:", "Mode new Claude jobs start in: default (Claude Code's own setting), plan, "
+                  "acceptEdits, auto, manual, dontAsk or bypassPermissions (asks first). Passed to every "
+                  "Claude job launched from here as --permission-mode and shown on the Models row; "
+                  "remembered in the dash prefs (job_mode). A job queued with A keeps the mode set when "
+                  "it was queued (v shows it). Devin sessions and chains are not affected"),
             ("H", "Chain launcher (also the ⛓ Chains button beside ≡ on the Models row): lists every "
                   "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
                   "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "

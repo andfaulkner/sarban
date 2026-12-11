@@ -250,6 +250,7 @@ def _global_tab_entries(tab, all_projects):
         return [settings, *tail]
     return [
         *job_action_entries(None, 0),
+        JOB_MODE_MENU_ENTRY,
         *UNDO_MENU_ENTRIES,
         job_scope_entry(all_projects),
         settings, *tail,

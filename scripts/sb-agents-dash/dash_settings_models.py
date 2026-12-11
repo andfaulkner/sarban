@@ -68,6 +68,8 @@ class DashSettingsModelsMixin:
                  self._settings_claude_model_value),
                 ("Claude Code effort level", self._settings_claude_effort,
                  self._settings_claude_effort_value),
+                ("Mode new Claude jobs start in", self._settings_job_mode,
+                 self._settings_job_mode_value),
                 ("Devin model", self._settings_devin_model,
                  self._settings_devin_model_value),
             ]),
@@ -596,6 +598,50 @@ class DashSettingsModelsMixin:
                 return
             elif ch == ord("q"):
                 return
+
+    def _action_pick_job_mode(self):
+        """M: pick the mode new Claude jobs start in (dash pref job_mode).
+        From then on it is passed as `claude --permission-mode` to every
+        Claude job this dashboard launches, and a job queued with A keeps
+        it until its turn. Devin sessions are not affected."""
+        current = getattr(self, "job_mode", JOB_MODE_DEFAULT)
+        own = _get_default_mode()
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+
+        def label(entry):
+            mode, text = entry
+            if not mode and own:
+                text = f"{text} (now {own})"
+            marker = " ◂" if mode == current else ""
+            return [
+                (f"{mode or job_mode_label(mode):<18}", _job_mode_attr(mode)),
+                (f" {text}{marker}", dim),
+            ]
+
+        choice = self._fuzzy_pick(
+            "Mode for new Claude jobs", list(JOB_MODES), label,
+            lambda e: f"{e[0] or job_mode_label(e[0])} {e[1]}",
+            footer=" Type to filter  ↑/↓=move  Enter=select  Esc=cancel",
+            rank=True,
+        )
+        if choice is None:
+            return
+        self._set_job_mode(choice[0])
+
+    def _set_job_mode(self, mode):
+        """Make `mode` the one new Claude jobs start in, and remember it.
+        Turning every permission check off is asked about first."""
+        current = getattr(self, "job_mode", JOB_MODE_DEFAULT)
+        if mode == JOB_MODE_UNCHECKED and mode != current and not self._confirm(
+            "Start new jobs with every permission check off?",
+            ["Each new Claude job will run any command without asking,",
+             "until you pick another mode (M)."],
+        ):
+            self.flash_msg = "Mode for new jobs unchanged: " + job_mode_label(current)
+            return
+        self.job_mode = mode
+        _save_job_mode(mode)
+        self.flash_msg = job_mode_message(mode)
 
     def _action_pick_job_model_effort(self, title=None, keep=None):
         """Modal for picking per-job model + effort override. Returns

@@ -21,6 +21,8 @@ class DashInitMixin:
     pinned_jira_sort_modes = ()
     _claude_model_span = None
     _effort_span = None
+    _job_mode_span = None  # mode: <mode> chip on the Models row
+    job_mode = ""          # mode new Claude jobs start in ("" = no flag)
     _devin_model_span = None
     _topbar_items = ()
     _editor_backdrop = None
@@ -209,6 +211,7 @@ class DashInitMixin:
         self.flat_view = _load_flat_view()
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
+        self.job_mode = _load_job_mode()
         self.name_display = _load_name_display()
         self.job_scope = _load_job_scope()
         self.hide_done = _load_hide_done()

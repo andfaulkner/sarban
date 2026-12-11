@@ -255,6 +255,8 @@ class DashQueueOpenMixin:
         mtext = _queued_model_text(row)
         if mtext:
             sections.append(("Model", mtext))
+        if row.get("mode"):
+            sections.append(("Mode", row["mode"]))
         self._show_text_modal(f" Queued — {row['qid']}", sections)
 
     def _queued_after_label(self, ids):

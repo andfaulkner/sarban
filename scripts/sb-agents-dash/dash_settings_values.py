@@ -20,6 +20,12 @@ class DashSettingsValuesMixin:
     def _settings_claude_effort_value():
         return _get_effort_level() or "not set"
 
+    def _settings_job_mode(self):
+        self._action_pick_job_mode()
+
+    def _settings_job_mode_value(self):
+        return job_mode_label(getattr(self, "job_mode", JOB_MODE_DEFAULT))
+
     def _settings_devin_model(self):
         self._action_pick_devin_model()
 

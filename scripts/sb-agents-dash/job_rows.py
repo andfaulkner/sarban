@@ -429,6 +429,7 @@ def queued_row(entry, parent=None, indent=0, orphan=False, job=None):
         "prompt": entry.get("prompt") or "", "error": error, "orphan": orphan,
         "chain_path": entry.get("chain_path") or "",
         "model": entry.get("model") or "", "effort": entry.get("effort") or "",
+        "mode": entry.get("mode") or "",
         "selectable": True, "indent": indent,
         "state": _helper.queue_entry_state(entry),
         # Date/Time and Age count from when the entry was queued (a parked

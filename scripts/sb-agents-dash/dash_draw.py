@@ -306,6 +306,7 @@ class DashDrawMixin:
         # ── Models row: Claude model + effort + rate limits + Devin ────
         self._claude_model_span = None
         self._effort_span = None
+        self._job_mode_span = None
         self._devin_model_span = None
         self._menu_span = None
         self._flat_span = None
@@ -319,41 +320,46 @@ class DashDrawMixin:
             model_segs = format_model(claude_model)
             topbar = []
 
-            if model_segs or effort_segs or rate_segs:
-                self._safe_addstr(MODELS_Y, rx, "Claude ", curses.color_pair(C_DIM))
-                rx += len("Claude ")
-                if model_segs:
-                    m_x0 = rx
-                    text, cp = model_segs[0]
-                    attr = curses.color_pair(cp)
-                    if cp != C_DIM:
-                        attr |= curses.A_BOLD
-                    self._safe_addstr(MODELS_Y, rx, text, attr)
-                    rx += len(text)
-                    self._claude_model_span = (m_x0, rx)
-                    topbar.append((m_x0, rx, "_action_pick_claude_model"))
-                    if effort_segs or rate_segs:
-                        self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
-                        rx += 2
-                if effort_segs:
-                    e_x0 = rx
-                    text, cp = effort_segs[0]
-                    attr = curses.color_pair(cp)
-                    if cp != C_DIM:
-                        attr |= curses.A_BOLD
-                    self._safe_addstr(MODELS_Y, rx, text, attr)
-                    rx += len(text)
-                    self._effort_span = (e_x0, rx)
-                    topbar.append((e_x0, rx, "_action_pick_effort"))
-                    if rate_segs:
-                        self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
-                        rx += 2
-                for text, cp in rate_segs:
-                    attr = curses.color_pair(cp)
-                    if cp != C_DIM:
-                        attr |= curses.A_BOLD
-                    self._safe_addstr(MODELS_Y, rx, text, attr)
-                    rx += len(text)
+            # Claude: model, effort, the mode new jobs start in (always
+            # shown, so there is always something to click), rate limits.
+            self._safe_addstr(MODELS_Y, rx, "Claude ", curses.color_pair(C_DIM))
+            rx += len("Claude ")
+            chips = []
+            if model_segs:
+                chips.append((*model_segs[0], "_action_pick_claude_model"))
+            if effort_segs:
+                chips.append((*effort_segs[0], "_action_pick_effort"))
+            job_mode = getattr(self, "job_mode", JOB_MODE_DEFAULT)
+            chips.append((
+                job_mode_chip(job_mode), JOB_MODE_COLORS.get(job_mode, C_DIM),
+                "_action_pick_job_mode",
+            ))
+            for i, (text, cp, action) in enumerate(chips):
+                if i:
+                    self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
+                    rx += 2
+                attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    attr |= curses.A_BOLD
+                self._safe_addstr(MODELS_Y, rx, text, attr)
+                span = (rx, rx + len(text))
+                rx = span[1]
+                topbar.append((*span, action))
+                if action == "_action_pick_claude_model":
+                    self._claude_model_span = span
+                elif action == "_action_pick_effort":
+                    self._effort_span = span
+                else:
+                    self._job_mode_span = span
+            if rate_segs:
+                self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
+                rx += 2
+            for text, cp in rate_segs:
+                attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    attr |= curses.A_BOLD
+                self._safe_addstr(MODELS_Y, rx, text, attr)
+                rx += len(text)
 
             # Devin model — always shown (even when not set)
             devin_model = _get_devin_model()

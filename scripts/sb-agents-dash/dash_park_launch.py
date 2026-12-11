@@ -484,6 +484,14 @@ class DashParkLaunchMixin:
             entry["model"] = model
         if effort:
             entry["effort"] = effort
+        # The mode set now is the one it starts in, whatever M says by the
+        # time its turn comes.
+        mode_args = (
+            _helper.permission_mode_args(getattr(self, "job_mode", JOB_MODE_DEFAULT))
+            if backend == "claude" else []
+        )
+        if mode_args:
+            entry["mode"] = mode_args[1]
         try:
             # The stored entry: a parent that launched or was removed while
             # the prompt was being typed has been swapped for what it became,
@@ -504,6 +512,8 @@ class DashParkLaunchMixin:
         )
         full_name = f"[{cat}] {name}" if cat else name
         self.flash_msg = f"Queued after {parent_short}: {full_name}"
+        if mode_args:
+            self.flash_msg += f" ({job_mode_label(mode_args[1])} mode)"
         if n_images:
             self.flash_msg += f" (+{n_images} image{'s' if n_images > 1 else ''})"
 
@@ -573,7 +583,9 @@ class DashParkLaunchMixin:
         jiraLinks entry). Any [image: …] markers in
         the prompt become "[Image #N]" references plus a footer of paths
         (see prompt_with_attachments). `model` and `effort` are per-job
-        overrides passed as --model/--effort to claude.
+        overrides passed as --model/--effort to claude. The job starts in
+        the mode picked with M (self.job_mode), passed as --permission-mode;
+        with none picked no flag is passed.
         """
         full_name = f"[{cat}] {name}" if cat else name
         cwd = os.getcwd()
@@ -595,6 +607,9 @@ class DashParkLaunchMixin:
             cmd += ["--model", model]
         if effort:
             cmd += ["--effort", effort]
+        mode_args = _helper.permission_mode_args(
+            getattr(self, "job_mode", JOB_MODE_DEFAULT))
+        cmd += mode_args
         cmd.append(prompt)
         placeholder = pending_launch_job(
             "claude", "", full_name, prompt, os.getcwd()
@@ -654,10 +669,14 @@ class DashParkLaunchMixin:
         self.reload()
         if new_id:
             self._select_by_id(new_id)
+        launched = (
+            f"Launched in {job_mode_label(mode_args[1])} mode" if mode_args
+            else "Launched"
+        )
         if joined:
-            self.flash_msg = f"Launched: {full_name} → {joined['name']!r}"
+            self.flash_msg = f"{launched}: {full_name} → {joined['name']!r}"
         else:
-            self.flash_msg = f"Launched: {full_name}"
+            self.flash_msg = f"{launched}: {full_name}"
         if images:
             self.flash_msg += f" (+{len(images)} image{'s' if len(images) > 1 else ''})"
         if open_after is None:

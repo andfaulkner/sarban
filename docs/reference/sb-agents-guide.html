@@ -436,7 +436,7 @@
       <p>The name prefix becomes the category. Registered ones live in <code>.claude/agent-categories.txt</code>. Some get fixed colours on every surface: <span class="chip cat-aiw">AIW</span> workspace tooling, <span class="chip cat-pr">PR</span> pull request work, <span class="chip cat-c">C</span> Claude Code itself. Jobs launched to fix a PR use <span class="chip cat-fix">FIX</span> when it is registered. Others take the colour you assign under <kbd>S</kbd>, and a Jira key such as <code>PROJ-123</code> is accepted without registering it.</p>
 
       <h3>The rows above the table</h3>
-      <p>The title row shows the sort and grouping in effect, system RAM in use, and your 5-hour and 7-day rate limits. Press <kbd>↑</kbd> on the top row to step into the sort and group boxes; <kbd>↑</kbd> again reaches the models row, where you set the Claude model, effort level, and Devin model new jobs launch with.</p>
+      <p>The title row shows the sort and grouping in effect, system RAM in use, and your 5-hour and 7-day rate limits. Press <kbd>↑</kbd> on the top row to step into the sort and group boxes; <kbd>↑</kbd> again reaches the models row, where you set the Claude model, effort level, mode, and Devin model new jobs launch with.</p>
       <p>The table re-reads the jobs directory every 30 seconds on its own. Set <code>SB_AGENTS_REFRESH_SECS</code> to change that, or to <code>0</code> to turn it off.</p>
     </section>
 
@@ -477,6 +477,7 @@
         <tr><td><kbd>n</kbd> / <kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New background Claude job. Opens a prompt editor that asks for a category, a name, and the prompt.</td></tr>
         <tr><td><kbd>N</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd></td><td>New Devin session.</td></tr>
         <tr><td><kbd>d</kbd></td><td>Duplicate: relaunch the job under the cursor with the same prompt, editable first.</td></tr>
+        <tr><td><kbd>M</kbd></td><td>Pick the mode new Claude jobs start in: default (Claude Code's own setting), plan, acceptEdits, auto, manual, dontAsk or bypassPermissions. It stays set until you change it and shows as <code>mode: plan</code> on the Models row, which you can also click. A job queued with <kbd>A</kbd> keeps the mode that was set when you queued it.</td></tr>
       </table>
 
       <h3>Prompt editor</h3>
