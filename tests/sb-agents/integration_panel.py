@@ -46,9 +46,10 @@ def check(label, cond, detail=""):
 # ─── Recorder (pane program) ───────────────────────────────────────────────
 
 
-def recorder(log_path):
+def recorder(log_path, mode=""):
     """Raw tty, ask for SGR mouse and focus reports, log every read as JSON.
-    Exits on a lone 'Q'."""
+    Exits on a lone 'Q'. Mode "alt" is the alternate screen without the
+    mouse, as the dashboard's ? help is."""
     import tty
 
     try:
@@ -66,7 +67,8 @@ def recorder(log_path):
                             "pane": os.environ.get("TMUX_PANE")}) + "\n")
     if os.isatty(0):
         tty.setraw(0)
-    sys.stdout.write("\x1b[?1000h\x1b[?1006h\x1b[?1004hRECORDER UP\r\n")
+    modes = "\x1b[?1049h" if mode == "alt" else "\x1b[?1000h\x1b[?1006h\x1b[?1004h"
+    sys.stdout.write(modes + "RECORDER UP\r\n")
     sys.stdout.flush()
     while True:
         data = os.read(0, 4096)
@@ -929,6 +931,49 @@ def scenario_dash_narrow(root):
         h.close()
 
 
+def _help_top(h):
+    """First line shown by the ? help, from its "first-last/total" indicator
+    (None when the help is not on screen)."""
+    head = (h.screen().splitlines() or [""])[0]
+    m = re.search(r"(\d+)-\d+/\d+\s*$", head)
+    return int(m.group(1)) if m and "Keyboard shortcuts" in head else None
+
+
+def scenario_dash_help_wheel(root):
+    """The real dashboard: the wheel scrolls the ? help, which has the mouse
+    off so that a drag still selects text."""
+    h = DashHost(root, rows=24)
+    try:
+        check("help wheel: dashboard up", h.up, h.screen()[-300:])
+
+        def opt():
+            return h.tmux("display", "-p", "-t", h.dash_pane,
+                          "#{" + panel.OPT_WHEEL_KEYS + "} #{mouse_any_flag}").stdout.split()
+
+        check("help wheel: off outside the help", opt() == ["0", "1"], opt())
+        h.type(b"?", 0.6)
+        check("help wheel: help open at the top", _wait(lambda: _help_top(h) == 1, 4), h.screen()[:200])
+        check("help wheel: mouse off, wheel keys on", opt() == ["1", "0"], opt())
+        check("help wheel: footer names the wheel", "wheel scroll" in h.screen(), h.screen()[-200:])
+        down, up = b"\x1b[<65;10;10M", b"\x1b[<64;10;10M"
+        h.type(down, 0.3)
+        check("help wheel: a notch down scrolls three lines", _wait(lambda: _help_top(h) == 4, 4),
+              _help_top(h))
+        h.type(down, 0.3)
+        h.type(down, 0.3)
+        check("help wheel: two more notches", _wait(lambda: _help_top(h) == 10, 4), _help_top(h))
+        h.type(up, 0.3)
+        check("help wheel: a notch up scrolls back", _wait(lambda: _help_top(h) == 7, 4), _help_top(h))
+        h.type(b"q", 0.6)
+        check("help wheel: q closes the help", _wait(lambda: _help_top(h) is None
+                                                      and "alpha" in h.screen(), 4), h.screen()[:200])
+        check("help wheel: mouse back on, wheel keys off", opt() == ["0", "1"], opt())
+        prompt, rc = h.quit()
+        check("help wheel: quit works", rc == 0, rc)
+    finally:
+        h.close()
+
+
 def scenario_wheel_in_job_pane():
     h = Host()
     try:
@@ -948,6 +993,72 @@ def scenario_wheel_in_job_pane():
         h.type(b"\x1b[D", 0.3)
         mode = h.tmux("display", "-p", "-t", st.panel_pane, "#{pane_in_mode}").stdout.strip()
         check("wheel: ← returns to the live view", mode == "0", mode)
+    finally:
+        h.close()
+
+
+def _arrows(log, letter):
+    """How many of one arrow key a recorder got (normal or application mode)."""
+    return len(re.findall(r"\x1b[\[O]" + letter, read_log(log)))
+
+
+def scenario_wheel_keys_in_dash_pane():
+    """@sb_panel_wheel_keys (set while the ? help is open): the wheel types
+    arrows into a pane whose program has the mouse off, and only then."""
+    h = Host()
+    try:
+        up, down = b"\x1b[<64;10;10M", b"\x1b[<65;10;10M"
+        # A server that read an older conf (a dashboard restarted in place):
+        # refresh_conf brings the bindings back and clears a stale option.
+        h.tmux("unbind", "-n", "WheelDownPane")
+        panel.set_wheel_keys(True, env=h.penv)
+        keys = lambda: h.tmux("list-keys", "-T", "root").stdout  # noqa: E731
+        check("wheel keys: refresh_conf applies the conf and clears the option",
+              "WheelDownPane" not in keys() and panel.refresh_conf(env=h.penv)
+              and "WheelDownPane" in keys() and h.opt(panel.OPT_WHEEL_KEYS) == "0", keys()[-300:])
+        # The option on, the program has the mouse: the events pass as before.
+        check("wheel keys: option is set", panel.set_wheel_keys(True, env=h.penv)
+              and h.opt(panel.OPT_WHEEL_KEYS) == "1")
+        h.type(up, 0.3)
+        h.type(down, 0.3)
+        got = read_log(h.dash_log)
+        check("wheel keys: a pane with the mouse still gets wheel events",
+              "\x1b[<64;" in got and "\x1b[<65;" in got and not _arrows(h.dash_log, "[AB]"),
+              repr(got[-80:]))
+        panel.set_wheel_keys(False, env=h.penv)
+        # The dashboard pane as the ? help leaves it: alternate screen, no mouse.
+        log = h.dir / "alt.log"
+        h.tmux("respawn-pane", "-k", "-t", h.dash_pane, *h.rec_cmd(log), "alt")
+        _wait(lambda: log_start(log), 5)
+        time.sleep(0.3)
+        h.type(up, 0.3)
+        h.type(down, 0.3)
+        check("wheel keys: off, the wheel types nothing", read_log(log) == "", repr(read_log(log)))
+        panel.set_wheel_keys(True, env=h.penv)
+        h.type(up, 0.3)
+        check("wheel keys: on, a notch up types ↑ three times",
+              (_arrows(log, "A"), _arrows(log, "B")) == (3, 0), repr(read_log(log)))
+        h.type(down, 0.3)
+        h.type(down, 0.3)
+        check("wheel keys: on, two notches down type ↓ six times",
+              (_arrows(log, "A"), _arrows(log, "B")) == (3, 6), repr(read_log(log)))
+        # Another pane does not inherit it: a job without the mouse gets nothing.
+        job_log = h.dir / "job-alt.log"
+        st_pid = panel.open_panel(h.rec_cmd(job_log) + ["alt"], str(h.dir), "job-id", "job", 70,
+                                  env=h.penv)
+        _wait(lambda: log_start(job_log), 5)
+        st = h.state()
+        x = st.dash_cols + 2 + 10
+        h.type(f"\x1b[<64;{x};10M".encode(), 0.3)
+        check("wheel keys: the job pane does not get arrows",
+              bool(st_pid) and read_log(job_log).replace("\x1b[I", "").replace("\x1b[O", "") == "",
+              repr(read_log(job_log)))
+        panel.set_wheel_keys(False, env=h.penv)
+        before = read_log(log)
+        h.type(b"\x1b[<64;10;10M", 0.3)
+        check("wheel keys: off again, the wheel types nothing",
+              read_log(log).replace("\x1b[I", "").replace("\x1b[O", "")
+              == before.replace("\x1b[I", "").replace("\x1b[O", ""), repr(read_log(log)))
     finally:
         h.close()
 
@@ -988,13 +1099,14 @@ def scenario_dash_suite():
         scenario_dash_restart(root, saved)
         scenario_dash_open_flag(root)
         scenario_dash_narrow(root)
+        scenario_dash_help_wheel(root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--recorder":
-        return recorder(sys.argv[2])
+        return recorder(sys.argv[2], *sys.argv[3:4])
     binary = shutil.which("tmux")
     ver = panel.parse_tmux_version(
         subprocess.run([binary, "-V"], capture_output=True, text=True).stdout) if binary else None
@@ -1004,7 +1116,8 @@ def main():
     for sc in (scenario_host_starts, scenario_open_and_state, scenario_hop_keys,
                scenario_direction_keys, scenario_zoom_resize_keys, scenario_pass_through, scenario_click_focus,
                scenario_pane_closes, scenario_session_end, scenario_wrapper_hosted,
-               scenario_wrapper_crash, scenario_wrapper_off, scenario_wheel_in_job_pane, scenario_devin_nested,
+               scenario_wrapper_crash, scenario_wrapper_off, scenario_wheel_in_job_pane,
+               scenario_wheel_keys_in_dash_pane, scenario_devin_nested,
                scenario_dash_suite):
         try:
             sc()

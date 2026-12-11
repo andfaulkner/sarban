@@ -447,6 +447,34 @@ class TestCalls(unittest.TestCase):
         self.assertFalse(panel.set_shift_tab(True, runner=FakeTmux(fail=True), env=ENV))
         self.assertFalse(panel.set_shift_tab(True, runner=FakeTmux(), env={}))
 
+    def test_wheel_keys_is_a_pane_option(self):
+        fake = FakeTmux()
+        self.assertTrue(panel.set_wheel_keys(True, runner=fake, env=ENV))
+        self.assertEqual(fake.cmds(), [["set", "-p", "-t", "%0", panel.OPT_WHEEL_KEYS, "1"]])
+        fake = FakeTmux()
+        self.assertTrue(panel.set_wheel_keys(False, runner=fake, env=ENV))
+        self.assertEqual(fake.cmds(), [["set", "-p", "-t", "%0", panel.OPT_WHEEL_KEYS, "0"]])
+        self.assertFalse(panel.set_wheel_keys(True, runner=FakeTmux(fail=True), env=ENV))
+        self.assertFalse(panel.set_wheel_keys(True, runner=FakeTmux(), env={}))
+
+    def test_refresh_conf_sources_the_conf_and_clears_wheel_keys(self):
+        fake = FakeTmux()
+        self.assertTrue(panel.refresh_conf(runner=fake, env=ENV))
+        self.assertEqual(fake.cmds(), [[
+            "source-file", "-q", str(panel.CONF_FILE), ";",
+            "set", "-p", "-t", "%0", panel.OPT_WHEEL_KEYS, "0",
+        ]])
+        self.assertFalse(panel.refresh_conf(runner=FakeTmux(fail=True), env=ENV))
+        self.assertFalse(panel.refresh_conf(runner=FakeTmux(), env={}))
+
+    def test_conf_wheel_bindings_read_the_option(self):
+        conf = panel.CONF_FILE.read_text()
+        for key, arrow in (("WheelUpPane", "Up"), ("WheelDownPane", "Down")):
+            line = next(ln for ln in conf.splitlines() if ln.startswith(f"bind -n {key} "))
+            self.assertIn("#{==:#{" + panel.OPT_WHEEL_KEYS + "},1}", line)
+            self.assertIn("{ send-keys -N 3 -t = " + arrow + " }", line)
+            self.assertIn("#{mouse_any_flag}", line)
+
     def test_calls_have_timeout(self):
         seen = []
 

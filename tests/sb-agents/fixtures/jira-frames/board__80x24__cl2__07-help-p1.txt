@@ -21,4 +21,4 @@
     / or f                Filter by text (key, summary, labels, status,
                           assignee, sprint); tokens: type: pri: label:
                           sprint:active|future|none|<name> proj: pr:any|none
- / search · ↑/↓ scroll · ←/→ page · Esc/q close · drag with the mouse to select
+ / search · ↑/↓/wheel scroll · ←/→ page · Esc/q close · drag to select & copy

@@ -334,6 +334,35 @@ class DashInitMixin:
         sys.stdout.write("\x1b[?1006l")
         sys.stdout.flush()
 
+    @staticmethod
+    def _alt_scroll_terminal(env=None):
+        """True in a terminal that knows alternate scroll mode (DECSET 1007)
+        and has it off until asked: iTerm2 and xterm. Most others already
+        type ↑/↓ for the wheel on the alternate screen, and some of those
+        would stay switched off after a 1007l, so they are left alone. Not
+        inside tmux, which drops the sequence."""
+        env = os.environ if env is None else env
+        if env.get("TMUX"):
+            return False
+        return bool(
+            env.get("LC_TERMINAL") == "iTerm2"
+            or env.get("TERM_PROGRAM") == "iTerm.app"
+            or env.get("ITERM_SESSION_ID")
+            or env.get("XTERM_VERSION")
+        )
+
+    def _wheel_keys(self, on):
+        """Make the wheel type ↑/↓ while a view has the mouse off (the ?
+        help, where a drag must select text), and stop again on close.
+        In the panel host tmux owns the wheel, so a pane option tells its
+        wheel bindings to do it; in a plain terminal alternate scroll mode
+        does. Either way the view just sees arrow keys."""
+        if getattr(self, "panel_hosted", False):
+            _panel.set_wheel_keys(on)
+        elif sys.stdout.isatty() and Dashboard._alt_scroll_terminal():
+            sys.stdout.write("\x1b[?1007h" if on else "\x1b[?1007l")
+            sys.stdout.flush()
+
     def _enable_bracketed_paste(self):
         sys.stdout.write("\x1b[?2004h")
         sys.stdout.flush()

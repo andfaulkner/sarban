@@ -7,8 +7,10 @@ Run directly:  python3 tests/sb-agents/test_dash_help_search.py
 
 import curses
 import importlib.util
+import io
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
@@ -127,14 +129,18 @@ class FakeDash(dash.Dashboard):
         self.scr = FakeScr(h, 120)
         self.keys = list(keys)
         self.frames = []
+        self.calls = []
         if tab is not None:
             self.tab = tab
 
     def _disable_mouse(self):
-        pass
+        self.calls.append("disable_mouse")
 
     def _enable_mouse(self):
-        pass
+        self.calls.append("enable_mouse")
+
+    def _wheel_keys(self, on):
+        self.calls.append(("wheel_keys", on))
 
     def _read_escape_seq(self):
         return ""
@@ -254,11 +260,95 @@ class ShowHelpSearchTests(unittest.TestCase):
         d = run([ord("q")], h=12)
         self.assertTrue(any("/ search" in t for t in texts(d.frames[0], 11, 11)))
 
+    def test_footer_names_the_wheel_when_it_scrolls(self):
+        d = run([ord("/"), 27, ord("q")], h=12)
+        self.assertTrue(any("wheel scroll" in t for t in texts(d.frames[0], 11, 11)))
+        self.assertTrue(any("wheel scroll" in t for t in texts(d.frames[1], 11, 11)))
+        d = run([ord("q")], h=400)  # everything fits: nothing to scroll
+        self.assertFalse(any("wheel" in t for t in texts(d.frames[0], 399, 399)))
+
     def test_every_tab_documents_slash(self):
         for tab in (dash.TAB_JOBS, dash.TAB_PRS, dash.TAB_JIRA):
             d = FakeDash(60, [], tab)
             elsewhere = dict(d._help_sections())["Elsewhere"]
             self.assertIn("/", [k for k, _ in elsewhere], tab)
+
+
+class HelpWheelTests(unittest.TestCase):
+    """The ? help has the mouse off (a drag selects text), so the wheel
+    reaches it as ↑/↓ keys: _wheel_keys asks the terminal or tmux for that."""
+
+    def setUp(self):
+        self._cp = curses.color_pair
+        curses.color_pair = lambda n: 0
+
+    def tearDown(self):
+        curses.color_pair = self._cp
+
+    def test_wheel_keys_on_while_open_and_off_after(self):
+        d = run([ord("q")])
+        self.assertEqual(
+            d.calls,
+            ["disable_mouse", ("wheel_keys", True), ("wheel_keys", False), "enable_mouse"],
+        )
+
+    def test_wheel_keys_off_even_when_the_view_raises(self):
+        d = FakeDash(60, [])  # _getch pops from an empty list
+        with self.assertRaises(IndexError):
+            d._show_help()
+        self.assertEqual(d.calls[-2:], [("wheel_keys", False), "enable_mouse"])
+
+    def test_a_notch_of_three_arrows_scrolls_three_lines(self):
+        up, down = curses.KEY_UP, curses.KEY_DOWN
+        d = run([down, down, down, up, up, up, ord("q")], h=8)
+        first = [texts(f, 3, 3) for f in d.frames]
+        self.assertEqual(len({str(t) for t in first[:4]}), 4)  # each ↓ moved a line
+        self.assertEqual(first[6], first[0])
+        self.assertTrue(any(t.startswith("4-") for (y, x, t) in d.frames[3] if y == 0 and x > 0))
+
+    def test_same_arrows_scroll_while_typing_a_filter(self):
+        d = run([ord("/"), curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_DOWN, 27, ord("q")], h=8)
+        self.assertTrue(any(t.startswith("4-") for (y, x, t) in d.frames[4] if y == 0 and x > 0))
+
+
+class WheelKeysTests(unittest.TestCase):
+    """Dashboard._wheel_keys outside the panel host: alternate scroll mode
+    (DECSET 1007), only where the terminal has it off until asked."""
+
+    ITERM = {"LC_TERMINAL": "iTerm2"}
+
+    def write(self, env, tty=True, hosted=False):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.panel_hosted = hosted
+        out = io.StringIO()
+        out.isatty = lambda: tty
+        with mock.patch("sys.stdout", new=out), \
+                mock.patch.dict("os.environ", env, clear=True), \
+                mock.patch.object(dash._panel, "set_wheel_keys") as tmux_opt:
+            d._wheel_keys(True)
+            d._wheel_keys(False)
+        return out.getvalue(), tmux_opt.call_args_list
+
+    def test_iterm_and_xterm_get_1007_on_then_off(self):
+        for env in (self.ITERM, {"TERM_PROGRAM": "iTerm.app"},
+                    {"ITERM_SESSION_ID": "w0t0p0"}, {"XTERM_VERSION": "XTerm(390)"}):
+            written, tmux_calls = self.write(env)
+            self.assertEqual(written, "\x1b[?1007h\x1b[?1007l", env)
+            self.assertEqual(tmux_calls, [])
+
+    def test_other_terminals_are_left_alone(self):
+        for env in ({}, {"TERM_PROGRAM": "Apple_Terminal"}, {"TERM_PROGRAM": "ghostty"},
+                    {"TERM": "alacritty"}):
+            self.assertEqual(self.write(env)[0], "", env)
+
+    def test_nothing_inside_tmux_or_without_a_terminal(self):
+        self.assertEqual(self.write(dict(self.ITERM, TMUX="/tmp/tmux-501/default,1,0"))[0], "")
+        self.assertEqual(self.write(self.ITERM, tty=False)[0], "")
+
+    def test_panel_host_sets_the_pane_option_instead(self):
+        written, tmux_calls = self.write(self.ITERM, hosted=True)
+        self.assertEqual(written, "")
+        self.assertEqual(tmux_calls, [mock.call(True), mock.call(False)])
 
 
 if __name__ == "__main__":

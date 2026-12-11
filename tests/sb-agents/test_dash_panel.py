@@ -104,9 +104,18 @@ class FakePanel:
         self._rec("set_shift_tab", enabled)
         return True
 
+    def set_wheel_keys(self, enabled, **k):
+        self._rec("set_wheel_keys", enabled)
+        return True
+
+    def refresh_conf(self, **k):
+        self._rec("refresh_conf")
+        return True
+
     def patches(self):
         names = ("state", "open_panel", "close_panel", "focus", "zoom", "zoom_active",
-                 "resize", "reset_width", "set_title", "set_shift_tab")
+                 "resize", "reset_width", "set_title", "set_shift_tab", "set_wheel_keys",
+                 "refresh_conf")
         return [mock.patch.object(P, n, getattr(self, n)) for n in names]
 
 
@@ -958,6 +967,23 @@ class SettingsTests(PanelCase):
         self.assertFalse(d.panel_shift_tab)
         self.assertEqual(d._panel_open_pending, "job-a")
         self.assertIn(("set_shift_tab", (False,), {}), self.fake.calls)
+        # A restart in place gets the conf's current bindings, and a run that
+        # died inside the ? help does not leave the wheel typing arrows.
+        self.assertIn(("refresh_conf", (), {}), self.fake.calls)
+
+    def test_help_wheel_keys_use_the_pane_option_when_hosted(self):
+        d = self.make()
+        out = io.StringIO()
+        out.isatty = lambda: True
+        with mock.patch("sys.stdout", new=out), \
+                mock.patch.dict("os.environ", {"LC_TERMINAL": "iTerm2"}):
+            d._wheel_keys(True)
+            d._wheel_keys(False)
+        self.assertEqual(
+            [c for c in self.fake.calls if c[0] == "set_wheel_keys"],
+            [("set_wheel_keys", (True,), {}), ("set_wheel_keys", (False,), {})],
+        )
+        self.assertEqual(out.getvalue(), "")  # tmux would drop the escape
 
     def test_bad_prefs_fall_back(self):
         self.assertEqual(dash.load_open_mode({"open_mode": "sideways"}), dash.OPEN_MODE_PANEL)

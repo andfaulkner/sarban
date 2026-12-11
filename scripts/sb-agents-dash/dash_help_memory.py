@@ -9,7 +9,8 @@ class DashHelpMemoryMixin:
         Arrows/j/k/PgUp/PgDn/Home/End scroll; / filters the shortcuts
         (Enter keeps the filter, Esc clears it); any other key closes it.
         Mouse reporting is off while it is open so the terminal's own
-        drag-select can copy a shortcut; clicks never dismiss it.
+        drag-select can copy a shortcut; clicks never dismiss it. The
+        wheel still scrolls: _wheel_keys has it type ↑/↓ meanwhile.
         """
         sections = self._help_sections()
         query = ""
@@ -17,6 +18,7 @@ class DashHelpMemoryMixin:
         top = 3
         scroll = 0
         self._disable_mouse()
+        self._wheel_keys(True)
         try:
             while True:
                 h, w = self.scr.getmaxyx()
@@ -67,18 +69,15 @@ class DashHelpMemoryMixin:
                 if typing:
                     footer = (
                         " type to filter · Enter keeps it · Esc clears · "
-                        "↑/↓ scroll"
+                        "↑/↓/wheel scroll"
                     )
                 elif scrollable:
                     footer = (
-                        " / search · ↑/↓ scroll · ←/→ page · Esc/q close · "
-                        "drag with the mouse to select & copy"
+                        " / search · ↑/↓/wheel scroll · ←/→ page · "
+                        "Esc/q close · drag to select & copy"
                     )
                 else:
-                    footer = (
-                        " / search · Esc/q close · "
-                        "drag with the mouse to select & copy"
-                    )
+                    footer = " / search · Esc/q close · drag to select & copy"
                 self._safe_addstr(
                     h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM,
                 )
@@ -136,6 +135,7 @@ class DashHelpMemoryMixin:
                 elif ch in (27, ord("q"), ord("?"), 10, curses.KEY_ENTER):
                     return
         finally:
+            self._wheel_keys(False)
             self._enable_mouse()
 
     def _show_top_memory(self):

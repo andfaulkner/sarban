@@ -69,6 +69,7 @@ OPT_JOB = "@sb_panel_job"
 OPT_TITLE = "@sb_panel_title"
 OPT_SPLIT_COLS = "@sb_panel_split_cols"
 OPT_SHIFT_TAB = "@sb_panel_shift_tab"
+OPT_WHEEL_KEYS = "@sb_panel_wheel_keys"
 DASH_TITLE = "Dashboard"
 
 # `host` exit code meaning "not hosting, run the dashboard as usual".
@@ -530,6 +531,33 @@ def set_shift_tab(enabled, runner=subprocess.run, env=None, pane=None):
         return False
     val = "1" if enabled else "0"
     return _tmux(["set", "-w", "-t", target, OPT_SHIFT_TAB, val], runner, env) is not None
+
+
+def set_wheel_keys(enabled, runner=subprocess.run, env=None, pane=None):
+    """Whether the wheel over this pane types ↑/↓ while its program has the
+    mouse off (the conf's wheel bindings read the pane option). The `?` help
+    turns it on while it is open: it gives up the mouse so a drag selects
+    text, and without this the wheel would do nothing there."""
+    env = os.environ if env is None else env
+    target = _target(env, pane)
+    if not target:
+        return False
+    val = "1" if enabled else "0"
+    return _tmux(["set", "-p", "-t", target, OPT_WHEEL_KEYS, val], runner, env) is not None
+
+
+def refresh_conf(runner=subprocess.run, env=None, pane=None):
+    """Apply the conf again and switch this pane's wheel keys off. The
+    dashboard calls it at start: one restarted in place (the "new code" chip)
+    runs in a server that last read the conf when some dashboard was started
+    from a shell, so bindings its new code relies on could be missing; and a
+    run that died inside the ? help left the wheel typing arrows."""
+    env = os.environ if env is None else env
+    target = _target(env, pane)
+    if not target:
+        return False
+    return _tmux(["source-file", "-q", str(CONF_FILE), ";",
+                  "set", "-p", "-t", target, OPT_WHEEL_KEYS, "0"], runner, env) is not None
 
 
 # ─── CLI ────────────────────────────────────────────────────────────────────

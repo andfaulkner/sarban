@@ -20,6 +20,9 @@ class DashPanelMixin:
         self.panel_shift_tab = load_panel_shift_tab(prefs)
         self._enable_focus_reports()
         _panel.set_shift_tab(self.panel_shift_tab)
+        # Bindings this code relies on, in a server an older run started;
+        # also ends wheel keys a run that died inside the ? help left on.
+        _panel.refresh_conf()
         # Adopt a panel an earlier run in this pane left open.
         self._panel_dirty = True
 
