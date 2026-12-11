@@ -174,7 +174,8 @@ def job_action_entries(row, n_selected):
         ]
     if kind == ROW_QUEUED and row.get("held"):
         # Only what works on a parked job; the edits are refused. Its model
-        # can change, but only a Claude job's.
+        # can change, but only a Claude job's. Priority tags (active, current,
+        # pin, done, tier) act on the underlying job via _resolve_ids.
         model = [] if row.get("backend") == "devin" else [
             ("Model & effort (from its turn on)…", "Ctrl-O",
              "_action_queued_model_effort", ()),
@@ -185,6 +186,12 @@ def job_action_entries(row, n_selected):
             # p flags the entry, as on any queue row: the job stays parked.
             ("Unpause (the queue resumes it at its turn)" if row.get("paused")
              else "Pause (the queue will skip it)", "p", "_action_pin", ()),
+            ("Toggle active ⭐", "!", "_action_active", ()),
+            ("Toggle current 🔥", "c", "_action_current", ()),
+            ("Toggle pin 📌", "", "_action_pin_jobs", ()),
+            ("Toggle done ✅", "D", "_action_done", ()),
+            ("Promote tier", "+", "_action_tier", (1,)),
+            ("Demote tier", "-", "_action_tier", (-1,)),
             ("View original prompt", "i", "_action_view_prompt", ()),
             *model,
             ("Move up in the queue", "<", "_action_move", (-1,)),

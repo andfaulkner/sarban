@@ -946,6 +946,12 @@ class HeldGuardTests(HeldDashBase):
                 ("Open transcript (read-only)", "Enter", "_enter_job"),
                 ("Resume now (ahead of the queue)…", "Z", "_action_pause"),
                 ("Pause (the queue will skip it)", "p", "_action_pin"),
+                ("Toggle active ⭐", "!", "_action_active"),
+                ("Toggle current 🔥", "c", "_action_current"),
+                ("Toggle pin 📌", "", "_action_pin_jobs"),
+                ("Toggle done ✅", "D", "_action_done"),
+                ("Promote tier", "+", "_action_tier"),
+                ("Demote tier", "-", "_action_tier"),
                 ("View original prompt", "i", "_action_view_prompt"),
                 ("Model & effort (from its turn on)…", "Ctrl-O",
                  "_action_queued_model_effort"),
@@ -1062,6 +1068,95 @@ class ParkedHelpTests(unittest.TestCase):
             states["paused"],
             "Job paused by user; on a queue row, the queue skips it until p again",
         )
+
+
+class HeldTierTests(HeldDashBase):
+    """Priority tags (pin, current, active, tier, done) on a parked row act on
+    the underlying job via _resolve_ids, not on the queue entry."""
+
+    def test_current_on_held_row(self):
+        self.goto_held()
+        self.d._action_current()
+        self.assertIn("j3", self.d.current_set)
+
+    def test_current_toggle_off_held_row(self):
+        self.d._write_current(["j3"])
+        self.d.reload()
+        self.goto_held()
+        self.d._action_current()
+        self.assertNotIn("j3", self.d.current_set)
+
+    def test_active_on_held_row(self):
+        self.goto_held()
+        self.d._action_active()
+        self.assertIn("j3", self.d.active_set)
+
+    def test_active_toggle_off_held_row(self):
+        self.d._write_active(["j3"])
+        self.d.reload()
+        self.goto_held()
+        self.d._action_active()
+        self.assertNotIn("j3", self.d.active_set)
+
+    def test_tier_promote_held_row(self):
+        self.goto_held()
+        self.d._action_tier(1)
+        self.assertIn("j3", self.d.pin_set)
+
+    def test_tier_promote_to_current(self):
+        self.d._write_pins(["j3"])
+        self.d.reload()
+        self.goto_held()
+        self.d._action_tier(1)
+        self.assertIn("j3", self.d.current_set)
+        self.assertNotIn("j3", self.d.pin_set)
+
+    def test_tier_demote_held_row(self):
+        self.d._write_pins(["j3"])
+        self.d.reload()
+        self.goto_held()
+        self.d._action_tier(-1)
+        self.assertNotIn("j3", self.d.pin_set)
+
+    def test_done_on_held_row(self):
+        self.goto_held()
+        self.d._action_done()
+        self.assertTrue(self.d.sidecar.get("j3", {}).get("done"))
+
+    def test_pin_jobs_on_held_row(self):
+        self.goto_held()
+        self.d._action_pin_jobs()
+        self.assertIn("j3", self.d.pin_set)
+
+    def test_pin_jobs_toggle_off_held_row(self):
+        self.d._write_pins(["j3"])
+        self.d.reload()
+        self.goto_held()
+        self.d._action_pin_jobs()
+        self.assertNotIn("j3", self.d.pin_set)
+
+    def test_resolve_ids_held_row(self):
+        """_resolve_ids maps a held row's queued:id to its job_id."""
+        row = self.goto_held()
+        ids = self.d._resolve_ids([row["id"]])
+        self.assertEqual(ids, ["j3"])
+
+    def test_resolve_ids_non_held_queued(self):
+        """_resolve_ids keeps a plain queued row's id as-is."""
+        ids = self.d._resolve_ids(["queued:q2"])
+        self.assertEqual(ids, ["queued:q2"])
+
+    def test_action_menu_includes_tier_entries(self):
+        """The . menu on a held row lists tier entries."""
+        row = self.goto_held()
+        entries = dash.job_action_entries(row, 0)
+        labels = [e[0] for e in entries]
+        self.assertIn("Toggle active ⭐", labels)
+        self.assertIn("Toggle current 🔥", labels)
+        self.assertIn("Toggle pin 📌", labels)
+        self.assertIn("Toggle done ✅", labels)
+        self.assertIn("Promote tier", labels)
+        self.assertIn("Demote tier", labels)
 
 
 if __name__ == "__main__":

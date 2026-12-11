@@ -59,6 +59,13 @@ class DashActionsLaunchMixin:
             elif rid.startswith("queuehdr:"):
                 # a queue is pinned / marked through the job it hangs off
                 result.append(rid[len("queuehdr:"):])
+            elif rid.startswith("queued:"):
+                # a parked job is pinned / marked through its real job id
+                row = next((r for r in self.rows if r["id"] == rid), None)
+                if row and row.get("held") and row.get("job_id"):
+                    result.append(row["job_id"])
+                else:
+                    result.append(rid)
             else:
                 result.append(rid)
         return [
