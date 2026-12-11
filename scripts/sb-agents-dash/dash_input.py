@@ -337,9 +337,9 @@ class DashInputMixin:
         """
         Decode a modified up/down arrow ("[1;5A" etc). Ctrl-arrows leak
         through as "[1;5A" when terminfo lacks kUP5/kDN5 and become
-        KEY_MOVE_*. Shift-arrows become KEY_SR / KEY_SF. Ctrl+Cmd
-        (Super) left/right become KEY_PANEL_SWITCH. Returns None for
-        anything else.
+        KEY_MOVE_*. Shift-arrows become KEY_SR / KEY_SF. Cmd (Super)
+        with Ctrl or Alt on left/right become KEY_PANEL_SWITCH. Returns
+        None for anything else.
         """
         m = re.match(r"\[1;2([CD])$", seq)
         if m:  # Shift-←/→ (plain Shift only)
@@ -347,7 +347,7 @@ class DashInputMixin:
         m = re.match(r"\[1;(\d+)([CD])$", seq)
         if m:
             mods = int(m.group(1)) - 1  # bitmask: Shift 1, Alt 2, Ctrl 4, Super 8
-            if mods & 4 and mods & 8:  # Ctrl + Super (Cmd on macOS)
+            if mods & 8 and (mods & 4 or mods & 2):  # Super (Cmd) + Ctrl or Alt
                 return KEY_PANEL_SWITCH
             return None
         m = re.match(r"\[1;(\d+)([AB])$", seq)

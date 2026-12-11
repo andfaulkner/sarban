@@ -454,7 +454,7 @@ class DashPanelMixin:
         _panel.set_shift_tab(self.panel_shift_tab)
         self.flash_msg = (
             "Shift-Tab switches panels" if self.panel_shift_tab
-            else "Shift-Tab passes through; Ctrl-Shift-← / → and Ctrl-Cmd-← / → switch panels"
+            else "Shift-Tab passes through; Ctrl-Shift / Ctrl-Cmd / Cmd-Option ← / → switch panels"
         )
 
     def _settings_panel_shift_tab_value(self):
@@ -467,6 +467,6 @@ class DashPanelMixin:
         return [
             ("Open jobs in: side panel / full screen (O always opens full screen)",
              self._settings_open_mode, self._settings_open_mode_value),
-            ("Shift-Tab switches panels (off: Claude uses it; Ctrl-Shift / Ctrl-Cmd ← / → always switch)",
+            ("Shift-Tab switches panels (off: Claude uses it; Ctrl-Shift / Ctrl-Cmd / Cmd-Option ← / → always switch)",
              self._settings_panel_shift_tab, self._settings_panel_shift_tab_value),
         ]

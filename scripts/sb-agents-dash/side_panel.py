@@ -165,7 +165,7 @@ def load_panel_shift_tab(prefs=None):
 
 
 def panel_switch_keys(shift_tab=False):
-    base = "Ctrl-Shift-← → / Ctrl-Cmd-← →"
+    base = "Ctrl-Shift-← → / Ctrl-Cmd-← → / Cmd-Option-← →"
     return f"Shift-Tab / {base}" if shift_tab else base
 
 

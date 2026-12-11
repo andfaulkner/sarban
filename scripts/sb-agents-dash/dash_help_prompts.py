@@ -81,6 +81,7 @@ class DashHelpPromptsMixin:
                       "modes); Settings › Shift-Tab switches panels turns it on"),
         ("Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab"),
         ("Ctrl-Cmd-← / →", "Same: switch between dashboard and job (⌃⌘← / ⌃⌘→)"),
+        ("Cmd-Option-← / →", "Same (⌘⌥← / ⌘⌥→)"),
         ("Ctrl-Alt-← / →", "Move to the pane on the left / right, on any tab; past the edge "
                            "it wraps to the other side (Alt is Option on a Mac)"),
         ("Ctrl-Shift-↑ / ↓", "Full screen / back to the side panel"),
