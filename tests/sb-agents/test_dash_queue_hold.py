@@ -2,7 +2,7 @@
 """Unit tests for parked jobs in the dashboard (scripts/sb-agents-dash.py): a
 job parked as a queue step (a queue.json entry with "job_id"; the code calls
 it "held") shows only as its row inside the queue, with state `parked` and the
-job's own cells. Enter / → / v open its transcript, Z resumes it now, x takes
+job's own cells. Enter / → / v open its transcript, Ctrl-P resumes it now, x takes
 it out, and the keys that would stop or edit it are refused. The helper side
 is in test_dash_queue.py.
 
@@ -601,7 +601,7 @@ class HeldGuardTests(HeldDashBase):
     def test_v_key_opens_the_transcript(self):
         self.assert_opens_transcript(lambda: self.d._handle_key(ord("v")))
 
-    def test_z_resumes_ahead_of_the_queue(self):
+    def test_ctrl_p_resumes_ahead_of_the_queue(self):
         d = self.d
         d._show_working = mock.Mock()
         with mock.patch.object(helper, "launch_queued",
@@ -619,7 +619,7 @@ class HeldGuardTests(HeldDashBase):
         self.assertIn("Resuming", d._show_working.call_args[0][0])
         self.pause_tree.assert_not_called()
 
-    def test_z_resume_failure_marks_the_step_failed(self):
+    def test_ctrl_p_resume_failure_marks_the_step_failed(self):
         d = self.d
         with mock.patch.object(helper, "launch_queued",
                                return_value=("", "could not resume the parked job")):
@@ -629,7 +629,7 @@ class HeldGuardTests(HeldDashBase):
         row = d.rows[d.cursor]
         self.assertEqual((row["id"], row["state"]), ("queued:h3", "failed"))
 
-    def test_z_on_a_failed_parked_row_tries_again(self):
+    def test_ctrl_p_on_a_failed_parked_row_tries_again(self):
         q = self.queue()
         for e in q:
             if e["id"] == "h3":
@@ -646,14 +646,26 @@ class HeldGuardTests(HeldDashBase):
         self.assertNotIn("h3", [e["id"] for e in self.queue()])
         self.assertEqual(d.flash_msg, "Resumed: Job j3")
 
-    def test_z_declined_keeps_it_parked(self):
+    def test_ctrl_p_declined_keeps_it_parked(self):
         self.d._confirm = lambda *a, **k: False
         with mock.patch.object(helper, "launch_queued") as launch:
             self.d._action_pause()
         launch.assert_not_called()
         self.assertIn("h3", [e["id"] for e in self.queue()])
 
-    def test_z_with_a_selection_skips_parked_rows(self):
+    def test_ctrl_p_key_resumes_and_shift_z_does_nothing(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued",
+                               return_value=("j3", "")) as launch:
+            d._handle_key(ord("Z"))
+            launch.assert_not_called()
+            self.assertEqual(self.asked, [])
+            self.assertIn("h3", [e["id"] for e in self.queue()])
+            d._handle_key(16)
+        launch.assert_called_once()
+        self.assertEqual(d.flash_msg, "Resumed: Job j3")
+
+    def test_ctrl_p_with_a_selection_skips_parked_rows(self):
         d = self.d
         d.selected = {"queued:h3"}
         with mock.patch.object(helper, "launch_queued") as launch:
@@ -671,7 +683,7 @@ class HeldGuardTests(HeldDashBase):
         d._handle_key(ord("X"))
         self.assertEqual(
             self.asked[0][0],
-            "Take this job out of the queue? It stays paused — Z resumes it",
+            "Take this job out of the queue? It stays paused — Ctrl-P resumes it",
         )
         self.assertNotIn("h3", [e["id"] for e in self.queue()])
         # Steps behind it wait on what it waited on.
@@ -712,7 +724,7 @@ class HeldGuardTests(HeldDashBase):
         d._queue_editor_key(ord("X"), node, node["id"])
         self.assertEqual(
             self.asked[0][0],
-            "Take this job out of the queue? It stays paused — Z resumes it",
+            "Take this job out of the queue? It stays paused — Ctrl-P resumes it",
         )
         self.assertNotIn("h3", [e["id"] for e in self.queue()])
 
@@ -1058,7 +1070,7 @@ class HeldGuardTests(HeldDashBase):
             [(label, key, method) for label, key, method, _ in entries],
             [
                 ("Open transcript (read-only)", "Enter", "_enter_job"),
-                ("Resume now (ahead of the queue)…", "Z", "_action_pause"),
+                ("Resume now (ahead of the queue)…", "Ctrl-P", "_action_pause"),
                 ("Pause (the queue will skip it)", "p", "_action_pin"),
                 ("Toggle active ⭐", "!", "_action_active"),
                 ("Toggle current 🔥", "c", "_action_current"),
@@ -1100,7 +1112,7 @@ class HeldGuardTests(HeldDashBase):
 
     def test_refusal_texts(self):
         self.assertEqual(dash.HELD_ROW_MSG,
-                         "Parked in a queue — Z resumes it now, X takes it out")
+                         "Parked in a queue — Ctrl-P resumes it now, X takes it out")
         self.assertEqual(dash.HELD_STOP_MSG,
                          "Parked job — X takes it out of the queue first (x deletes it)")
         # p pauses a parked row like any queue row: there is no refusal.
@@ -1148,7 +1160,7 @@ class HeldGuardTests(HeldDashBase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._draw_thread(d.rows[d.cursor], [], 0, 24, 200)
         text = "\n".join(written)
-        self.assertIn("parked: Z on its row resumes it", text)
+        self.assertIn("parked: Ctrl-P on its row resumes it", text)
         self.assertNotIn("i/Enter=open claude", text)
         self.assertIn("[parked]", text)
 
@@ -1159,7 +1171,7 @@ class ParkedHelpTests(unittest.TestCase):
         self.assertEqual(
             [ln[1] for ln in lines if ln[0] == "section"], ["On a parked row"])
         keys = [ln[1] for ln in lines if ln[0] == "key" and ln[1]]
-        self.assertEqual(keys, ["Enter / → / v", "Z", "p", "Ctrl-O", "X", "x"])
+        self.assertEqual(keys, ["Enter / → / v", "Ctrl-P", "p", "Ctrl-O", "X", "x"])
         every = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "")
         self.assertFalse(
             any("held" in " ".join(map(str, ln[1:])).lower() for ln in every

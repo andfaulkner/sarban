@@ -175,18 +175,34 @@ class DashRenameStopMixin:
         ]
 
     def _action_pause(self):
+        """Ctrl-P: pause / resume the job under the cursor or the selection
+        (SIGSTOP / SIGCONT). A queued row that has not started has its queue
+        step paused / resumed; a parked row is resumed now."""
         chain_ids = Dashboard._queued_chain_step_ids(self)
         if (chain_ids is None and self.rows and not self.selected
                 and self.rows[self.cursor]["kind"] == ROW_QUEUED):
             row = self.rows[self.cursor]
             if row.get("held"):
-                # Z on a parked row resumes it now, ahead of the queue (and
-                # tries again when its resume failed).
+                # On a parked row: resume it now, ahead of the queue (and
+                # try again when its resume failed).
                 self._action_launch_queued_now(row)
             else:
-                self.flash_msg = "Queued job is not running yet"
+                # Not started, so there is no process to freeze: pause its
+                # step in the queue, as p does.
+                self._pause_queued_rows([row])
             return
-        # Queued and parked rows in a selection are skipped (not job rows).
+        queued = [
+            r for r in self.rows
+            if r["kind"] == ROW_QUEUED and r["id"] in self.selected
+        ]
+        waiting = [r for r in queued if not r.get("held")]
+        if waiting and len(queued) == len(self.selected):
+            # Only queue rows selected: pause / resume the steps that have
+            # not started. Parked rows are skipped, as below.
+            self._pause_queued_rows(waiting)
+            return
+        # Parked rows in a selection are skipped, and so are queued rows
+        # when jobs are selected with them (not job rows).
         ids = chain_ids or self._resolve_ids(self._get_action_ids())
         eligible = self._pause_eligible_rows(ids)
         paused = [r for r in eligible if r.get("state") == "paused"]
@@ -214,7 +230,7 @@ class DashRenameStopMixin:
         if resuming:
             self.flash_msg = f"Resumed {done} job(s)"
         else:
-            self.flash_msg = f"Paused {done} job(s) — Z resumes"
+            self.flash_msg = f"Paused {done} job(s) — Ctrl-P resumes"
         if failed:
             self.flash_msg += f" — {len(failed)} not {'resumed' if resuming else 'paused'}: {failed[0]}"
 
@@ -521,7 +537,7 @@ class DashRenameStopMixin:
         process is alive, else as it was (stopped / stale)."""
         alive = self._held_row_alive(row)
         question = (
-            "Take this job out of the queue? It stays paused — Z resumes it"
+            "Take this job out of the queue? It stays paused — Ctrl-P resumes it"
             if alive else "Take this job out of the queue?"
         )
         lines = [row["name"]]
@@ -545,7 +561,7 @@ class DashRenameStopMixin:
             "Take this job out of the queue and pause it?",
             [row["name"],
              "It has not started: it is launched now and paused at once.",
-             "Z resumes it. What is queued behind it goes on without it."],
+             "Ctrl-P resumes it. What is queued behind it goes on without it."],
         ):
             return
         name = row["name"]
@@ -557,7 +573,7 @@ class DashRenameStopMixin:
         self.reload(force_devin=True)
         self._select_by_id(jid or row["id"])
         self.flash_msg = {
-            "paused": f"Out of the queue, paused: {name} — Z resumes it",
+            "paused": f"Out of the queue, paused: {name} — Ctrl-P resumes it",
             "running": f"Out of the queue and launched, but not paused: {name}",
             "lost": f"Out of the queue and launched, session not found to pause: {name}",
             "error": f"Launch failed: {detail[:70]}",

@@ -27,7 +27,7 @@ class DashActionsLaunchMixin:
 
     def _queued_chain_step_ids(self):
         """The step job ids of the running queued chain under the cursor
-        (nothing selected), else None: K and Z act on its steps, as they do
+        (nothing selected), else None: K and Ctrl-P act on its steps, as they do
         on a chain header."""
         if self.selected or not self.rows:
             return None

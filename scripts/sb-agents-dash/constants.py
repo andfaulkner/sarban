@@ -96,7 +96,7 @@ PENDING_PREFIX = "pending:"
 PENDING_ROW_MSG = "Still starting — try again in a moment (x removes it)"
 # A held row: a job parked as a queue step (queue.json entry with job_id),
 # shown with state `parked`. The code keeps the name "held".
-HELD_ROW_MSG = "Parked in a queue — Z resumes it now, X takes it out"
+HELD_ROW_MSG = "Parked in a queue — Ctrl-P resumes it now, X takes it out"
 HELD_EDIT_MSG = (
     "A parked job can't be edited (Ctrl-O changes its model) — "
     "take it out of the queue first"

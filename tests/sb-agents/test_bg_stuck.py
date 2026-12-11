@@ -195,7 +195,7 @@ class ShellProcesses(unittest.TestCase):
         self.assertNotEqual(self.mark(hung_tree()), self.mark(fewer))
 
     def test_freezing_and_letting_go_change_the_mark(self):
-        # an hour paused with Z must not read as an hour hung
+        # an hour paused with Ctrl-P must not read as an hour hung
         frozen = hung_tree()
         for pid in (60, 61, 62):
             frozen[pid]["stopped"] = True

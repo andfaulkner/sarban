@@ -185,7 +185,7 @@ class DashHelpPromptsMixin:
             ("Space", "Select for a bulk action"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job (SIGTERM for a Devin session)"),
-            ("Z", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Z again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Z resumes them. Enter / K / x on a paused job resume it first"),
+            ("Ctrl-P", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Ctrl-P again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Ctrl-P resumes them. Enter / K / x on a paused job resume it first"),
             ("a", "Archive (done / failed / stopped only; stop Devin first)"),
             ("x", "Delete (stops first if running); on a row stuck in starting, removes the launch placeholder"),
             ("y", "Copy job name(s) to clipboard"),
@@ -222,8 +222,8 @@ class DashHelpPromptsMixin:
         ("On a queued row", [
             ("Enter", "Launch it now without waiting (also for failed or paused ones)"),
             ("x", "Delete it: it will not run (works on a selection of queued rows)"),
-            ("X", "Take it out of the queue as a paused job: it is launched now and paused at once, Z resumes it. The steps behind it go on without it"),
-            ("p", "Pause / resume it — the watcher skips a paused row, and the rows below it wait"),
+            ("X", "Take it out of the queue as a paused job: it is launched now and paused at once, Ctrl-P resumes it. The steps behind it go on without it"),
+            ("p / Ctrl-P", "Pause / resume it — the watcher skips a paused row, and the rows below it wait"),
             ("< / >", "Move it one row up / down in its queue (that is the order the queue runs in)"),
             ("Ctrl-R", "Rename it ([CAT] prefix sets the category)"),
             ("i", "Edit its prompt (the name is unchanged — Ctrl-R renames)"),
@@ -234,10 +234,10 @@ class DashHelpPromptsMixin:
         ("On a parked row", [
             ("", "A parked row is a job moved onto the queue with Q, its history kept (state parked)"),
             ("Enter / → / v", "Open its transcript, read-only"),
-            ("Z", "Resume it now, ahead of the queue (asks first) — the same session carries on; on a failed one, try again"),
-            ("p", "Pause it in the queue (state paused): the queue will not resume it at its turn, and the steps behind it wait. p again and the queue resumes it at its turn; Z resumes it now"),
-            ("Ctrl-O", "Pick the model and effort a parked Claude job carries on with. Nothing changes until its turn (or Z): its session is then stopped and woken on the new model, same job and history; a command that was running when it was parked is cut off, and the job is told to check it. The keep rows undo a pick; X drops the pick"),
-            ("X", "Take it out of the queue — a live job stays paused, Z resumes it"),
+            ("Ctrl-P", "Resume it now, ahead of the queue (asks first) — the same session carries on; on a failed one, try again"),
+            ("p", "Pause it in the queue (state paused): the queue will not resume it at its turn, and the steps behind it wait. p again and the queue resumes it at its turn; Ctrl-P resumes it now"),
+            ("Ctrl-O", "Pick the model and effort a parked Claude job carries on with. Nothing changes until its turn (or Ctrl-P): its session is then stopped and woken on the new model, same job and history; a command that was running when it was parked is cut off, and the job is told to check it. The keep rows undo a pick; X drops the pick"),
+            ("X", "Take it out of the queue — a live job stays paused, Ctrl-P resumes it"),
             ("x", "Delete the job (asks first, cannot undo), also as part of a selection. The steps behind it go on"),
         ]),
         ("Job groups", [
@@ -282,7 +282,7 @@ class DashHelpPromptsMixin:
                  "alive but quiet, blocked = waiting on you, stale = state file says active but "
                  "no process. Age = time since last output."),
             ("", "stuck = the turn is over and the job waits on a background command, but nothing under that command has run at all for 15 min (no cpu, no new process): a hung script. A queue behind the job stops waiting for it. . → Stop its background command kills the command; the job is told and carries on. A command that only waits in silence (a long sleep, a quiet ssh) looks the same. SB_AGENTS_BG_QUIET_SECS changes the 15 min (0 = never stuck)."),
-            ("", "paused = frozen with Z (the Claude session under the daemon's pty host; the host keeps answering the daemon so the job isn't respawned)."),
+            ("", "paused = frozen with Ctrl-P (the Claude session under the daemon's pty host; the host keeps answering the daemon so the job isn't respawned)."),
             ("", "Run = time the agent has actually been working (sum of its turns; waiting on you doesn't count)."),
         ]),
         ("Dashboard", [

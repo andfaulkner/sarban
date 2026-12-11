@@ -1618,7 +1618,7 @@ class QueuedRowActionTests(DashBase):
         self.assertEqual((q2["id"], q2["after"]), ("q2", ["j2"]))
         self.assertEqual(d.rows[d.cursor]["id"], "j9")
         self.assertEqual(d.flash_msg,
-                         "Out of the queue, paused: name q1 — Z resumes it")
+                         "Out of the queue, paused: name q1 — Ctrl-P resumes it")
         d._show_working.assert_called_once()
 
     def test_shift_x_says_when_the_new_job_could_not_be_paused(self):
@@ -1838,7 +1838,7 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
                 ("Edit queued prompt…", "i", "_action_view_prompt", ()),
                 ("Model & effort…", "Ctrl-O", "_action_queued_model_effort", ()),
                 ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
-                ("Pause / resume", "p", "_action_pin", ()),
+                ("Pause / resume", "p / Ctrl-P", "_action_pin", ()),
                 ("Switch backend (Claude ↔ Devin)", "B",
                  "_action_queued_backend", ()),
                 ("Move up in the queue", "<", "_action_move", (-1,)),
@@ -2123,6 +2123,30 @@ class QueuedKeyTests(DashBase):
         d._handle_key(ord("p"))
         self.assertFalse(any(e.get("paused") for e in self.queue()))
 
+    def test_ctrl_p_toggles_paused(self):
+        d = self.d
+        d._handle_key(16)
+        self.assertTrue(self.queue()[0]["paused"])
+        self.assertEqual(d.rows[d.cursor]["state"], "paused")
+        self.assertEqual(d.flash_msg, "Paused 1")
+        d._handle_key(16)
+        self.assertNotIn("paused", self.queue()[0])
+        self.assertEqual(d.flash_msg, "Resumed 1")
+
+    def test_ctrl_p_on_selection_pauses_all_then_resumes(self):
+        d = self.d
+        d.selected = {"queued:q1", "queued:q2"}
+        d._handle_key(16)
+        self.assertTrue(all(e.get("paused") for e in self.queue()))
+        d.selected = {"queued:q1", "queued:q2"}
+        d._handle_key(16)
+        self.assertFalse(any(e.get("paused") for e in self.queue()))
+
+    def test_shift_z_is_not_a_key(self):
+        before = self.queue()
+        self.d._handle_key(ord("Z"))
+        self.assertEqual(self.queue(), before)
+
     def test_p_on_mixed_selection_pins_jobs_and_notes_skip(self):
         d = self.d
         d.selected = {"j1", "queued:q1"}
@@ -2228,6 +2252,11 @@ class ChainEditorTests(DashBase):
         self.drive([ord("<"), ord("p"), ord("x"), 27])
         self.assertEqual([e["id"] for e in self.queue()], ["q1"])
 
+    def test_ctrl_p_pauses_in_modal(self):
+        self.drive([16, 27])
+        paused = {e["id"]: bool(e.get("paused")) for e in self.queue()}
+        self.assertEqual(paused, {"q1": False, "q2": True})
+
     def test_add_step_after_node(self):
         d = self.d
         d._edit_text = lambda *a, **k: "Step three"
@@ -2267,7 +2296,7 @@ class HelpAndMenuTests(unittest.TestCase):
     def test_help_lists_new_keys(self):
         on_queued = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["On a queued row"]
         keys = [k for k, _ in on_queued]
-        for k in ("p", "< / >", "Ctrl-R", "i", "B"):
+        for k in ("p / Ctrl-P", "< / >", "Ctrl-R", "i", "B"):
             self.assertIn(k, keys)
         c = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queue editor")
         self.assertIn("C", [ln[1] for ln in c if ln[0] == "key"])

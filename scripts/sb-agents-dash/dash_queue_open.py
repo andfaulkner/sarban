@@ -9,7 +9,7 @@ class DashQueueOpenMixin:
         Chain, group and section headers toggle expansion; job rows hand
         off to the sb-agents-attach supervisor (`claude attach` with
         left-arrow bounce-back to this dashboard). A parked row opens the
-        job's transcript read-only (Z resumes it); a fresh queued row
+        job's transcript read-only (Ctrl-P resumes it); a fresh queued row
         launches now.
         """
         if not self.rows:
@@ -65,7 +65,7 @@ class DashQueueOpenMixin:
 
     def _action_launch_queued_now(self, row):
         """Enter on a queued row: start it without waiting for its parent.
-        Z on a parked row resumes the parked job (same claim / launch /
+        Ctrl-P on a parked row resumes the parked job (same claim / launch /
         settle path: launch_queued continues the same session, by SIGCONT
         or by a wake, and never starts it again from its prompt). A wake
         can take a minute or two, so the row says so while it runs."""
@@ -620,7 +620,7 @@ class DashQueueOpenMixin:
             self._queued_edit_prompt(entry)
         elif ch == ord("b"):
             self._queued_toggle_backend(entry)
-        elif ch == ord("p"):
+        elif ch in (ord("p"), 16):  # p or Ctrl-P
             _helper.set_queue_paused(self.jobs_dir, [qid], not entry.get("paused"))
         elif ch == ord("x"):
             self._remove_queued(self._queued_stub(node))
@@ -788,7 +788,7 @@ class DashQueueOpenMixin:
                 "",
                 "The session hasn't written any turns to its transcript.",
                 "Working jobs stream in here as output lands (checked ~1s).",
-                ("Parked in a queue: Z on its row resumes it. ←/h/q to go back."
+                ("Parked in a queue: Ctrl-P on its row resumes it. ←/h/q to go back."
                  if row.get("held")
                  else "Press i to attach interactively, or ←/h/q to go back."),
             ]
@@ -806,7 +806,7 @@ class DashQueueOpenMixin:
 
         foot = (
             " ←/h/q=back  j/k/wheel=scroll  PgUp/PgDn  g/G=top/end  "
-            + ("parked: Z on its row resumes it" if row.get("held")
+            + ("parked: Ctrl-P on its row resumes it" if row.get("held")
                else "i/Enter=open claude")
         )
         self._safe_addstr(

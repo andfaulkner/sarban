@@ -13,7 +13,8 @@ What it covers:
   - X on a queued row that has not started launches it and pauses it at
     once: a new paused job outside the queue, and the step behind it waits
     on what it waited on, not on the new job
-  - Z resumes that paused job
+  - Ctrl-P resumes that paused job and pauses it again, Shift-Z does
+    nothing, and Ctrl-P on a queued row pauses and resumes its step
   - x on a queued row deletes it: no job is launched
   - a declined question changes nothing
 
@@ -344,14 +345,42 @@ try:
           bool(jid) and frozen(jid) and after_of("q5q5q5q5") == ["queued:q1q1q1q1"]
           and sum(1 for c in claude_calls() if "--bg" in c) == 1)
 
-    # ── D. Z resumes the job that was launched paused ───────────────────
+    # ── D. Ctrl-P resumes the job that was launched paused ──────────────
     send("r")
     time.sleep(2.5)
     goto(jid)
+    send("<C-p>")
+    time.sleep(1.5)
+    check("D Ctrl-P resumes it", bool(jid) and running(jid),
+          "\n".join(l for l in view().splitlines() if "Resumed" in l or "No running" in l))
+    goto(jid)
     send("Z")
     time.sleep(1.5)
-    check("D Z resumes it", bool(jid) and running(jid),
-          "\n".join(l for l in view().splitlines() if "Resumed" in l or "No running" in l))
+    check("D Shift-Z is not a key any more: the job runs on",
+          bool(jid) and running(jid))
+    goto(jid)
+    send("<C-p>")
+    time.sleep(1.5)
+    check("D Ctrl-P pauses it again", bool(jid) and frozen(jid),
+          "\n".join(l for l in view().splitlines() if "Paused" in l or "No running" in l))
+    goto(jid)
+    send("<C-p>")
+    time.sleep(1.5)
+    check("D Ctrl-P resumes it once more", bool(jid) and running(jid))
+
+    def step_paused(qid):
+        return bool(next(e for e in queue() if e["id"] == qid).get("paused"))
+
+    goto("STEP FIVE")
+    send("<C-p>")
+    time.sleep(1.0)
+    check("D Ctrl-P on a queued row that has not started pauses its step",
+          step_paused("q5q5q5q5"),
+          "\n".join(l for l in view().splitlines() if "STEP FIVE" in l))
+    goto("STEP FIVE")
+    send("<C-p>")
+    time.sleep(1.0)
+    check("D Ctrl-P again resumes the step", not step_paused("q5q5q5q5"))
 
     # ── E. x on a queued row: deleted, nothing launched ─────────────────
     before = queue()

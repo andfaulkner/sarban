@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for pausing / resuming jobs (Z) in sb-agents-dash and the
+"""Unit tests for pausing / resuming jobs (Ctrl-P) in sb-agents-dash and the
 `pause` / `resume` helper subcommands.
 
 Run directly:  python3 tests/sb-agents/test_dash_pause.py
@@ -105,7 +105,7 @@ class ActionPause(unittest.TestCase):
         resume.assert_not_called()
         self.assertEqual(d.selected, set())
         self.assertEqual(d.reloads, [True])
-        self.assertEqual(d.flash_msg, "Paused 1 job(s) — Z resumes")
+        self.assertEqual(d.flash_msg, "Paused 1 job(s) — Ctrl-P resumes")
 
     def test_resumes_paused_row(self):
         d = PauseDash([row("job1", state="paused")])
@@ -137,11 +137,34 @@ class ActionPause(unittest.TestCase):
         self.assertEqual(d.flash_msg, "No running jobs to pause")
         self.assertEqual(d.reloads, [])
 
-    def test_queued_row_flashes(self):
-        d = PauseDash([row("q", state="queued", kind=dash.ROW_QUEUED)])
+    def test_queued_row_pauses_its_queue_step(self):
+        # Not started, so no process: the step itself is paused, as p does.
+        q = row("q", state="queued", kind=dash.ROW_QUEUED)
+        d = PauseDash([q])
+        d._pause_queued_rows = mock.Mock()
         pause, resume = self.run_action(d)
+        d._pause_queued_rows.assert_called_once_with([q])
         pause.assert_not_called()
-        self.assertEqual(d.flash_msg, "Queued job is not running yet")
+        resume.assert_not_called()
+
+    def test_selection_of_queued_rows_pauses_their_steps(self):
+        q1 = row("q1", state="queued", kind=dash.ROW_QUEUED)
+        q2 = row("q2", state="queued", kind=dash.ROW_QUEUED)
+        d = PauseDash([row("job1"), q1, q2], selected={"q1", "q2"})
+        d._pause_queued_rows = mock.Mock()
+        pause, resume = self.run_action(d)
+        d._pause_queued_rows.assert_called_once_with([q1, q2])
+        pause.assert_not_called()
+
+    def test_mixed_selection_pauses_the_jobs_only(self):
+        q1 = row("q1", state="queued", kind=dash.ROW_QUEUED)
+        d = PauseDash([row("job1"), q1], ids=["job1", "q1"],
+                      selected={"job1", "q1"})
+        d._pause_queued_rows = mock.Mock()
+        pause, resume = self.run_action(d)
+        d._pause_queued_rows.assert_not_called()
+        pause.assert_called_once_with("claude", 50, *PROCS)
+        self.assertEqual(d.flash_msg, "Paused 1 job(s) — Ctrl-P resumes")
 
     def test_devin_row_needs_pid_not_alive(self):
         d = PauseDash([row("dv", backend="devin", alive=None, pid=77)])
@@ -153,7 +176,7 @@ class ActionPause(unittest.TestCase):
                       ids=["abcdefghij1", "klmnopqrst2"])
         self.run_action(d, pause=[0, 3])
         self.assertEqual(
-            d.flash_msg, "Paused 1 job(s) — Z resumes — 1 not paused: abcdefgh")
+            d.flash_msg, "Paused 1 job(s) — Ctrl-P resumes — 1 not paused: abcdefgh")
 
 
 class StopOpenResume(unittest.TestCase):
@@ -211,13 +234,13 @@ class Entries(unittest.TestCase):
 
     def test_running_job_offers_pause(self):
         r = row("j", mem_kb=100)
-        self.assertIn(("Pause", "Z", "_action_pause"), self.labels(r))
+        self.assertIn(("Pause", "Ctrl-P", "_action_pause"), self.labels(r))
 
     def test_paused_job_offers_resume(self):
         r = row("j", state="paused")
         es = self.labels(r)
-        self.assertIn(("Resume", "Z", "_action_pause"), es)
-        self.assertNotIn(("Pause", "Z", "_action_pause"), es)
+        self.assertIn(("Resume", "Ctrl-P", "_action_pause"), es)
+        self.assertNotIn(("Pause", "Ctrl-P", "_action_pause"), es)
 
     def test_selection_menu(self):
         es = self.labels(row("j"), 2)
@@ -227,21 +250,22 @@ class Entries(unittest.TestCase):
     def test_headers(self):
         chain = {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x", "name": "x",
                  "state": "working"}
-        self.assertIn(("Pause / resume steps", "Z", "_action_pause"),
+        self.assertIn(("Pause / resume steps", "Ctrl-P", "_action_pause"),
                       self.labels(chain))
         group = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "jobgroup:g",
                  "name": "g", "state": "working"}
-        self.assertIn(("Pause / resume members", "Z", "_action_pause"),
+        self.assertIn(("Pause / resume members", "Ctrl-P", "_action_pause"),
                       self.labels(group))
 
 
 class Wiring(unittest.TestCase):
-    def test_help_lists_z(self):
+    def test_help_lists_ctrl_p_and_not_z(self):
         keys = [k for _, items in dash.Dashboard.HELP_SECTIONS for k, _ in items]
-        self.assertIn("Z", keys)
+        self.assertIn("Ctrl-P", keys)
+        self.assertNotIn("Z", keys)
         text = " ".join(d for _, items in dash.Dashboard.HELP_SECTIONS
                         for _, d in items)
-        self.assertIn("paused = frozen with Z", text)
+        self.assertIn("paused = frozen with Ctrl-P", text)
 
     def test_state_tables(self):
         self.assertIn("paused", dash.STATE_ORDER)

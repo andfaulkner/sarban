@@ -144,7 +144,7 @@ def job_action_entries(row, n_selected):
             ("New group from selection…", "G", "_action_new_group", ()),
             ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
             ("Stop", "K", "_action_stop", ()),
-            ("Pause / resume", "Z", "_action_pause", ()),
+            ("Pause / resume", "Ctrl-P", "_action_pause", ()),
             ("Park in a queue…", "Q", "_action_move_to_queue", ()),
             ("Archive", "a", "_action_archive", ()),
             ("Delete", "x", "_action_kill", ()),
@@ -187,7 +187,7 @@ def job_action_entries(row, n_selected):
         ]
         return [
             ("Open transcript (read-only)", "Enter", "_enter_job", ()),
-            ("Resume now (ahead of the queue)…", "Z", "_action_pause", ()),
+            ("Resume now (ahead of the queue)…", "Ctrl-P", "_action_pause", ()),
             # p flags the entry, as on any queue row: the job stays parked.
             ("Unpause (the queue resumes it at its turn)" if row.get("paused")
              else "Pause (the queue will skip it)", "p", "_action_pin", ()),
@@ -217,7 +217,7 @@ def job_action_entries(row, n_selected):
         if row.get("chain_running"):
             entries += [
                 ("Stop the running step", "K", "_action_stop", ()),
-                ("Pause / resume the running step", "Z", "_action_pause", ()),
+                ("Pause / resume the running step", "Ctrl-P", "_action_pause", ()),
             ]
         elif row.get("chain_started"):
             entries.append((
@@ -252,7 +252,7 @@ def job_action_entries(row, n_selected):
             ("Edit queued prompt…", "i", "_action_view_prompt", ()),
             ("Model & effort…", "Ctrl-O", "_action_queued_model_effort", ()),
             ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
-            ("Pause / resume", "p", "_action_pin", ()),
+            ("Pause / resume", "p / Ctrl-P", "_action_pin", ()),
             ("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ()),
             ("Move up in the queue", "<", "_action_move", (-1,)),
             ("Move down in the queue", ">", "_action_move", (1,)),
@@ -302,7 +302,7 @@ def job_action_entries(row, n_selected):
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
             ("Chain launcher…", "H", "_action_chain_launcher", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
-            ("Pause / resume members", "Z", "_action_pause", ()),
+            ("Pause / resume members", "Ctrl-P", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
     if kind != ROW_CHAIN_HEADER and kind not in JOB_ROW_KINDS:
@@ -387,11 +387,11 @@ def job_action_entries(row, n_selected):
         entries.append(("Stop its background command…", "", "_action_stop_bg", ()))
     if is_chain:
         if not finished:
-            entries.append(("Pause / resume steps", "Z", "_action_pause", ()))
+            entries.append(("Pause / resume steps", "Ctrl-P", "_action_pause", ()))
     elif row.get("paused"):
-        entries.append(("Resume", "Z", "_action_pause", ()))
+        entries.append(("Resume", "Ctrl-P", "_action_pause", ()))
     elif live:
-        entries.append(("Pause", "Z", "_action_pause", ()))
+        entries.append(("Pause", "Ctrl-P", "_action_pause", ()))
     if finished:
         entries.append(("Archive", "a", "_action_archive", ()))
     entries.append(("Delete", "x", "_action_kill", ()))

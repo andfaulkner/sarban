@@ -498,7 +498,7 @@ class DashKeysMouseMixin:
             self._action_rename()
         elif ch == ord("K"):
             self._action_stop()
-        elif ch == ord("Z"):
+        elif ch == 16:  # Ctrl-P: pause / resume
             self._action_pause()
         elif ch == ord("x"):
             self._action_kill()

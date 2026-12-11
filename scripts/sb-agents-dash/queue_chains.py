@@ -20,7 +20,7 @@
 # queue_chain = the entry's id.
 
 QUEUE_CHAIN_PENDING_PREFIX = "chain_pending:queued:"
-QUEUE_CHAIN_RUNNING_MSG = "The chain is running: K stops its step, Z pauses it"
+QUEUE_CHAIN_RUNNING_MSG = "The chain is running: K stops its step, Ctrl-P pauses it"
 QUEUE_CHAIN_EDIT_MSG = "A queued chain runs its file as it is: nothing to edit here"
 
 _QUEUE_CHAIN_FILES = {}     # chain path -> (file stamp, category, step names)

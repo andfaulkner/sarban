@@ -2243,7 +2243,7 @@ def process_pulse(pid):
 def bg_mark(pid, procs, children, pulse=None):
     """One string for everything under the job's shells. It changes when any
     of those processes runs, starts or ends, and when one is frozen or let
-    go (Z, a park): time spent frozen is not time spent hung."""
+    go (Ctrl-P, a park): time spent frozen is not time spent hung."""
     pulse = pulse or process_pulse
     return " ".join(
         f"{p}:{procs[p]['cpu']:.2f}:{pulse(p) or ''}"
