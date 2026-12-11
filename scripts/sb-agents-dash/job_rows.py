@@ -229,7 +229,9 @@ def prepare_rows(
         current_set = set()
     if active_set is None:
         active_set = set()
-    hoist = sort_key != "manual" and prioritize
+    # The manual and opened sorts keep their own order inside a tier: no
+    # blocked / working / idle first.
+    hoist = sort_key not in ("manual", "opened") and prioritize
     # A held job (a live job frozen as a queue step) shows only as its row
     # inside the queue: it gets no normal row in any grouping mode.
     held_ids = _helper.held_job_ids(queue or [])
@@ -279,6 +281,16 @@ def prepare_rows(
         enriched = enriched_for(
             [j for j in shown if j["_id"] not in hidden_ids]
         )
+
+    # A queue is as recently opened as the newest job inside it.
+    queue_opened = queue_opened_times(
+        queue, held_jobs, queue_clusters if nests else None,
+    )
+    if queue_opened:
+        for e in enriched:
+            if e["id"] in queue_opened:
+                e["queue_opened"] = queue_opened[e["id"]]
+        enriched = _sort_enriched(enriched, sort_key, manual_order)
 
     pnames = pending_chain_names or {}
     if group_mode == "chain":
@@ -763,13 +775,38 @@ def _recency(e):
 
 
 def _opened_key(e):
-    """When a job was last opened; a job never opened counts from creation."""
-    return e.get("opened_at") or e["created"]
+    """When a job was last opened; a job never opened counts from creation.
+    A job a queue hangs off counts as opened when the newest job inside
+    that queue was (`queue_opened`, see queue_opened_times)."""
+    opened = e.get("opened_at") or e["created"]
+    queue_opened = e.get("queue_opened")
+    return max(opened, queue_opened) if queue_opened else opened
+
+
+def queue_opened_times(queue, held_jobs, queue_clusters=None):
+    """{job id: newest opened time among the jobs inside the queue that
+    hangs off that job}: the jobs parked in it (`held_jobs`, by job id) and
+    the step jobs of the chains it runs (`queue_clusters`, by entry id).
+    A queue is drawn at the row of the job it hangs off, so the `opened`
+    sort places that job by this time when it is the later one."""
+    by_id = {e["id"]: e for e in queue or []}
+    out = {}
+    for entry in queue or []:
+        jobs = [held_jobs.get(entry.get("job_id") or "")]
+        jobs += (queue_clusters or {}).get(entry["id"], {}).get("steps", [])
+        stamps = [_opened_key(j) for j in jobs if j]
+        root = _helper.queue_root_job(entry, by_id) if stamps else None
+        if root:
+            out[root] = max([out.get(root, "")] + stamps)
+    return out
 
 
 def _sort_enriched(items, sort_key, manual_order=None):
     """Sort enriched jobs; current > pinned > unpinned. Within a tier the
-    date/age/mem sorts put blocked, then working, then idle jobs first.
+    date/age/run/mem sorts put blocked, then working, then idle jobs first.
+    The opened sort does not: inside a tier it is newest-opened first and
+    nothing else, so a job opened just now is above a working job (and the
+    queue behind it) that was opened earlier.
     Jobs that tie on the chosen sort (no memory, same category, same state)
     are listed newest-opened first: every sort below is stable and starts
     from that order, never from the order the job folders were read in.
@@ -814,7 +851,7 @@ def _sort_enriched(items, sort_key, manual_order=None):
         by_date = sorted(items, key=lambda e: e["created"], reverse=True)
         return sorted(by_date, key=_prs_sort_key)
     if sort_key == "opened":
-        return by_attention(items)
+        return sorted(items, key=lambda e: -_tier(e))
     if sort_key == "manual":
         # unlisted (new) jobs rank -1: top of their tier, newest first
         rank = {jid: i for i, jid in enumerate(manual_order or [])}
