@@ -1285,10 +1285,11 @@ def write_devin_name(sidecar, jid, new_name, current_name, cwd=""):
 
 def is_zombie(job, activity=None):
     """Raw state: Claude blocked/working, Devin live lock. With live activity:
-    a worker that is idle, waiting on the user, or gone but marked active."""
+    a worker that is idle, waiting on the user, stuck on a background shell,
+    or gone but marked active."""
     if activity is not None:
         return effective_state(job, activity) in {
-            STATE_IDLE, "blocked", STATE_STALE
+            STATE_IDLE, "blocked", STATE_STUCK, STATE_STALE
         }
     if is_devin(job):
         return job.get("state") in {"open", "blocked"}
@@ -1715,6 +1716,9 @@ ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
     "active", "idle", "stale", "none"
 )
 ACTIVITY_BLOCKED = "blocked"
+# The turn is over and the job waits on background shells in which nothing
+# has run for BG_QUIET_SECS (see "Background shells that have stopped").
+ACTIVITY_STUCK = STATE_STUCK = "stuck"
 STATE_IDLE, STATE_STALE = "idle", "stale"
 ACTIVITY_PAUSED = STATE_PAUSED = "paused"
 # A job moved onto a queue (a queue.json entry with job_id): paused, or its
@@ -2111,6 +2115,197 @@ def claude_background_tasks(state):
     return max(count, 0)
 
 
+# ── Background shells that have stopped ─────────────────────────────────────
+
+# A job whose turn is over still counts as working while a background shell
+# it started runs: Claude Code starts a new turn when the shell ends. A shell
+# that hangs never ends, so neither does that wait, nor the wait of a queue
+# behind the job (seen: a test script blocked in waitpid for 13 hours). Once
+# the turn has been over this long and nothing under the job's shells has run
+# at all since (no cpu time, no context switch, no process started or ended),
+# the job shows as `stuck` and a queue stops waiting for it. Nothing is
+# killed: a shell that is only slow to speak (a silent ssh, a long sleep) is
+# cut off by nobody, and the job is working again the moment it carries on.
+BG_QUIET_SECS = 900
+# inFlight.kinds values that are shells. Anything else (a subagent, a
+# workflow) runs inside Claude Code: no process says whether it is alive.
+BG_SHELL_KINDS = {"local_bash"}
+# In the job's own folder, so every dashboard, the queue watcher and the CLI
+# read one clock, and it goes when the job does.
+BG_WATCH_FILE = "sb-bg-watch.json"
+
+
+def bg_quiet_limit():
+    """Seconds of silence after which background shells are stuck:
+    BG_QUIET_SECS, or SB_AGENTS_BG_QUIET_SECS (0 turns the check off)."""
+    raw = os.environ.get("SB_AGENTS_BG_QUIET_SECS", "").strip()
+    try:
+        return float(raw) if raw else float(BG_QUIET_SECS)
+    except ValueError:
+        return float(BG_QUIET_SECS)
+
+
+def bg_stuck(bg_quiet):
+    """True when bg_quiet_secs() has reached the limit."""
+    limit = bg_quiet_limit()
+    return bg_quiet is not None and limit > 0 and bg_quiet >= limit
+
+
+def bg_shells_only(state):
+    """How many background shells a Claude state.json counts when they are
+    all that is in flight: the turn is over, no wake is scheduled and nothing
+    but shells is counted. 0 otherwise."""
+    if not isinstance(state, dict) or state.get("tempo") != "idle":
+        return 0
+    inflight = state.get("inFlight")
+    if not isinstance(inflight, dict) or inflight.get("wake") is not None:
+        return 0
+    kinds = inflight.get("kinds")
+    if (not isinstance(kinds, list) or not kinds
+            or any(k not in BG_SHELL_KINDS for k in kinds)):
+        return 0
+    fan = state.get("fan")
+    if isinstance(fan, list) and any(
+        isinstance(f, dict) and f.get("doneAt") is None and f.get("kind") != "shell"
+        for f in fan
+    ):
+        return 0
+    return claude_background_tasks(state) or 0
+
+
+def bg_shell_pids(pid, procs, children):
+    """Every process under a shell the job started, the shells included.
+    What Claude Code runs beside them (MCP servers) is left out: those tick
+    over for as long as the session is open."""
+    found, stack = [], list(children.get(pid, []))
+    while stack:
+        cur = stack.pop()
+        if cur not in procs:
+            continue
+        if _comm_basename(procs[cur]["comm"]) in TOOL_SHELLS:
+            found.extend(p for p in tree_pids(cur, children) if p in procs)
+        else:
+            stack.extend(children.get(cur, []))
+    return sorted(found)
+
+
+_LIBPROC = None  # (libproc, the proc_taskinfo struct), loaded on first use
+
+
+def _darwin_pulse(pid):
+    """proc_pidinfo(PROC_PIDTASKINFO): cpu time in Mach ticks, context
+    switches and system calls, as one string."""
+    global _LIBPROC
+    import ctypes
+    import ctypes.util
+
+    if _LIBPROC is None:
+        class TaskInfo(ctypes.Structure):  # struct proc_taskinfo, <sys/proc_info.h>
+            _fields_ = (
+                [(n, ctypes.c_uint64) for n in (
+                    "virtual_size", "resident_size", "total_user", "total_system",
+                    "threads_user", "threads_system")]
+                + [(n, ctypes.c_int32) for n in (
+                    "policy", "faults", "pageins", "cow_faults", "messages_sent",
+                    "messages_received", "syscalls_mach", "syscalls_unix", "csw",
+                    "threadnum", "numrunning", "priority")]
+            )
+
+        _LIBPROC = (
+            ctypes.CDLL(ctypes.util.find_library("proc") or "libproc.dylib"),
+            TaskInfo,
+        )
+    lib, task_info = _LIBPROC
+    info = task_info()
+    size = ctypes.sizeof(info)
+    if lib.proc_pidinfo(int(pid), 4, ctypes.c_uint64(0),
+                        ctypes.byref(info), size) != size:
+        return None
+    return (f"{info.total_user + info.total_system}/{info.csw}/"
+            f"{info.syscalls_mach + info.syscalls_unix}")
+
+
+def process_pulse(pid):
+    """A value that changes whenever the process runs at all, however
+    briefly: ps shows cpu time in hundredths of a second, which a script
+    that wakes once a minute never fills. None when it cannot be read (the
+    process is gone or exiting, another user's, or inside a sandbox); the ps
+    cpu time is then all the mark has."""
+    try:
+        if sys.platform == "darwin":
+            return _darwin_pulse(pid)
+        # run time, wait time and the number of time slices
+        return Path(f"/proc/{int(pid)}/schedstat").read_text().strip() or None
+    except Exception:  # noqa: BLE001 - a missing counter must not break the list
+        return None
+
+
+def bg_mark(pid, procs, children, pulse=None):
+    """One string for everything under the job's shells. It changes when any
+    of those processes runs, starts or ends, and when one is frozen or let
+    go (Z, a park): time spent frozen is not time spent hung."""
+    pulse = pulse or process_pulse
+    return " ".join(
+        f"{p}:{procs[p]['cpu']:.2f}:{pulse(p) or ''}"
+        f"{':T' if procs[p].get('stopped') else ''}"
+        for p in bg_shell_pids(pid, procs, children)
+    )
+
+
+def _bg_quiet_since(job_dir, mark, now):
+    """When `mark` was first seen for the job. A new mark starts the clock
+    and is written to BG_WATCH_FILE; a folder that cannot be written gives
+    `now` every time, so nothing is ever called stuck from there."""
+    path = Path(job_dir) / BG_WATCH_FILE
+    try:
+        data = json.loads(path.read_text())
+        since = data.get("since")
+        if (data.get("mark") == mark and isinstance(since, (int, float))
+                and not isinstance(since, bool) and since <= now):
+            return float(since)
+    except (OSError, ValueError, AttributeError):
+        pass
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps({"mark": mark, "since": now}))
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+    return now
+
+
+def bg_quiet_secs(job, state, pid, procs, children, now=None, pulse=None):
+    """Seconds for which nothing under the job's background shells has run,
+    counted from the end of the turn at the earliest. None when the job is
+    not waiting on background shells alone (bg_shells_only), or has no
+    folder (`_dir`) to keep the clock in."""
+    job_dir = (job or {}).get("_dir")
+    if not job_dir or not pid or not bg_shells_only(state):
+        return None
+    now = time.time() if now is None else now
+    since = _bg_quiet_since(job_dir, bg_mark(pid, procs, children, pulse), now)
+    turn_end = _iso_to_epoch(state.get("updatedAt"))
+    if turn_end is not None:
+        since = max(since, min(turn_end, now))
+    return max(0.0, now - since)
+
+
+def _bg_stuck_text(count, bg_quiet):
+    return (f"{count} background shell{' has' if count == 1 else 's have'} "
+            f"not run for {format_duration_short(bg_quiet)}")
+
+
+def stop_bg_shells(pid, procs, children):
+    """SIGKILL everything under the shells a job started (bg_shell_pids),
+    children first. Claude Code then tells the job its background command
+    ended, and the job carries on. Returns the processes signalled."""
+    pids = bg_shell_pids(pid, procs, children)
+    for p in reversed(pids):
+        _signal(p, signal.SIGKILL)
+    return len(pids)
+
+
 def job_turn_record(job, state=None, procs=None, children=None, pid=None):
     """(record, note): the turn hook's record for a Claude job, or None with
     the reason. A record written by a process outside the job's own process
@@ -2132,9 +2327,15 @@ def job_turn_record(job, state=None, procs=None, children=None, pid=None):
     return record, ""
 
 
-def claude_turn_verdict(state, hook=None, last_output=None, now=None):
+def claude_turn_verdict(state, hook=None, last_output=None, now=None,
+                        bg_quiet=None):
     """(level, why) for a live Claude job: ACTIVITY_ACTIVE, ACTIVITY_BLOCKED,
-    ACTIVITY_IDLE, or None when the caller's evidence has to decide.
+    ACTIVITY_IDLE, ACTIVITY_STUCK, or None when the caller's evidence has to
+    decide.
+
+    `bg_quiet` is bg_quiet_secs(): where a turn that is over would be working
+    because of its background tasks, it is ACTIVITY_STUCK instead once those
+    are shells in which nothing has run for bg_quiet_limit().
 
     `hook` is the turn hook's record (job_turn_record) and is what decides
     working or not: it comes from Claude Code's documented hook events, one
@@ -2159,6 +2360,7 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None):
     tempo = state.get("tempo")
     s_at = _iso_to_epoch(state.get("updatedAt"))
     bg_state = claude_background_tasks(state)
+    stuck = bg_stuck(bg_quiet)
 
     if hook is None:
         if tempo == "blocked" or (tempo is None and state.get("state") == "blocked"):
@@ -2166,6 +2368,9 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None):
         if tempo == "active":
             return ACTIVITY_ACTIVE, "state file: turn running"
         if tempo == "idle":
+            if bg_state and stuck:
+                return ACTIVITY_STUCK, (
+                    f"state file: turn over; {_bg_stuck_text(bg_state, bg_quiet)}")
             if bg_state:
                 return ACTIVITY_ACTIVE, (
                     f"state file: turn over, {bg_state} background task(s) running")
@@ -2206,6 +2411,8 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None):
         hook_bg = hook.get("bg")
     if state_blocked:
         return ACTIVITY_BLOCKED, f"{over}; state file: waiting on you"
+    if stuck and bg_state and (hook_bg or hook_bg is None):
+        return ACTIVITY_STUCK, f"{over}; {_bg_stuck_text(bg_state, bg_quiet)}"
     if hook_bg:
         if bg_state is None or bg_state > 0:
             return ACTIVITY_ACTIVE, f"{over}, {hook_bg} background task(s) still running"
@@ -2219,7 +2426,7 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None):
 
 def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
                  cache=None, mono=None, blocked=None, state=None):
-    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked, why, hook).
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, bg_quiet, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked, why, hook).
 
     `state` is the job's state.json read now (job_state_now), read here when
     not passed. A live Claude job is settled by claude_turn_verdict (the turn
@@ -2239,9 +2446,12 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
     alive = bool(pid) and pid in procs
     last_output, bg_active = job_last_output(job, cache, now)
     hook, verdict, why = None, None, ""
+    bg_quiet = None
     if alive and not devin and state is not None:
         hook, why = job_turn_record(job, state, procs, children, pid)
-        verdict, reason = claude_turn_verdict(state, hook, last_output, now)
+        bg_quiet = bg_quiet_secs(job, state, pid, procs, children, now)
+        verdict, reason = claude_turn_verdict(state, hook, last_output, now,
+                                              bg_quiet)
         why = f"{why}; {reason}" if why else reason
         if blocked is None:
             blocked = verdict == ACTIVITY_BLOCKED
@@ -2300,6 +2510,7 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         "pid": pid,
         "last_output": last_output,
         "bg_active": bg_active,
+        "bg_quiet": bg_quiet,
         "tool_shells": tool_shells,
         "cpu_secs": cpu_secs,
         "cpu_mono": mono,
@@ -2320,6 +2531,8 @@ def effective_state(job, activity=None):
     level = activity.get("level")
     if level == ACTIVITY_BLOCKED:
         return "blocked"
+    if level == ACTIVITY_STUCK:
+        return STATE_STUCK
     if level == ACTIVITY_ACTIVE:
         return "working"
     if level == ACTIVITY_IDLE:
@@ -2643,6 +2856,7 @@ def state_color(state):
         "done": "\033[32m",      # green
         "failed": "\033[31m",    # red
         "blocked": "\033[33m",   # yellow
+        "stuck": "\033[31m",     # red
         "working": "\033[36m",   # cyan
         "running": "\033[36m",   # cyan
         "open": "\033[36m",      # cyan
@@ -4730,9 +4944,17 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
             marks.pop(after, None)
             return "running"
         roster = read_roster() if roster is None else roster
+        bg_quiet = None
         if after in roster and not claude_state_settled(state):
-            marks.pop(after, None)
-            return "running"
+            # Still in flight, unless all that is left is background shells
+            # in which nothing has run for the limit: those never end.
+            if procs is None:
+                procs, children = read_process_table()
+            bg_quiet = bg_quiet_secs({"_dir": str(state_file.parent)}, state,
+                                     roster[after], procs, children, now)
+            if not bg_stuck(bg_quiet):
+                marks.pop(after, None)
+                return "running"
         if after in roster:
             if procs is None:
                 procs, children = read_process_table()
@@ -4741,6 +4963,11 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
                 return "running"
         mark = (status, state.get("tempo"), state.get("updatedAt"))
         if _unchanged_for_settle(marks, after, mark, now):
+            if bg_quiet is not None and marks.get(("stuck", after)) != mark:
+                marks[("stuck", after)] = mark  # say it once per watcher
+                _quiet_queue_log(jobs_dir, (
+                    f"- {after} stuck: {_bg_stuck_text(bg_shells_only(state), bg_quiet)}"
+                    "; the queue goes on"))
             return "finished"
         return "running"
     if (Path(archive_dir) / after / "state.json").is_file():
@@ -6493,6 +6720,16 @@ def why_lines(job, activity, state, now=None):
             f"tasks={inflight.get('tasks')} kinds={inflight.get('kinds')} "
             f"wake={'yes' if inflight.get('wake') else 'no'} "
             f"updated {_age_text(_iso_to_epoch(state.get('updatedAt')), now)}"
+        )
+    bg_quiet = activity.get("bg_quiet")
+    if bg_quiet is not None:
+        limit = bg_quiet_limit()
+        lines.append(
+            "  background shells: nothing under them has run for "
+            f"{format_duration_short(bg_quiet)} ("
+            + (f"stuck after {format_duration_short(limit)}" if limit > 0
+               else "the stuck check is off")
+            + ")"
         )
     lines.append(
         f"  process: {'alive, pid ' + str(activity.get('pid')) if activity.get('alive') else 'none'}"

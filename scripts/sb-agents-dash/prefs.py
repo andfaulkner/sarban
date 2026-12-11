@@ -208,7 +208,7 @@ SORT_MODE_DESCRIPTIONS = {
     "date": "Newest first (creation time)",
     "name": "Alphabetical by name",
     "category": "By category tag",
-    "state": "By live state: blocked, working, idle, then finished",
+    "state": "By live state: blocked, stuck, working, idle, then finished",
     "age": "Most recent output first",
     "run": "Longest running time first",
     "mem": "Most memory first",
@@ -830,6 +830,7 @@ STATE_COLORS = {
     "done": C_GREEN,
     "failed": C_RED,
     "blocked": C_YELLOW,
+    "stuck": C_RED,  # waits on a background command that no longer runs
     "working": C_CYAN,
     "stopped": C_DIM,
     "open": C_CYAN,

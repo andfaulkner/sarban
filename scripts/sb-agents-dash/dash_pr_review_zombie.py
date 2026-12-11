@@ -192,7 +192,7 @@ class DashPrReviewZombieMixin:
 
     def _action_zombie(self):
         """
-        z: enter the zombie sub-view - every idle/blocked/stale job (oldest
+        z: enter the zombie sub-view - every idle/blocked/stuck/stale job (oldest
         output first) in the same table layout, with age and worker memory. It is
         fully navigable: up/down and Space select, K stops and x deletes the
         selected jobs, Enter/v open or peek. Esc, z or q return to the
@@ -202,7 +202,7 @@ class DashPrReviewZombieMixin:
             _helper.is_zombie(j, self.activity_map.get(j["_id"]))
             for j in self.jobs
         ):
-            self.flash_msg = "No zombie jobs (idle / blocked / stale)"
+            self.flash_msg = "No zombie jobs (idle / blocked / stuck / stale)"
             return
 
         saved_cursor, saved_scroll = self.cursor, self.scroll

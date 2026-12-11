@@ -20,7 +20,7 @@ CHAIN_STATUS_COLOR_KEY = {
     "failed": "failed", "partial": "blocked", "queued": "paused",
 }
 CHAIN_JOB_GLYPHS = {
-    "done": "✓", "failed": "✗", "stopped": "-", "blocked": "!",
+    "done": "✓", "failed": "✗", "stopped": "-", "blocked": "!", "stuck": "!",
     "working": "⟳", "running": "⟳", "starting": "⟳", "open": "⟳",
 }
 
@@ -377,6 +377,9 @@ def job_action_entries(row, n_selected):
     ))
     if live:
         entries.append(("Stop", "K", "_action_stop", ()))
+    if not is_chain and row.get("state") == "stuck":
+        # the job is told the command ended, and carries on
+        entries.append(("Stop its background command…", "", "_action_stop_bg", ()))
     if is_chain:
         if not finished:
             entries.append(("Pause / resume steps", "Z", "_action_pause", ()))

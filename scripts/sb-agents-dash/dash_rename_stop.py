@@ -286,6 +286,41 @@ class DashRenameStopMixin:
                 f" — {len(still_running)} still running: {still_running[0]}"
             )
 
+    def _action_stop_bg(self):
+        """Kill the background command(s) the job under the cursor waits on
+        (offered for a `stuck` job). Claude Code then tells the job that the
+        command ended, so the job starts a turn and carries on by itself."""
+        row = self.rows[self.cursor] if self.rows else None
+        if (row is None or row.get("backend") == "devin" or not row.get("pid")
+                or row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP,
+                                           ROW_JOBGROUP_MEMBER)):
+            self.flash_msg = STOP_BG_ROW_MSG
+            return
+        procs, children = _helper.read_process_table()
+        if not _helper.bg_shell_pids(row["pid"], procs, children):
+            self.flash_msg = STOP_BG_NONE_MSG
+            return
+        state = _helper._read_state_file(self.jobs_dir / row["id"] / "state.json") or {}
+        fan = state.get("fan") if isinstance(state.get("fan"), list) else []
+        items = [
+            " ".join(str(f.get("label") or "").split())[:64] for f in fan
+            if isinstance(f, dict) and f.get("kind") == "shell"
+            and f.get("doneAt") is None
+        ]
+        if not self._confirm(
+            f"Stop the background command of {row['id'][:8]}? The job carries on",
+            [i for i in items if i],
+        ):
+            return
+        if row.get("state") == "paused":
+            self._resume_rows([row])
+        count = _helper.stop_bg_shells(row["pid"], procs, children)
+        self.reload()
+        self.flash_msg = (
+            f"Stopped the background command ({count} process(es)) — "
+            "the job is told and carries on"
+        )
+
     def _action_kill(self):
         if self.rows and not self.selected:
             row = self.rows[self.cursor]

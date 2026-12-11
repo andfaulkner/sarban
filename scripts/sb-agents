@@ -13,7 +13,7 @@
 #   sb agents-cli restore <id>     Restore an archived job
 #   sb agents-cli prompts <id>     Show the user prompts from a job's session
 #   sb agents-cli rename <id> NAME Rename a terminal job (--force for live jobs)
-#   sb agents-cli zombies          List idle/blocked/stale jobs (workers not producing output)
+#   sb agents-cli zombies          List idle/blocked/stuck/stale jobs (workers not producing output)
 #   sb agents-cli pins             Show pinned jobs and orphaned pins
 #   sb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
 #   sb agents-cli link <id> <KEY>  Link a job to a Jira ticket (sidecar jiraLinks)
@@ -83,7 +83,7 @@ show_help() {
   _row "rename <id> <name...>"     "Rename a job (Claude: terminal states only; Devin: any)"
   _row "  --force"                 "Rename a live job anyway (may be overwritten)"
   echo ""
-  _row "zombies"                   "List idle/blocked/stale jobs (workers not producing output)"
+  _row "zombies"                   "List idle/blocked/stuck/stale jobs (workers not producing output)"
   _row "pins"                      "Show pins and detect orphaned entries"
   _row "doctor"                    "Validate schema and data integrity"
   _row "link <id> <KEY>"           "Link a job to a Jira ticket (sidecar jiraLinks)"

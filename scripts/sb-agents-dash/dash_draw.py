@@ -154,7 +154,7 @@ class DashDrawMixin:
         # where we are. Zombie mode keeps a short label since it has no tabs.
         if self.zombie_mode:
             title = " zombies"
-            counts = f" {vis} idle/blocked/stale job(s)"
+            counts = f" {vis} idle/blocked/stuck/stale job(s)"
         else:
             title = ""
             if self.tab == TAB_PRS:
