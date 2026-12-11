@@ -461,7 +461,7 @@ class DashPanelMixin:
         return "on" if self.panel_shift_tab else "off"
 
     def _settings_panel_rows(self):
-        """Settings › General rows that only mean something in the host."""
+        """Settings › Opening jobs rows that only mean something in the host."""
         if not getattr(self, "panel_hosted", False):
             return []
         return [

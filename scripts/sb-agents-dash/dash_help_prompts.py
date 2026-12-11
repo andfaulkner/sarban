@@ -57,7 +57,7 @@ class DashHelpPromptsMixin:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort; type to filter)"),
+            ("S", "Settings, by category: PRs (first on this tab), Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -152,7 +152,7 @@ class DashHelpPromptsMixin:
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
-            ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
+            ("", "Settings › Sort & group › Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
             ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used. Under sort: opened a queue is not kept in a tier: it is listed by when its newest job was opened, among the unmarked jobs, so a job opened later goes above it; its ⭐ / 🔥 / 📌 still shows and counts again in every other sort"),
             ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
             ("click ⛓ Chains (beside ≡)", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
@@ -263,10 +263,10 @@ class DashHelpPromptsMixin:
         ]),
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
-            ("*", "Show jobs from all projects / only this project's. By default the table lists the jobs and Devin sessions launched from the current directory or a directory below it (jobs with no recorded directory always show); the job count in the title row names the scope. Remembered in the dash prefs (job_scope); also in Settings › General and the . menu"),
+            ("*", "Show jobs from all projects / only this project's. By default the table lists the jobs and Devin sessions launched from the current directory or a directory below it (jobs with no recorded directory always show); the job count in the title row names the scope. Remembered in the dash prefs (job_scope); also in Settings › Filters and the . menu"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort; type to filter)"),
+            ("S", "Settings, by category: Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -375,11 +375,10 @@ class DashHelpPromptsMixin:
         ]),
         ("Elsewhere", [
             (".", "Actions menu: every Jira action for the cursor ticket or selection, with its key"),
-            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs, name column; type to filter), "
-                  "Model (Claude Code model, effort level, Devin model), "
-                  "PRs (PR link confidence, repo abbreviations) "
-                  "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
-                  "sort within group; sort modes in g cycle; stale days; card lines; hide empty groups; sprint join; notifications)"),
+            ("S", "Settings (type to filter) — Jira first on this tab (columns: ✓/-/hidden + e edits statuses; "
+                  "rich-description warning; ghost TTL; done window; sort within group; sort modes in g cycle; "
+                  "stale days; card lines; hide empty groups; sprint join; notifications), "
+                  "then Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model and Account"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),

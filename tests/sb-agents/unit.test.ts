@@ -2504,7 +2504,7 @@ import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
+print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._settings_sections)))
 print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[1][0] == "icon"))
 print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I " + " ", None, "icon")))
 `]);

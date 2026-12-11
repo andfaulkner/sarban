@@ -116,7 +116,7 @@ def record_prompt_history(prompt, path=None):
 
 
 # ── Prompt templates ────────────────────────────────────────────────
-# Ctrl-T in the new-job editor inserts a saved template; Settings › General ›
+# Ctrl-T in the new-job editor inserts a saved template; Settings › Prompt editor ›
 # "Manage prompt templates" edits them. Each is {name, text, replacement}:
 # `text` is inserted into the prompt, and when the prompt starts with it the
 # job name is derived with that text swapped for `replacement`.

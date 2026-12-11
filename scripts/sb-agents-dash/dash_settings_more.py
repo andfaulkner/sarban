@@ -51,7 +51,7 @@ class DashSettingsMoreMixin:
         Returns the chosen template dict, or None."""
         templates = load_prompt_templates()
         if not templates:
-            self.flash_msg = "No prompt templates — add some in Settings › General"
+            self.flash_msg = "No prompt templates — add some in Settings › Prompt editor"
             return None
 
         def label(t):

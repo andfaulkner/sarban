@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the Settings menu in sb-agents-dash.
 
-The first menu item is Username (one-shot prompt). Leaving a settings
-sub-screen (tag colours / tag icons / columns) with
+The rows are sorted into categories (SettingsSectionsTests has the list).
+Leaving a settings sub-screen (tag colours / tag icons / columns) with
 Esc or q must land back on the Settings menu, not the dashboard.
 
 Run directly:  python3 tests/sb-agents/test_dash_settings.py
@@ -94,6 +94,18 @@ def _typed(text):
     return [ord(c) for c in text]
 
 
+def _downs_to(label, tab=None, hosted=False):
+    """The Down presses that take the cursor from the first row to the row
+    whose label starts with `label`, so a test names its row, not a count."""
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.panel_hosted = hosted
+    sections = d._settings_sections(tab if tab is not None else dash.TAB_JOBS)
+    labels = [row[0] for _, rows in sections for row in rows]
+    hits = [i for i, text in enumerate(labels) if text.startswith(label)]
+    assert len(hits) == 1, (label, hits)
+    return [curses.KEY_DOWN] * hits[0]
+
+
 def _drawn_text(d):
     return [c.args[2] for c in d.scr.addnstr.call_args_list if len(c.args) > 2]
 
@@ -165,17 +177,17 @@ class SettingsFilterUiTests(unittest.TestCase):
         # the header appears only from the final empty-query repaint on
         _run_settings([27])
         texts = _drawn_text(_run_settings.last)
-        self.assertIn("── General ──", texts)
+        self.assertIn("── Filters ──", texts)
         self.assertNotIn(" Model › ", texts)
 
     def test_filtered_frame_has_no_section_headers(self):
         _run_settings(_typed("model") + [27, 27])
         frames = _frames(_run_settings.last)
         self.assertEqual(len(frames), 7)
-        self.assertIn("── General ──", frames[0])
-        self.assertNotIn("── General ──", frames[5])
+        self.assertIn("── Filters ──", frames[0])
+        self.assertNotIn("── Filters ──", frames[5])
         self.assertIn(" > model", frames[5])
-        self.assertIn("── General ──", frames[6])
+        self.assertIn("── Filters ──", frames[6])
 
     def test_q_after_typing_is_appended(self):
         calls, consumed = _run_settings(_typed("j") + [ord("q"), 27, 27])
@@ -212,7 +224,7 @@ class SettingsMenuTests(unittest.TestCase):
     def test_short_terminal_scrolls_selected_item_into_view(self):
         # 20 rows: the menu is taller than the screen. Every highlighted row
         # must land above the footer, and the last item must be reachable.
-        # On the Jira tab the Jira section is included, so the list is long.
+        # On the Jira tab the Jira section leads, so the list is long.
         downs = [curses.KEY_DOWN] * 34
         _run_settings(downs + [27], size=(20, 100), tab=dash.TAB_JIRA)
         d = _run_settings.last
@@ -222,7 +234,7 @@ class SettingsMenuTests(unittest.TestCase):
         ]
         self.assertTrue(highlighted)
         self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
-        self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
+        self.assertIn("Username", highlighted[-1][1])
         # scrolling back up brings the first item back on screen
         _run_settings(downs + [curses.KEY_UP] * 34 + [27], size=(20, 100), tab=dash.TAB_JIRA)
         d = _run_settings.last
@@ -230,30 +242,51 @@ class SettingsMenuTests(unittest.TestCase):
             c.args[2] for c in d.scr.addnstr.call_args_list
             if len(c.args) > 4 and c.args[4] == curses.A_REVERSE
         ][-1]
-        self.assertIn("Username", last_hl)
+        self.assertIn("Credentials", last_hl)
+
+    def test_scrolling_up_to_a_first_row_shows_its_category(self):
+        # 20 rows: End scrolls the top categories away. Home, and an Up that
+        # lands on the first row of a category, bring that header back with it.
+        def last_frame(keys):
+            _run_settings(keys + [27], size=(20, 100))
+            return _frames(_run_settings.last)[-1]
+
+        self.assertNotIn("── Filters ──", last_frame([curses.KEY_END]))
+        frame = last_frame([curses.KEY_END, curses.KEY_HOME])
+        self.assertEqual(frame[3], "── Filters ──")
+        ups = len(_downs_to("Username")) - len(_downs_to("Hide/show columns"))
+        frame = last_frame([curses.KEY_END] + [curses.KEY_UP] * ups)
+        self.assertEqual(frame[3], "── Columns & tags ──")
+        self.assertEqual(frame[4], " Hide/show columns ")
+        # one row further down the header is not held back: plain scrolling
+        frame = last_frame([curses.KEY_END] + [curses.KEY_UP] * (ups - 1))
+        self.assertEqual(frame[3], " Name column: given name / original prompt ")
 
     def test_escape_from_sub_screen_returns_to_settings_menu(self):
-        calls, consumed = _run_settings([curses.KEY_DOWN, 10, 27])
+        calls, consumed = _run_settings(_downs_to("Customize tag colours") + [10, 27])
         self.assertEqual(calls, ["colours"])
-        self.assertEqual(len(consumed), 3)
+        self.assertEqual(consumed[-2:], [10, 27])
 
     def test_can_open_several_items_before_leaving(self):
-        keys = [curses.KEY_DOWN, 10, curses.KEY_DOWN, 10, curses.KEY_DOWN, 10, ord("q")]
+        keys = (_downs_to("Hide/show columns") + [10, curses.KEY_DOWN, curses.KEY_DOWN, 10,
+                                                  curses.KEY_DOWN, 10, ord("q")])
         calls, consumed = _run_settings(keys)
-        self.assertEqual(calls, ["colours", "icons", "columns"])
-        self.assertEqual(len(consumed), 7)
+        self.assertEqual(calls, ["columns", "colours", "icons"])
+        self.assertEqual(len(consumed), len(keys))
 
     def test_end_and_home_jump_to_last_and_first(self):
         keys = [curses.KEY_END, 10, curses.KEY_HOME, 10, 27]
+        calls, _ = _run_settings(keys)
+        self.assertEqual(calls, ["username", "job_scope"])
         calls, _ = _run_settings(keys, tab=dash.TAB_JIRA)
-        self.assertEqual(calls, ["jira_notify", "username"])
+        self.assertEqual(calls, ["username", "jira_credentials"])
 
     def test_shift_arrows_move_by_five_and_clamp(self):
         keys = [curses.KEY_SF, 10, curses.KEY_SR, 10, curses.KEY_SR, 10, 27]
         calls, _ = _run_settings(keys)
-        self.assertEqual(calls, ["group_cycle", "username", "username"])
+        self.assertEqual(calls, ["group_cycle", "job_scope", "job_scope"])
         calls, _ = _run_settings([curses.KEY_SF] * 10 + [10, 27], tab=dash.TAB_JIRA)
-        self.assertEqual(calls, ["jira_notify"])
+        self.assertEqual(calls, ["username"])
 
     def test_shift_arrow_escape_sequence_is_decoded(self):
         calls, _ = _run_settings([27, 10, ord("q")], esc="[1;2B")
@@ -262,10 +295,10 @@ class SettingsMenuTests(unittest.TestCase):
     def test_page_down_and_up_move_one_screen(self):
         keys = [curses.KEY_NPAGE, 10, curses.KEY_PPAGE, 10, 27]
         calls, _ = _run_settings(keys, size=(20, 100))
-        self.assertEqual(calls, ["templates", "username"])
+        self.assertEqual(calls, ["icons", "job_scope"])
         calls, _ = _run_settings([curses.KEY_NPAGE] * 5 + [10, 27], size=(20, 100),
                                  tab=dash.TAB_JIRA)
-        self.assertEqual(calls, ["jira_notify"])
+        self.assertEqual(calls, ["username"])
 
     def test_paging_keys_with_filter_active(self):
         keys = _typed("jira") + [curses.KEY_END, 10, curses.KEY_HOME, 10, 27, 27]
@@ -273,8 +306,12 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertNotEqual(calls[0], calls[1])
 
-    def test_enter_on_first_item_opens_username(self):
+    def test_enter_on_first_item_toggles_the_job_scope(self):
         calls, _ = _run_settings([10, 27])
+        self.assertEqual(calls, ["job_scope"])
+
+    def test_username_is_the_last_row_on_the_jobs_tab(self):
+        calls, _ = _run_settings([curses.KEY_END, 10, 27])
         self.assertEqual(calls, ["username"])
 
     def test_bare_escape_on_menu_leaves_settings(self):
@@ -307,13 +344,13 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        keys = [curses.KEY_DOWN] * 11 + [10, ord("q")]
+        keys = _downs_to("Editor mode") + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 15
+        row = next(y for y, t in drawn if t.startswith(" Editor mode"))
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
@@ -331,7 +368,7 @@ class SettingsMenuTests(unittest.TestCase):
         d.pinned_sort_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
-        keys = [curses.KEY_DOWN] * 12 + [10, ord("q")]
+        keys = _downs_to("Open new jobs") + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with tempfile.TemporaryDirectory() as tmp:
@@ -340,7 +377,7 @@ class SettingsMenuTests(unittest.TestCase):
                     mock.patch.object(dash.curses, "color_pair", return_value=0):
                 d._action_settings()
             self.assertTrue(json.loads(prefs.read_text())["open_new_jobs"])
-        row = 16
+        row = next(y for y, t in drawn if t.startswith(" Open new jobs"))
         values = [t for y, t in drawn if y == row and t in ("on", "off")]
         self.assertEqual(values[0], "off")
         self.assertEqual(values[-1], "on")
@@ -360,10 +397,13 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         texts = [t for _, t in drawn]
-        self.assertIn("── General ──", texts)
-        self.assertIn("── Model ──", texts)
-        self.assertNotIn("── PRs ──", texts)
-        self.assertNotIn("── Jira ──", texts)
+        self.assertEqual([t for t in texts if t.startswith("── ")], [
+            "── Filters ──", "── Sort & group ──", "── Columns & tags ──",
+            "── Opening jobs ──", "── Prompt editor ──", "── Model ──",
+            "── Account ──",
+        ])
+        # 40 rows: the whole Jobs-tab menu fits without scrolling
+        self.assertIn(" Username (GitHub / Slack handle) ", texts)
 
     def test_sections_prs_tab_includes_prs(self):
         drawn = []
@@ -400,6 +440,111 @@ class SettingsMenuTests(unittest.TestCase):
         texts = [t for _, t in drawn]
         self.assertIn("── Jira ──", texts)
         self.assertNotIn("── PRs ──", texts)
+
+
+class SettingsSectionsTests(unittest.TestCase):
+    """Which category each Settings row is in. A new row belongs in the
+    category that says what it changes, and in this table."""
+
+    JOBS = [
+        ("Filters", [
+            "Jobs shown: this project only / all projects (*)",
+            "Filter: show only chain jobs",
+            "Filter: show only queues",
+            "Filter: show only grouped jobs",
+        ]),
+        ("Sort & group", [
+            "Sort modes in s/Tab cycle",
+            "Grouping modes in g cycle",
+            "Cluster jobs by their group",
+            "Flat view: show all jobs in a plain list",
+        ]),
+        ("Columns & tags", [
+            "Hide/show columns",
+            "Name column: given name / original prompt",
+            "Customize tag colours",
+            "Customize tag icons",
+        ]),
+        ("Opening jobs", [
+            "Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)",
+        ]),
+        ("Prompt editor", [
+            "Editor mode: vim keybindings in multiline prompts",
+            "Manage prompt templates (Ctrl-T in the prompt editor)",
+        ]),
+        ("Model", [
+            "Claude Code model",
+            "Claude Code effort level",
+            "Devin model",
+        ]),
+        ("Account", [
+            "Username (GitHub / Slack handle)",
+        ]),
+    ]
+
+    @staticmethod
+    def _sections(tab, hosted=False):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.panel_hosted = hosted
+        return d._settings_sections(tab)
+
+    def _labels(self, tab, hosted=False):
+        return [(name, [row[0] for row in rows])
+                for name, rows in self._sections(tab, hosted)]
+
+    def test_jobs_tab_categories_and_their_rows(self):
+        self.assertEqual(self._labels(dash.TAB_JOBS), self.JOBS)
+
+    def test_side_panel_rows_are_under_opening_jobs_in_the_host(self):
+        got = dict(self._labels(dash.TAB_JOBS, hosted=True))
+        rows = got.pop("Opening jobs")
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[0].startswith("Open jobs in: side panel / full screen"))
+        self.assertTrue(rows[1].startswith("Open new jobs as they launch"))
+        self.assertTrue(rows[2].startswith("Shift-Tab switches panels"))
+        want = dict(self.JOBS)
+        del want["Opening jobs"]
+        self.assertEqual(got, want)
+
+    def test_no_catch_all_category_and_no_row_listed_twice(self):
+        for tab in (dash.TAB_JOBS, dash.TAB_PRS, dash.TAB_JIRA):
+            sections = self._sections(tab, hosted=True)
+            names = [name for name, _ in sections]
+            self.assertNotIn("General", names)
+            self.assertEqual(len(names), len(set(names)))
+            self.assertTrue(all(rows for _, rows in sections))
+            handlers = [row[1] for _, rows in sections for row in rows]
+            self.assertEqual(len(handlers), len(set(handlers)))
+            for _, rows in sections:
+                for row in rows:
+                    self.assertIn(len(row), (2, 3), row)
+                    self.assertTrue(all(callable(f) for f in row[1:]), row)
+
+    def test_prs_and_jira_lead_on_their_own_tab_only(self):
+        shared = [name for name, _ in self.JOBS]
+        names = lambda tab: [name for name, _ in self._sections(tab)]
+        self.assertEqual(names(dash.TAB_JOBS), shared)
+        self.assertEqual(names(dash.TAB_PRS), ["PRs"] + shared)
+        self.assertEqual(names(dash.TAB_JIRA), ["Jira"] + shared)
+        self.assertEqual(names(dash.TAB_DOCKER), shared)
+
+    def test_the_open_tabs_rows_are_on_screen_when_the_menu_opens(self):
+        # 30 rows: before the tab's own category led, Jira began below the fold.
+        _run_settings([27], size=(30, 100), tab=dash.TAB_JIRA)
+        frame = _frames(_run_settings.last)[0]
+        self.assertEqual(frame[3], "── Jira ──")
+        jira = dict(self._labels(dash.TAB_JIRA))["Jira"]
+        self.assertEqual(len(jira), 12)
+        for label in jira:
+            self.assertIn(f" {label} ", frame)
+
+    def test_a_category_name_filters_to_its_rows(self):
+        sections = self._sections(dash.TAB_JOBS)
+        for query, name in (("filters", "Filters"), ("columns &", "Columns & tags"),
+                            ("prompt editor", "Prompt editor"), ("account", "Account")):
+            got = [(s, item[0]) for s, item in dash.filter_settings_items(sections, query)]
+            want = [(name, label) for label in dict(self.JOBS)[name]]
+            self.assertEqual(got[:len(want)], want, query)
 
 
 class ReviewChannelsScreenTests(unittest.TestCase):

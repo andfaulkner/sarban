@@ -5,16 +5,34 @@
 class DashSettingsModelsMixin:
     # ── Settings menu ──────────────────────────────────────────────────
 
-    def _action_settings(self):
-        self._slack_signin_status = None
-        tab = getattr(self, "tab", TAB_JOBS)
-        SECTIONS = [
-            ("General", [
-                ("Username (GitHub / Slack handle)", self._settings_username,
-                 self._settings_username_value),
-                ("Customize tag colours", self._settings_tag_colours),
-                ("Customize tag icons", self._settings_tag_icons),
-                ("Hide/show columns", self._settings_columns),
+    def _settings_sections(self, tab):
+        """The Settings rows by category, in menu order, as (name, rows).
+
+        A row is (label, handler) or (label, handler, value): value() gives
+        the text drawn dimmed after the label, re-read on every repaint so a
+        toggle shows its new state without leaving the menu.
+
+        The categories follow a job through the Jobs tab: which jobs are
+        listed, how they are arranged, what a row shows, what opening one
+        does, writing a prompt, what a new job runs on, and who you are.
+        PRs and Jira are listed on their own tab only, and first there, so
+        the open tab's rows are the ones on screen when the menu opens.
+        Give a new row the category that says what it changes; there is no
+        catch-all one. A category with no rows is left out."""
+        # Outside the side panel host there are no panel rows.
+        panel_rows = Dashboard._settings_panel_rows(self)
+        sections = [
+            ("Filters", [
+                ("Jobs shown: this project only / all projects (*)",
+                 self._settings_job_scope, self._settings_job_scope_value),
+                ("Filter: show only chain jobs",
+                 self._settings_only_chains, self._settings_only_chains_value),
+                ("Filter: show only queues",
+                 self._settings_only_queues, self._settings_only_queues_value),
+                ("Filter: show only grouped jobs",
+                 self._settings_only_groups, self._settings_only_groups_value),
+            ]),
+            ("Sort & group", [
                 ("Sort modes in s/Tab cycle", self._settings_sort_cycle,
                  self._settings_sort_cycle_value),
                 ("Grouping modes in g cycle", self._settings_group_cycle,
@@ -23,22 +41,24 @@ class DashSettingsModelsMixin:
                  self._settings_group_clustering_value),
                 ("Flat view: show all jobs in a plain list",
                  self._settings_flat_view, self._settings_flat_view_value),
-                ("Filter: show only chain jobs",
-                 self._settings_only_chains, self._settings_only_chains_value),
-                ("Filter: show only queues",
-                 self._settings_only_queues, self._settings_only_queues_value),
-                ("Filter: show only grouped jobs",
-                 self._settings_only_groups, self._settings_only_groups_value),
-                ("Editor mode: vim keybindings in multiline prompts",
-                 self._settings_editor_mode, self._settings_editor_mode_value),
+            ]),
+            ("Columns & tags", [
+                ("Hide/show columns", self._settings_columns),
+                ("Name column: given name / original prompt",
+                 self._settings_name_display, self._settings_name_display_value),
+                ("Customize tag colours", self._settings_tag_colours),
+                ("Customize tag icons", self._settings_tag_icons),
+            ]),
+            ("Opening jobs", [
+                *panel_rows[:1],  # Open jobs in: side panel / full screen
                 ("Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)",
                  self._settings_open_new_jobs,
                  self._settings_open_new_jobs_value),
-                ("Name column: given name / original prompt",
-                 self._settings_name_display, self._settings_name_display_value),
-                ("Jobs shown: this project only / all projects (*)",
-                 self._settings_job_scope, self._settings_job_scope_value),
-                *Dashboard._settings_panel_rows(self),
+                *panel_rows[1:],  # Shift-Tab switches panels
+            ]),
+            ("Prompt editor", [
+                ("Editor mode: vim keybindings in multiline prompts",
+                 self._settings_editor_mode, self._settings_editor_mode_value),
                 ("Manage prompt templates (Ctrl-T in the prompt editor)",
                  self._settings_prompt_templates,
                  self._settings_prompt_templates_value),
@@ -51,9 +71,13 @@ class DashSettingsModelsMixin:
                 ("Devin model", self._settings_devin_model,
                  self._settings_devin_model_value),
             ]),
+            ("Account", [
+                ("Username (GitHub / Slack handle)", self._settings_username,
+                 self._settings_username_value),
+            ]),
         ]
         if tab == TAB_PRS:
-            SECTIONS.append(("PRs", [
+            sections.insert(0, ("PRs", [
                 ("Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env)",
                  self._settings_slack_signin, self._settings_slack_signin_value),
                 ("Slack review channels", self._settings_review_channels,
@@ -62,7 +86,7 @@ class DashSettingsModelsMixin:
                 ("Repo abbreviations", self._settings_repo_abbrevs),
             ]))
         if tab == TAB_JIRA:
-            SECTIONS.append(("Jira", [
+            sections.insert(0, ("Jira", [
                 ("Credentials (JIRA_EMAIL / JIRA_API_TOKEN in .env)",
                  self._settings_jira_credentials,
                  self._settings_jira_credentials_value),
@@ -92,9 +116,11 @@ class DashSettingsModelsMixin:
                 ("Notify on watched/pinned ticket changes", self._settings_jira_notify,
                  self._settings_jira_notify_value),
             ]))
-        # Items may carry a third element: a callable returning the current
-        # value, drawn dimmed after the label and re-read on every repaint so
-        # a toggle shows its new state without leaving the menu.
+        return [(name, rows) for name, rows in sections if rows]
+
+    def _action_settings(self):
+        self._slack_signin_status = None
+        sections = self._settings_sections(getattr(self, "tab", TAB_JOBS))
         sel = 0
         top = 0
         query = ""
@@ -103,7 +129,7 @@ class DashSettingsModelsMixin:
             h, w, put = self._menu_frame(
                 rows=self.SETTINGS_MAX_ROWS, cols=self.SETTINGS_MAX_COLS
             )
-            entries = filter_settings_items(SECTIONS, query)
+            entries = filter_settings_items(sections, query)
             sel = max(0, min(sel, len(entries) - 1))
             put(0, 0, " Settings", curses.A_BOLD)
             put(1, 0, "─" * min(w, 40), curses.A_DIM)
@@ -120,6 +146,7 @@ class DashSettingsModelsMixin:
             # view instead of letting ↑/↓ walk onto rows that never draw.
             lines, y, sel_y = [], 0, 0
             item_rows = []
+            head_y = sel_head = None
             if not entries:
                 lines.append((0, 1, " No settings match", dim))
             elif query:
@@ -148,12 +175,14 @@ class DashSettingsModelsMixin:
                         if current is not None:
                             y += 1
                         current = name
+                        head_y = y
                         lines.append((y, 2, f"── {name} ──", dim))
                         y += 1
                     text = f" {item[0]} "
                     item_rows.append(y)
                     if i == sel:
                         sel_y = y
+                        sel_head = head_y
                     lines.append(
                         (y, 2, text, curses.A_REVERSE if i == sel else 0)
                     )
@@ -165,6 +194,10 @@ class DashSettingsModelsMixin:
                 top = sel_y
             elif sel_y >= top + visible:
                 top = sel_y - visible + 1
+            # Scrolling up to a category's first row brings its header along,
+            # so the top row of the window is never a row with no category.
+            if sel_head == sel_y - 1 and sel_head < top and visible > 1:
+                top = sel_head
             for rel_y, x, text, attr in lines:
                 if top <= rel_y < top + visible:
                     put(3 + rel_y - top, x, text, attr)
