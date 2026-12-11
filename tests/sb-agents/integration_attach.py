@@ -80,6 +80,7 @@ Run directly:  python3 tests/sb-agents/integration_attach.py
 Prints ALL PASS and exits 0 on success.
 """
 
+import faulthandler
 import fcntl
 import os
 import pty
@@ -468,11 +469,23 @@ class PtyClient:
             time.sleep(0.03)
         return None
 
-    def cleanup(self):
+    def cleanup(self, timeout=10):
+        """Kill the client if it still runs and wait for it, reading its
+        terminal meanwhile and never for longer than `timeout`.
+
+        A bare kill() + wait() can hang for good on macOS: a killed session
+        leader stays in exit (`ps` state E) until the output it wrote to its
+        terminal is read, when another process still has the terminal open
+        (SizedPty keeps the slave). Nothing reads while wait() blocks, so
+        neither side ever moves. Closing the master lets it go as well."""
         if self.proc.poll() is None:
             self.proc.kill()
-            self.proc.wait()
+            self.wait_exit(timeout)
         os.close(self.master)
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 class TmuxEnv:
@@ -830,7 +843,14 @@ def scenario_devin_tmux_paste_expand():
         tenv.close()
 
 
+# A run still going after this long has hung: print where every thread is and
+# exit 1, so nothing that waits on the run (a job's background task, a queue
+# behind that job) waits for good. Vitest's own limit is shorter.
+HARD_LIMIT_SECS = 600
+
+
 def main():
+    faulthandler.dump_traceback_later(HARD_LIMIT_SECS, exit=True)
     for fn in (scenario_bounce, scenario_sticky, scenario_fallback,
                scenario_editing, scenario_detach, scenario_passthru,
                scenario_devin_quit, scenario_devin_editing,

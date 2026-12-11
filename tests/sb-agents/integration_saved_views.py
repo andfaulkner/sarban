@@ -15,6 +15,7 @@ Needs a PTY, so it does not run inside the Bash sandbox.
     python3 tests/sb-agents/integration_saved_views.py [-v] [scenario…]
 """
 
+import faulthandler
 import importlib.util
 import json
 import os
@@ -557,7 +558,14 @@ SCENARIOS = {k[len("scenario_"):]: v for k, v in list(globals().items())
              if k.startswith("scenario_")}
 
 
+# A run still going after this long has hung: print where every thread is and
+# exit 1, so nothing that waits on the run (a job's background task, a queue
+# behind that job) waits for good. Vitest's own limit is shorter.
+HARD_LIMIT_SECS = 900
+
+
 def main():
+    faulthandler.dump_traceback_later(HARD_LIMIT_SECS, exit=True)
     binary = panel.tmux_bin()
     version = panel.tmux_version(binary) if binary else None
     if not version or version < (3, 2):

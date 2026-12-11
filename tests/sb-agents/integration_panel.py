@@ -12,6 +12,7 @@ a key was taken by tmux or passed through.
 Prints SKIP and exits 0 when tmux (3.2+) is missing. Ends with ALL PASS.
 """
 
+import faulthandler
 import importlib.util
 import json
 import os
@@ -35,6 +36,10 @@ _spec.loader.exec_module(panel)
 
 COLS, ROWS = 160, 40
 FAILS = []
+# A run still going after this long has hung: print where every thread is and
+# exit 1, so nothing that waits on the run (a job's background task, a queue
+# behind that job) waits for good. Vitest's own limit is shorter.
+HARD_LIMIT_SECS = 900
 
 
 def check(label, cond, detail=""):
@@ -1107,6 +1112,7 @@ def scenario_dash_suite():
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--recorder":
         return recorder(sys.argv[2], *sys.argv[3:4])
+    faulthandler.dump_traceback_later(HARD_LIMIT_SECS, exit=True)
     binary = shutil.which("tmux")
     ver = panel.parse_tmux_version(
         subprocess.run([binary, "-V"], capture_output=True, text=True).stdout) if binary else None
