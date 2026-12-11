@@ -1156,13 +1156,10 @@ class HeldGuardTests(HeldDashBase):
 class ParkedHelpTests(unittest.TestCase):
     def test_help_lines(self):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "parked row")
-        keys = [ln[1] for ln in lines if ln[0] == "key"]
         self.assertEqual(
-            keys,
-            ["Enter / → / v (on a parked row)", "Z (on a parked row)",
-             "p (on a parked row)", "Ctrl-O (on a parked row)",
-             "X (on a parked row)", "x (on a parked row)"],
-        )
+            [ln[1] for ln in lines if ln[0] == "section"], ["On a parked row"])
+        keys = [ln[1] for ln in lines if ln[0] == "key" and ln[1]]
+        self.assertEqual(keys, ["Enter / → / v", "Z", "p", "Ctrl-O", "X", "x"])
         every = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "")
         self.assertFalse(
             any("held" in " ".join(map(str, ln[1:])).lower() for ln in every

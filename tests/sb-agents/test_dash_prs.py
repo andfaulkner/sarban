@@ -1976,7 +1976,7 @@ class HelpTests(unittest.TestCase):
         titles = self._titles(dash.TAB_PRS)
         self.assertIn("PRs", titles)
         self.assertIn("Prioritise", titles)
-        for t in ("Manage jobs", "Chain accordions", "Job groups"):
+        for t in ("Manage jobs", "Expand & collapse", "Job groups"):
             self.assertNotIn(t, titles)
 
     def test_jobs_tab(self):

@@ -993,10 +993,10 @@ class WiringTests(MoveBase):
                       "no question asked", "stopped or stale"):
             self.assertIn(words, text)
         self.assertNotIn("asks before pausing", text)
-        parked = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "parked row")
-        keys = [ln[1] for ln in parked if ln[0] == "key"]
-        self.assertIn("Enter / → / v (on a parked row)", keys)
-        self.assertIn("x (on a parked row)", keys)
+        parked = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["On a parked row"]
+        keys = [k for k, _ in parked]
+        self.assertIn("Enter / → / v", keys)
+        self.assertIn("x", keys)
 
     def test_footer_hint(self):
         d = self.d

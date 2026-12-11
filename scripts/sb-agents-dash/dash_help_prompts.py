@@ -56,7 +56,7 @@ class DashHelpPromptsMixin:
             ("", "Manual links and removed auto links are the prLinks / prUnlinks lists in aiw-agents-meta.json"),
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
-        ("Elsewhere", [
+        ("Dashboard", [
             ("S", "Settings, by category: PRs (first on this tab), Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
@@ -100,24 +100,47 @@ class DashHelpPromptsMixin:
         ("", "Every panel action is also in the ≡ / right-click menu"),
     ])
 
+    # Jobs tab help. The order goes from the list, to one job, to the things
+    # that hold jobs (queues, groups, PRs), to the dashboard itself. A key that
+    # only works on one kind of row goes in that row's "On a … row" section,
+    # so no key needs a "(on a … row)" suffix: the help draws a key in 22
+    # cells with the text right after it, so a key of 22 cells touches the
+    # text and a longer one is cut.
     HELP_JOBS_SECTIONS = [
-        ("Find a job", [
-            ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
-            ("", "pr:none / pr:any / pr:MF#234 / pr:my-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
-            ("", "jira:none / jira:any / jira:PROJ-17456 / jira:PROJ narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
-            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned (Settings, or p in the Sort-by picker)"),
-            ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
-            ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
-            ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
-            ("click save / load", "Saved views: save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one. The load box always starts with the default views (Last opened, Job state, Memory, …), then the views you saved; a default view cannot be saved over, so save a changed one under another name. In the load box Ctrl-P or a right click pins a favourite (★): pinned views are listed first, in pin order. Both boxes count the saved views beside the filter line, and every save says how many are on disk; a save that wrote nothing says so. In the name prompt Enter or Ctrl-S saves"),
-            ("click ⟳ new code: restart", "Shown on the tabs row when this dashboard is older than its code on disk (a fix was committed since it started): restarts it in place, on the same row, keeping undo and the side panel. Also in the ≡ Actions menu as Restart dashboard"),
-            ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
-            ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
+        ("Move around", [
             ("↑ / ↓", "Move cursor"),
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to top / bottom"),
             ("", "Shift+↓/↑, PgUp/PgDn and Home/End also work in every menu, picker and viewer"),
+            ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
+        ]),
+        ("Search & filter", [
+            ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
+            ("", "pr:none / pr:any / pr:MF#234 / pr:my-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
+            ("", "jira:none / jira:any / jira:PROJ-17456 / jira:PROJ narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
+            ("*", "Show jobs from all projects / only this project's. By default the table lists the jobs and Devin sessions launched from the current directory or a directory below it (jobs with no recorded directory always show); the job count in the title row names the scope. Remembered in the dash prefs (job_scope); also in Settings › Filters and the . menu"),
+            ("z", "Zombie view: idle / blocked / stuck / stale jobs (workers not producing output)"),
+            ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
+            ("click queues", "Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)"),
+        ]),
+        ("Sort & group", [
+            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned (Settings, or p in the Sort-by picker)"),
+            ("click the sort box", "Sort-by picker (also ↑ at the top row, then Enter): choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
+            ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
+            ("b / click group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
+            ("", "Group by pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
+            ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used. Under sort: opened a queue is not kept in a tier: it is listed by when its newest job was opened, among the unmarked jobs, so a job opened later goes above it; its ⭐ / 🔥 / 📌 still shows and counts again in every other sort"),
+            ("click ≣ grouped/flat", "Toggle flat view (or Settings): no job groups, chain or PR grouping, just a plain list with a Group column (hide it in Settings → Hide/show columns); the category, date and state groupings keep their foldable section titles"),
+            ("", "Settings › Sort & group › Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
+            ("Ctrl-S / Ctrl-L", "Saved views (also click save / load on the tabs row): save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one. The load box always starts with the default views (Last opened, Job state, Memory, …), then the views you saved; a default view cannot be saved over, so save a changed one under another name. In the load box Ctrl-P or a right click pins a favourite (★): pinned views are listed first, in pin order. Both boxes count the saved views beside the filter line, and every save says how many are on disk; a save that wrote nothing says so. In the name prompt Enter or Ctrl-S saves"),
+        ]),
+        ("Expand & collapse", [
+            ("Enter / → / e", "On a chain, queue, job group or section header: expand / collapse it"),
+            ("←", "Collapse the chain, queue, group or section (never expands); on a row inside one, collapses it and lands on its header"),
+            ("E", "Expand / collapse every section, chain and group (toggles)"),
+            ("click a header", "Fold / unfold a category, date or state section"),
+            ("", "What is expanded or folded is remembered between sessions"),
         ]),
         ("Open a job", [
             ("Enter / → / click", "Open the job: in the side panel inside the host (see Side panel), "
@@ -132,56 +155,37 @@ class DashHelpPromptsMixin:
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         HELP_PANEL_SECTION,
-        ("Chain accordions", [
-            ("Enter / → / e", "Expand / collapse the chain under cursor"),
-            ("E", "Expand / collapse all chains (toggles)"),
-            ("←", "Collapse the chain (never expands)"),
-            ("", "Expansion is remembered between sessions"),
+        ("Start a job", [
+            ("n / Ctrl-N", "New background job (Claude; Settings › Open new jobs "
+                  "opens it straight away)"),
+            ("N / Ctrl-Alt-N", "New Devin session (runs in tmux; Enter opens it)"),
+            ("d", "Duplicate: relaunch with the same prompt"),
+            ("H", "Chain launcher (also the ⛓ Chains button beside ≡ on the Models row): lists every "
+                  "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
+                  "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "
+                  "a job; r runs again; o copies the path; / filters; e / ← / → expand. "
+                  "Starts ./sb chain --stop-on-fail, detached; its steps fold into one chain row"),
         ]),
-        ("Job groups", [
-            ("G", "New group from the selected jobs (or the job under cursor)"),
-            ("Ctrl-G", "Add selected jobs to a group (fuzzy picker; Tab sorts by date/name; last row makes a new group)"),
-            ("", "In the picker, ✕ removes the jobs from their current group"),
-            ("", "Chains move as a whole: G / Ctrl-G on any step (or a step queued behind the job) takes every step; the chain stays one accordion in the group and queued steps launch into it"),
-            ("Ctrl-R (on header)", "Rename the group"),
-            ("G (on header)", "Wrap the group in a new parent group (groups nest one level deep)"),
-            ("Ctrl-G (on header)", "Nest the group under another group; ✕ in the picker un-nests it"),
-            ("x (on header)", "Dissolve the group — jobs are kept; subgroups move to top level"),
-            ("t/p (on header)", "Pin / unpin the group itself (members untouched); a pinned subgroup rises within its parent"),
-            ("c, +/- (on header)", "Mark the group itself current (members untouched); a current subgroup rises within its parent, not the parent itself"),
-            ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
-            ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
-            ("", "Groups live in groups.json next to pins.json"),
-            ("", "Settings › Sort & group › Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
-            ("click prioritized", "Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used. Under sort: opened a queue is not kept in a tier: it is listed by when its newest job was opened, among the unmarked jobs, so a job opened later goes above it; its ⭐ / 🔥 / 📌 still shows and counts again in every other sort"),
-            ("click ⛓ chains", "Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)"),
-            ("click ⛓ Chains (beside ≡)", "Open the chain launcher (same as H): lists every docs/prompts/*-prompt.md with its status and last run date"),
-            ("click queues", "Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)"),
-            ("click ≣ grouped/flat", "Toggle flat view (or Settings): no job groups, chain or PR grouping, just a plain list with a Group column (hide it in Settings → Hide/show columns); the category, date and state groupings keep their foldable section titles"),
+        ("Prompt editor", [
+            ("Ctrl-O", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
+            ("Ctrl-V", "Attach the clipboard image to the prompt"),
+            ("Ctrl-Y", "Copy the whole prompt to the clipboard"),
+            ("↑ (when empty)", "Recall prior prompts (↓ back toward newest)"),
+            ("Esc (vim mode)", "NORMAL mode: counts, hjkl/w/b/e/ge/{ }, x/X, d/c/y/gu/gU/g~ + motions & text objects (iw aw ip ap …), v/V, u, . — Esc again cancels"),
+            ("", "Vim mode is a Settings (S) toggle; falls back to Claude Code's editorMode"),
+            ("", "(mouse drag-select also works while the editor is open)"),
         ]),
-        ("Section headers", [
-            ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),
-            ("←", "Collapse the section (on a row inside it, collapses the section and lands on its header)"),
-            ("E", "Expand / collapse every section, chain and group (toggles)"),
-            ("", "Collapsed sections are remembered between sessions"),
-        ]),
-        ("PR links", [
-            ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
-            ("P", "Open every PR linked to the job under the cursor"),
-            ("R (PR row / pr: group / job with linked PRs)", "Dispatch an AI review job for that PR (/review-pr if installed, else /code-review) — confirms first; a job with several linked PRs asks which"),
-            ("F (same rows)", "New job to fix that PR's failing checks and review comments (/fix-pr-checks if installed): prompt editor pre-filled, job linked to the PR (category FIX when registered)"),
-            ("U (same rows)", "Fix that PR until clean via /fix-pr-loop (see the PRs tab help)"),
-            ("J (same rows)", "Jump to that PR in the PRs tab (a job with several linked PRs asks which); bounces back if the PRs tab doesn't list it"),
-            ("click [± diff] / [R review] / [F fix] / [U loop]", "Buttons at the right of an expanded PR row — same as d / R / F / U"),
-            ("", "PRs column: how many PRs are linked; MF#234-style labels show once expanded"),
-            ("e / click PRs cell", "Expand / collapse the job's linked PRs below it"),
-            ("Enter / click (on a PR row)", "Open that PR in the browser"),
-            ("d / v (on a PR row)", "Review that PR's diff and comment threads inline (same modal as d on the PRs tab)"),
-            ("← (on a PR row)", "Collapse back to the job"),
-            ("L (on a PR row)", "Unlink that PR from the job"),
-            ("", "MF#234 = my-frontend #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
-            ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
-            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
+        ("Manage jobs", [
+            (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Tab sorts by menu order / name / hotkey (remembered), Enter runs it"),
+            ("Space", "Select for a bulk action"),
+            ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
+            ("K", "Stop a running job (SIGTERM for a Devin session)"),
+            ("Z", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Z again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Z resumes them. Enter / K / x on a paused job resume it first"),
+            ("a", "Archive (done / failed / stopped only; stop Devin first)"),
+            ("x", "Delete (stops first if running); on a row stuck in starting, removes the launch placeholder"),
+            ("y", "Copy job name(s) to clipboard"),
+            ("u", "Undo the last change: pin, tier (active / current), done mark, move, group edit, rename or archive — up to 100 steps, kept while the dashboard runs"),
+            ("Ctrl-Y / Ctrl-Shift-Y", "Redo what u undid (a new change clears the redo list)"),
         ]),
         ("Prioritise", [
             ("!", "Toggle active (⭐, highest priority, sorts above current)"),
@@ -193,13 +197,7 @@ class DashHelpPromptsMixin:
             ("+ / -", "Promote / demote: regular → pinned → current → active"),
             ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),
-        ("Manage jobs", [
-            (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Tab sorts by menu order / name / hotkey (remembered), Enter runs it"),
-            ("Space", "Select for a bulk action"),
-            ("n / Ctrl-N", "New background job (Claude; Settings › Open new jobs "
-                  "opens it straight away)"),
-            ("N / Ctrl-Alt-N", "New Devin session (runs in tmux; Enter opens it)"),
-            ("d", "Duplicate: relaunch with the same prompt"),
+        ("Queues", [
             ("A", "Queue a Claude job behind the job under the cursor: it goes to the end of that job's queue, a ↳ row under it. "
                   "A on a queued row puts the new step right below that row. A queue is one straight line, run top to bottom "
                   "(with jobs selected: the step also waits for all of them)"),
@@ -212,61 +210,80 @@ class DashHelpPromptsMixin:
                   "A running job is paused, no question asked; a stopped or stale Claude job is woken "
                   "when its turn comes. The steps queued behind a moved job come along in order and "
                   "its own queue goes away. The queue resumes each one in the same session"),
-            ("H", "Chain launcher (also the ⛓ Chains button beside ≡ on the Models row): lists every "
-                  "docs/prompts/*-prompt.md with its status (never run, running, done, failed) "
-                  "and last run date. Enter runs an unrun chain, expands a run one, or jumps to "
-                  "a job; r runs again; o copies the path; / filters; e / ← / → expand. "
-                  "Starts ./sb chain --stop-on-fail, detached; its steps fold into one chain row"),
-            ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
-            ("x (on a queued row)", "Delete it: it will not run (works on a selection of queued rows)"),
-            ("X (on a queued row)", "Take it out of the queue as a paused job: it is launched now and paused at once, Z resumes it. The steps behind it go on without it"),
-            ("p (on a queued row)", "Pause / resume it — the watcher skips a paused row, and the rows below it wait"),
-            ("< / > (on a queued row)", "Move it one row up / down in its queue (that is the order the queue runs in)"),
-            ("Ctrl-R (on a queued row)", "Rename it ([CAT] prefix sets the category)"),
-            ("i (on a queued row)", "Edit its prompt (the name is unchanged — Ctrl-R renames)"),
-            ("v (on a queued row)", "Read-only view of the prompt and what it waits on"),
-            ("B (on a queued row)", "Switch it between Claude and Devin"),
-            ("Space (on a queued row)", "Select it for a bulk pause / delete"),
-            ("Enter / → / v (on a parked row)", "A parked row is a job moved onto the queue with Q, its history kept (state parked): open its transcript, read-only"),
-            ("Z (on a parked row)", "Resume it now, ahead of the queue (asks first) — the same session carries on; on a failed one, try again"),
-            ("p (on a parked row)", "Pause it in the queue (state paused): the queue will not resume it at its turn, and the steps behind it wait. p again and the queue resumes it at its turn; Z resumes it now"),
-            ("Ctrl-O (on a parked row)", "Pick the model and effort a parked Claude job carries on with. Nothing changes until its turn (or Z): its session is then stopped and woken on the new model, same job and history; a command that was running when it was parked is cut off, and the job is told to check it. The keep rows undo a pick; X drops the pick"),
-            ("X (on a parked row)", "Take it out of the queue — a live job stays paused, Z resumes it"),
-            ("x (on a parked row)", "Delete the job (asks first, cannot undo), also as part of a selection. The steps behind it go on"),
             ("", "Queued rows are flat and sequential: each runs after the one above it finishes, all at one level under their parent job"),
             ("", "Finished = done, stopped, final answer written, idle and unchanged for 2 min, or stuck (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `sb agents-cli queue-watch` process polls every 5s and skips paused entries; `sb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
-            ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
-            ("Ctrl-O (in editor)", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
-            ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
-            ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
-            ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
-            ("Esc (in editor, vim mode)", "NORMAL mode: counts, hjkl/w/b/e/ge/{ }, x/X, d/c/y/gu/gU/g~ + motions & text objects (iw aw ip ap …), v/V, u, . — Esc again cancels"),
-            ("", "Vim mode is a Settings (S) toggle; falls back to Claude Code's editorMode"),
-            ("", "(mouse drag-select also works while the editor is open)"),
-            ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
-            ("u", "Undo the last change: pin, tier (active / current), done mark, move, group edit, rename or archive — up to 100 steps, kept while the dashboard runs"),
-            ("Ctrl-Y / Ctrl-Shift-Y", "Redo what u undid (a new change clears the redo list)"),
-            ("K", "Stop a running job (SIGTERM for a Devin session)"),
-            ("Z", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Z again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Z resumes them. Enter / K / x on a paused job resume it first"),
-            ("a", "Archive (done / failed / stopped only; stop Devin first)"),
-            ("x", "Delete (stops first if running)"),
-            ("x (on a row stuck in starting)", "Remove the launch placeholder"),
-            ("y", "Copy job name(s) to clipboard"),
+        ]),
+        ("On a queued row", [
+            ("Enter", "Launch it now without waiting (also for failed or paused ones)"),
+            ("x", "Delete it: it will not run (works on a selection of queued rows)"),
+            ("X", "Take it out of the queue as a paused job: it is launched now and paused at once, Z resumes it. The steps behind it go on without it"),
+            ("p", "Pause / resume it — the watcher skips a paused row, and the rows below it wait"),
+            ("< / >", "Move it one row up / down in its queue (that is the order the queue runs in)"),
+            ("Ctrl-R", "Rename it ([CAT] prefix sets the category)"),
+            ("i", "Edit its prompt (the name is unchanged — Ctrl-R renames)"),
+            ("v", "Read-only view of the prompt and what it waits on"),
+            ("B", "Switch it between Claude and Devin"),
+            ("Space", "Select it for a bulk pause / delete"),
+        ]),
+        ("On a parked row", [
+            ("", "A parked row is a job moved onto the queue with Q, its history kept (state parked)"),
+            ("Enter / → / v", "Open its transcript, read-only"),
+            ("Z", "Resume it now, ahead of the queue (asks first) — the same session carries on; on a failed one, try again"),
+            ("p", "Pause it in the queue (state paused): the queue will not resume it at its turn, and the steps behind it wait. p again and the queue resumes it at its turn; Z resumes it now"),
+            ("Ctrl-O", "Pick the model and effort a parked Claude job carries on with. Nothing changes until its turn (or Z): its session is then stopped and woken on the new model, same job and history; a command that was running when it was parked is cut off, and the job is told to check it. The keep rows undo a pick; X drops the pick"),
+            ("X", "Take it out of the queue — a live job stays paused, Z resumes it"),
+            ("x", "Delete the job (asks first, cannot undo), also as part of a selection. The steps behind it go on"),
+        ]),
+        ("Job groups", [
+            ("G", "New group from the selected jobs (or the job under cursor)"),
+            ("Ctrl-G", "Add selected jobs to a group (fuzzy picker; Tab sorts by date/name; last row makes a new group)"),
+            ("", "In the picker, ✕ removes the jobs from their current group"),
+            ("", "Chains move as a whole: G / Ctrl-G on any step (or a step queued behind the job) takes every step; the chain stays one accordion in the group and queued steps launch into it"),
+            ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
+            ("", "Groups live in groups.json next to pins.json"),
+        ]),
+        ("On a group header", [
+            ("Ctrl-R", "Rename the group"),
+            ("G", "Wrap the group in a new parent group (groups nest one level deep)"),
+            ("Ctrl-G", "Nest the group under another group; ✕ in the picker un-nests it"),
+            ("x", "Dissolve the group — jobs are kept; subgroups move to top level"),
+            ("t or p", "Pin / unpin the group itself (members untouched); a pinned subgroup rises within its parent"),
+            ("c, + / -", "Mark the group itself current (members untouched); a current subgroup rises within its parent, not the parent itself"),
+        ]),
+        ("PR links", [
+            ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
+            ("P", "Open every PR linked to the job under the cursor"),
+            ("e / click PRs cell", "Expand / collapse the job's linked PRs below it"),
+            ("", "R / F / U / J work on a job with linked PRs, on a linked PR row and on a pr: group header"),
+            ("R", "Dispatch an AI review job for that PR (/review-pr if installed, else /code-review) — confirms first; a job with several linked PRs asks which"),
+            ("F", "New job to fix that PR's failing checks and review comments (/fix-pr-checks if installed): prompt editor pre-filled, job linked to the PR (category FIX when registered)"),
+            ("U", "Fix that PR until clean via /fix-pr-loop (see the PRs tab help)"),
+            ("J", "Jump to that PR in the PRs tab (a job with several linked PRs asks which); bounces back if the PRs tab doesn't list it"),
+            ("", "PRs column: how many PRs are linked; MF#234-style labels show once expanded"),
+            ("", "MF#234 = my-frontend #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
+            ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
+            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
+        ]),
+        ("On a linked PR row", [
+            ("Enter / click", "Open that PR in the browser"),
+            ("d / v", "Review that PR's diff and comment threads inline (same modal as d on the PRs tab)"),
+            ("←", "Collapse back to the job"),
+            ("L", "Unlink that PR from the job"),
+            ("click a button", "[± diff] / [R review] / [F fix] / [U loop] at the right of the row: same as d / R / F / U"),
         ]),
         ("State column", [
-            ("", "Live: working = output landing now (incl. background subagents), idle = worker"),
-            ("", "alive but quiet, blocked = waiting on you, stale = state file says active but"),
-            ("", "no process. Age = time since last output."),
+            ("", "Live: working = output landing now (incl. background subagents), idle = worker "
+                 "alive but quiet, blocked = waiting on you, stale = state file says active but "
+                 "no process. Age = time since last output."),
             ("", "stuck = the turn is over and the job waits on a background command, but nothing under that command has run at all for 15 min (no cpu, no new process): a hung script. A queue behind the job stops waiting for it. . → Stop its background command kills the command; the job is told and carries on. A command that only waits in silence (a long sleep, a quiet ssh) looks the same. SB_AGENTS_BG_QUIET_SECS changes the 15 min (0 = never stuck)."),
             ("", "paused = frozen with Z (the Claude session under the daemon's pty host; the host keeps answering the daemon so the job isn't respawned)."),
             ("", "Run = time the agent has actually been working (sum of its turns; waiting on you doesn't count)."),
         ]),
-        ("Elsewhere", [
+        ("Dashboard", [
             ("r", "Refresh: re-read jobs from disk"),
-            ("*", "Show jobs from all projects / only this project's. By default the table lists the jobs and Devin sessions launched from the current directory or a directory below it (jobs with no recorded directory always show); the job count in the title row names the scope. Remembered in the dash prefs (job_scope); also in Settings › Filters and the . menu"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
-            ("z", "Zombie view: idle / blocked / stuck / stale jobs (workers not producing output)"),
+            ("click ⟳ new code", "The ⟳ new code: restart chip shows on the tabs row when this dashboard is older than its code on disk (a fix was committed since it started): it restarts the dashboard in place, on the same row, keeping undo and the side panel. Also in the ≡ Actions menu as Restart dashboard"),
             ("S", "Settings, by category: Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
@@ -374,7 +391,7 @@ class DashHelpPromptsMixin:
                  "their status instead); stored in jira-groups.json next to jira-pins.json; "
                  "a ticket is in at most one group"),
         ]),
-        ("Elsewhere", [
+        ("Dashboard", [
             (".", "Actions menu: every Jira action for the cursor ticket or selection, with its key"),
             ("S", "Settings (type to filter) — Jira first on this tab (columns: ✓/-/hidden + e edits statuses; "
                   "rich-description warning; ghost TTL; done window; sort within group; sort modes in g cycle; "

@@ -2901,7 +2901,7 @@ total = len(mod.help_lines(mod.Dashboard.HELP_SECTIONS, width=100))
 d = run(12, [ord("q")])
 f = d.frames[0]
 print("F1_TABS=" + str(any("Tabs" in t for t in rows(f))))
-print("F1_NO_ELSEWHERE=" + str(not any("Elsewhere" in t for t in rows(f))))
+print("F1_NO_ELSEWHERE=" + str(not any("Dashboard" in t for t in rows(f))))
 print("F1_FOOTER=" + str(any(y == 11 and "scroll" in t for (y, x, t) in f)))
 print("F1_IND=" + str(any(y == 0 and "/" in t and str(total) in t for (y, x, t) in f)))
 

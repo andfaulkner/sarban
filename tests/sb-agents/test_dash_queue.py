@@ -1889,7 +1889,8 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
         self.assertIn("A", [ln[1] for ln in claude if ln[0] == "key"])
         devin = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "devin session")
         self.assertIn("Ctrl-Alt-A", [ln[1] for ln in devin if ln[0] == "key"])
-        self.assertIn("Enter (on a queued row)", keys)
+        on_queued = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["On a queued row"]
+        self.assertIn("Enter", [k for k, _ in on_queued])
         self.assertTrue(any(
             "queue-watch" in ln[2] for ln in lines if ln[0] == "key"
         ))
@@ -2264,11 +2265,9 @@ class ChainEditorTests(DashBase):
 
 class HelpAndMenuTests(unittest.TestCase):
     def test_help_lists_new_keys(self):
-        lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queued row")
-        keys = [ln[1] for ln in lines if ln[0] == "key"]
-        for k in ("p (on a queued row)", "< / > (on a queued row)",
-                  "Ctrl-R (on a queued row)",
-                  "i (on a queued row)", "B (on a queued row)"):
+        on_queued = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["On a queued row"]
+        keys = [k for k, _ in on_queued]
+        for k in ("p", "< / >", "Ctrl-R", "i", "B"):
             self.assertIn(k, keys)
         c = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queue editor")
         self.assertIn("C", [ln[1] for ln in c if ln[0] == "key"])

@@ -442,16 +442,25 @@
 
     <section id="keys">
       <h2>Keys on the Jobs tab</h2>
-      <p class="sub">The same list as the <kbd>?</kbd> overlay, with a little more explanation.</p>
+      <p class="sub">The main sections of the <kbd>?</kbd> overlay, in its order, with a little more explanation. The overlay has every key, and <kbd>/</kbd> searches it. Queue and expand keys are under <a href="#queue">Queues and chains</a>.</p>
 
-      <h3>Find a job</h3>
+      <h3>Move around</h3>
+      <table class="keys">
+        <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd></td><td>Jump 10 rows down or up. <kbd>Shift</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> also works.</td></tr>
+        <tr><td><kbd>PgUp</kbd> / <kbd>PgDn</kbd>, <kbd>Home</kbd> / <kbd>End</kbd></td><td>Page, or jump to the top or bottom. These work in every menu, picker, and viewer too.</td></tr>
+      </table>
+
+      <h3>Search &amp; filter</h3>
       <table class="keys">
         <tr><td><kbd>/</kbd> or <kbd>f</kbd></td><td>Filter by name, category, state, or PR label. <code>-word</code> excludes. <code>pr:any</code>, <code>pr:none</code>, <code>jira:PROJ-123</code> and <code>jira:none</code> narrow by linked PR or ticket.</td></tr>
+        <tr><td><kbd>z</kbd></td><td>Zombie view: idle, blocked, and stale jobs.</td></tr>
+      </table>
+
+      <h3>Sort &amp; group</h3>
+      <table class="keys">
         <tr><td><kbd>s</kbd> or <kbd>Tab</kbd></td><td>Cycle sort: date, name, category, state, age, run, mem, PRs, group, manual. Clicking a header does the same.</td></tr>
         <tr><td><kbd>g</kbd></td><td>Cycle grouping: chain, PR, category, date, state.</td></tr>
         <tr><td><kbd>b</kbd></td><td>Group-by picker. <kbd>p</kbd> in a picker pins a favourite, so <kbd>s</kbd> or <kbd>g</kbd> only cycles your pinned modes.</td></tr>
-        <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd></td><td>Jump 10 rows down or up. <kbd>Shift</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> also works.</td></tr>
-        <tr><td><kbd>PgUp</kbd> / <kbd>PgDn</kbd>, <kbd>Home</kbd> / <kbd>End</kbd></td><td>Page, or jump to the top or bottom. These work in every menu, picker, and viewer too.</td></tr>
       </table>
 
       <h3>Open a job</h3>
@@ -461,6 +470,34 @@
         <tr><td><kbd>i</kbd></td><td>Show the job's original prompt. <kbd>y</kbd> copies it.</td></tr>
         <tr><td><kbd>I</kbd></td><td>Prompt history: every prompt you launched, newest first.</td></tr>
         <tr><td><kbd>w</kbd></td><td>Show the full name of the row, wrapped onto extra lines.</td></tr>
+      </table>
+
+      <h3>Start a job</h3>
+      <table class="keys">
+        <tr><td><kbd>n</kbd> / <kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New background Claude job. Opens a prompt editor that asks for a category, a name, and the prompt.</td></tr>
+        <tr><td><kbd>N</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd></td><td>New Devin session.</td></tr>
+        <tr><td><kbd>d</kbd></td><td>Duplicate: relaunch the job under the cursor with the same prompt, editable first.</td></tr>
+      </table>
+
+      <h3>Prompt editor</h3>
+      <table class="keys">
+        <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Pick the model and effort for this launch only.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Attach the clipboard image to the prompt.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Copy the whole prompt. Mouse drag-select also works.</td></tr>
+        <tr><td><kbd>↑</kbd> in an empty editor</td><td>Recall earlier prompts.</td></tr>
+        <tr><td><kbd>Esc</kbd> in vim mode</td><td>Normal mode, with motions, text objects, and undo. Vim mode is a toggle under <kbd>S</kbd>.</td></tr>
+      </table>
+
+      <h3>Manage jobs</h3>
+      <table class="keys">
+        <tr><td><kbd>.</kbd></td><td>Actions menu for the row or the selection, with each action's hotkey.</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>Select the row. Most actions below apply to every selected row.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>Rename. On a chain header, renames the whole chain. Live Claude jobs may be renamed back by Claude itself.</td></tr>
+        <tr><td><kbd>K</kbd></td><td>Stop a running job. Sends SIGTERM to a Devin session.</td></tr>
+        <tr><td><kbd>Z</kbd></td><td>Pause the job (SIGSTOP on its processes). <kbd>Z</kbd> again resumes it where it left off.</td></tr>
+        <tr><td><kbd>a</kbd></td><td>Archive. Only done, failed, or stopped jobs. Stop a Devin session first.</td></tr>
+        <tr><td><kbd>x</kbd></td><td>Delete. Stops the job first if it is running. Confirms.</td></tr>
+        <tr><td><kbd>y</kbd></td><td>Copy the job name or names to the clipboard.</td></tr>
       </table>
 
       <h3>Prioritise</h3>
@@ -474,31 +511,7 @@
         <tr><td><kbd>D</kbd></td><td>Toggle done (✅). On a chain or group header it marks every member.</td></tr>
       </table>
 
-      <h3>Manage jobs</h3>
-      <table class="keys">
-        <tr><td><kbd>.</kbd></td><td>Actions menu for the row or the selection, with each action's hotkey.</td></tr>
-        <tr><td><kbd>Space</kbd></td><td>Select the row. Most actions below apply to every selected row.</td></tr>
-        <tr><td><kbd>n</kbd> / <kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New background Claude job. Opens a prompt editor that asks for a category, a name, and the prompt.</td></tr>
-        <tr><td><kbd>N</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd></td><td>New Devin session.</td></tr>
-        <tr><td><kbd>d</kbd></td><td>Duplicate: relaunch the job under the cursor with the same prompt, editable first.</td></tr>
-        <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>Rename. On a chain header, renames the whole chain. Live Claude jobs may be renamed back by Claude itself.</td></tr>
-        <tr><td><kbd>K</kbd></td><td>Stop a running job. Sends SIGTERM to a Devin session.</td></tr>
-        <tr><td><kbd>Z</kbd></td><td>Pause the job (SIGSTOP on its processes). <kbd>Z</kbd> again resumes it where it left off.</td></tr>
-        <tr><td><kbd>a</kbd></td><td>Archive. Only done, failed, or stopped jobs. Stop a Devin session first.</td></tr>
-        <tr><td><kbd>x</kbd></td><td>Delete. Stops the job first if it is running. Confirms.</td></tr>
-        <tr><td><kbd>y</kbd></td><td>Copy the job name or names to the clipboard.</td></tr>
-      </table>
-
-      <h3>In the prompt editor</h3>
-      <table class="keys">
-        <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Pick the model and effort for this launch only.</td></tr>
-        <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Attach the clipboard image to the prompt.</td></tr>
-        <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Copy the whole prompt. Mouse drag-select also works.</td></tr>
-        <tr><td><kbd>↑</kbd> in an empty editor</td><td>Recall earlier prompts.</td></tr>
-        <tr><td><kbd>Esc</kbd> in vim mode</td><td>Normal mode, with motions, text objects, and undo. Vim mode is a toggle under <kbd>S</kbd>.</td></tr>
-      </table>
-
-      <h3>Groups</h3>
+      <h3>Job groups</h3>
       <p>A group is a folder you make by hand for jobs that belong together, for example everything on one ticket. Groups nest one level deep.</p>
       <table class="keys">
         <tr><td><kbd>G</kbd></td><td>New group from the selected jobs, or the job under the cursor. On a group header, wraps it in a new parent group.</td></tr>
@@ -510,7 +523,7 @@
         <tr><td>New jobs</td><td><kbd>n</kbd>, <kbd>N</kbd>, or <kbd>d</kbd> with a group highlighted puts the new job in that group.</td></tr>
       </table>
 
-      <h3>Linked PRs</h3>
+      <h3>PR links</h3>
       <p>The dashboard links a job to a PR when the PR URL or <code>repo#N</code> is in the job's name or prompt, or when the job itself typed or ran the URL. <kbd>L</kbd> links or unlinks by hand.</p>
       <table class="keys">
         <tr><td><kbd>e</kbd> / click the PRs cell</td><td>Expand the job's linked PRs under it. Each PR row shows CI as ✓ / ✗ / ●.</td></tr>
@@ -521,10 +534,9 @@
         <tr><td><kbd>J</kbd></td><td>Jump to that PR on the PRs tab.</td></tr>
       </table>
 
-      <h3>Everything else</h3>
+      <h3>Dashboard</h3>
       <table class="keys">
         <tr><td><kbd>r</kbd></td><td>Refresh now. Re-reads every job from disk.</td></tr>
-        <tr><td><kbd>z</kbd></td><td>Zombie view: idle, blocked, and stale jobs.</td></tr>
         <tr><td><kbd>S</kbd></td><td>Settings, sorted into categories: filters, sort and group, columns and tags, opening jobs, prompt editor, model, account, plus Jira and PR options on their tabs. Type to filter.</td></tr>
         <tr><td><kbd>m</kbd></td><td>Top processes by memory, system wide. Useful when the RAM figure in the title row looks high.</td></tr>
         <tr><td><kbd>?</kbd></td><td>The key reference for this tab. <kbd>/</kbd> searches it.</td></tr>

@@ -110,6 +110,86 @@ class HelpWrapTests(unittest.TestCase):
                 self.assertLessEqual(4 + 22 + len(ln[2]), 80)
 
 
+class JobsHelpCategoryTests(unittest.TestCase):
+    """The Jobs tab help: from the list, to one job, to what holds jobs
+    (queues, groups, PRs), to the dashboard. A key that only works on one
+    kind of row is in that row's own section."""
+
+    SECTIONS = dash.Dashboard.HELP_JOBS_SECTIONS
+
+    def rows(self, title):
+        return dict(self.SECTIONS)[title]
+
+    def keys(self, title):
+        return [k for k, _ in self.rows(title) if k]
+
+    def test_section_order(self):
+        self.assertEqual(
+            [t for t, _ in self.SECTIONS],
+            ["Move around", "Search & filter", "Sort & group", "Expand & collapse",
+             "Open a job", "Side panel", "Start a job", "Prompt editor",
+             "Manage jobs", "Prioritise",
+             "Queues", "On a queued row", "On a parked row",
+             "Job groups", "On a group header",
+             "PR links", "On a linked PR row",
+             "State column", "Dashboard"],
+        )
+
+    def test_keys_fit_the_key_column(self):
+        # The help draws a key in a 22-cell field and the text at column 26:
+        # a key of 22 cells touches the text, a longer one is cut off.
+        for title, rows in dash.Dashboard.HELP_SECTIONS:
+            for k, _ in rows:
+                self.assertLessEqual(dash.display_width(k), 21, (title, k))
+
+    def test_no_key_says_which_row_it_is_for(self):
+        for title, rows in self.SECTIONS:
+            for k, _ in rows:
+                self.assertNotRegex(k, r"\((on|in|same) ", (title, k))
+
+    def test_a_section_lists_a_key_once(self):
+        for title, rows in self.SECTIONS:
+            keys = [k for k, _ in rows if k]
+            self.assertEqual(len(keys), len(set(keys)), title)
+
+    def test_each_section_has_its_keys(self):
+        for title, keys in (
+            ("Move around", ["↑ / ↓", "Home / End", "↑ (at top row)"]),
+            ("Search & filter", ["/ or f", "*", "z", "click ⛓ chains", "click queues"]),
+            ("Sort & group", ["s or Tab", "g", "b / click group box", "click prioritized",
+                              "click ≣ grouped/flat", "Ctrl-S / Ctrl-L"]),
+            ("Expand & collapse", ["Enter / → / e", "←", "E"]),
+            ("Start a job", ["n / Ctrl-N", "N / Ctrl-Alt-N", "d", "H"]),
+            ("Prompt editor", ["Ctrl-O", "Ctrl-V", "Ctrl-Y", "↑ (when empty)",
+                               "Esc (vim mode)"]),
+            ("Manage jobs", [".", "Space", "Ctrl-R", "K", "Z", "a", "x", "y", "u"]),
+            ("Prioritise", ["!", "c", "t or p", "D", "+ / -", "< / >"]),
+            ("Queues", ["A", "Ctrl-Alt-A", "C", "Q"]),
+            ("On a queued row", ["Enter", "x", "X", "p", "< / >", "Ctrl-R", "i", "v",
+                                 "B", "Space"]),
+            ("On a group header", ["Ctrl-R", "G", "Ctrl-G", "x", "t or p", "c, + / -"]),
+            ("PR links", ["L", "P", "e / click PRs cell", "R", "F", "U", "J"]),
+            ("On a linked PR row", ["Enter / click", "d / v", "←", "L"]),
+            ("Dashboard", ["r", "S", "m", "?", "/", "q / Esc / Ctrl-C"]),
+        ):
+            have = self.keys(title)
+            for k in keys:
+                self.assertIn(k, have, title)
+
+    def test_the_last_row_is_quit(self):
+        self.assertEqual(self.SECTIONS[-1][1][-1][0], "q / Esc / Ctrl-C")
+
+    def test_a_search_for_a_row_kind_finds_its_section(self):
+        for query, title in (("queued row", "On a queued row"),
+                             ("parked row", "On a parked row"),
+                             ("group header", "On a group header"),
+                             ("linked pr row", "On a linked PR row"),
+                             ("prompt editor", "Prompt editor")):
+            found = [ln[1] for ln in dash.help_lines(self.SECTIONS, query)
+                     if ln[0] == "section"]
+            self.assertIn(title, found, query)
+
+
 class FakeScr:
     def __init__(self, h, w):
         self.hw = (h, w)
@@ -270,8 +350,8 @@ class ShowHelpSearchTests(unittest.TestCase):
     def test_every_tab_documents_slash(self):
         for tab in (dash.TAB_JOBS, dash.TAB_PRS, dash.TAB_JIRA):
             d = FakeDash(60, [], tab)
-            elsewhere = dict(d._help_sections())["Elsewhere"]
-            self.assertIn("/", [k for k, _ in elsewhere], tab)
+            last = dict(d._help_sections())["Dashboard"]
+            self.assertIn("/", [k for k, _ in last], tab)
 
 
 class HelpWheelTests(unittest.TestCase):

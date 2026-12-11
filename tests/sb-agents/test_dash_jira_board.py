@@ -781,7 +781,7 @@ class HelpTests(Base):
         d = make_dash()
         titles = [t for t, _ in d._help_sections()]
         self.assertIn("Prioritise", titles)
-        self.assertLess(titles.index("Prioritise"), titles.index("Elsewhere"))
+        self.assertLess(titles.index("Prioritise"), titles.index("Dashboard"))
         rows = dict(d._help_sections())["Prioritise"]
         self.assertTrue(all(len(r) == 2 for r in rows))
         board = dict(d._help_sections())["List"]

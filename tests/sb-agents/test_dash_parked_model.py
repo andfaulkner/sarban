@@ -555,10 +555,10 @@ class PickerKeepRowTests(unittest.TestCase):
 
 class ParkedModelTextTests(unittest.TestCase):
     def test_help_line(self):
-        lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "Ctrl-O (on a parked")
-        [line] = [ln for ln in lines if ln[0] == "key"]
-        self.assertIn("same job and history", line[2])
-        self.assertIn("X drops the pick", line[2])
+        parked = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["On a parked row"]
+        text = dict(parked)["Ctrl-O"]
+        self.assertIn("same job and history", text)
+        self.assertIn("X drops the pick", text)
 
     def test_refusal_names_the_way_to_change_the_model(self):
         self.assertIn("Ctrl-O changes its model", dash.HELD_EDIT_MSG)
