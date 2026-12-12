@@ -58,7 +58,7 @@ class DashHelpPromptsMixin:
         ]),
         ("Dashboard", [
             ("S", "Settings, by category: PRs (first on this tab), Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
-            ("m", "Top processes by memory (system-wide)"),
+            ("m", "Memory: top processes (system-wide); Tab or the switch in its title row lists apps by name, as Force Quit does"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
             ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
@@ -290,7 +290,7 @@ class DashHelpPromptsMixin:
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("click ⟳ new code", "The ⟳ new code: restart chip shows on the tabs row when this dashboard is older than its code on disk (a fix was committed since it started): it restarts the dashboard in place, on the same row, keeping undo and the side panel. Also in the ≡ Actions menu as Restart dashboard"),
             ("S", "Settings, by category: Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
-            ("m", "Top processes by memory (system-wide)"),
+            ("m", "Memory: top processes (system-wide); Tab or the switch in its title row lists apps by name, as Force Quit does"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
             ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
@@ -402,7 +402,7 @@ class DashHelpPromptsMixin:
                   "rich-description warning; ghost TTL; done window; sort within group; sort modes in g cycle; "
                   "stale days; card lines; hide empty groups; sprint join; notifications), "
                   "then Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model and Account"),
-            ("m", "Top processes by memory (system-wide)"),
+            ("m", "Memory: top processes (system-wide); Tab or the switch in its title row lists apps by name, as Force Quit does"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
             ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),

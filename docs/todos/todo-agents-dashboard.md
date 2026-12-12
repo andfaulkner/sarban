@@ -156,6 +156,7 @@ Memory screen
 - [x] Mouse wheel should allow navigation in memory screen. `KEY_MOUSE` calls `curses.getmouse()` and reuses the anchor-skipping stepping (3 steps per tick), `BUTTON4_PRESSED` up and `_is_wheel_down` down, like `_on_mouse`
 - [x] Allow displaying up to 30 items, but require scrolling downward below the 20th item. `_top_mem_processes(30)`; the `?` overlay no longer states a count
 - [x] Allow process killing with a hotkey (same hotkeys as delete and kill in main dashboard screen) - but confirm first. `K` sends SIGTERM and `x` SIGKILL: on a `child_head` row one PID, on a `group` row every PID in `g["children"]`, always through `self._confirm(...)`, `ProcessLookupError` / `PermissionError` caught per PID, then an immediate process-list refresh (`fetched = 0.0`); hint bar and docstring say `K=stop  x=kill`
+- [x] A second list in the memory screen, flipped with a hotkey or a button in the modal, that shows plain application names like macOS's Force Quit Applications. Tab (or Shift-Tab, or a click on `Processes` / `Apps` in the title row) flips; Apps comes from `lsappinfo list` (`running_apps` in `mem_apps.py`), each app with the RSS of every process in its bundle; `K` quits and `x` force quits the app's own process; the list last used is the dash pref `mem_modal_mode`. Tests: `test_dash_memory_modal.py`
 
 More
 - [x] Make it possible to copy dashboard items

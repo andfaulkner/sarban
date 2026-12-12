@@ -65,6 +65,7 @@ const DASH_UNDO_TESTS = join(__dirname, "test_dash_undo.py");
 const DASH_RESTART_TESTS = join(__dirname, "test_dash_restart.py");
 const DASH_PARTS_TESTS = join(__dirname, "test_dash_parts.py");
 const DASH_CHAIN_LAUNCHER_TESTS = join(__dirname, "test_dash_chain_launcher.py");
+const DASH_MEMORY_MODAL_TESTS = join(__dirname, "test_dash_memory_modal.py");
 const DASH_CHAIN_ENTRY_TESTS = join(__dirname, "test_dash_chain_entry.py");
 const DASH_CHAIN_PENDING_TESTS = join(__dirname, "test_dash_chain_pending.py");
 const CHAIN_QUEUE_TESTS = join(__dirname, "test_chain_queue.py");
@@ -1364,6 +1365,12 @@ describe("dash", () => {
   it("Jobs-tab undo / redo (u, Ctrl-Y) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_UNDO_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("memory modal (m) and its Apps list unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_MEMORY_MODAL_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

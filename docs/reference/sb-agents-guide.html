@@ -539,7 +539,7 @@
       <table class="keys">
         <tr><td><kbd>r</kbd></td><td>Refresh now. Re-reads every job from disk.</td></tr>
         <tr><td><kbd>S</kbd></td><td>Settings, sorted into categories: filters, sort and group, columns and tags, opening jobs, prompt editor, model, account, plus Jira and PR options on their tabs. Type to filter.</td></tr>
-        <tr><td><kbd>m</kbd></td><td>Top processes by memory, system wide. Useful when the RAM figure in the title row looks high.</td></tr>
+        <tr><td><kbd>m</kbd></td><td>Top processes by memory, system wide. Useful when the RAM figure in the title row looks high. <kbd>Tab</kbd>, or a click on <strong>Processes</strong> / <strong>Apps</strong> in its title row, flips to a list of applications by name, the ones Force Quit Applications shows, each with the memory of all its processes. There <kbd>K</kbd> quits and <kbd>x</kbd> force quits the app. It opens on the list you last used.</td></tr>
         <tr><td><kbd>?</kbd></td><td>The key reference for this tab. <kbd>/</kbd> searches it.</td></tr>
       </table>
     </section>
@@ -745,7 +745,7 @@
         <li><strong>A Devin session does nothing after launch.</strong> Look for "prompt not picked up" in the row detail. Resume it and send the prompt again.</li>
         <li><strong>Pins, groups, or links point at jobs that no longer exist.</strong> Run <code>./sb agents-cli doctor --fix</code>.</li>
         <li><strong>The Jira tab is empty or shows an error.</strong> Your Jira token is missing or expired. Press <kbd>Enter</kbd> on the tab, or use Settings › Jira › Credentials.</li>
-        <li><strong>The table is slow or memory is high.</strong> Press <kbd>m</kbd> to see which processes hold the memory. Pause idle jobs with <kbd>Z</kbd>, and archive finished ones with <code>archive --older-than 30d --yes</code>.</li>
+        <li><strong>The table is slow or memory is high.</strong> Press <kbd>m</kbd> to see which processes hold the memory (<kbd>Tab</kbd> lists apps instead). Pause idle jobs with <kbd>Z</kbd>, and archive finished ones with <code>archive --older-than 30d --yes</code>.</li>
         <li><strong>Category colour is missing.</strong> Only <span class="chip cat-aiw">AIW</span>, <span class="chip cat-pr">PR</span>, and <span class="chip cat-c">C</span> have defaults. Set the rest under <kbd>S</kbd>.</li>
         <li><strong>The dashboard paints blank at first.</strong> A known terminal-repaint issue with full-screen TUIs. Press <kbd>r</kbd> or resize the window once.</li>
       </ul>

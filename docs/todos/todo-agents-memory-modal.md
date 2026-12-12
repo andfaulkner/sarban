@@ -31,6 +31,14 @@ that are often wrong. It does not answer the other two.
   group, after a confirm that lists the pids.
 - The title line shows `RAM: 22.8GB / 36GB used`, from `vm_stat`.
 - It erases the screen and draws its own box. It has no tests.
+- Added 2026-12-11, after this plan was written: Tab (or the `Processes` /
+  `Apps` switch in the title row) flips to an Apps list, the applications
+  Force Quit Applications shows, by name, each with the RSS of every process
+  in its bundle (`mem_apps.py`, `running_apps` from `lsappinfo`). The `ps`
+  read is now `_read_mem_processes` (with `ppid` and the full path) and the
+  grouping `_group_mem_processes`. The modal has tests,
+  `test_dash_memory_modal.py`. Design 4's `.app` grouping can reuse
+  `app_bundle`; the Apps list should take the footprint number in phase 1.
 
 The Jobs tab has its own Mem column: `build_activity_map` in
 `scripts/sb-agents-helper.py` adds up RSS over each live job's process tree
