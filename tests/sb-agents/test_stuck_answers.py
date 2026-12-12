@@ -901,7 +901,7 @@ class StuckList(Tmp):
         self.assertEqual([attr for _text, attr in parts],
                          ["id", 0, "quiet", "cmd"])
         self.assertEqual(parts[0][0], "job1  ")
-        self.assertEqual(parts[1][0], "A name that is far too lo…  ")
+        self.assertEqual(parts[1][0], "A name that is far …  ")
         self.assertEqual(dash.display_width(parts[1][0]),
                          dash.STUCK_LIST_NAME_CELLS + 2)
         self.assertEqual(parts[2][0], "  1h06  ")

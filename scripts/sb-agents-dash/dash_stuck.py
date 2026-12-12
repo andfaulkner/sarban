@@ -22,7 +22,7 @@ STUCK_HIDDEN_MSG = ("{n} stuck job(s) not on screen (folded, filtered or "
                     "searched away): z lists them")
 BG_SELECTION_MSG = "No stuck job in the selection"
 BG_HIDDEN_LINE = "  not in the table now: a filter or a search hides it"
-STUCK_LIST_NAME_CELLS = 26  # the name column of the stuck jobs list
+STUCK_LIST_NAME_CELLS = 20  # the name column of the stuck jobs list
 STUCK_LIST_FOOTER = (" Type to filter  ↑/↓=move  Enter=what it waits on, "
                      "and what to do  Esc=close")
 
