@@ -27,6 +27,7 @@
 #   sb agents-cli turn-hooks [install|uninstall|status]  The Claude Code hook that reports turn starts and ends
 #   sb agents-cli sidekick [install|uninstall|status]  The sidekick agent and rule, for every project
 #   sb agents-cli why [<id>...]    The state each live job shows and what it was worked out from
+#   sb agents-cli stuck [stop|wait|leave|clear <id>...]  List stuck jobs; stop, or mark, their background command
 #   sb agents-cli help             Show this help message
 
 set -euo pipefail
@@ -100,6 +101,11 @@ show_help() {
   _row "sidekick [status]"         "Whether the sidekick (a cheaper helper agent and its rule) is installed for every project"
   _row "sidekick install"          "Copy it to ~/.claude/agents and ~/.claude/rules, for every project (uninstall removes it)"
   _row "why [<id>...]"             "The state each live job shows and what it was worked out from (--json)"
+  _row "stuck"                     "List stuck jobs (waiting on a background command in which nothing runs) (--json)"
+  _row "stuck stop <id>..."        "Stop the background command: the job is told and carries on"
+  _row "stuck wait <id>..."        "The command is only quiet: the job shows working until it ends"
+  _row "stuck leave <id>..."       "The command is meant to keep running (a server): the job shows idle"
+  _row "stuck clear <id>..."       "Take a wait / leave mark away"
   echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"
   _row "--jobs-dir PATH"           "Use alternate jobs directory"

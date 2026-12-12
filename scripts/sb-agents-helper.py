@@ -6951,6 +6951,120 @@ def cmd_why(args):
         print("\n".join(why_lines(job, activity_map[job["_id"]], job_state_now(job), now)))
 
 
+def bg_quiet_text(info):
+    """One line on a bg_commands() result: what the job's background
+    commands are doing, in words."""
+    quiet, ack = info.get("quiet"), info.get("ack")
+    if quiet is None:
+        return "the job is mid-turn, or waits on more than background commands"
+    text = f"nothing under it has run for {format_duration_short(quiet)}"
+    if ack:
+        return f"{text} (marked '{BG_ACK_TEXT[ack]}')"
+    limit = info.get("limit") or 0
+    if info.get("stuck"):
+        return text
+    return text + (f" (stuck after {format_duration_short(limit)})" if limit > 0
+                   else " (the stuck check is off)")
+
+
+def stuck_jobs(jobs, activity_map, roster=None, procs=None, children=None,
+               now=None):
+    """Every live Claude job that is stuck or carries a mark on its
+    background commands -> [{"id", "name", "state", "pid", **bg_commands()}],
+    stuck ones first, longest quiet first."""
+    found = []
+    for job in jobs:
+        act = activity_map.get(job.get("_id")) or {}
+        if is_devin(job) or not act.get("alive") or not job.get("_dir"):
+            continue
+        if act.get("level") != ACTIVITY_STUCK and not act.get("bg_ack"):
+            continue
+        if procs is None:
+            procs, children = read_process_table()
+        info = bg_commands(job["_dir"], job_state_now(job), act["pid"], procs,
+                           children, now)
+        found.append({"id": job["_id"], "name": job.get("name") or "",
+                      "state": effective_state(job, act), "pid": act["pid"],
+                      **info})
+    found.sort(key=lambda r: (r["state"] != STATE_STUCK, -(r["quiet"] or 0)))
+    return found
+
+
+STUCK_USAGE = """sb agents-cli stuck               List stuck jobs and jobs with a mark on their background command
+sb agents-cli stuck stop <id>...   Stop the background command: the job is told and carries on
+sb agents-cli stuck wait <id>...   The command is only quiet: the job shows working until it ends
+sb agents-cli stuck leave <id>...  The command is meant to keep running: the job shows idle
+sb agents-cli stuck clear <id>...  Take a wait / leave mark away"""
+
+
+def cmd_stuck(args):
+    """stuck [list | stop | wait | leave | clear <job>...]: see and answer
+    jobs that wait on a background command in which nothing runs."""
+    jobs_dir, _, _, _ = resolve_paths(args)
+    jobs = read_jobs(jobs_dir)
+    roster = read_roster()
+    procs, children = read_process_table()
+    if args.action == "list":
+        rows = stuck_jobs(jobs, build_activity_map(jobs)[0], roster, procs, children)
+        if args.json_output:
+            print(json.dumps(rows, indent=2))
+            return
+        if not rows:
+            print("No stuck jobs, and no marks on background commands.")
+            return
+        for row in rows:
+            print(f"{row['id'][:8]}  {c(state_color(row['state']), row['state'])}  "
+                  f"{row['name'][:60]}")
+            print(f"  {bg_quiet_text(row)}")
+            for cmd in row["commands"]:
+                print(f"    {cmd['label'][:100]}")
+        print()
+        print(STUCK_USAGE)
+        return
+    if not args.job_id:
+        print(f"Error: stuck {args.action} needs at least one job id\n\n{STUCK_USAGE}",
+              file=sys.stderr)
+        sys.exit(1)
+    ok = True
+    for partial in args.job_id:
+        hits = [j for j in jobs if j["_id"].startswith(partial)]
+        if len(hits) != 1:
+            print(f"Error: no single job matches '{partial}'", file=sys.stderr)
+            sys.exit(1)
+        job, jid = hits[0], hits[0]["_id"]
+        short, pid = jid[:8], roster.get(jid)
+        if args.action == "clear":
+            done = set_bg_ack(job["_dir"], None, None)
+            print(f"{short}: mark cleared" if done else f"{short}: could not write the mark")
+            ok = ok and done
+            continue
+        if not pid or pid not in procs:
+            print(f"{short}: not running")
+            ok = False
+            continue
+        if args.action == "stop":
+            count = stop_bg_shells(pid, procs, children)
+            if count:
+                print(f"{short}: stopped the background command ({count} "
+                      "process(es)) — the job is told and carries on")
+            else:
+                print(f"{short}: no background command is running under it")
+                ok = False
+            continue
+        kind = BG_ACK_WAIT if args.action == "wait" else BG_ACK_LEAVE
+        if set_bg_ack(job["_dir"], kind, job_state_now(job), pid, procs, children):
+            print(f"{short}: marked '{BG_ACK_TEXT[kind]}' — "
+                  + ("it shows working until the command ends"
+                     if kind == BG_ACK_WAIT else
+                     "it shows idle, and a queue behind it goes on"))
+        else:
+            print(f"{short}: no background command to mark (or its folder "
+                  "cannot be written)")
+            ok = False
+    if not ok:
+        sys.exit(1)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sb-agents-helper",
@@ -7082,6 +7196,13 @@ def build_parser():
     p_why.add_argument("job_id", nargs="*")
     p_why.add_argument("--json", dest="json_output", action="store_true")
 
+    # stuck: jobs that wait on a background command in which nothing runs
+    p_stuck = sub.add_parser("stuck")
+    p_stuck.add_argument("action", nargs="?", default="list",
+                         choices=["list", "stop", "wait", "leave", "clear"])
+    p_stuck.add_argument("job_id", nargs="*")
+    p_stuck.add_argument("--json", dest="json_output", action="store_true")
+
     # where: what this run resolved (code root, mode, env file, project, ...)
     p_where = sub.add_parser("where")
     p_where.add_argument("--json", dest="json_output", action="store_true")
@@ -7123,6 +7244,7 @@ def main():
         "turn-hooks": cmd_turn_hooks,
         "sidekick": cmd_sidekick,
         "why": cmd_why,
+        "stuck": cmd_stuck,
     }
 
     fn = dispatch.get(args.command)
