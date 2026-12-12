@@ -580,8 +580,11 @@ class DashInputMixin:
         """Index in `dst_row` of the stop above / below the focused one."""
         if self._tab_focus is not None:
             src_row, idx = "tabs", self._tab_focus
-        elif getattr(self, "_awake_focus", False):
+        elif getattr(self, "_ram_focus", False):
             src_row, idx = "tabs", len(TABS)
+        elif getattr(self, "_awake_focus", False):
+            has_ram = bool(getattr(self, "_ram_span", None))
+            src_row, idx = "tabs", len(TABS) + (1 if has_ram else 0)
         elif self._topbar_focus is not None:
             src_row, idx = "topbar", self._topbar_focus
         elif self._view_focus is not None:
