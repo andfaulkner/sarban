@@ -899,6 +899,51 @@ def scenario_dash_open_flag(root):
         h.close()
 
 
+def _sort_pref(h):
+    try:
+        return json.loads(h.prefs.read_text()).get("sort_mode")
+    except (OSError, ValueError):
+        return None
+
+
+def scenario_dash_tab_key(root):
+    """Tab on the Jobs tab goes to the job in the panel. It is the
+    dashboard's key, not a tmux binding: in the job it stays the job's own
+    key. It never cycles the sort (s does)."""
+    h = DashHost(root)
+    try:
+        sort = _sort_pref(h)
+        h.type(b"\t", 0.5)
+        check("tab: with no panel open the dashboard only says so",
+              "none is open" in h.screen() and h.state() and h.state().panel_pane is None,
+              h.screen()[-300:])
+        check("tab: the sort is left alone", _sort_pref(h) == sort, (_sort_pref(h), sort))
+        h.type(b"s", 0.5)
+        check("tab: s still cycles the sort", _sort_pref(h) not in (None, sort),
+              (_sort_pref(h), sort))
+        sort = _sort_pref(h)
+
+        h.type(b"\r", 0.2)
+        st = _panel_open(h)
+        check("tab: the job opens and is the active pane", bool(st) and not st.dash_active, st)
+        h.type(b"\t", 0.5)
+        st = h.state()
+        check("tab: in the job, Tab stays with the job", st and not st.dash_active, st)
+        h.type(KEYS["C-S-Left"])
+        st = _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        check("tab: Ctrl-Shift-← goes back to the dashboard", bool(st), h.state())
+        h.type(b"\x1b[B", 0.3)  # ↓: off the open job's row
+        h.type(b"\t", 0.2)
+        st = _wait(lambda: (s := h.state()) and not s.dash_active and s, 3)
+        check("tab: on the Jobs tab, Tab moves to the job", bool(st), h.state())
+        check("tab: and still leaves the sort alone", _sort_pref(h) == sort, (_sort_pref(h), sort))
+        h.type(KEYS["C-S-Left"])
+        _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        h.quit()
+    finally:
+        h.close()
+
+
 def scenario_dash_narrow(root):
     h = DashHost(root, cols=100)
     try:
@@ -1103,6 +1148,7 @@ def scenario_dash_suite():
     try:
         scenario_dash_restart(root, saved)
         scenario_dash_open_flag(root)
+        scenario_dash_tab_key(root)
         scenario_dash_narrow(root)
         scenario_dash_help_wheel(root)
     finally:
