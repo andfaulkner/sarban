@@ -169,6 +169,9 @@ def state_rank(state):
 # rather than half-a-screen so the distance is the same on every terminal.
 JUMP_ROWS = 5
 BUTTON_JUMP = 5  # Shift-←/→ in a button row moves focus this many buttons
+# Pointers left and right of a focused chip on the tabs row (1-cell, text
+# presentation, drawn outside the chip), so focus shows without colour too.
+BUTTON_FOCUS_MARKS = ("▸", "◂")
 
 
 def menu_nav(ch, sel, count, page, vi=False):

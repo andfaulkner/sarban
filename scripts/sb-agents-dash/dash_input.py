@@ -398,6 +398,9 @@ class DashInputMixin:
             return f"{label or action.strip('_')} ({action.strip('_').replace('_', ' ')}) — Enter to use"
         if self._tab_focus is not None:
             return f"Tab: {TABS[self._tab_focus]} — Enter to open"
+        if getattr(self, "_stuck_focus", False):
+            return ("Stuck jobs: each waits on a background command in which "
+                    "nothing runs — Enter to list them")
         if getattr(self, "_ram_focus", False):
             return "RAM: top processes by memory — Enter to open"
         if getattr(self, "_awake_focus", False):
@@ -424,6 +427,9 @@ class DashInputMixin:
             if self._tab_focus < len(spans):
                 return (TABS_Y, spans[self._tab_focus][0], spans[self._tab_focus][1])
             return None
+        if getattr(self, "_stuck_focus", False):
+            sp = getattr(self, "_stuck_span", None)
+            return (TABS_Y, sp[0], sp[1]) if sp else None
         if getattr(self, "_ram_focus", False):
             sp = self._ram_span
             return (getattr(self, "_ram_y", TABS_Y), sp[0], sp[1]) if sp else None
@@ -564,16 +570,17 @@ class DashInputMixin:
     def _row_stops(self, row):
         """Focus stops of a Jobs-tab button row as (x0, x1, right), or None
         when that row has not been drawn. Rows: "tabs" (the tabs, then the
-        Stay Awake button), "topbar" (Models row), "view" (sort / group)."""
+        TABS_ROW_BUTTONS on screen), "topbar" (Models row), "view" (sort /
+        group)."""
         if row == "tabs":
             spans = list(self._tab_spans or [])
             if len(spans) != len(TABS):
                 return None
             stops = [(a, b, False) for a, b, *_ in spans]
-            if self._ram_span:
-                stops.append((self._ram_span[0], self._ram_span[1], True))
-            if self._awake_span:
-                stops.append((self._awake_span[0], self._awake_span[1], True))
+            for _flag, span, _action, right in self._tabs_row_buttons():
+                at = getattr(self, span, None)
+                if at:
+                    stops.append((at[0], at[1], right))
             return stops
         if row == "topbar":
             return [(a, b, act in self.TOPBAR_RIGHT_ACTIONS)
@@ -583,13 +590,9 @@ class DashInputMixin:
 
     def _vertical_target(self, dst_row):
         """Index in `dst_row` of the stop above / below the focused one."""
-        if self._tab_focus is not None:
-            src_row, idx = "tabs", self._tab_focus
-        elif getattr(self, "_ram_focus", False):
-            src_row, idx = "tabs", len(TABS)
-        elif getattr(self, "_awake_focus", False):
-            has_ram = bool(getattr(self, "_ram_span", None))
-            src_row, idx = "tabs", len(TABS) + (1 if has_ram else 0)
+        tabs_at = self._tabs_row_at(self._tabs_row_buttons())
+        if tabs_at is not None:
+            src_row, idx = "tabs", tabs_at
         elif self._topbar_focus is not None:
             src_row, idx = "topbar", self._topbar_focus
         elif self._view_focus is not None:
@@ -599,59 +602,56 @@ class DashInputMixin:
         src = self._row_stops(src_row) if src_row else None
         return self._match_stop(src, idx, self._row_stops(dst_row))
 
-    def _focus_tabs_row(self, at):
-        """Focus tabs-row stop `at` (the current tab when None).
+    # Buttons of the tabs row after the tab labels, in ←/→ order: the
+    # attribute that says one has the focus, the span it was last drawn at,
+    # what Enter / Space does, and whether ↑ / ↓ pair it with the buttons
+    # drawn against the right edge of the rows below (_match_stop).
+    TABS_ROW_BUTTONS = (
+        ("_stuck_focus", "_stuck_span", "_action_stuck_list", False),
+        ("_ram_focus", "_ram_span", "_show_top_memory", True),
+        ("_awake_focus", "_awake_span", "_awake_menu", True),
+    )
 
-        Stops beyond the tab labels are, in order: RAM (when shown), then
-        Stay Awake (when shown). The index of each depends on what is present.
-        """
+    def _tabs_row_buttons(self):
+        """The TABS_ROW_BUTTONS that are on screen, or have the focus."""
+        return [b for b in self.TABS_ROW_BUTTONS
+                if getattr(self, b[0], False) or getattr(self, b[1], None)]
+
+    def _tabs_row_at(self, buttons):
+        """Index of the focused tabs-row stop (the tabs, then `buttons`),
+        None when the focus is not on that row."""
+        for i, button in enumerate(buttons):
+            if getattr(self, button[0], False):
+                return len(TABS) + i
+        return self._tab_focus
+
+    def _tabs_row_set(self, at, buttons):
+        """Put the focus on tabs-row stop `at` and on nothing else there."""
+        for flag, *_ in self.TABS_ROW_BUTTONS:
+            setattr(self, flag, False)
+        at = max(0, min(at, len(TABS) + len(buttons) - 1))
+        if at >= len(TABS):
+            setattr(self, buttons[at - len(TABS)][0], True)
+            self._tab_focus = None
+        else:
+            self._tab_focus = at
+
+    def _focus_tabs_row(self, at):
+        """Focus tabs-row stop `at` (the current tab when None). The stops
+        after the tab labels are the TABS_ROW_BUTTONS on screen, in order."""
         if at is None:
             at = TABS.index(self.tab)
-        has_ram = bool(getattr(self, "_ram_span", None))
-        ram_idx = len(TABS) if has_ram else -1
-        awake_idx = len(TABS) + (1 if has_ram else 0)
-        self._ram_focus = at == ram_idx
-        self._awake_focus = at == awake_idx
-        self._tab_focus = None if (self._ram_focus or self._awake_focus) else at
+        self._tabs_row_set(at, self._tabs_row_buttons())
 
     def _tabs_row_step(self, step):
         """Move the tabs-row focus one stop left (-1) or right (1), wrapping
-        at both ends. The stops are the tabs, then RAM (when shown), then
-        Stay Awake (when shown)."""
-        on_ram = getattr(self, "_ram_focus", False)
-        on_awake = getattr(self, "_awake_focus", False)
-        has_ram = on_ram or bool(getattr(self, "_ram_span", None))
-        has_awake = on_awake or bool(getattr(self, "_awake_span", None))
-        ram_idx = len(TABS) if has_ram else -1
-        awake_idx = len(TABS) + (1 if has_ram else 0) if has_awake else -1
-        total = len(TABS) + (1 if has_ram else 0) + (1 if has_awake else 0)
-        if on_awake:
-            at = awake_idx
-        elif on_ram:
-            at = ram_idx
-        else:
-            at = self._tab_focus if self._tab_focus is not None else 0
-        at = (at + step) % total
-        self._ram_focus = at == ram_idx
-        self._awake_focus = at == awake_idx
-        self._tab_focus = None if (self._ram_focus or self._awake_focus) else at
+        at both ends."""
+        buttons = self._tabs_row_buttons()
+        at = self._tabs_row_at(buttons) or 0
+        self._tabs_row_set((at + step) % (len(TABS) + len(buttons)), buttons)
 
     def _tabs_row_shift(self, step):
         """Shift-←/→ on the tabs row: move `step` stops, clamped (no wrap)."""
-        on_ram = getattr(self, "_ram_focus", False)
-        on_awake = getattr(self, "_awake_focus", False)
-        has_ram = on_ram or bool(getattr(self, "_ram_span", None))
-        has_awake = on_awake or bool(getattr(self, "_awake_span", None))
-        ram_idx = len(TABS) if has_ram else -1
-        awake_idx = len(TABS) + (1 if has_ram else 0) if has_awake else -1
-        last = len(TABS) - 1 + (1 if has_ram else 0) + (1 if has_awake else 0)
-        if on_awake:
-            at = awake_idx
-        elif on_ram:
-            at = ram_idx
-        else:
-            at = self._tab_focus if self._tab_focus is not None else 0
-        at = max(0, min(last, at + step))
-        self._ram_focus = at == ram_idx
-        self._awake_focus = at == awake_idx
-        self._tab_focus = None if (self._ram_focus or self._awake_focus) else at
+        buttons = self._tabs_row_buttons()
+        at = self._tabs_row_at(buttons) or 0
+        self._tabs_row_set(at + step, buttons)

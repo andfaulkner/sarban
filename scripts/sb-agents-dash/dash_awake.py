@@ -7,7 +7,7 @@ class DashAwakeMixin:
     # Logic lives in sb-agents-awake.py; this is only the UI around it.
 
     AWAKE_IDLE_LABEL = " ☕ Stay Awake "
-    AWAKE_FOCUS_MARKS = ("▸", "◂")  # 1-cell, text presentation, drawn outside the chip
+    AWAKE_FOCUS_MARKS = BUTTON_FOCUS_MARKS
     AWAKE_POLL_SECS = 1.0
     AWAKE_CUSTOM_PROMPT = "Keep awake for (90m, 3h, 2h30m)"
 

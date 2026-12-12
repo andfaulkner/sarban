@@ -119,9 +119,10 @@ class DashKeysMouseMixin:
                 if self._tab_focus is not None:
                     self._tab_focus = None
                     return True
-                if getattr(self, "_awake_focus", False):
-                    self._awake_focus = False
-                    return True
+                for flag, *_ in self.TABS_ROW_BUTTONS:
+                    if getattr(self, flag, False):
+                        setattr(self, flag, False)
+                        return True
                 if self._topbar_focus is not None:
                     self._topbar_focus = None
                     return True
@@ -160,11 +161,7 @@ class DashKeysMouseMixin:
             return self._show_tooltip()
         ch = Dashboard.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("4"), ord("["), ord("]")):
-            self._topbar_focus = None
-            self._view_focus = None
-            self._tab_focus = None
-            self._ram_focus = False
-            self._awake_focus = False
+            Dashboard._clear_button_focus(self)
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
             elif ch == ord("2"):
@@ -212,17 +209,17 @@ class DashKeysMouseMixin:
                 return True
             self._tab_focus = None
 
-        # ── RAM button focus (→ from the last tab, ← from Stay Awake) ─
-        if (getattr(self, "_ram_focus", False)
-                and not getattr(self, "zombie_mode", False)):
+        # ── A focused tabs-row button: stuck chip, RAM, Stay Awake ──
+        # (→ from the last tab, ← from the first, ↑ from the Models row)
+        focused = next((b for b in self.TABS_ROW_BUTTONS
+                        if getattr(self, b[0], False)), None)
+        if focused is not None and not getattr(self, "zombie_mode", False):
+            flag, action = focused[0], focused[2]
             if ch in (10, curses.KEY_ENTER, ord(" ")):
-                self._show_top_memory()
+                getattr(self, action)()
                 return True
-            elif ch == curses.KEY_LEFT:
-                self._tabs_row_step(-1)
-                return True
-            elif ch == curses.KEY_RIGHT:
-                self._tabs_row_step(1)
+            elif ch in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                self._tabs_row_step(1 if ch == curses.KEY_RIGHT else -1)
                 return True
             elif ch in (curses.KEY_SLEFT, curses.KEY_SRIGHT):
                 self._tabs_row_shift(
@@ -233,48 +230,16 @@ class DashKeysMouseMixin:
             elif ch in (curses.KEY_DOWN, ord("j")):
                 below_top = self._vertical_target("topbar")
                 below_view = self._vertical_target("view")
-                self._ram_focus = False
+                setattr(self, flag, False)
                 if self.tab == TAB_JOBS and self._topbar_items:
                     self._topbar_focus = below_top
                 elif self.tab == TAB_JOBS and self._view_items:
                     self._view_focus = below_view
                 return True
             elif ch == ord("q"):
-                self._ram_focus = False
+                setattr(self, flag, False)
                 return True
-            self._ram_focus = False
-
-        # ── Keep-awake button focus (→ from RAM or the last tab) ───
-        if (getattr(self, "_awake_focus", False)
-                and not getattr(self, "zombie_mode", False)):
-            if ch in (10, curses.KEY_ENTER, ord(" ")):
-                self._awake_menu()
-                return True
-            elif ch == curses.KEY_LEFT:
-                self._tabs_row_step(-1)
-                return True
-            elif ch == curses.KEY_RIGHT:
-                self._tabs_row_step(1)
-                return True
-            elif ch in (curses.KEY_SLEFT, curses.KEY_SRIGHT):
-                self._tabs_row_shift(
-                    -BUTTON_JUMP if ch == curses.KEY_SLEFT else BUTTON_JUMP)
-                return True
-            elif ch == curses.KEY_UP:
-                return True
-            elif ch in (curses.KEY_DOWN, ord("j")):
-                below_top = self._vertical_target("topbar")
-                below_view = self._vertical_target("view")
-                self._awake_focus = False
-                if self.tab == TAB_JOBS and self._topbar_items:
-                    self._topbar_focus = below_top
-                elif self.tab == TAB_JOBS and self._view_items:
-                    self._view_focus = below_view
-                return True
-            elif ch == ord("q"):
-                self._awake_focus = False
-                return True
-            self._awake_focus = False
+            setattr(self, flag, False)
 
         # ── Topbar focus mode ────────────────────────────────────────
         if self._topbar_focus is not None and self._topbar_items:
@@ -640,7 +605,7 @@ class DashKeysMouseMixin:
                 return
             span = getattr(self, "_stuck_span", None)
             if my == TABS_Y and span and span[0] <= mx < span[1]:
-                self._action_next_stuck()
+                self._action_stuck_list()
                 return
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
@@ -793,8 +758,8 @@ class DashKeysMouseMixin:
         self._topbar_focus = None
         self._view_focus = None
         self._tab_focus = None
-        self._ram_focus = False
-        self._awake_focus = False
+        for flag, *_ in self.TABS_ROW_BUTTONS:
+            setattr(self, flag, False)
 
     def _right_click(self, mx, my):
         """
