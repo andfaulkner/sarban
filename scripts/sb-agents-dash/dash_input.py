@@ -530,7 +530,7 @@ class DashInputMixin:
         return ch
 
     # Models-row buttons drawn against the right edge (⛓ Chains, ≡).
-    TOPBAR_RIGHT_ACTIONS = ("_show_top_memory", "_action_chain_launcher", "_global_menu")
+    TOPBAR_RIGHT_ACTIONS = ("_action_chain_launcher", "_global_menu")
 
     @staticmethod
     def _match_stop(src, idx, dst):
@@ -565,6 +565,8 @@ class DashInputMixin:
             if len(spans) != len(TABS):
                 return None
             stops = [(a, b, False) for a, b, *_ in spans]
+            if self._ram_span:
+                stops.append((self._ram_span[0], self._ram_span[1], True))
             if self._awake_span:
                 stops.append((self._awake_span[0], self._awake_span[1], True))
             return stops
