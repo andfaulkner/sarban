@@ -2133,6 +2133,17 @@ BG_SHELL_KINDS = {"local_bash"}
 # In the job's own folder, so every dashboard, the queue watcher and the CLI
 # read one clock, and it goes when the job does.
 BG_WATCH_FILE = "sb-bg-watch.json"
+# What a person can say about the background commands a job waits on (the
+# `ack` in BG_WATCH_FILE, set from the dashboard's W or `sb agents-cli
+# stuck`). It holds for those commands only: once the job has a background
+# command the answer was not given for, the check starts again.
+BG_ACK_WAIT = "wait"    # only quiet: the job is working, however long it takes
+BG_ACK_LEAVE = "leave"  # meant to keep running (a server): the job is idle
+BG_ACKS = (BG_ACK_WAIT, BG_ACK_LEAVE)
+BG_ACK_TEXT = {
+    BG_ACK_WAIT: "keep waiting",
+    BG_ACK_LEAVE: "left running",
+}
 
 
 def bg_quiet_limit():
@@ -2173,19 +2184,28 @@ def bg_shells_only(state):
     return claude_background_tasks(state) or 0
 
 
-def bg_shell_pids(pid, procs, children):
-    """Every process under a shell the job started, the shells included.
-    What Claude Code runs beside them (MCP servers) is left out: those tick
-    over for as long as the session is open."""
+def bg_shell_roots(pid, procs, children):
+    """The shells the job started: the first shell on each way down from the
+    job's process."""
     found, stack = [], list(children.get(pid, []))
     while stack:
         cur = stack.pop()
         if cur not in procs:
             continue
         if _comm_basename(procs[cur]["comm"]) in TOOL_SHELLS:
-            found.extend(p for p in tree_pids(cur, children) if p in procs)
+            found.append(cur)
         else:
             stack.extend(children.get(cur, []))
+    return sorted(found)
+
+
+def bg_shell_pids(pid, procs, children):
+    """Every process under a shell the job started, the shells included.
+    What Claude Code runs beside them (MCP servers) is left out: those tick
+    over for as long as the session is open."""
+    found = []
+    for root in bg_shell_roots(pid, procs, children):
+        found.extend(p for p in tree_pids(root, children) if p in procs)
     return sorted(found)
 
 
@@ -2252,27 +2272,98 @@ def bg_mark(pid, procs, children, pulse=None):
     )
 
 
-def _bg_quiet_since(job_dir, mark, now):
-    """When `mark` was first seen for the job. A new mark starts the clock
-    and is written to BG_WATCH_FILE; a folder that cannot be written gives
-    `now` every time, so nothing is ever called stuck from there."""
-    path = Path(job_dir) / BG_WATCH_FILE
+def read_bg_watch(job_dir):
+    """BG_WATCH_FILE of a job as a dict ({} when missing or broken)."""
     try:
-        data = json.loads(path.read_text())
-        since = data.get("since")
-        if (data.get("mark") == mark and isinstance(since, (int, float))
-                and not isinstance(since, bool) and since <= now):
-            return float(since)
-    except (OSError, ValueError, AttributeError):
-        pass
+        data = json.loads((Path(job_dir) / BG_WATCH_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_bg_watch(job_dir, data):
+    """Replace BG_WATCH_FILE in one step. False when it cannot be written."""
+    path = Path(job_dir) / BG_WATCH_FILE
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps({"mark": mark, "since": now}))
+        tmp.write_text(json.dumps(data))
         os.replace(tmp, path)
+        return True
     except OSError:
         with contextlib.suppress(OSError):
             tmp.unlink()
+        return False
+
+
+def _bg_quiet_since(job_dir, mark, now):
+    """When `mark` was first seen for the job. A new mark starts the clock
+    and is written to BG_WATCH_FILE (an `ack` in it is kept); a folder that
+    cannot be written gives `now` every time, so nothing is ever called
+    stuck from there."""
+    data = read_bg_watch(job_dir)
+    since = data.get("since")
+    if (data.get("mark") == mark and isinstance(since, (int, float))
+            and not isinstance(since, bool) and since <= now):
+        return float(since)
+    fresh = {"mark": mark, "since": now}
+    if isinstance(data.get("ack"), dict):
+        fresh["ack"] = data["ack"]
+    _write_bg_watch(job_dir, fresh)
     return now
+
+
+def bg_open_shells(state):
+    """The background shells a Claude state.json lists as still running
+    (its `fan` entries), oldest first."""
+    fan = state.get("fan") if isinstance(state, dict) else None
+    return [
+        f for f in (fan if isinstance(fan, list) else [])
+        if isinstance(f, dict) and f.get("kind") == "shell"
+        and f.get("doneAt") is None
+    ]
+
+
+def bg_ack_keys(state, pid=None, procs=None, children=None):
+    """What an ack is given for: the ids Claude Code gave the background
+    shells still running, or, when the state file lists none, the pids of
+    the shells under the job's process."""
+    keys = sorted({str(f["id"]) for f in bg_open_shells(state) if f.get("id")})
+    if keys or not pid or procs is None:
+        return keys
+    return [f"pid:{p}" for p in bg_shell_roots(pid, procs, children or {})]
+
+
+def bg_ack(job_dir, state, pid=None, procs=None, children=None):
+    """BG_ACK_WAIT, BG_ACK_LEAVE or None: what was said about the background
+    commands the job has now. An ack given for other commands (the job has
+    started a new one since) does not count."""
+    ack = read_bg_watch(job_dir).get("ack") if job_dir else None
+    if not isinstance(ack, dict) or ack.get("as") not in BG_ACKS:
+        return None
+    given = ack.get("shells")
+    keys = bg_ack_keys(state, pid, procs, children)
+    if not keys or not isinstance(given, list) or not set(keys) <= set(given):
+        return None
+    return ack["as"]
+
+
+def set_bg_ack(job_dir, kind, state, pid=None, procs=None, children=None,
+               now=None):
+    """Record `kind` (BG_ACK_WAIT / BG_ACK_LEAVE) for the background commands
+    the job has now; None takes the ack away. False when there is no command
+    to say it about, or the job's folder cannot be written."""
+    data = read_bg_watch(job_dir)
+    if kind is None:
+        if "ack" not in data:
+            return True
+        data.pop("ack")
+        return _write_bg_watch(job_dir, data)
+    keys = bg_ack_keys(state, pid, procs, children)
+    if kind not in BG_ACKS or not keys:
+        return False
+    data["ack"] = {"as": kind, "shells": keys,
+                   "at": time.time() if now is None else now}
+    return _write_bg_watch(job_dir, data)
 
 
 def bg_quiet_secs(job, state, pid, procs, children, now=None, pulse=None):
@@ -2294,6 +2385,49 @@ def bg_quiet_secs(job, state, pid, procs, children, now=None, pulse=None):
 def _bg_stuck_text(count, bg_quiet):
     return (f"{count} background shell{' has' if count == 1 else 's have'} "
             f"not run for {format_duration_short(bg_quiet)}")
+
+
+def _bg_left_text(count):
+    return (f"{count} background shell{'' if count == 1 else 's'} left running "
+            "on purpose (marked so)")
+
+
+def bg_auto_stop_due(bg_quiet, extra):
+    """True when a stuck job's background command is to be stopped by
+    itself: `extra` seconds (None = never) after it was first called stuck."""
+    return (extra is not None and bg_stuck(bg_quiet)
+            and bg_quiet >= bg_quiet_limit() + max(0.0, float(extra)))
+
+
+def bg_commands(job_dir, state, pid, procs, children, now=None):
+    """What a job has running in the background, for the dashboard's W and
+    `sb agents-cli stuck`:
+    commands: [{"id", "label", "started" (epoch or None)}], from the state
+              file's `fan`;
+    pids:     every process under the shells the job started;
+    quiet:    bg_quiet_secs(), None while the job does not wait on them alone;
+    limit:    bg_quiet_limit();
+    stuck:    quiet has reached the limit;
+    ack:      bg_ack()."""
+    now = time.time() if now is None else now
+    commands = []
+    for f in bg_open_shells(state):
+        started = f.get("startedAt")
+        commands.append({
+            "id": str(f.get("id") or ""),
+            "label": " ".join(str(f.get("label") or "").split()),
+            "started": (started / 1000.0 if isinstance(started, (int, float))
+                        and not isinstance(started, bool) else None),
+        })
+    quiet = bg_quiet_secs({"_dir": str(job_dir)}, state, pid, procs, children, now)
+    return {
+        "commands": commands,
+        "pids": bg_shell_pids(pid, procs, children) if pid else [],
+        "quiet": quiet,
+        "limit": bg_quiet_limit(),
+        "stuck": bg_stuck(quiet),
+        "ack": bg_ack(job_dir, state, pid, procs, children),
+    }
 
 
 def stop_bg_shells(pid, procs, children):
@@ -2328,14 +2462,17 @@ def job_turn_record(job, state=None, procs=None, children=None, pid=None):
 
 
 def claude_turn_verdict(state, hook=None, last_output=None, now=None,
-                        bg_quiet=None):
+                        bg_quiet=None, bg_ack=None):
     """(level, why) for a live Claude job: ACTIVITY_ACTIVE, ACTIVITY_BLOCKED,
     ACTIVITY_IDLE, ACTIVITY_STUCK, or None when the caller's evidence has to
     decide.
 
     `bg_quiet` is bg_quiet_secs(): where a turn that is over would be working
     because of its background tasks, it is ACTIVITY_STUCK instead once those
-    are shells in which nothing has run for bg_quiet_limit().
+    are shells in which nothing has run for bg_quiet_limit(). `bg_ack` is
+    bg_ack(), what a person said about those shells: BG_ACK_WAIT keeps the
+    job working however long they are quiet, BG_ACK_LEAVE (they are meant to
+    keep running) makes the job idle at once.
 
     `hook` is the turn hook's record (job_turn_record) and is what decides
     working or not: it comes from Claude Code's documented hook events, one
@@ -2360,7 +2497,8 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None,
     tempo = state.get("tempo")
     s_at = _iso_to_epoch(state.get("updatedAt"))
     bg_state = claude_background_tasks(state)
-    stuck = bg_stuck(bg_quiet)
+    stuck = bg_stuck(bg_quiet) and bg_ack != BG_ACK_WAIT
+    left = bg_ack == BG_ACK_LEAVE and bg_quiet is not None
 
     if hook is None:
         if tempo == "blocked" or (tempo is None and state.get("state") == "blocked"):
@@ -2368,6 +2506,8 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None,
         if tempo == "active":
             return ACTIVITY_ACTIVE, "state file: turn running"
         if tempo == "idle":
+            if bg_state and left:
+                return ACTIVITY_IDLE, f"state file: turn over; {_bg_left_text(bg_state)}"
             if bg_state and stuck:
                 return ACTIVITY_STUCK, (
                     f"state file: turn over; {_bg_stuck_text(bg_state, bg_quiet)}")
@@ -2411,6 +2551,8 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None,
         hook_bg = hook.get("bg")
     if state_blocked:
         return ACTIVITY_BLOCKED, f"{over}; state file: waiting on you"
+    if left and bg_state and (hook_bg or hook_bg is None):
+        return ACTIVITY_IDLE, f"{over}; {_bg_left_text(bg_state)}"
     if stuck and bg_state and (hook_bg or hook_bg is None):
         return ACTIVITY_STUCK, f"{over}; {_bg_stuck_text(bg_state, bg_quiet)}"
     if hook_bg:
@@ -2426,7 +2568,7 @@ def claude_turn_verdict(state, hook=None, last_output=None, now=None,
 
 def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
                  cache=None, mono=None, blocked=None, state=None):
-    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, bg_quiet, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked, why, hook).
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, bg_quiet, bg_ack, tool_shells, cpu_secs, cpu_busy, turn_open, turn_over, level, paused, blocked, why, hook).
 
     `state` is the job's state.json read now (job_state_now), read here when
     not passed. A live Claude job is settled by claude_turn_verdict (the turn
@@ -2446,12 +2588,14 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
     alive = bool(pid) and pid in procs
     last_output, bg_active = job_last_output(job, cache, now)
     hook, verdict, why = None, None, ""
-    bg_quiet = None
+    bg_quiet = bg_ack_kind = None
     if alive and not devin and state is not None:
         hook, why = job_turn_record(job, state, procs, children, pid)
         bg_quiet = bg_quiet_secs(job, state, pid, procs, children, now)
+        if bg_quiet is not None:
+            bg_ack_kind = bg_ack(job.get("_dir"), state, pid, procs, children)
         verdict, reason = claude_turn_verdict(state, hook, last_output, now,
-                                              bg_quiet)
+                                              bg_quiet, bg_ack_kind)
         why = f"{why}; {reason}" if why else reason
         if blocked is None:
             blocked = verdict == ACTIVITY_BLOCKED
@@ -2511,6 +2655,7 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         "last_output": last_output,
         "bg_active": bg_active,
         "bg_quiet": bg_quiet,
+        "bg_ack": bg_ack_kind,
         "tool_shells": tool_shells,
         "cpu_secs": cpu_secs,
         "cpu_mono": mono,
@@ -4944,15 +5089,21 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
             marks.pop(after, None)
             return "running"
         roster = read_roster() if roster is None else roster
-        bg_quiet = None
+        bg_quiet = ack = None
         if after in roster and not claude_state_settled(state):
             # Still in flight, unless all that is left is background shells
-            # in which nothing has run for the limit: those never end.
+            # in which nothing has run for the limit (those never end), or
+            # that a person marked as meant to keep running. Shells marked
+            # "keep waiting" are waited for however quiet they are.
             if procs is None:
                 procs, children = read_process_table()
             bg_quiet = bg_quiet_secs({"_dir": str(state_file.parent)}, state,
                                      roster[after], procs, children, now)
-            if not bg_stuck(bg_quiet):
+            if bg_quiet is not None:
+                ack = bg_ack(state_file.parent, state, roster[after], procs,
+                             children)
+            if ack != BG_ACK_LEAVE and (ack == BG_ACK_WAIT
+                                        or not bg_stuck(bg_quiet)):
                 marks.pop(after, None)
                 return "running"
         if after in roster:
@@ -4965,8 +5116,11 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
         if _unchanged_for_settle(marks, after, mark, now):
             if bg_quiet is not None and marks.get(("stuck", after)) != mark:
                 marks[("stuck", after)] = mark  # say it once per watcher
+                shells = bg_shells_only(state)
                 _quiet_queue_log(jobs_dir, (
-                    f"- {after} stuck: {_bg_stuck_text(bg_shells_only(state), bg_quiet)}"
+                    f"- {after}: {_bg_left_text(shells)}; the queue goes on"
+                    if ack == BG_ACK_LEAVE else
+                    f"- {after} stuck: {_bg_stuck_text(shells, bg_quiet)}"
                     "; the queue goes on"))
             return "finished"
         return "running"
@@ -6747,6 +6901,14 @@ def why_lines(job, activity, state, now=None):
                else "the stuck check is off")
             + ")"
         )
+        ack = activity.get("bg_ack")
+        if ack:
+            lines.append(
+                f"  background shells: marked '{BG_ACK_TEXT[ack]}' "
+                + ("(the job is working until they end)" if ack == BG_ACK_WAIT
+                   else "(meant to keep running: the job is idle)")
+                + f" — sb agents-cli stuck clear {job['_id'][:8]} takes the mark away"
+            )
     lines.append(
         f"  process: {'alive, pid ' + str(activity.get('pid')) if activity.get('alive') else 'none'}"
         f"; last output {_age_text(activity.get('last_output'), now)}"
