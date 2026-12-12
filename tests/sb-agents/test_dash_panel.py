@@ -416,21 +416,21 @@ class SwapAndFocusTests(PanelCase):
     def test_tab_on_the_jobs_tab_moves_to_the_job(self):
         d = self.make(cursor=1)
         d._open_in_claude(d.rows[0])
-        sort_idx = d.sort_idx
+        d.sort_idx = 0
         self.fake.calls.clear()
         d._handle_key(9)  # on any row, not only the open job's
         self.assertEqual(self.fake.calls, [("focus", ("other",), {})])
-        self.assertEqual(d.sort_idx, sort_idx)
+        self.assertEqual(d.sort_idx, 0)
         self.assertEqual(d.flash_msg, "")
 
     def test_tab_with_no_panel_open_only_says_so(self):
         for hosted in (True, False):
             d = self.make(hosted=hosted)
-            sort_idx = d.sort_idx
+            d.sort_idx = 0
             d._handle_key(9)
             self.assertEqual(self.fake.calls, [], hosted)
             self.assertEqual(d.flash_msg, dash.TAB_NO_PANEL_MSG, hosted)
-            self.assertEqual(d.sort_idx, sort_idx, hosted)
+            self.assertEqual(d.sort_idx, 0, hosted)
 
     def test_O_opens_full_screen_and_toggles_on_the_open_row(self):
         d = self.make()
