@@ -724,49 +724,64 @@ _MEM_GROUP_ALIASES = {
 }
 
 
-def _top_mem_processes(n: int = 20) -> list:
-    """Top-n process groups by summed resident memory.
+def _read_mem_processes() -> list:
+    """Every process ps lists: {rss, pid, ppid, name, path, etime, pcpu}.
 
-    Processes with the same executable name (or the same alias in
-    _MEM_GROUP_ALIASES) are collapsed into one group dict:
-    {name, total_rss, count, children: [{rss, pid, name, etime, pcpu}]},
-    largest first.
+    `path` is ps's comm, the executable's full path on macOS; `name` is
+    its last part.
     """
     out = subprocess.check_output(
-        ["/bin/ps", "-eo", "rss=,pid=,etime=,pcpu=,comm="],
+        ["/bin/ps", "-eo", "rss=,pid=,ppid=,etime=,pcpu=,comm="],
         stderr=subprocess.DEVNULL,
     ).decode("utf-8", "replace")
-    groups: dict = {}
+    procs = []
     for line in out.splitlines():
         line = line.strip()
         if not line:
             continue
-        parts = line.split(None, 4)
-        if len(parts) < 5:
+        parts = line.split(None, 5)
+        if len(parts) < 6:
             continue
         try:
             rss = int(parts[0]) * 1024
             pid = int(parts[1])
+            ppid = int(parts[2])
         except ValueError:
             continue
-        etime = parts[2]
-        pcpu = parts[3]
-        name = os.path.basename(parts[4])
-        display = _MEM_GROUP_ALIASES.get(name, name)
+        procs.append({
+            "rss": rss, "pid": pid, "ppid": ppid,
+            "name": os.path.basename(parts[5]), "path": parts[5],
+            "etime": parts[3], "pcpu": parts[4],
+        })
+    return procs
+
+
+def _group_mem_processes(procs, n: int = 20) -> list:
+    """Top-n process groups by summed resident memory.
+
+    Processes with the same executable name (or the same alias in
+    _MEM_GROUP_ALIASES) are collapsed into one group dict:
+    {name, total_rss, count, children: [process dicts]}, largest first.
+    """
+    groups: dict = {}
+    for proc in procs:
+        display = _MEM_GROUP_ALIASES.get(proc["name"], proc["name"])
         if display not in groups:
             groups[display] = {
                 "name": display, "total_rss": 0, "count": 0, "children": [],
             }
-        groups[display]["total_rss"] += rss
+        groups[display]["total_rss"] += proc["rss"]
         groups[display]["count"] += 1
-        groups[display]["children"].append({
-            "rss": rss, "pid": pid, "name": name,
-            "etime": etime, "pcpu": pcpu,
-        })
+        groups[display]["children"].append(proc)
     result = sorted(groups.values(), key=lambda g: g["total_rss"], reverse=True)
     for g in result:
         g["children"].sort(key=lambda c: c["rss"], reverse=True)
     return result[:n]
+
+
+def _top_mem_processes(n: int = 20) -> list:
+    """Top-n process groups of the processes running now."""
+    return _group_mem_processes(_read_mem_processes(), n)
 
 
 def _fetch_process_commands(pids):

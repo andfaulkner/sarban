@@ -144,6 +144,7 @@ PARTS = (
     "prompt_attachments.py",
     "prefs.py",
     "models_limits.py",
+    "mem_apps.py",
     "prs_fetch.py",
     "slack_reviews.py",
     "pr_rows.py",

@@ -139,16 +139,31 @@ class DashHelpMemoryMixin:
             self._enable_mouse()
 
     def _show_top_memory(self):
-        """m : interactive modal listing top processes by resident memory.
+        """m : interactive modal listing what holds resident memory.
 
-        ↑/↓ or mouse wheel navigate between items, Enter/→ expand grouped
-        processes to show individual PIDs, names, and wrapped full
-        commands (Enter/→ on a "(N more)" row shows the rest of that
-        group). K/x stop/force-kill the process or group under the
-        cursor (confirmation required). ←/Esc/q close. Refreshes every
-        2 s.
+        Two lists, flipped with Tab or a click on the Processes / Apps
+        switch in the title row. Processes groups every process by
+        executable name. Apps lists the applications of macOS's Force
+        Quit Applications by their plain names (running_apps), each with
+        the memory of every process in its bundle. The modal opens on
+        the list it was last left on (dash pref mem_modal_mode); each
+        list keeps its own cursor and open rows.
+
+        ↑/↓, the mouse wheel or a click move between items, Enter/→
+        expand a group or app to show individual PIDs, names, and
+        wrapped full commands (Enter/→ on a "(N more)" row shows the
+        rest). K/x stop/force-kill the process or group under the
+        cursor; on an app they signal the app's own process only, as
+        Force Quit does (confirmation required). ←/Esc/q close.
+        Refreshes every 2 s.
         """
+        mode = _load_mem_mode()
+        switch_to = None
+        saved = {}
         procs = []
+        all_procs = []
+        own_tree = set()
+        mode_spans = []
         fetched = 0.0
         cursor = 0
         scroll = 0
@@ -159,12 +174,27 @@ class DashHelpMemoryMixin:
         CMD_INDENT = 14
 
         while True:
+            if switch_to and switch_to != mode:
+                saved[mode] = (cursor, scroll, expanded, fully_expanded)
+                mode = switch_to
+                cursor, scroll, expanded, fully_expanded = saved.get(
+                    mode, (0, 0, set(), set())
+                )
+                fetched = 0.0
+                _save_mem_mode(mode)
+            switch_to = None
+            apps_mode = mode == MEM_MODE_APPS
             if time.monotonic() - fetched > 2:
                 try:
-                    procs = _top_mem_processes(30)
+                    all_procs = _read_mem_processes()
                 except Exception:
                     self.flash_msg = "Could not read process list (ps failed)"
                     return
+                if apps_mode:
+                    procs = top_mem_apps(all_procs, running_apps())
+                else:
+                    procs = _group_mem_processes(all_procs, 30)
+                own_tree = mem_ancestors(all_procs, os.getpid())
                 fetched = time.monotonic()
                 live_pids = set()
                 for g in procs:
@@ -176,7 +206,7 @@ class DashHelpMemoryMixin:
 
             h, w = self.scr.getmaxyx()
             has_expanded = bool(expanded)
-            box_w = min(w - 2, 120) if has_expanded else min(w - 4, 68)
+            box_w = min(w - 2, 120) if has_expanded else min(w - 4, 72)
             inner = box_w - 2
             cmd_wrap_w = max(20, inner - CMD_INDENT)
 
@@ -206,6 +236,9 @@ class DashHelpMemoryMixin:
                         remaining = len(g["children"]) - limit
                         if remaining > 0:
                             vis.append(("more", remaining, g["name"], True))
+
+            if apps_mode and not vis:
+                vis.append(("note", "No applications found", False))
 
             if not vis:
                 cursor, scroll = 0, 0
@@ -240,19 +273,39 @@ class DashHelpMemoryMixin:
 
             self.scr.erase()
             self._safe_addstr(sy, sx, f"┌{border_line}┐", yellow)
-            title = "Top processes by memory"
+            # Title row: " Memory ", the Processes / Apps switch (the
+            # open list in reverse video), "Tab", then the RAM figure at
+            # the right. One write per piece, each with its own attribute.
+            title_attr = yellow | curses.A_BOLD
+            pieces = [(" Memory  ", title_attr, None)]
+            for text, seg_mode, active in mem_mode_segments(mode):
+                if len(pieces) > 1:
+                    pieces.append((" ", title_attr, None))
+                pieces.append((
+                    text,
+                    curses.A_REVERSE | curses.A_BOLD if active else 0,
+                    seg_mode,
+                ))
+            used = sum(len(text) for text, _, _ in pieces)
+            tab_hint = "  Tab"
+            if used + len(tab_hint) <= inner:
+                pieces.append((tab_hint, curses.color_pair(C_DIM), None))
+                used += len(tab_hint)
             ram = _get_system_ram()
-            head = f" {title}"
-            if ram and len(head) + len(ram) + 3 <= inner:
-                head = (
-                    f"{head}"
-                    f"{' ' * (inner - len(head) - len(ram) - 1)}"
-                    f"{ram} "
-                )
-            self._safe_addstr(
-                sy + 1, sx, f"│{head:{inner}s}│",
-                yellow | curses.A_BOLD,
-            )
+            if ram and used + len(ram) + 3 <= inner:
+                tail = f"{' ' * (inner - used - len(ram) - 1)}{ram} "
+            else:
+                tail = " " * max(0, inner - used)
+            pieces.append((tail, title_attr, None))
+            self._safe_addstr(sy + 1, sx, "│", title_attr)
+            mode_spans = []
+            x_pos = sx + 1
+            for text, attr, seg_mode in pieces:
+                self._safe_addstr(sy + 1, x_pos, text, attr)
+                if seg_mode:
+                    mode_spans.append((x_pos, x_pos + len(text), seg_mode))
+                x_pos += len(text)
+            self._safe_addstr(sy + 1, x_pos, "│", title_attr)
             if self.flash_msg:
                 flash = f" {self.flash_msg}"
                 self._safe_addstr(
@@ -260,7 +313,10 @@ class DashHelpMemoryMixin:
                     curses.color_pair(C_GREEN) | curses.A_BOLD,
                 )
             else:
-                cols = f"  {'RSS':>7}  Process"
+                cols = (
+                    f"  {'RSS':>7}  "
+                    f"{'  Application' if apps_mode else 'Process'}"
+                )
                 self._safe_addstr(
                     sy + 2, sx, f"│{cols:{inner}s}│", curses.A_DIM
                 )
@@ -276,11 +332,16 @@ class DashHelpMemoryMixin:
 
                 if rtype == "group":
                     g = row[1]
-                    suffix = f" ({g['count']})" if g["count"] > 1 else ""
+                    # An app row is its plain name: no process count,
+                    # and the arrow's cells are kept so names line up.
+                    suffix = (
+                        f" ({g['count']})"
+                        if g["count"] > 1 and not apps_mode else ""
+                    )
                     if g["count"] > 1:
                         arrow = "▾ " if g["name"] in expanded else "▸ "
                     else:
-                        arrow = ""
+                        arrow = "  " if apps_mode else ""
                     max_name = max(
                         0, inner - 13 - len(suffix) - len(arrow)
                     )
@@ -332,12 +393,22 @@ class DashHelpMemoryMixin:
                         y_pos, sx, f"│{line:{inner}s}│", attr
                     )
 
+                elif rtype == "note":
+                    line = f"  {row[1]}"
+                    self._safe_addstr(
+                        y_pos, sx, f"│{line:{inner}s}│", curses.A_DIM
+                    )
+
             y_foot = sy + 3 + shown
             self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
-            hint = (
-                " ↑/↓=nav  Enter/→=expand  c=copy  K=stop  x=kill"
-                "  ←/Esc/q=close"
-            )
+            hint = fit_hint([
+                ("↑/↓=nav", 1),
+                ("Enter/→=expand", 3),
+                ("c=copy", 6),
+                ("K=quit" if apps_mode else "K=stop", 4),
+                ("x=force quit" if apps_mode else "x=kill", 5),
+                ("←/Esc/q=close", 2),
+            ], inner)
             self._safe_addstr(
                 y_foot + 1, sx, f"│{hint:{inner}s}│",
                 curses.color_pair(C_DIM),
@@ -350,7 +421,7 @@ class DashHelpMemoryMixin:
                 continue
             if ch == curses.KEY_MOUSE:
                 try:
-                    _, _, _, _, bstate = curses.getmouse()
+                    _, mx, my, _, bstate = curses.getmouse()
                 except curses.error:
                     continue
                 if bstate & curses.BUTTON4_PRESSED:
@@ -367,11 +438,33 @@ class DashHelpMemoryMixin:
                             i += 1
                         if i < len(vis):
                             cursor = i
+                elif bstate & (
+                    curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+                    | curses.BUTTON1_DOUBLE_CLICKED
+                ):
+                    if my == sy + 1:
+                        # The Processes / Apps switch.
+                        for x0, x1, seg_mode in mode_spans:
+                            if x0 <= mx < x1:
+                                switch_to = seg_mode
+                    elif sy + 3 <= my < sy + 3 + shown:
+                        # A row: select it (a command line selects its
+                        # process).
+                        i = scroll + my - (sy + 3)
+                        while 0 < i < len(vis) and not vis[i][-1]:
+                            i -= 1
+                        if i < len(vis) and vis[i][-1]:
+                            cursor = i
                 continue
             if self.flash_msg:
                 self.flash_msg = ""
             if ch == ord("q"):
                 return
+            if ch in (9, curses.KEY_BTAB):  # Tab: the other list
+                switch_to = MEM_MODES[
+                    (MEM_MODES.index(mode) + 1) % len(MEM_MODES)
+                ]
+                continue
             if ch == ord("c"):
                 if vis:
                     row = vis[cursor]
@@ -391,12 +484,22 @@ class DashHelpMemoryMixin:
             if ch in (ord("K"), ord("x")):
                 targets = []
                 label = ""
+                app = None
                 if vis:
                     row = vis[cursor]
                     if row[0] == "child_head":
                         child = row[1]
                         targets = [child]
                         label = f"PID {child['pid']} ({child['name']})"
+                    elif row[0] == "group" and row[1].get("app"):
+                        # An app: its own process only, as Force Quit
+                        # does. Its helpers end when it does.
+                        app = row[1]
+                        targets = [
+                            c for c in app["children"]
+                            if c["pid"] in app["pids"]
+                        ] or app["children"]
+                        label = app["name"]
                     elif row[0] == "group":
                         g = row[1]
                         targets = g["children"]
@@ -407,12 +510,28 @@ class DashHelpMemoryMixin:
                     continue
                 is_force = ch == ord("x")
                 sig = signal.SIGKILL if is_force else signal.SIGTERM
-                action = "Force kill" if is_force else "Stop"
-                verb = "Force killed" if is_force else "Stopped"
+                if app:
+                    action = verb = "Force quit" if is_force else "Quit"
+                else:
+                    action = "Force kill" if is_force else "Stop"
+                    verb = "Force killed" if is_force else "Stopped"
                 items = [
                     f"{c['pid']:<8} {_fmt_bytes(c['rss']):>7}  {c['name']}"
                     for c in targets
                 ]
+                if app:
+                    others = app["count"] - len(targets)
+                    if others > 0:
+                        plural = "es end" if others != 1 else " ends"
+                        items.append(f"Its {others} other process{plural} with it")
+                    if not is_force:
+                        items.append(
+                            "Sent as SIGTERM: the app may not ask to save"
+                        )
+                    if any(c["pid"] in own_tree for c in app["children"]):
+                        items.append(
+                            "This dashboard runs inside it and closes too"
+                        )
                 if not self._confirm(f"{action} {label}?", items):
                     continue
                 ok = 0
@@ -423,7 +542,13 @@ class DashHelpMemoryMixin:
                     except (ProcessLookupError, PermissionError):
                         pass
                 fetched = 0.0
-                self.flash_msg = f"{verb} {ok}/{len(targets)} process(es)"
+                if app:
+                    self.flash_msg = (
+                        f"{verb} {label}" if ok else
+                        f"Could not signal {label} (gone, or not allowed)"
+                    )
+                else:
+                    self.flash_msg = f"{verb} {ok}/{len(targets)} process(es)"
                 continue
             if ch == 27:
                 ch = self._escape_key()
