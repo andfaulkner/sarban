@@ -163,6 +163,7 @@ class DashKeysMouseMixin:
             self._topbar_focus = None
             self._view_focus = None
             self._tab_focus = None
+            self._ram_focus = False
             self._awake_focus = False
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
