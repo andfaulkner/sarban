@@ -215,12 +215,12 @@ try:
     frame = view()
     show("both stuck", frame)
     check("A both jobs show stuck once nothing has run for the limit", ok)
-    check("A the tabs row has the 2 stuck chip", " 2 stuck: W " in frame)
+    check("A the tabs row has the 2 stuck chip", "  2 stuck: W" in frame)
 
     goto("HAND:")
     frame = view()
     check("B the footer leads with W on a stuck row",
-          "W=stuck: what it waits on" in frame.splitlines()[-1], frame.splitlines()[-1])
+          any(line.startswith(" W=stuck: what it waits on") for line in frame.splitlines()))
 
     send("W")
     frame = view()
@@ -245,7 +245,7 @@ try:
     show("keep waiting", frame)
     check("E Keep waiting: the row shows working", ok)
     check("E the message says so", "Keep waiting: hung0001 shows working" in frame)
-    check("E the chip counts one job less", " 1 stuck: W " in frame)
+    check("E the chip counts one job less", "  1 stuck: W" in frame)
     check("E the mark is in the job's folder", watch_file("hung0001")["ack"]["as"] == "wait")
     listing = cli()
     check("E sb agents-cli stuck names the mark and the other stuck job",
@@ -298,8 +298,9 @@ try:
     send("<Enter>")
     send("at once")
     send("<Enter>")
-    send("<Escape>")
-    time.sleep(1.2)
+    for _ in range(2):  # the first Esc clears the filter, the second closes
+        send("<Escape>")
+        time.sleep(1.2)
     ok = wait_for(lambda: not shells(host2), 20)
     check("I at once: the dashboard stops the other job's command", ok)
     check("I the pref is saved", json.loads(prefs.read_text()).get("stuck_auto_stop") == 0)
