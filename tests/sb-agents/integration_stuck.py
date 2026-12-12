@@ -17,6 +17,8 @@ What it covers:
     their commands; Enter on one opens its dialog, Esc there comes back to
     the list, Esc in the list closes it with nothing changed, and one more
     Esc takes the focus off the chip
+  - a job that a search hides from the table is still counted on the chip
+    and listed; its dialog says so and has no row to stop or open
   - Keep waiting: the row shows working, the chip counts one job less, and
     `sb agents-cli stuck` names the mark
   - Clear the mark: stuck again
@@ -246,12 +248,20 @@ try:
     # The chip from the keyboard: ↑ from the first row climbs the button rows
     # to the tabs row, → walks its stops.
     FOCUSED_CHIP = "▸ 2 stuck: W ◂"
-    send("<Home>")
-    send("<Up>", "<Up>", "<Up>")
-    for _ in range(len("1234") + 3):
-        if FOCUSED_CHIP in view():
-            break
-        send("<Right>")
+
+    def focus_chip():
+        send("<Home>")
+        send("<Up>", "<Up>", "<Up>")
+        for _ in range(len("1234") + 3):
+            if FOCUSED_CHIP in view():
+                break
+            send("<Right>")
+
+    def in_list(frame):
+        return [line for line in frame.splitlines()
+                if "│" in line and ("hung0001" in line or "auto0002" in line)]
+
+    focus_chip()
     frame = view()
     show("chip focused", frame)
     check("D2 the chip takes the focus, with a pointer on each side",
@@ -260,8 +270,7 @@ try:
     frame = view()
     show("stuck jobs list", frame)
     check("D2 Enter on it lists the stuck jobs", "Stuck jobs (2)" in frame)
-    listed = [line for line in frame.splitlines()
-              if "│" in line and ("hung0001" in line or "auto0002" in line)]
+    listed = in_list(frame)
     check("D2 both are in the list, with what they wait on",
           len(listed) == 2
           and any("python3 tests/slow.py > out.log" in line for line in listed)
@@ -289,6 +298,36 @@ try:
     frame = view()
     check("D2 one more Esc takes the focus off the chip, and asks nothing",
           "  2 stuck: W" in frame and "▸" not in frame and "Quit" not in frame)
+
+    # A search that leaves one stuck job out of the table.
+    send("/")
+    send("AUTO:")
+    send("<Enter>")
+    frame = view()
+    check("D3 a search hides one stuck job; the chip still counts it",
+          "HAND:" not in frame and "AUTO:" in frame and "  2 stuck: W" in frame)
+    focus_chip()
+    send("<Enter>")
+    check("D3 the list still has both", len(in_list(view())) == 2)
+    send("hung")
+    send("<Enter>")
+    frame = view()
+    show("dialog of a hidden job", frame)
+    check("D3 the hidden job's dialog opens and says the table hides it",
+          "Background command — hung0001" in frame
+          and "not in the table now" in frame)
+    check("D3 it has the answers, and no row to stop or open",
+          " 3  Leave it running" in frame and "Stop the job" not in frame
+          and "Open the job" not in frame)
+    for _ in range(3):  # the dialog, the list, the chip's focus
+        send("<Escape>")
+        time.sleep(1.2)
+    send("/")
+    send("<Escape>")
+    time.sleep(1.2)
+    check("D3 nothing changed, and the search is cleared",
+          " stuck " in line_of("HAND:") and " stuck " in line_of("AUTO:")
+          and "ack" not in watch_file("hung0001") and len(shells(host1)) == 2)
 
     goto("HAND:")
     send("W")

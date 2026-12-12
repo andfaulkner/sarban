@@ -23,8 +23,7 @@ STUCK_HIDDEN_MSG = ("{n} stuck job(s) not on screen (folded, filtered or "
 BG_SELECTION_MSG = "No stuck job in the selection"
 BG_HIDDEN_LINE = "  not in the table now: a filter or a search hides it"
 STUCK_LIST_NAME_CELLS = 20  # the name column of the stuck jobs list
-STUCK_LIST_FOOTER = (" Type to filter  ↑/↓=move  Enter=what it waits on, "
-                     "and what to do  Esc=close")
+STUCK_LIST_FOOTER = " Type to filter  ↑/↓=move  Enter=what it waits on  Esc=close"
 
 # Settings › Stuck jobs: when a hung background command is stopped with
 # nobody asking. The value is how long after the job got stuck, in seconds;
@@ -233,8 +232,7 @@ class DashStuckMixin:
             dim = curses.color_pair(C_DIM) | curses.A_DIM
             attrs = (dim, curses.color_pair(C_RED), dim)
             picked = self._fuzzy_pick(
-                f"Stuck jobs ({len(targets)}): each waits on a background "
-                "command in which nothing runs",
+                f"Stuck jobs ({len(targets)}): what each waits on",
                 targets, lambda t: stuck_list_label(t, attrs),
                 stuck_list_haystack, footer=STUCK_LIST_FOOTER,
                 start=next((t for t in targets if t["row"]["id"] == last), None),
