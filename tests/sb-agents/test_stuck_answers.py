@@ -630,6 +630,19 @@ class Seeing(Tmp):
         self.assertEqual(dash.stuck_job_ids(jobs, amap), ("a", "c"))
         self.assertEqual(dash.stuck_job_ids(jobs, None), ())
 
+    def test_a_row_carries_the_mark(self):
+        job = {"_id": "job1", "name": "My job", "state": "working"}
+        amap = {"job1": {"level": ACTIVE, "bg_active": 0, "last_output": None,
+                         "alive": True, "pid": 50, "bg_ack": WAIT}}
+        enriched = dash.enrich_job(job, {}, set(), activity_map=amap)
+        self.assertEqual(enriched["bg_ack"], WAIT)
+        self.assertEqual(dash._make_job_row(enriched)["bg_ack"], WAIT)
+        self.assertIsNone(dash._make_job_row(
+            dash.enrich_job(job, {}, set()))["bg_ack"])
+        # a mark set or cleared is a change the table has to redraw for
+        other = {"job1": dict(amap["job1"], bg_ack=None)}
+        self.assertNotEqual(dash._activity_view(amap), dash._activity_view(other))
+
     def test_the_chip(self):
         self.assertEqual(dash.stuck_chip_text(0), "")
         self.assertEqual(dash.stuck_chip_text(2), " 2 stuck: W ")

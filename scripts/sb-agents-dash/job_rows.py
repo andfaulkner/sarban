@@ -929,6 +929,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "raw_state": e.get("raw_state", e["state"]),
         "activity": e.get("activity", ""),
         "bg_active": e.get("bg_active", 0),
+        "bg_ack": e.get("bg_ack"),
         "last_output": e.get("last_output"),
         "date_display": e["date_display"],
         "age": e["age"],
