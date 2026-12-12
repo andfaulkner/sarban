@@ -415,7 +415,9 @@ class DashKeysMouseMixin:
         elif ch == ord("/") or ch == ord("f"):
             self.searching = True
             self.search = ""
-        elif ch == ord("s") or ch == 9:  # Tab
+        elif ch == 9:  # Tab: over to the job in the side panel
+            self._action_panel_tab()
+        elif ch == ord("s"):
             self.sort_idx = SORT_MODES.index(
                 next_sort_mode(
                     SORT_MODES[self.sort_idx], self._show_group_column(),

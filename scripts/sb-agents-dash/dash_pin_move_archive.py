@@ -296,7 +296,7 @@ class DashPinMoveArchiveMixin:
         if SORT_MODES[self.sort_idx] != "manual":
             self.sort_idx = SORT_MODES.index("manual")
             self._persist_view_mode()
-            self.flash_msg = f"Moved {word} · sort is now manual (s/Tab cycles)"
+            self.flash_msg = f"Moved {word} · sort is now manual (s cycles)"
         else:
             self.flash_msg = f"Moved {word}"
         self._rebuild_rows()

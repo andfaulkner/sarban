@@ -69,6 +69,7 @@ class DashDrawRowsMixin:
                 getattr(self, "tab", TAB_JOBS) == TAB_JOBS and not self.zombie_mode,
                 getattr(self, "panel_shift_tab", False),
                 getattr(self, "panel_zoomed", False),
+                jobs_tab=getattr(self, "tab", TAB_JOBS) == TAB_JOBS,
             ) + foot
         return foot
 

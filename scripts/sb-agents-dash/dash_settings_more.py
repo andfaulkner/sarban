@@ -283,8 +283,8 @@ class DashSettingsMoreMixin:
 
     def _settings_sort_cycle(self):
         self.pinned_sort_modes = self._settings_mode_cycle(
-            " Sort modes in s/Tab cycle", SORT_MODES, SORT_MODE_DESCRIPTIONS,
-            self.pinned_sort_modes, _save_pinned_sort_modes, "s/Tab", "Sort-by picker",
+            " Sort modes in s cycle", SORT_MODES, SORT_MODE_DESCRIPTIONS,
+            self.pinned_sort_modes, _save_pinned_sort_modes, "s", "Sort-by picker",
         )
 
     def _settings_jira_sort_cycle_value(self):

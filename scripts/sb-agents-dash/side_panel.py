@@ -114,12 +114,16 @@ def sticky_open_text(state, name, width):
     return fit_cells(lead + state + name + hint, width)
 
 
-def panel_footer_hints(tab_jobs, shift_tab=False, zoomed=False):
+def panel_footer_hints(tab_jobs, shift_tab=False, zoomed=False, jobs_tab=None):
     """Footer lead while a panel is open: the panel keys, before the tab's own
     hints, since a narrow pane clips the footer from the right. Kept short:
     a 60-column dashboard pane has room for little else. The resize keys
-    are left to the help, the ≡ menu and the divider itself."""
-    switch = "⇧Tab" if shift_tab else "^⇧→"
+    are left to the help, the ≡ menu and the divider itself. `tab_jobs` is
+    the Jobs table (not its zombie view), which has o and O; `jobs_tab` is
+    the Jobs tab in either view (default: same as `tab_jobs`), where Tab is
+    the switch key."""
+    jobs_tab = tab_jobs if jobs_tab is None else jobs_tab
+    switch = "Tab" if jobs_tab else "⇧Tab" if shift_tab else "^⇧→"
     parts = [f"{switch}=panel"]
     if tab_jobs:
         parts += ["o=find open job", "O=full"]
@@ -164,15 +168,19 @@ def load_panel_shift_tab(prefs=None):
     return val if isinstance(val, bool) else False
 
 
-def panel_switch_keys(shift_tab=False):
-    base = "Ctrl-Shift-← → / Ctrl-Cmd-← → / Cmd-Option-← →"
-    return f"Shift-Tab / {base}" if shift_tab else base
+def panel_switch_keys(shift_tab=False, jobs_tab=False):
+    """Keys that switch panes, for the menu: Tab only on the Jobs tab."""
+    keys = "Ctrl-Shift-← → / Ctrl-Cmd-← → / Cmd-Option-← →"
+    if shift_tab:
+        keys = f"Shift-Tab / {keys}"
+    return f"Tab / {keys}" if jobs_tab else keys
 
 
-def panel_menu_entries(shift_tab=False):
+def panel_menu_entries(shift_tab=False, jobs_tab=False):
     """Global-menu entries (label, key, method, args) while a panel is open."""
     return [
-        ("Switch panel", panel_switch_keys(shift_tab), "_action_panel_switch", ()),
+        ("Switch panel", panel_switch_keys(shift_tab, jobs_tab),
+         "_action_panel_switch", ()),
         ("Full screen / back to side panel", "Ctrl-Shift-↑ / ↓",
          "_action_panel_zoom", ()),
         ("Find the open job", "o", "_action_find_open_job", ()),
@@ -221,7 +229,8 @@ def global_action_entries(tab, all_projects, panel=None):
         (i for i, e in enumerate(entries) if e[2] == "_action_settings"),
         len(entries),
     )
-    return [*entries[:at], *panel_menu_entries(panel.get("shift_tab", False)),
+    return [*entries[:at],
+            *panel_menu_entries(panel.get("shift_tab", False), tab == TAB_JOBS),
             *entries[at:]]
 
 

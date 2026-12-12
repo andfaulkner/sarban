@@ -483,7 +483,7 @@ def _load_view_mode(prefs=None):
 
 
 def sort_modes_for(show_group):
-    """Sort keys reachable from the s/Tab cycle; "group" only while the Group column is drawn."""
+    """Sort keys reachable from the s cycle; "group" only while the Group column is drawn."""
     return list(SORT_MODES) if show_group else [m for m in SORT_MODES if m != "group"]
 
 
@@ -571,12 +571,12 @@ def next_mode(current, offered, pinned=()):
 
 
 def sort_mode_cycle(pinned, show_group):
-    """Modes s/Tab step through: the pinned ones still offered (group needs the Group column), else every offered mode."""
+    """Modes s steps through: the pinned ones still offered (group needs the Group column), else every offered mode."""
     return mode_cycle(sort_modes_for(show_group), pinned)
 
 
 def sort_cycle_summary(pinned):
-    """Settings-menu value: "all" when nothing is pinned, else the s/Tab cycle in order."""
+    """Settings-menu value: "all" when nothing is pinned, else the s cycle in order."""
     return "all" if not pinned else ", ".join(pinned)
 
 

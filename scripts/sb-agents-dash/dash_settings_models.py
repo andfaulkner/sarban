@@ -34,7 +34,7 @@ class DashSettingsModelsMixin:
                  self._settings_only_groups, self._settings_only_groups_value),
             ]),
             ("Sort & group", [
-                ("Sort modes in s/Tab cycle", self._settings_sort_cycle,
+                ("Sort modes in s cycle", self._settings_sort_cycle,
                  self._settings_sort_cycle_value),
                 ("Grouping modes in g cycle", self._settings_group_cycle,
                  self._settings_group_cycle_value),
@@ -398,7 +398,7 @@ class DashSettingsModelsMixin:
         self._pick_mode(
             " Sort by", sort_picker_entries(list(self.pinned_sort_modes), show_group),
             SORT_MODE_DESCRIPTIONS, SORT_MODES[self.sort_idx], self._set_sort_mode,
-            toggle_pin, " ★ pinned modes are what s/Tab cycle through",
+            toggle_pin, " ★ pinned modes are what s cycles through",
         )
 
     def _action_pick_jira_sort_mode(self):

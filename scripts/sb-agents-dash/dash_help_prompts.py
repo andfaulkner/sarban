@@ -77,6 +77,8 @@ class DashHelpPromptsMixin:
                               "that hides it"),
         ("← on the open row", "Close the panel; in the job, ← at an empty prompt closes "
                               "it too and lands on its row"),
+        ("Tab", "On the Jobs tab: move to the job in the side panel. In the job Tab "
+                "is the job's own key, so the keys below bring you back"),
         ("Shift-Tab", "Off by default, so it reaches the job (Claude uses it to cycle "
                       "modes); Settings › Shift-Tab switches panels turns it on"),
         ("Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab"),
@@ -125,7 +127,7 @@ class DashHelpPromptsMixin:
             ("click queues", "Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)"),
         ]),
         ("Sort & group", [
-            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned (Settings, or p in the Sort-by picker)"),
+            ("s", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned (Settings, or p in the Sort-by picker)"),
             ("click the sort box", "Sort-by picker (also ↑ at the top row, then Enter): choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),

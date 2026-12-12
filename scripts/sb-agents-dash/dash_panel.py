@@ -364,6 +364,14 @@ class DashPanelMixin:
             _panel.focus("other")
             self._panel_dirty = True
 
+    def _action_panel_tab(self):
+        """Tab on the Jobs tab: move to the job in the side panel. With no
+        panel open it only says so (s is the sort key)."""
+        if getattr(self, "panel_job", None):
+            self._action_panel_switch()
+        else:
+            self.flash_msg = TAB_NO_PANEL_MSG
+
     def _action_panel_zoom(self):
         if self.panel_job:
             _panel.zoom("toggle")
