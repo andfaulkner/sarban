@@ -31,6 +31,7 @@ const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const TURNS_TESTS = join(__dirname, "test_turns.py");
 const BG_STUCK_TESTS = join(__dirname, "test_bg_stuck.py");
+const STUCK_ANSWERS_TESTS = join(__dirname, "test_stuck_answers.py");
 const SIDEKICK_INSTALL_TESTS = join(__dirname, "test_sidekick_install.py");
 const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_DONE_TESTS = join(__dirname, "test_dash_done.py");
@@ -1166,6 +1167,12 @@ describe("dash", () => {
   it("stuck job state tests pass (hung background shell)", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [BG_STUCK_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("stuck job answer tests pass (W dialog, marks, sb agents-cli stuck)", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [STUCK_ANSWERS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
