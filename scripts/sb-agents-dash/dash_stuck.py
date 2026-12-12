@@ -141,7 +141,9 @@ def stuck_list_label(target, attrs=(0, 0, 0)):
     time and of the command."""
     row, info = target["row"], target["info"]
     id_attr, quiet_attr, cmd_attr = attrs
-    name = fit_cells(row.get("name") or "", STUCK_LIST_NAME_CELLS)
+    name = row.get("name") or ""
+    if display_width(name) > STUCK_LIST_NAME_CELLS:
+        name = fit_cells(name, STUCK_LIST_NAME_CELLS - 1) + "…"
     name += " " * (STUCK_LIST_NAME_CELLS - display_width(name))
     quiet = ("-" if info["quiet"] is None
              else _helper.format_duration_short(info["quiet"]))
