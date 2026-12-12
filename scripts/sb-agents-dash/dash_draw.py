@@ -288,7 +288,33 @@ class DashDrawMixin:
         # Jobs that wait on a background command in which nothing runs: a
         # red chip, so they are seen from anywhere in the table. A click
         # moves to the next one.
-        Dashboard._draw_stuck_chip(self, restart_x, w)
+        after_stuck_x = Dashboard._draw_stuck_chip(self, restart_x, w)
+        # RAM button on the tabs row (Jobs tab only). Click or Enter
+        # (when focused) opens the memory modal. When it does not fit
+        # on TABS_Y, it wraps to TABS_BASE_Y.
+        if ram_text and ram_on_tabs_row:
+            ram_seg = f"  {ram_text}"
+            ram_x = after_stuck_x
+            ram_w = display_width(ram_seg)
+            if ram_x + ram_w < w - 1:
+                ram_attr = dark_attr()
+                if self._ram_focus:
+                    ram_attr = curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD
+                self._safe_addstr(TABS_Y, ram_x, ram_seg, ram_attr)
+                self._ram_span = (ram_x, ram_x + ram_w)
+                self._ram_y = TABS_Y
+            else:
+                ram_full = f" {ram_text} "
+                rfx = w - 1 - len(ram_full)
+                if rfx > counts_x + len(counts_text):
+                    ram_attr = dark_attr()
+                    if self._ram_focus:
+                        ram_attr = curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD
+                    self._safe_addstr(TABS_BASE_Y, rfx, ram_full, ram_attr)
+                    self._ram_span = (rfx, rfx + len(ram_full))
+                    self._ram_y = TABS_BASE_Y
+        if self._ram_focus and not self._ram_span:
+            self._ram_focus = False
         if self.tab == TAB_JIRA and self._jira_cache_is_stale():
             start = opts.find("cached ")
             end = opts.find(" ago", start) + 4
