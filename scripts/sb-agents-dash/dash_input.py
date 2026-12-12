@@ -398,6 +398,8 @@ class DashInputMixin:
             return f"{label or action.strip('_')} ({action.strip('_').replace('_', ' ')}) — Enter to use"
         if self._tab_focus is not None:
             return f"Tab: {TABS[self._tab_focus]} — Enter to open"
+        if getattr(self, "_ram_focus", False):
+            return "RAM: top processes by memory — Enter to open"
         if getattr(self, "_awake_focus", False):
             return "Stay Awake: keep this machine awake for a set time — Enter to choose"
         if self._topbar_focus is not None and self._topbar_items:
@@ -633,10 +635,20 @@ class DashInputMixin:
 
     def _tabs_row_shift(self, step):
         """Shift-←/→ on the tabs row: move `step` stops, clamped (no wrap)."""
+        on_ram = getattr(self, "_ram_focus", False)
         on_awake = getattr(self, "_awake_focus", False)
+        has_ram = on_ram or bool(getattr(self, "_ram_span", None))
         has_awake = on_awake or bool(getattr(self, "_awake_span", None))
-        last = len(TABS) - (0 if has_awake else 1)
-        at = len(TABS) if on_awake else self._tab_focus
+        ram_idx = len(TABS) if has_ram else -1
+        awake_idx = len(TABS) + (1 if has_ram else 0) if has_awake else -1
+        last = len(TABS) - 1 + (1 if has_ram else 0) + (1 if has_awake else 0)
+        if on_awake:
+            at = awake_idx
+        elif on_ram:
+            at = ram_idx
+        else:
+            at = self._tab_focus if self._tab_focus is not None else 0
         at = max(0, min(last, at + step))
-        self._awake_focus = at == len(TABS)
-        self._tab_focus = None if self._awake_focus else at
+        self._ram_focus = at == ram_idx
+        self._awake_focus = at == awake_idx
+        self._tab_focus = None if (self._ram_focus or self._awake_focus) else at
