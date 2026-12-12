@@ -595,11 +595,19 @@ class DashInputMixin:
         return self._match_stop(src, idx, self._row_stops(dst_row))
 
     def _focus_tabs_row(self, at):
-        """Focus tabs-row stop `at` (the current tab when None)."""
+        """Focus tabs-row stop `at` (the current tab when None).
+
+        Stops beyond the tab labels are, in order: RAM (when shown), then
+        Stay Awake (when shown). The index of each depends on what is present.
+        """
         if at is None:
             at = TABS.index(self.tab)
-        self._awake_focus = at == len(TABS)
-        self._tab_focus = None if self._awake_focus else at
+        has_ram = bool(getattr(self, "_ram_span", None))
+        ram_idx = len(TABS) if has_ram else -1
+        awake_idx = len(TABS) + (1 if has_ram else 0)
+        self._ram_focus = at == ram_idx
+        self._awake_focus = at == awake_idx
+        self._tab_focus = None if (self._ram_focus or self._awake_focus) else at
 
     def _tabs_row_step(self, step):
         """Move the tabs-row focus one stop left (-1) or right (1), wrapping
