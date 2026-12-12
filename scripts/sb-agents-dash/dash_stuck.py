@@ -22,7 +22,7 @@ STUCK_HIDDEN_MSG = ("{n} stuck job(s) not on screen (folded, filtered or "
                     "searched away): z lists them")
 BG_SELECTION_MSG = "No stuck job in the selection"
 BG_HIDDEN_LINE = "  not in the table now: a filter or a search hides it"
-STUCK_LIST_NAME_CELLS = 30  # the name column of the stuck jobs list
+STUCK_LIST_NAME_CELLS = 26  # the name column of the stuck jobs list
 STUCK_LIST_FOOTER = (" Type to filter  ↑/↓=move  Enter=what it waits on, "
                      "and what to do  Esc=close")
 
@@ -212,7 +212,7 @@ class DashStuckMixin:
                     jobs[jid], getattr(self, "sidecar", None) or {},
                     getattr(self, "pin_set", None) or set(),
                     activity_map=getattr(self, "activity_map", None)))
-            if row is not None and row.get("pid"):
+            if row is not None:
                 targets.append(Dashboard._bg_target(self, row, procs, children))
         targets.sort(key=lambda t: -(t["info"]["quiet"] or 0))
         return targets, procs, children
