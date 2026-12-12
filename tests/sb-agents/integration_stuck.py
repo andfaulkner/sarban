@@ -12,6 +12,11 @@ What it covers:
   - the footer leads with W on a stuck row
   - W opens the dialog: the job, how long nothing has run, the command
   - Esc changes nothing
+  - the chip is a focus stop of the tabs row (→ past the last tab), drawn
+    with a pointer on each side; Enter on it lists both stuck jobs with
+    their commands; Enter on one opens its dialog, Esc there comes back to
+    the list, Esc in the list closes it with nothing changed, and one more
+    Esc takes the focus off the chip
   - Keep waiting: the row shows working, the chip counts one job less, and
     `sb agents-cli stuck` names the mark
   - Clear the mark: stuck again
@@ -238,6 +243,54 @@ try:
           "Background command —" not in view() and " stuck " in line_of("HAND:")
           and "ack" not in watch_file("hung0001") and len(shells(host1)) == 2)
 
+    # The chip from the keyboard: ↑ from the first row climbs the button rows
+    # to the tabs row, → walks its stops.
+    FOCUSED_CHIP = "▸ 2 stuck: W ◂"
+    send("<Home>")
+    send("<Up>", "<Up>", "<Up>")
+    for _ in range(len("1234") + 3):
+        if FOCUSED_CHIP in view():
+            break
+        send("<Right>")
+    frame = view()
+    show("chip focused", frame)
+    check("D2 the chip takes the focus, with a pointer on each side",
+          FOCUSED_CHIP in frame)
+    send("<Enter>")
+    frame = view()
+    show("stuck jobs list", frame)
+    check("D2 Enter on it lists the stuck jobs", "Stuck jobs (2)" in frame)
+    listed = [line for line in frame.splitlines()
+              if "│" in line and ("hung0001" in line or "auto0002" in line)]
+    check("D2 both are in the list, with what they wait on",
+          len(listed) == 2
+          and any("python3 tests/slow.py > out.log" in line for line in listed)
+          and any("npm run watch" in line for line in listed), "\n".join(listed))
+    first = "hung0001" if "hung0001" in listed[0] else "auto0002"
+    send("<Enter>")
+    frame = view()
+    show("dialog from the list", frame)
+    check("D2 Enter on a job opens its dialog",
+          f"Background command — {first}" in frame)
+    send("<Escape>")
+    time.sleep(1.2)
+    check("D2 Esc there comes back to the list",
+          "Stuck jobs (2)" in view() and "Background command —" not in view())
+    send("<Escape>")
+    time.sleep(1.2)
+    frame = view()
+    check("D2 Esc in the list closes it: nothing changed, the chip keeps the focus",
+          "Stuck jobs (2)" not in frame and FOCUSED_CHIP in frame
+          and " stuck " in line_of("HAND:") and " stuck " in line_of("AUTO:")
+          and "ack" not in watch_file("hung0001")
+          and len(shells(host1)) == 2 and len(shells(host2)) == 2)
+    send("<Escape>")
+    time.sleep(1.2)
+    frame = view()
+    check("D2 one more Esc takes the focus off the chip, and asks nothing",
+          "  2 stuck: W" in frame and "▸" not in frame and "Quit" not in frame)
+
+    goto("HAND:")
     send("W")
     send("2")
     ok = wait_for(lambda: " working " in line_of("HAND:"))
