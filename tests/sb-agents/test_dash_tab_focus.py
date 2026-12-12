@@ -195,7 +195,7 @@ class DrawTests(unittest.TestCase):
         self.assertIn("│ 1:Jobs │", texts)
 
 
-class RamOnTabsRowTests(unittest.TestCase):
+class RamButtonTests(unittest.TestCase):
     RAM = "RAM: 22.8GB / 36GB used"
 
     def _calls(self, tab):
@@ -208,29 +208,27 @@ class RamOnTabsRowTests(unittest.TestCase):
                 mock.patch.object(tj.dash, "_get_rate_limits", return_value=[]), \
                 mock.patch.dict(os.environ, {"SB_AGENTS_REFRESH_SECS": "30"}):
             d.draw()
-        return [(c.args[0], c.args[1], c.args[2], c.args[-1])
-                for c in d.scr.addnstr.call_args_list]
+        return d, [(c.args[0], c.args[1], c.args[2], c.args[-1])
+                    for c in d.scr.addnstr.call_args_list]
 
-    def test_jobs_tab_puts_ram_left_of_auto_on_tabs_row(self):
-        calls = self._calls(dash.TAB_JOBS)
-        ram = [(x, t) for y, x, t, _ in calls if y == dash.TABS_Y and self.RAM in t]
-        self.assertEqual([t for _, t in ram], [f"  {self.RAM}"])
-        auto = [(x, t) for y, x, t, _ in calls if y == dash.TABS_Y and t == "  auto:30s"]
-        self.assertEqual(len(auto), 1)
-        self.assertEqual(auto[0][0], ram[0][0] + len(ram[0][1]))
-        self.assertFalse(any(y == dash.TABS_BASE_Y and self.RAM in t for y, _, t, _ in calls))
+    def test_jobs_tab_puts_ram_button_on_models_row(self):
+        d, calls = self._calls(dash.TAB_JOBS)
+        ram = [(x, t) for y, x, t, _ in calls if y == dash.MODELS_Y and " RAM " in t]
+        self.assertTrue(ram, "RAM button should appear on MODELS_Y")
+        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, _, t, _ in calls))
 
-    def test_ram_drawn_with_dark_attr(self):
-        # color_pair is patched to 0 in _calls, so only the fallback's A_DIM survives.
-        for tab, row in ((dash.TAB_JOBS, dash.TABS_Y), (dash.TAB_PRS, dash.TABS_BASE_Y)):
-            calls = self._calls(tab)
-            ram_attr = [a for y, _, t, a in calls if y == row and self.RAM in t]
-            self.assertEqual(ram_attr, [curses.A_DIM], tab)
+    def test_ram_button_is_a_topbar_focus_stop(self):
+        d, _ = self._calls(dash.TAB_JOBS)
+        actions = [a for _, _, a in d._topbar_items]
+        self.assertIn("_show_top_memory", actions)
+
+    def test_ram_button_is_right_action(self):
+        self.assertIn("_show_top_memory", dash.Dashboard.TOPBAR_RIGHT_ACTIONS)
 
     def test_other_tabs_keep_ram_on_base_row(self):
-        calls = self._calls(dash.TAB_PRS)
+        _, calls = self._calls(dash.TAB_PRS)
         self.assertTrue(any(y == dash.TABS_BASE_Y and self.RAM in t for y, _, t, _ in calls))
-        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, _, t, _ in calls))
+        self.assertFalse(any(y == dash.MODELS_Y and self.RAM in t for y, _, t, _ in calls))
 
 
 class DarkAttrTests(unittest.TestCase):

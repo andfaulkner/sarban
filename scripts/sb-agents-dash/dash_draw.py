@@ -268,9 +268,6 @@ class DashDrawMixin:
             opts += f"  auto:{every:g}s"
         # Draw on the tabs row, after the tab labels
         opts_x = x
-        if ram_seg:
-            self._safe_addstr(TABS_Y, opts_x, ram_seg, dark_attr())
-            opts_x += display_width(ram_seg)
         self._safe_addstr(TABS_Y, opts_x, opts, dim)
         # This dashboard is older than its code on disk: say so, as a chip
         # that restarts it when clicked.
@@ -408,15 +405,13 @@ class DashDrawMixin:
                     )
                     # RAM button (memory modal, m), left of ⛓ Chains.
                     ram_label = self.RAM_LABEL
-                    ram_text = _get_system_ram()
-                    ram_full = f"{ram_label}{ram_text} " if ram_text else ram_label
-                    rx0 = cx0 - 1 - display_width(ram_full)
+                    rx0 = cx0 - 1 - display_width(ram_label)
                     if rx0 > rx + 2:
                         self._safe_addstr(
-                            MODELS_Y, rx0, ram_full,
+                            MODELS_Y, rx0, ram_label,
                             curses.color_pair(C_DIM) | curses.A_REVERSE
                         )
-                        self._ram_span = (rx0, rx0 + display_width(ram_full))
+                        self._ram_span = (rx0, rx0 + display_width(ram_label))
                         topbar.append(
                             (rx0, self._ram_span[1], "_show_top_memory")
                         )
@@ -432,10 +427,7 @@ class DashDrawMixin:
                 # colour. instr() counts bytes, not cells, so reading back a
                 # label with a multi-byte glyph (⛓, ≡) would stop short.
                 button_label = {
-                    "_show_top_memory": (
-                        f"{self.RAM_LABEL}{_get_system_ram()} "
-                        if _get_system_ram() else self.RAM_LABEL
-                    ),
+                    "_show_top_memory": self.RAM_LABEL,
                     "_action_chain_launcher": self.CHAINS_LABEL,
                     "_global_menu": self.MENU_LABEL,
                 }.get(action)
