@@ -400,7 +400,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertEqual([t for t in texts if t.startswith("── ")], [
             "── Filters ──", "── Sort & group ──", "── Columns & tags ──",
             "── Opening jobs ──", "── Prompt editor ──", "── Model ──",
-            "── Account ──",
+            "── Stuck jobs ──", "── Account ──",
         ])
         # 40 rows: the whole Jobs-tab menu fits without scrolling
         self.assertIn(" Username (GitHub / Slack handle) ", texts)
@@ -477,6 +477,9 @@ class SettingsSectionsTests(unittest.TestCase):
             "Claude Code effort level",
             "Mode new Claude jobs start in",
             "Devin model",
+        ]),
+        ("Stuck jobs", [
+            "Stop a hung background command by itself",
         ]),
         ("Account", [
             "Username (GitHub / Slack handle)",
