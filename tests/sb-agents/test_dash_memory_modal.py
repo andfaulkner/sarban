@@ -481,9 +481,11 @@ class AppRowTests(ModalBase):
         self.assertTrue(frame_has(frame, "Google Chrome Helper (Renderer)"))
 
     def test_a_click_on_a_row_selects_it(self):
-        probe = self.run_modal([TAB])
-        y = row_y(probe.frames[-1], "Slack")
-        d = self.run_modal([TAB, self.click(30, y)])
+        self.run_modal([TAB])  # leaves the modal on Apps
+        probe = self.run_modal([])
+        self.assertIn("Google Chrome", selected_line(probe.frames[0]))
+        y = row_y(probe.frames[0], "Slack")
+        d = self.run_modal([self.click(30, y)])
         self.assertIn("Slack", selected_line(d.frames[-1]))
 
     def test_k_quits_the_apps_own_process_only(self):
