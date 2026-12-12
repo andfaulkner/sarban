@@ -614,7 +614,7 @@ class DashInputMixin:
 
     def _tabs_row_buttons(self):
         """The TABS_ROW_BUTTONS that are on screen, or have the focus."""
-        return [b for b in self.TABS_ROW_BUTTONS
+        return [b for b in Dashboard.TABS_ROW_BUTTONS
                 if getattr(self, b[0], False) or getattr(self, b[1], None)]
 
     def _tabs_row_at(self, buttons):
@@ -627,7 +627,7 @@ class DashInputMixin:
 
     def _tabs_row_set(self, at, buttons):
         """Put the focus on tabs-row stop `at` and on nothing else there."""
-        for flag, *_ in self.TABS_ROW_BUTTONS:
+        for flag, *_ in Dashboard.TABS_ROW_BUTTONS:
             setattr(self, flag, False)
         at = max(0, min(at, len(TABS) + len(buttons) - 1))
         if at >= len(TABS):

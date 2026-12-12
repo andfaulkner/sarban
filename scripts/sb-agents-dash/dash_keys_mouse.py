@@ -119,7 +119,7 @@ class DashKeysMouseMixin:
                 if self._tab_focus is not None:
                     self._tab_focus = None
                     return True
-                for flag, *_ in self.TABS_ROW_BUTTONS:
+                for flag, *_ in Dashboard.TABS_ROW_BUTTONS:
                     if getattr(self, flag, False):
                         setattr(self, flag, False)
                         return True
@@ -211,7 +211,7 @@ class DashKeysMouseMixin:
 
         # ── A focused tabs-row button: stuck chip, RAM, Stay Awake ──
         # (→ from the last tab, ← from the first, ↑ from the Models row)
-        focused = next((b for b in self.TABS_ROW_BUTTONS
+        focused = next((b for b in Dashboard.TABS_ROW_BUTTONS
                         if getattr(self, b[0], False)), None)
         if focused is not None and not getattr(self, "zombie_mode", False):
             flag, action = focused[0], focused[2]
@@ -758,7 +758,7 @@ class DashKeysMouseMixin:
         self._topbar_focus = None
         self._view_focus = None
         self._tab_focus = None
-        for flag, *_ in self.TABS_ROW_BUTTONS:
+        for flag, *_ in Dashboard.TABS_ROW_BUTTONS:
             setattr(self, flag, False)
 
     def _right_click(self, mx, my):

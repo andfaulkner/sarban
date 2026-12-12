@@ -761,7 +761,6 @@ class ListDash(StuckDash):
     picked in the list in turn (Esc once they run out), `answers` what the
     W dialog returns each time it opens (None = Esc)."""
     _action_stuck_list = dash.Dashboard._action_stuck_list
-    TABS_ROW_BUTTONS = dash.Dashboard.TABS_ROW_BUTTONS
     _topbar_focus = _view_focus = _tab_focus = None
 
     def __init__(self, rows, jobs_dir, picks=(), answers=(), on_screen=True,
