@@ -341,7 +341,6 @@ class DashDrawMixin:
         self._menu_span = None
         self._flat_span = None
         self._chains_span = None
-        self._ram_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
