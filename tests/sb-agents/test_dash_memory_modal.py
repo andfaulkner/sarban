@@ -375,11 +375,11 @@ class ModeSwitchTests(ModalBase):
         frame = d.frames[0]
         self.assertTrue(frame_has(frame, "RSS  Process"))
         self.assertTrue(frame_has(frame, "python3 (2)"))
-        y, _x, attr = find_piece(frame, " Processes ")
+        y, _x, attr = find_piece(frame, "[Processes]")
         self.assertEqual(attr, curses.A_REVERSE | curses.A_BOLD)
         self.assertEqual(find_piece(frame, " Apps ")[2], 0)
         self.assertEqual(find_piece(frame, " Apps ")[0], y)
-        self.assertIn("Tab", frame_text(frame)[y])
+        self.assertIn(" Memory  [Processes]  Apps   Tab=switch ", frame_text(frame)[y])
         self.assertIn("RAM: 1.0GB / 8GB used", frame_text(frame)[y])
 
     def test_tab_flips_to_apps_by_plain_name(self):
@@ -396,7 +396,7 @@ class ModeSwitchTests(ModalBase):
         self.assertFalse(frame_has(frame, "Pages Creator Studio"))
         self.assertFalse(frame_has(frame, "python3"))
         self.assertFalse(frame_has(frame, "Dock"))
-        self.assertEqual(find_piece(frame, " Apps ")[2],
+        self.assertEqual(find_piece(frame, "[Apps]")[2],
                          curses.A_REVERSE | curses.A_BOLD)
         self.assertEqual(find_piece(frame, " Processes ")[2], 0)
         self.assertTrue(frame_has(frame, "K=quit  x=force quit"))
@@ -432,12 +432,12 @@ class ModeSwitchTests(ModalBase):
     def test_a_click_on_the_switch_picks_that_list(self):
         probe = self.run_modal([])
         y, x, _ = find_piece(probe.frames[0], " Apps ")
-        py, px, _ = find_piece(probe.frames[0], " Processes ")
+        py, px, _ = find_piece(probe.frames[0], "[Processes]")
         d = self.run_modal([self.click(x + 1, y)])
         self.assertTrue(frame_has(d.frames[-1], "Application"))
         self.assertEqual(self.prefs()["mem_modal_mode"], "apps")
         # The switch stays where it was, so the next click needs no aim.
-        self.assertEqual(find_piece(d.frames[-1], " Apps ")[:2], (y, x))
+        self.assertEqual(find_piece(d.frames[-1], "[Apps]")[:2], (y, x))
         # A click on the list that is already open changes nothing.
         self.prefs_file.unlink()
         d = self.run_modal([self.click(x + 1, y), self.click(x + 1, y)])
@@ -596,7 +596,7 @@ class SmallScreenTests(ModalBase):
             frame = d.frames[-1]
             widths = {len(line) for line in frame_text(frame).values()}
             self.assertEqual(widths, {40}, keys)
-            self.assertTrue(frame_has(frame, " Apps "))
+            self.assertTrue(frame_has(frame, "Apps"))
             self.assertTrue(frame_has(frame, "←/Esc/q=close"))
 
 

@@ -33,8 +33,14 @@ def _save_mem_mode(mode) -> None:
 
 
 def mem_mode_segments(mode) -> list:
-    """The Processes / Apps switch as [(text, mode, is_active)]."""
-    return [(f" {MEM_MODE_LABELS[m]} ", m, m == mode) for m in MEM_MODES]
+    """The Processes / Apps switch as [(text, mode, is_active)]. The open
+    list is in brackets, so it is told apart without reverse video; every
+    text keeps its width when the switch flips."""
+    return [
+        (f"[{MEM_MODE_LABELS[m]}]" if m == mode else f" {MEM_MODE_LABELS[m]} ",
+         m, m == mode)
+        for m in MEM_MODES
+    ]
 
 
 def fit_hint(parts, width) -> str:

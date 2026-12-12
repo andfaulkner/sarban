@@ -280,8 +280,8 @@ class DashHelpMemoryMixin:
             self.scr.erase()
             self._safe_addstr(sy, sx, f"┌{border_line}┐", yellow)
             # Title row: " Memory ", the Processes / Apps switch (the
-            # open list in reverse video), "Tab", then the RAM figure at
-            # the right. One write per piece, each with its own attribute.
+            # open list in brackets and reverse video), the Tab hint, then
+            # the RAM figure at the right. One write per piece, each with its own attribute.
             title_attr = yellow | curses.A_BOLD
             pieces = [(" Memory  ", title_attr, None)]
             for text, seg_mode, active in mem_mode_segments(mode):
@@ -293,7 +293,7 @@ class DashHelpMemoryMixin:
                     seg_mode,
                 ))
             used = sum(len(text) for text, _, _ in pieces)
-            tab_hint = "  Tab"
+            tab_hint = "  Tab=switch"
             if used + len(tab_hint) <= inner:
                 pieces.append((tab_hint, curses.color_pair(C_DIM), None))
                 used += len(tab_hint)
