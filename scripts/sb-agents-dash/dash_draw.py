@@ -436,18 +436,6 @@ class DashDrawMixin:
                     topbar.append(
                         (cx0, self._chains_span[1], "_action_chain_launcher")
                     )
-                    # RAM button (memory modal, m), left of ⛓ Chains.
-                    ram_label = self.RAM_LABEL
-                    rx0 = cx0 - 1 - display_width(ram_label)
-                    if rx0 > rx + 2:
-                        self._safe_addstr(
-                            MODELS_Y, rx0, ram_label,
-                            curses.color_pair(C_DIM) | curses.A_REVERSE
-                        )
-                        self._ram_span = (rx0, rx0 + display_width(ram_label))
-                        topbar.append(
-                            (rx0, self._ram_span[1], "_show_top_memory")
-                        )
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
 
             self._topbar_items = tuple(topbar)
@@ -460,7 +448,6 @@ class DashDrawMixin:
                 # colour. instr() counts bytes, not cells, so reading back a
                 # label with a multi-byte glyph (⛓, ≡) would stop short.
                 button_label = {
-                    "_show_top_memory": self.RAM_LABEL,
                     "_action_chain_launcher": self.CHAINS_LABEL,
                     "_global_menu": self.MENU_LABEL,
                 }.get(action)
