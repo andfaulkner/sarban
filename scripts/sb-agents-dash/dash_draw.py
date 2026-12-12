@@ -225,8 +225,10 @@ class DashDrawMixin:
         if self._awake_focus and not self._awake_span:
             self._awake_focus = False  # button hidden (narrow): drop its focus
         ram_text = _get_system_ram()
-        ram_on_models_row = self.tab == TAB_JOBS and not self.zombie_mode
-        if ram_text and not ram_on_models_row:
+        self._ram_span = None
+        self._ram_y = TABS_Y
+        ram_on_tabs_row = self.tab == TAB_JOBS and not self.zombie_mode
+        if ram_text and not ram_on_tabs_row:
             ram_full = f" {ram_text} "
             rx = w - 1 - len(ram_full)
             if rx > counts_x + len(counts_text):
