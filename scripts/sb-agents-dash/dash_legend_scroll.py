@@ -40,7 +40,7 @@ class DashLegendScrollMixin:
             ("working", "Agent is running a turn"),
             ("idle", "Agent is between turns, waiting"),
             ("blocked", "Agent is waiting on user input"),
-            ("stuck", "Turn over, waiting on a background command that has not run at all for 15 min — . → Stop its background command, and the job carries on"),
+            ("stuck", "Turn over, waiting on a background command that has not run at all for 15 min — W shows the command: stop it (the job carries on), keep waiting, or leave it running"),
             ("starting", "Job is launching"),
             ("open", "Session is open (Devin)"),
             ("running", "Session is running (Devin)"),

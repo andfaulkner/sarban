@@ -185,6 +185,10 @@ class DashHelpPromptsMixin:
             ("Space", "Select for a bulk action"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job (SIGTERM for a Devin session)"),
+            ("W", "What the job waits on: its background commands and how long nothing under them has run, with what to do about a stuck one — "
+                  "Stop the command (hung: the job is told and carries on), Keep waiting (only quiet: the job shows working until it ends), "
+                  "Leave it running (meant to stay up, like a server: the job shows idle), or stop / open the job. "
+                  "With stuck jobs selected it answers for all of them; on a row with no background command it moves to the next stuck job. Also in the zombie view"),
             ("Ctrl-P", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Ctrl-P again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Ctrl-P resumes them. Enter / K / x on a paused job resume it first"),
             ("a", "Archive (done / failed / stopped only; stop Devin first)"),
             ("x", "Delete (stops first if running); on a row stuck in starting, removes the launch placeholder"),
@@ -281,7 +285,11 @@ class DashHelpPromptsMixin:
             ("", "Live: working = output landing now (incl. background subagents), idle = worker "
                  "alive but quiet, blocked = waiting on you, stale = state file says active but "
                  "no process. Age = time since last output."),
-            ("", "stuck = the turn is over and the job waits on a background command, but nothing under that command has run at all for 15 min (no cpu, no new process): a hung script. A queue behind the job stops waiting for it. . → Stop its background command kills the command; the job is told and carries on. A command that only waits in silence (a long sleep, a quiet ssh) looks the same. SB_AGENTS_BG_QUIET_SECS changes the 15 min (0 = never stuck)."),
+            ("", "stuck = the turn is over and the job waits on a background command, but nothing under that command has run at all for 15 min (no cpu, no new process): a hung script. A queue behind the job stops waiting for it. A command that only waits in silence (a long sleep, a quiet ssh) or is meant to stay up (a dev server) looks the same, so nothing is stopped unasked: W on the row shows the command and takes your answer — stop it, keep waiting, or leave it running. SB_AGENTS_BG_QUIET_SECS changes the 15 min (0 = never stuck)."),
+            ("", "While jobs are stuck the tabs row shows a red \"N stuck: W\" chip (a click moves to the next one), and a job that has just become stuck is named on the message line. "
+                 "Keep waiting and Leave it running are marks on the commands the job has now: once it starts another background command the check runs again; W → Clear the mark takes one away. "
+                 "Settings › Stuck jobs can stop a hung command by itself, at once or some time after the job got stuck (off unless you set it; only while a dashboard is open). "
+                 "`sb agents-cli stuck` lists stuck jobs and does the same from a shell (stop / wait / leave / clear <id>)."),
             ("", "paused = frozen with Ctrl-P (the Claude session under the daemon's pty host; the host keeps answering the daemon so the job isn't respawned)."),
             ("", "Run = time the agent has actually been working (sum of its turns; waiting on you doesn't count)."),
         ]),
