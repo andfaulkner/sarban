@@ -94,6 +94,7 @@ STOP_BG_ROW_MSG = "Move to a running Claude job first"
 STOP_BG_NONE_MSG = "No background command is running under this job"
 PENDING_PREFIX = "pending:"
 PENDING_ROW_MSG = "Still starting — try again in a moment (x removes it)"
+TAB_NO_PANEL_MSG = "Tab moves to the side panel, and none is open (s cycles the sort)"
 # A held row: a job parked as a queue step (queue.json entry with job_id),
 # shown with state `parked`. The code keeps the name "held".
 HELD_ROW_MSG = "Parked in a queue — Ctrl-P resumes it now, X takes it out"

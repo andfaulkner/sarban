@@ -114,16 +114,13 @@ def sticky_open_text(state, name, width):
     return fit_cells(lead + state + name + hint, width)
 
 
-def panel_footer_hints(tab_jobs, shift_tab=False, zoomed=False, jobs_tab=None):
+def panel_footer_hints(tab_jobs, shift_tab=False, zoomed=False):
     """Footer lead while a panel is open: the panel keys, before the tab's own
     hints, since a narrow pane clips the footer from the right. Kept short:
     a 60-column dashboard pane has room for little else. The resize keys
-    are left to the help, the ≡ menu and the divider itself. `tab_jobs` is
-    the Jobs table (not its zombie view), which has o and O; `jobs_tab` is
-    the Jobs tab in either view (default: same as `tab_jobs`), where Tab is
-    the switch key."""
-    jobs_tab = tab_jobs if jobs_tab is None else jobs_tab
-    switch = "Tab" if jobs_tab else "⇧Tab" if shift_tab else "^⇧→"
+    are left to the help, the ≡ menu and the divider itself. On the Jobs
+    table (`tab_jobs`) Tab is the switch key."""
+    switch = "Tab" if tab_jobs else "⇧Tab" if shift_tab else "^⇧→"
     parts = [f"{switch}=panel"]
     if tab_jobs:
         parts += ["o=find open job", "O=full"]
