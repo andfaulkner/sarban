@@ -41,6 +41,8 @@ class DashInitMixin:
     prioritize = True
     CHAINS_LABEL = " ⛓ Chains "
     _chains_span = None  # chain launcher button, left of ≡ on the Models row
+    RAM_LABEL = " RAM "
+    _ram_span = None  # RAM button, left of ⛓ Chains on the Models row
     FLAT_ON_LABEL = " ≣ flat "
     FLAT_OFF_LABEL = " ≣ grouped "
     flat_view = False

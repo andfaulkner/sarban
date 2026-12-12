@@ -224,8 +224,8 @@ class DashDrawMixin:
         if self._awake_focus and not self._awake_span:
             self._awake_focus = False  # button hidden (narrow): drop its focus
         ram_text = _get_system_ram()
-        ram_on_tabs_row = self.tab == TAB_JOBS and not self.zombie_mode
-        if ram_text and not ram_on_tabs_row:
+        ram_on_models_row = self.tab == TAB_JOBS and not self.zombie_mode
+        if ram_text and not ram_on_models_row:
             ram_full = f" {ram_text} "
             rx = w - 1 - len(ram_full)
             if rx > counts_x + len(counts_text):
@@ -253,7 +253,6 @@ class DashDrawMixin:
             opts = self._docker_title_opts()
         else:
             opts = ""
-        ram_seg = f"  {ram_text}" if ram_text and ram_on_tabs_row else ""
         if self.tab == TAB_PRS:
             every = pr_refresh_secs()
         elif self.tab == TAB_JIRA:
@@ -311,6 +310,7 @@ class DashDrawMixin:
         self._menu_span = None
         self._flat_span = None
         self._chains_span = None
+        self._ram_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -406,6 +406,20 @@ class DashDrawMixin:
                     topbar.append(
                         (cx0, self._chains_span[1], "_action_chain_launcher")
                     )
+                    # RAM button (memory modal, m), left of ⛓ Chains.
+                    ram_label = self.RAM_LABEL
+                    ram_text = _get_system_ram()
+                    ram_full = f"{ram_label}{ram_text} " if ram_text else ram_label
+                    rx0 = cx0 - 1 - display_width(ram_full)
+                    if rx0 > rx + 2:
+                        self._safe_addstr(
+                            MODELS_Y, rx0, ram_full,
+                            curses.color_pair(C_DIM) | curses.A_REVERSE
+                        )
+                        self._ram_span = (rx0, rx0 + display_width(ram_full))
+                        topbar.append(
+                            (rx0, self._ram_span[1], "_show_top_memory")
+                        )
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
 
             self._topbar_items = tuple(topbar)
@@ -418,6 +432,10 @@ class DashDrawMixin:
                 # colour. instr() counts bytes, not cells, so reading back a
                 # label with a multi-byte glyph (⛓, ≡) would stop short.
                 button_label = {
+                    "_show_top_memory": (
+                        f"{self.RAM_LABEL}{_get_system_ram()} "
+                        if _get_system_ram() else self.RAM_LABEL
+                    ),
                     "_action_chain_launcher": self.CHAINS_LABEL,
                     "_global_menu": self.MENU_LABEL,
                 }.get(action)
