@@ -432,14 +432,25 @@ class ModeSwitchTests(ModalBase):
     def test_a_click_on_the_switch_picks_that_list(self):
         probe = self.run_modal([])
         y, x, _ = find_piece(probe.frames[0], " Apps ")
+        py, px, _ = find_piece(probe.frames[0], " Processes ")
         d = self.run_modal([self.click(x + 1, y)])
         self.assertTrue(frame_has(d.frames[-1], "Application"))
+        self.assertEqual(self.prefs()["mem_modal_mode"], "apps")
+        # The switch stays where it was, so the next click needs no aim.
+        self.assertEqual(find_piece(d.frames[-1], " Apps ")[:2], (y, x))
         # A click on the list that is already open changes nothing.
+        self.prefs_file.unlink()
         d = self.run_modal([self.click(x + 1, y), self.click(x + 1, y)])
         self.assertTrue(frame_has(d.frames[-1], "Application"))
-        py, px, _ = find_piece(probe.frames[0], " Processes ")
+        self.prefs_file.unlink()
         d = self.run_modal([self.click(x + 1, y), self.click(px, py)])
         self.assertTrue(frame_has(d.frames[-1], "RSS  Process"))
+
+    def test_a_resize_centres_the_box_again(self):
+        d = self.run_modal([TAB, curses.KEY_RESIZE])
+        top = lambda frame: min(y for y, _x, _t, _a in frame)
+        self.assertEqual(top(d.frames[1]), top(d.frames[0]))
+        self.assertGreater(top(d.frames[2]), top(d.frames[1]))
 
     def test_a_click_beside_the_switch_does_nothing(self):
         probe = self.run_modal([])
@@ -458,7 +469,7 @@ class ModeSwitchTests(ModalBase):
     def test_one_refresh_per_frame(self):
         d = self.run_modal([TAB])
         self.assertEqual(d.scr.refresh.call_count, len(d.frames))
-        self.assertEqual(len(d.frames), 3)
+        self.assertEqual(len(d.frames), 2)
 
 
 class AppRowTests(ModalBase):

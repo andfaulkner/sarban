@@ -164,6 +164,7 @@ class DashHelpMemoryMixin:
         all_procs = []
         own_tree = set()
         mode_spans = []
+        sy = pin_y = None
         fetched = 0.0
         cursor = 0
         scroll = 0
@@ -176,6 +177,9 @@ class DashHelpMemoryMixin:
         while True:
             if switch_to and switch_to != mode:
                 saved[mode] = (cursor, scroll, expanded, fully_expanded)
+                # Keep the box's top where it is, so the switch does not
+                # move away from under the mouse.
+                pin_y = sy
                 mode = switch_to
                 cursor, scroll, expanded, fully_expanded = saved.get(
                     mode, (0, 0, set(), set())
@@ -263,6 +267,8 @@ class DashHelpMemoryMixin:
 
             box_h = shown + 6
             sy = max(0, (h - box_h) // 2)
+            if pin_y is not None and pin_y + box_h <= h:
+                sy = pin_y
             sx = max(0, (w - box_w) // 2)
             border_line = "─" * inner
             yellow = curses.color_pair(C_YELLOW)
@@ -417,6 +423,8 @@ class DashHelpMemoryMixin:
             self.scr.refresh()
 
             ch = self._getch()
+            if ch == curses.KEY_RESIZE:
+                pin_y = None
             if ch == -1 or ch == curses.KEY_RESIZE:
                 continue
             if ch == curses.KEY_MOUSE:
