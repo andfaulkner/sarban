@@ -454,7 +454,7 @@ class SettingsSectionsTests(unittest.TestCase):
             "Filter: show only grouped jobs",
         ]),
         ("Sort & group", [
-            "Sort modes in s/Tab cycle",
+            "Sort modes in s cycle",
             "Grouping modes in g cycle",
             "Cluster jobs by their group",
             "Flat view: show all jobs in a plain list",

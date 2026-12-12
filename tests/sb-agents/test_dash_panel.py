@@ -257,7 +257,18 @@ class MenuEntryTests(unittest.TestCase):
                      "Close panel", "Panel wider", "Panel narrower", "Reset panel width"):
             self.assertIn(want, labels)
         keys = dict((e[0], e[1]) for e in dash.panel_menu_entries(shift_tab=False))
-        self.assertNotIn("Shift-Tab", keys["Switch panel"])
+        self.assertNotIn("Tab", keys["Switch panel"])
+
+    def test_switch_panel_names_tab_on_the_jobs_tab_only(self):
+        def switch_key(tab, shift_tab):
+            entries = dash.global_action_entries(tab, False, panel={"shift_tab": shift_tab})
+            return next(e[1] for e in entries if e[2] == "_action_panel_switch")
+        self.assertTrue(switch_key(dash.TAB_JOBS, False).startswith("Tab / Ctrl-Shift"))
+        self.assertTrue(switch_key(dash.TAB_JOBS, True).startswith("Tab / Shift-Tab / "))
+        for tab in dash.TABS:
+            if tab != dash.TAB_JOBS:
+                self.assertTrue(switch_key(tab, False).startswith("Ctrl-Shift"), tab)
+                self.assertTrue(switch_key(tab, True).startswith("Shift-Tab / "), tab)
 
     def test_every_panel_method_exists(self):
         entries = (dash.panel_menu_entries() + dash.panel_job_entries()
@@ -401,6 +412,25 @@ class SwapAndFocusTests(PanelCase):
         self.assertEqual(self.fake.calls, [("focus", ("panel",), {})])
         d._handle_key(curses.KEY_RIGHT)
         self.assertEqual(self.fake.names(), ["focus", "focus"])
+
+    def test_tab_on_the_jobs_tab_moves_to_the_job(self):
+        d = self.make(cursor=1)
+        d._open_in_claude(d.rows[0])
+        sort_idx = d.sort_idx
+        self.fake.calls.clear()
+        d._handle_key(9)  # on any row, not only the open job's
+        self.assertEqual(self.fake.calls, [("focus", ("other",), {})])
+        self.assertEqual(d.sort_idx, sort_idx)
+        self.assertEqual(d.flash_msg, "")
+
+    def test_tab_with_no_panel_open_only_says_so(self):
+        for hosted in (True, False):
+            d = self.make(hosted=hosted)
+            sort_idx = d.sort_idx
+            d._handle_key(9)
+            self.assertEqual(self.fake.calls, [], hosted)
+            self.assertEqual(d.flash_msg, dash.TAB_NO_PANEL_MSG, hosted)
+            self.assertEqual(d.sort_idx, sort_idx, hosted)
 
     def test_O_opens_full_screen_and_toggles_on_the_open_row(self):
         d = self.make()
@@ -1175,36 +1205,39 @@ class StickyAndFooterPureTests(unittest.TestCase):
         self.assertLessEqual(dash.display_width(t), 30)
 
     def test_footer_hints(self):
+        # The Jobs table: Tab, whatever Shift-Tab is set to.
         self.assertEqual(dash.panel_footer_hints(True, shift_tab=True),
-                         " ⇧Tab=panel  o=find open job  O=full  │")
+                         " Tab=panel  o=find open job  O=full  │")
         self.assertEqual(dash.panel_footer_hints(True),
-                         " ^⇧→=panel  o=find open job  O=full  │")
+                         " Tab=panel  o=find open job  O=full  │")
         self.assertEqual(dash.panel_footer_hints(False),
                          " ^⇧→=panel  ^⇧↑=full  │")
+        self.assertEqual(dash.panel_footer_hints(False, shift_tab=True),
+                         " ⇧Tab=panel  ^⇧↑=full  │")
         # Zoomed with the dashboard showing = a window too narrow to split.
         self.assertEqual(dash.panel_footer_hints(False, shift_tab=True, zoomed=True),
                          " ⇧Tab=panel  │")
         self.assertEqual(dash.panel_footer_hints(True, zoomed=True),
-                         " ^⇧→=panel  o=find open job  O=full  │")
+                         " Tab=panel  o=find open job  O=full  │")
         # A 60-column dashboard pane keeps room for the tab's own hints.
         self.assertLessEqual(dash.display_width(dash.panel_footer_hints(True)), 40)
 
     def test_footer_leads_with_the_hints_only_while_a_panel_is_open(self):
         d = frame_dash(hosted=True)
         plain = d._footer_text(100)
-        self.assertFalse(plain.startswith(" ⇧Tab"))
+        self.assertNotIn("=panel", plain)
         d.panel_job = "j1"
-        self.assertTrue(d._footer_text(100).startswith(" ^⇧→=panel  o=find open job"))
+        self.assertTrue(d._footer_text(100).startswith(" Tab=panel  o=find open job"))
         self.assertTrue(d._footer_text(100).endswith(plain))
         d.tab = dash.TAB_PRS
         self.assertTrue(d._footer_text(100).startswith(" ^⇧→=panel  ^⇧↑=full"))
         d.tab = dash.TAB_JOBS
         d.searching = True
-        self.assertFalse(d._footer_text(100).startswith(" ⇧Tab"))
+        self.assertNotIn("=panel", d._footer_text(100))
 
     def test_footer_unchanged_outside_the_host(self):
         d = frame_dash(hosted=False, panel_job="j1")
-        self.assertFalse(d._footer_text(100).startswith(" ⇧Tab"))
+        self.assertNotIn("=panel", d._footer_text(100))
 
     def test_hollow_x_is_a_blank_cell_on_every_row_kind(self):
         def cell(text, x):

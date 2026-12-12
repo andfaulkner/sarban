@@ -126,6 +126,15 @@ class PersistOnChangeTests(PrefsFileTestCase):
         self.assertEqual(self.stored()["sort_mode"], "name")
         self.assertEqual(dash._load_view_mode(), ("name", "none"))
 
+    def test_tab_key_leaves_the_sort_alone(self):
+        # Tab used to cycle the sort as s does. It is the panel key now.
+        d = _make_dash()
+        d._handle_key(9)
+        self.assertEqual(d.sort_idx, 0)
+        self.assertFalse(self.prefs.exists())
+        d._rebuild_rows.assert_not_called()
+        self.assertEqual(d.flash_msg, dash.TAB_NO_PANEL_MSG)
+
     def test_set_group_mode_persists_group(self):
         d = _make_dash()
         d._set_group_mode("chain")

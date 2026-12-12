@@ -156,7 +156,7 @@ class JobsHelpCategoryTests(unittest.TestCase):
         for title, keys in (
             ("Move around", ["↑ / ↓", "Home / End", "↑ (at top row)"]),
             ("Search & filter", ["/ or f", "*", "z", "click ⛓ chains", "click queues"]),
-            ("Sort & group", ["s or Tab", "g", "b / click group box", "click prioritized",
+            ("Sort & group", ["s", "g", "b / click group box", "click prioritized",
                               "click ≣ grouped/flat", "Ctrl-S / Ctrl-L"]),
             ("Expand & collapse", ["Enter / → / e", "←", "E"]),
             ("Start a job", ["n / Ctrl-N", "N / Ctrl-Alt-N", "d", "H"]),
