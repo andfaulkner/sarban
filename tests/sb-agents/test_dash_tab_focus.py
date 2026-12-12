@@ -211,24 +211,25 @@ class RamButtonTests(unittest.TestCase):
         return d, [(c.args[0], c.args[1], c.args[2], c.args[-1])
                     for c in d.scr.addnstr.call_args_list]
 
-    def test_jobs_tab_puts_ram_button_on_models_row(self):
+    def test_jobs_tab_puts_ram_on_tabs_row(self):
         d, calls = self._calls(dash.TAB_JOBS)
-        ram = [(x, t) for y, x, t, _ in calls if y == dash.MODELS_Y and " RAM " in t]
-        self.assertTrue(ram, "RAM button should appear on MODELS_Y")
-        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, _, t, _ in calls))
+        ram = [(x, t) for y, x, t, _ in calls if y == dash.TABS_Y and self.RAM in t]
+        self.assertTrue(ram, "RAM should appear on TABS_Y")
 
-    def test_ram_button_is_a_topbar_focus_stop(self):
+    def test_ram_has_a_clickable_span(self):
         d, _ = self._calls(dash.TAB_JOBS)
-        actions = [a for _, _, a in d._topbar_items]
-        self.assertIn("_show_top_memory", actions)
+        self.assertIsNotNone(d._ram_span, "RAM should have a clickable span")
 
-    def test_ram_button_is_right_action(self):
-        self.assertIn("_show_top_memory", dash.Dashboard.TOPBAR_RIGHT_ACTIONS)
+    def test_ram_is_a_tabs_row_focus_stop(self):
+        d, _ = self._calls(dash.TAB_JOBS)
+        stops = d._row_stops("tabs")
+        ram_stops = [s for s in stops if s[0] == d._ram_span[0]]
+        self.assertTrue(ram_stops, "RAM should be a tabs-row focus stop")
 
     def test_other_tabs_keep_ram_on_base_row(self):
         _, calls = self._calls(dash.TAB_PRS)
         self.assertTrue(any(y == dash.TABS_BASE_Y and self.RAM in t for y, _, t, _ in calls))
-        self.assertFalse(any(y == dash.MODELS_Y and self.RAM in t for y, _, t, _ in calls))
+        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, _, t, _ in calls))
 
 
 class DarkAttrTests(unittest.TestCase):
