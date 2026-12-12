@@ -471,10 +471,10 @@ class ModeSwitchTests(ModalBase):
         with mock.patch.object(dash, "_fetch_process_commands",
                                side_effect=lambda pids: {p: cmds[p] for p in pids}) as fetch:
             d = self.run_modal([curses.KEY_DOWN, ENTER, TAB, TAB])
-        self.assertTrue(frame_has(d.frames[1], "python3 serve.py --port 8000"))
-        self.assertFalse(frame_has(d.frames[2], "serve.py"))
-        self.assertTrue(frame_has(d.frames[3], "python3 serve.py --port 8000"))
-        self.assertTrue(frame_has(d.frames[3], "python3 worker.py"))
+        self.assertTrue(frame_has(d.frames[2], "python3 serve.py --port 8000"))
+        self.assertFalse(frame_has(d.frames[3], "serve.py"))
+        self.assertTrue(frame_has(d.frames[4], "python3 serve.py --port 8000"))
+        self.assertTrue(frame_has(d.frames[4], "python3 worker.py"))
         fetch.assert_called_once()
 
     def test_one_refresh_per_frame(self):
