@@ -791,6 +791,7 @@ class DashKeysMouseMixin:
         self._topbar_focus = None
         self._view_focus = None
         self._tab_focus = None
+        self._ram_focus = False
         self._awake_focus = False
 
     def _right_click(self, mx, my):
