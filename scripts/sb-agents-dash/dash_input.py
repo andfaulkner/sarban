@@ -611,14 +611,25 @@ class DashInputMixin:
 
     def _tabs_row_step(self, step):
         """Move the tabs-row focus one stop left (-1) or right (1), wrapping
-        at both ends. The stops are the tabs, then the Stay Awake button when
-        it is shown."""
+        at both ends. The stops are the tabs, then RAM (when shown), then
+        Stay Awake (when shown)."""
+        on_ram = getattr(self, "_ram_focus", False)
         on_awake = getattr(self, "_awake_focus", False)
+        has_ram = on_ram or bool(getattr(self, "_ram_span", None))
         has_awake = on_awake or bool(getattr(self, "_awake_span", None))
-        at = len(TABS) if on_awake else self._tab_focus
-        at = (at + step) % (len(TABS) + (1 if has_awake else 0))
-        self._awake_focus = at == len(TABS)
-        self._tab_focus = None if self._awake_focus else at
+        ram_idx = len(TABS) if has_ram else -1
+        awake_idx = len(TABS) + (1 if has_ram else 0) if has_awake else -1
+        total = len(TABS) + (1 if has_ram else 0) + (1 if has_awake else 0)
+        if on_awake:
+            at = awake_idx
+        elif on_ram:
+            at = ram_idx
+        else:
+            at = self._tab_focus if self._tab_focus is not None else 0
+        at = (at + step) % total
+        self._ram_focus = at == ram_idx
+        self._awake_focus = at == awake_idx
+        self._tab_focus = None if (self._ram_focus or self._awake_focus) else at
 
     def _tabs_row_shift(self, step):
         """Shift-←/→ on the tabs row: move `step` stops, clamped (no wrap)."""
