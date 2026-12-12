@@ -200,10 +200,9 @@ class DashHelpMemoryMixin:
                     procs = _group_mem_processes(all_procs, 30)
                 own_tree = mem_ancestors(all_procs, os.getpid())
                 fetched = time.monotonic()
-                live_pids = set()
-                for g in procs:
-                    for c in g["children"]:
-                        live_pids.add(c["pid"])
+                # Every running process, not only the listed ones: the
+                # other list's open rows keep their commands over a flip.
+                live_pids = {p["pid"] for p in all_procs}
                 cmd_cache = {
                     k: v for k, v in cmd_cache.items() if k in live_pids
                 }

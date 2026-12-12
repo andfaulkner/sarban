@@ -466,6 +466,17 @@ class ModeSwitchTests(ModalBase):
                             curses.KEY_DOWN, TAB, TAB])
         self.assertIn("Pages", selected_line(d.frames[-1]))
 
+    def test_open_rows_keep_their_commands_over_a_flip(self):
+        cmds = {400: "python3 serve.py --port 8000", 401: "python3 worker.py"}
+        with mock.patch.object(dash, "_fetch_process_commands",
+                               side_effect=lambda pids: {p: cmds[p] for p in pids}) as fetch:
+            d = self.run_modal([curses.KEY_DOWN, ENTER, TAB, TAB])
+        self.assertTrue(frame_has(d.frames[1], "python3 serve.py --port 8000"))
+        self.assertFalse(frame_has(d.frames[2], "serve.py"))
+        self.assertTrue(frame_has(d.frames[3], "python3 serve.py --port 8000"))
+        self.assertTrue(frame_has(d.frames[3], "python3 worker.py"))
+        fetch.assert_called_once()
+
     def test_one_refresh_per_frame(self):
         d = self.run_modal([TAB])
         self.assertEqual(d.scr.refresh.call_count, len(d.frames))
