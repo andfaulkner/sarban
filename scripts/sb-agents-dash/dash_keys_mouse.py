@@ -627,6 +627,10 @@ class DashKeysMouseMixin:
             if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
                 self._awake_menu()
                 return
+            span = getattr(self, "_ram_span", None)
+            if my == TABS_Y and span and span[0] <= mx < span[1]:
+                self._show_top_memory()
+                return
             span = getattr(self, "_restart_span", None)
             if my == TABS_Y and span and span[0] <= mx < span[1]:
                 self._action_restart_dashboard()
