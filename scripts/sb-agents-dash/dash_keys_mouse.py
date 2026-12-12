@@ -212,7 +212,39 @@ class DashKeysMouseMixin:
                 return True
             self._tab_focus = None
 
-        # ── Keep-awake button focus (→ from the last tab) ───────────
+        # ── RAM button focus (→ from the last tab, ← from Stay Awake) ─
+        if (getattr(self, "_ram_focus", False)
+                and not getattr(self, "zombie_mode", False)):
+            if ch in (10, curses.KEY_ENTER, ord(" ")):
+                self._show_top_memory()
+                return True
+            elif ch == curses.KEY_LEFT:
+                self._tabs_row_step(-1)
+                return True
+            elif ch == curses.KEY_RIGHT:
+                self._tabs_row_step(1)
+                return True
+            elif ch in (curses.KEY_SLEFT, curses.KEY_SRIGHT):
+                self._tabs_row_shift(
+                    -BUTTON_JUMP if ch == curses.KEY_SLEFT else BUTTON_JUMP)
+                return True
+            elif ch == curses.KEY_UP:
+                return True
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                below_top = self._vertical_target("topbar")
+                below_view = self._vertical_target("view")
+                self._ram_focus = False
+                if self.tab == TAB_JOBS and self._topbar_items:
+                    self._topbar_focus = below_top
+                elif self.tab == TAB_JOBS and self._view_items:
+                    self._view_focus = below_view
+                return True
+            elif ch == ord("q"):
+                self._ram_focus = False
+                return True
+            self._ram_focus = False
+
+        # ── Keep-awake button focus (→ from RAM or the last tab) ───
         if (getattr(self, "_awake_focus", False)
                 and not getattr(self, "zombie_mode", False)):
             if ch in (10, curses.KEY_ENTER, ord(" ")):
