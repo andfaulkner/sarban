@@ -126,7 +126,7 @@ In load order:
 | `dash_pin_move_archive.py` | pin, done, tier, move, archive, unpin |
 | `dash_undo.py` | undo / redo, sidecar and groups writers |
 | `dash_rename_stop.py` | rename, pause, stop, kill |
-| `dash_stuck.py` | stuck jobs: the W dialog, the stuck chip, the setting that stops a hung command |
+| `dash_stuck.py` | stuck jobs: the W dialog, the stuck chip and the list it opens, the setting that stops a hung command |
 | `dash_help_prompts.py` | help tables, prompt view, prompt history, text modal |
 | `dash_help_memory.py` | _show_help, _show_top_memory (memory modal: Processes and Apps lists) |
 | `dash_settings_models.py` | Settings menu, mode pickers, model and effort pickers |
