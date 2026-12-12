@@ -361,7 +361,8 @@ class DashGroupsPickersMixin:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None, modal=None, count=None, on_pin=None):
+                    on_sort=None, modal=None, count=None, on_pin=None,
+                    start=None):
         """Fuzzy picker: a centred box over the live dashboard (full
         screen when `modal` is False). `synthetic(query)` may return an extra
         entry shown first (one of `items` is moved there, not shown twice).
@@ -373,13 +374,14 @@ class DashGroupsPickersMixin:
         Tab cycles them: `sorter(items, mode)` sets the base order and
         `on_sort(mode)` is told the new mode. With `on_pin`, Ctrl-P or a
         right click calls `on_pin(entry)`, which returns the reordered
-        `items`; the cursor stays on that entry. Returns the chosen entry,
-        or None on Esc."""
+        `items`; the cursor stays on that entry. `start` is the entry the
+        cursor opens on (the first when None). Returns the chosen entry, or
+        None on Esc."""
         if modal is None:
             modal = self.MODAL_MENUS
         query = ""
         cursor = 0
-        relocate = None
+        relocate = start
         fetch_query_at = time.monotonic()
         fetched, fetched_for = [], None
         slot = {}

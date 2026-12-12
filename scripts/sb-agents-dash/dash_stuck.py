@@ -5,7 +5,8 @@
 # ── Stuck jobs ──────────────────────────────────────────────────────────────
 # A stuck job waits on a background command in which nothing has run for a
 # while (the helper's bg_quiet_secs). Nothing on the machine says which of
-# three things that is, so a person answers, from one dialog (W):
+# three things that is, so a person answers, from one dialog (W, or Enter on
+# a job in the list the chip on the tabs row opens):
 #   the command is hung       -> stop it: the job is told and carries on;
 #   it is only quiet          -> keep waiting: the job is working again;
 #   it is meant to keep going -> leave it running: the job is idle.
@@ -20,6 +21,10 @@ STUCK_CHIP_KEY = "W"
 STUCK_HIDDEN_MSG = ("{n} stuck job(s) not on screen (folded, filtered or "
                     "searched away): z lists them")
 BG_SELECTION_MSG = "No stuck job in the selection"
+BG_HIDDEN_LINE = "  not in the table now: a filter or a search hides it"
+STUCK_LIST_NAME_CELLS = 30  # the name column of the stuck jobs list
+STUCK_LIST_FOOTER = (" Type to filter  ↑/↓=move  Enter=what it waits on, "
+                     "and what to do  Esc=close")
 
 # Settings › Stuck jobs: when a hung background command is stopped with
 # nobody asking. The value is how long after the job got stuck, in seconds;
@@ -94,7 +99,8 @@ def bg_dialog_choices(targets):
     if any(t["info"]["ack"] for t in targets):
         choices.append((BG_CLEAR, "Clear the marks" if many else "Clear the mark",
                         "check it again"))
-    if not many:
+    # Both act on the row under the cursor, which a hidden job has not got.
+    if not many and not targets[0].get("hidden"):
         choices.append((BG_STOP_JOB, "Stop the job", "K"))
         choices.append((BG_OPEN, "Open the job", "Enter"))
     return choices
@@ -115,6 +121,8 @@ def bg_dialog_lines(targets, now=None):
         if not info["pids"]:
             lines.append("  no process is left under it: Claude Code still "
                          "counts a command that is gone")
+        if targets[0].get("hidden"):
+            lines.append(BG_HIDDEN_LINE)
         return lines
     for t in targets:
         row, info = t["row"], t["info"]
@@ -126,33 +134,124 @@ def bg_dialog_lines(targets, now=None):
     return lines
 
 
+def stuck_list_label(target, attrs=(0, 0, 0)):
+    """A row of the stuck jobs list as (text, attr) segments: the job's id
+    and name, how long nothing under its command has run, and the command
+    (the first of several). `attrs` are the attributes of the id, of the
+    time and of the command."""
+    row, info = target["row"], target["info"]
+    id_attr, quiet_attr, cmd_attr = attrs
+    name = fit_cells(row.get("name") or "", STUCK_LIST_NAME_CELLS)
+    name += " " * (STUCK_LIST_NAME_CELLS - display_width(name))
+    quiet = ("-" if info["quiet"] is None
+             else _helper.format_duration_short(info["quiet"]))
+    cmds = info["commands"]
+    cmd = (cmds[0]["label"] or "(a command with no label)") if cmds else ""
+    if len(cmds) > 1:
+        cmd += f"  (+{len(cmds) - 1} more)"
+    return [(f"{row['id'][:8]}  ", id_attr), (f"{name}  ", 0),
+            (f"{quiet:>6}  ", quiet_attr), (cmd, cmd_attr)]
+
+
+def stuck_list_haystack(target):
+    """What a filter typed in the stuck jobs list matches on."""
+    return "".join(text for text, _attr in stuck_list_label(target))
+
+
 class DashStuckMixin:
     stuck_ids = ()           # stuck jobs in scope, set by _rebuild_rows
     stuck_auto_stop = None   # STUCK_AUTO_PREF: seconds after stuck, None = never
     _stuck_seen = None       # stuck ids at the last activity pass
     _stuck_span = None       # the chip on the tabs row
+    _stuck_focus = False     # the chip has the keyboard focus
 
     # ── Seeing them ────────────────────────────────────────────────────
 
     def _draw_stuck_chip(self, x, w):
         """Draw the 'N stuck: W' chip at x on the tabs row when it fits.
-        Returns the x after it (x itself when nothing was drawn)."""
+        Returns the x after it (x itself when nothing was drawn). A click on
+        it, or Enter while it has the focus, lists the stuck jobs."""
         self._stuck_span = None
         text = stuck_chip_text(len(getattr(self, "stuck_ids", ())))
         if (not text or getattr(self, "zombie_mode", False)
                 or getattr(self, "tab", TAB_JOBS) != TAB_JOBS
                 or x + display_width(text) >= w - 1):
+            self._stuck_focus = False  # no chip: nothing to keep the focus on
             return x
-        self._safe_addstr(
-            TABS_Y, x, text,
-            curses.color_pair(C_RED) | curses.A_REVERSE | curses.A_BOLD,
-        )
-        self._stuck_span = (x, x + display_width(text))
-        return self._stuck_span[1] + 2
+        end = x + display_width(text)
+        attr = curses.color_pair(C_RED) | curses.A_REVERSE | curses.A_BOLD
+        if getattr(self, "_stuck_focus", False):
+            # As the Stay Awake button: the cyan fill of a focused button,
+            # and a pointer in the free cell on each side of the chip.
+            focus = curses.color_pair(C_CYAN) | curses.A_BOLD
+            attr = focus | curses.A_REVERSE
+            self._safe_addstr(TABS_Y, x - 1, BUTTON_FOCUS_MARKS[0], focus)
+            self._safe_addstr(TABS_Y, end, BUTTON_FOCUS_MARKS[1], focus)
+        self._safe_addstr(TABS_Y, x, text, attr)
+        self._stuck_span = (x, end)
+        return end + 2
+
+    def _stuck_targets(self):
+        """Every stuck job in scope as a target of the W dialog (see
+        _bg_target), the one stuck longest first, with the process table
+        they were read from: (targets, procs, children). A job the table
+        does not show now (folded, filtered or searched away) gets a row
+        built from the job itself."""
+        ids = list(getattr(self, "stuck_ids", ()))
+        if not ids:
+            return [], {}, {}
+        shown = {r["id"]: r for r in self.rows
+                 if r.get("kind") in JOB_ROW_KINDS}
+        jobs = {j["_id"]: j for j in getattr(self, "jobs", ())}
+        procs, children = _helper.read_process_table()
+        targets = []
+        for jid in ids:
+            row = shown.get(jid)
+            if row is None and jid in jobs:
+                row = _make_job_row(enrich_job(
+                    jobs[jid], getattr(self, "sidecar", None) or {},
+                    getattr(self, "pin_set", None) or set(),
+                    activity_map=getattr(self, "activity_map", None)))
+            if row is not None and row.get("pid"):
+                targets.append(Dashboard._bg_target(self, row, procs, children))
+        targets.sort(key=lambda t: -(t["info"]["quiet"] or 0))
+        return targets, procs, children
+
+    def _action_stuck_list(self):
+        """Enter or a click on the chip: a modal that lists every stuck job
+        in scope, also those the table does not show now. Enter on one moves
+        the cursor to it (unfolding what hides it) and opens the W dialog
+        for it; Esc there comes back to the list."""
+        last = None
+        while True:
+            targets, procs, children = Dashboard._stuck_targets(self)
+            if not targets:
+                self.flash_msg = "No stuck jobs"
+                return
+            dim = curses.color_pair(C_DIM) | curses.A_DIM
+            attrs = (dim, curses.color_pair(C_RED), dim)
+            picked = self._fuzzy_pick(
+                f"Stuck jobs ({len(targets)}): each waits on a background "
+                "command in which nothing runs",
+                targets, lambda t: stuck_list_label(t, attrs),
+                stuck_list_haystack, footer=STUCK_LIST_FOOTER,
+                start=next((t for t in targets if t["row"]["id"] == last), None),
+            )
+            if picked is None:
+                return
+            last = picked["row"]["id"]
+            picked["hidden"] = not self._reveal_job(last)
+            action = self._bg_dialog([picked])
+            if action is not None:
+                # The answer is given: keys go to the table again.
+                Dashboard._clear_button_focus(self)
+                Dashboard._bg_apply(self, action, [picked], procs, children)
+                return
 
     def _action_next_stuck(self):
-        """Click on the chip: move to the next stuck job below the cursor,
-        wrapping to the first. True when the cursor is on one now."""
+        """W on a row with no background command: move to the next stuck
+        job below the cursor, wrapping to the first. True when the cursor is
+        on one now."""
         hits = [
             i for i, r in enumerate(self.rows)
             if r.get("kind") in JOB_ROW_KINDS and r.get("state") == "stuck"
@@ -221,6 +320,14 @@ class DashStuckMixin:
         row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
         return [row] if row is not None and usable(row) else []
 
+    def _bg_target(self, row, procs, children):
+        """What the W dialog needs to know of the job in `row`: its folder,
+        its state file and the helper's bg_commands() of it."""
+        job_dir = self.jobs_dir / row["id"]
+        state = _helper._read_state_file(job_dir / "state.json") or {}
+        info = _helper.bg_commands(job_dir, state, row["pid"], procs, children)
+        return {"row": row, "dir": job_dir, "state": state, "info": info}
+
     def _action_bg_command(self):
         """W: what the job under the cursor (or each stuck job selected) has
         running in the background, and what to do about it. On a row with
@@ -230,13 +337,10 @@ class DashStuckMixin:
         if rows:
             procs, children = _helper.read_process_table()
             for row in rows:
-                job_dir = self.jobs_dir / row["id"]
-                state = _helper._read_state_file(job_dir / "state.json") or {}
-                info = _helper.bg_commands(job_dir, state, row["pid"], procs,
-                                           children)
+                target = Dashboard._bg_target(self, row, procs, children)
+                info = target["info"]
                 if info["pids"] or info["commands"] or info["quiet"] is not None:
-                    targets.append({"row": row, "dir": job_dir, "state": state,
-                                    "info": info})
+                    targets.append(target)
         if not targets:
             if self.selected:
                 self.flash_msg = BG_SELECTION_MSG
