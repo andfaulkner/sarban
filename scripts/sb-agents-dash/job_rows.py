@@ -56,7 +56,7 @@ def _activity_view(activity_map):
     """What the rows show from live activity; equal views need no rebuild."""
     return {
         jid: (a["level"], a["bg_active"], _helper.format_age_fine(a["last_output"]),
-              _helper.format_duration_short(a.get("run_secs")))
+              _helper.format_duration_short(a.get("run_secs")), a.get("bg_ack"))
         for jid, a in (activity_map or {}).items()
     }
 
@@ -93,6 +93,9 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
         "raw_state": job.get("state", "?"),
         "activity": activity["level"] if activity else "",
         "bg_active": activity["bg_active"] if activity else 0,
+        # What was said about the background command it waits on (W):
+        # the helper's BG_ACK_WAIT / BG_ACK_LEAVE, or None.
+        "bg_ack": activity.get("bg_ack") if activity else None,
         "last_output": last_output,
         "alive": activity["alive"] if activity else None,
         "created": job.get("createdAt", ""),

@@ -498,6 +498,8 @@ class DashKeysMouseMixin:
             self._action_rename()
         elif ch == ord("K"):
             self._action_stop()
+        elif ch == ord("W"):  # what a job waits on: the stuck dialog
+            self._action_bg_command()
         elif ch == 16:  # Ctrl-P: pause / resume
             self._action_pause()
         elif ch == ord("x"):
@@ -595,6 +597,10 @@ class DashKeysMouseMixin:
             span = getattr(self, "_restart_span", None)
             if my == TABS_Y and span and span[0] <= mx < span[1]:
                 self._action_restart_dashboard()
+                return
+            span = getattr(self, "_stuck_span", None)
+            if my == TABS_Y and span and span[0] <= mx < span[1]:
+                self._action_next_stuck()
                 return
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):

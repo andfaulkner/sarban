@@ -14,7 +14,8 @@ class DashSettingsModelsMixin:
 
         The categories follow a job through the Jobs tab: which jobs are
         listed, how they are arranged, what a row shows, what opening one
-        does, writing a prompt, what a new job runs on, and who you are.
+        does, writing a prompt, what a new job runs on, what happens to a
+        job that gets stuck, and who you are.
         PRs and Jira are listed on their own tab only, and first there, so
         the open tab's rows are the ones on screen when the menu opens.
         Give a new row the category that says what it changes; there is no
@@ -72,6 +73,10 @@ class DashSettingsModelsMixin:
                  self._settings_job_mode_value),
                 ("Devin model", self._settings_devin_model,
                  self._settings_devin_model_value),
+            ]),
+            ("Stuck jobs", [
+                ("Stop a hung background command by itself",
+                 self._settings_stuck_auto, self._settings_stuck_auto_value),
             ]),
             ("Account", [
                 ("Username (GitHub / Slack handle)", self._settings_username,

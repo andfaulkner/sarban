@@ -168,10 +168,11 @@ class DashStuckMixin:
                           f"{STUCK_CHIP_KEY} shows what it waits on")
         return True
 
-    def _stuck_watch(self):
-        """After an activity pass: stop the background command of every job
-        the setting says to stop, and say when a job has just become stuck."""
-        amap = getattr(self, "activity_map", None) or {}
+    def _stuck_watch(self, activity=None):
+        """After an activity pass (`activity`, default the map in use): stop
+        the background command of every job the setting says to stop, and
+        say when a job has just become stuck. True when it said something."""
+        amap = activity or getattr(self, "activity_map", None) or {}
         stuck = {jid for jid, a in amap.items()
                  if a.get("level") == _helper.ACTIVITY_STUCK}
         seen, self._stuck_seen = getattr(self, "_stuck_seen", None), stuck
@@ -193,13 +194,14 @@ class DashStuckMixin:
             self.flash_msg = (
                 f"Stopped the hung background command of "
                 f"{', '.join(j[:8] for j in stopped)} (Settings › Stuck jobs)")
-            return
+            return True
         in_scope = set(getattr(self, "stuck_ids", ()))
         fresh = sorted((stuck - seen) & in_scope) if seen is not None else []
         if fresh:
             more = f" and {len(fresh) - 1} more" if len(fresh) > 1 else ""
             self.flash_msg = (f"{fresh[0][:8]}{more} stuck: "
                               f"{STUCK_CHIP_KEY} shows what it waits on")
+        return bool(fresh)
 
     # ── Answering them ─────────────────────────────────────────────────
 
@@ -232,7 +234,7 @@ class DashStuckMixin:
                 state = _helper._read_state_file(job_dir / "state.json") or {}
                 info = _helper.bg_commands(job_dir, state, row["pid"], procs,
                                            children)
-                if info["pids"] or info["commands"]:
+                if info["pids"] or info["commands"] or info["quiet"] is not None:
                     targets.append({"row": row, "dir": job_dir, "state": state,
                                     "info": info})
         if not targets:

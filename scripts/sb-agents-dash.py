@@ -177,6 +177,7 @@ PARTS = (
     "dash_pin_move_archive.py",
     "dash_undo.py",
     "dash_rename_stop.py",
+    "dash_stuck.py",
     "dash_help_prompts.py",
     "dash_help_memory.py",
     "dash_settings_models.py",

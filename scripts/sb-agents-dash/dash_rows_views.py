@@ -100,8 +100,10 @@ class DashRowsViewsMixin:
                 )
         else:
             flat = getattr(self, "flat_view", False)
+            scoped = self._scoped_jobs()
+            self.stuck_ids = stuck_job_ids(scoped, self.activity_map)
             filtered = self._only_queue_jobs(self._only_group_jobs(
-                self._only_chain_jobs(self._without_done(self._scoped_jobs()))
+                self._only_chain_jobs(self._without_done(scoped))
             ))
             self.rows = prepare_rows(
                 filtered, self.sidecar, self.pin_set,

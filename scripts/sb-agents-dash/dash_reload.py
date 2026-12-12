@@ -286,7 +286,9 @@ class DashReloadMixin:
             if mem == self.mem_map and _activity_view(
                 activity
             ) == _activity_view(getattr(self, "activity_map", None)):
-                return False
+                # Nothing to redraw, but a job may have been stuck for long
+                # enough now to have its command stopped by the setting.
+                return Dashboard._stuck_watch(self, activity)
             self.activity_map = activity
             if hasattr(self, "_recompute_jira_links"):
                 self._recompute_jira_links()
@@ -300,6 +302,8 @@ class DashReloadMixin:
         self._rebuild_rows()
         if keep_id:
             self._select_by_id(keep_id)
+        if isinstance(result, tuple):
+            Dashboard._stuck_watch(self, activity)
         return True
 
     def _turn_hook_startup(self):

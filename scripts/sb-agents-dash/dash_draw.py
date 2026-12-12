@@ -134,6 +134,7 @@ class DashDrawMixin:
         self._tab_spans = []
         self._awake_span = None
         self._restart_span = None
+        self._stuck_span = None
         self._view_items = ()
         self._cursor_y = None
         lay = self._layout()
@@ -281,6 +282,11 @@ class DashDrawMixin:
                 curses.color_pair(C_YELLOW) | curses.A_REVERSE | curses.A_BOLD,
             )
             self._restart_span = (restart_x, restart_x + display_width(RESTART_LABEL))
+            restart_x = self._restart_span[1] + 2
+        # Jobs that wait on a background command in which nothing runs: a
+        # red chip, so they are seen from anywhere in the table. A click
+        # moves to the next one.
+        Dashboard._draw_stuck_chip(self, restart_x, w)
         if self.tab == TAB_JIRA and self._jira_cache_is_stale():
             start = opts.find("cached ")
             end = opts.find(" ago", start) + 4

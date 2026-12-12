@@ -28,7 +28,7 @@ class DashDrawRowsMixin:
         elif self.zombie_mode:
             foot = (
                 " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  w=full name  "
-                "K=stop  x=delete  r=refresh  Esc/z/q=back"
+                "W=stuck: what it waits on  K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
         elif self.tab == TAB_JIRA:
             foot = _jira.footer_hints_text(JIRA_EMPTY_FOOTER_HINTS[self._jira_state()], w)
@@ -58,6 +58,11 @@ class DashDrawRowsMixin:
                 "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "Q=park in queue  x=delete  u=undo  ^y=redo  r=refresh  *=scope  ?=help  q=quit"
             )
+            row = (self.rows[self.cursor]
+                   if self.rows and self.cursor < len(self.rows) else None)
+            if row is not None and row.get("state") == "stuck":
+                # first, where a narrow pane still shows it
+                foot = " W=stuck: what it waits on, and what to do " + foot
         if (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)
                 and not self.searching):
             foot = panel_footer_hints(

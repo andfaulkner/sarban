@@ -270,6 +270,8 @@ class DashPrReviewZombieMixin:
             self._action_toggle_full_name()
         elif ch == ord("K"):
             self._action_stop()
+        elif ch == ord("W"):  # what a job waits on: the stuck dialog
+            self._action_bg_command()
         elif ch == 16:  # Ctrl-P: pause / resume
             self._action_pause()
         elif ch == ord("x"):

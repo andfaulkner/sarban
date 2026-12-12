@@ -382,6 +382,10 @@ def job_action_entries(row, n_selected):
     ))
     if live:
         entries.append(("Stop", "K", "_action_stop", ()))
+    if not is_chain and (row.get("state") == "stuck" or row.get("bg_ack")):
+        # stop it, keep waiting, or leave it running: the W dialog
+        entries.append(("Background command: what it waits on…", "W",
+                        "_action_bg_command", ()))
     if not is_chain and row.get("state") == "stuck":
         # the job is told the command ended, and carries on
         entries.append(("Stop its background command…", "", "_action_stop_bg", ()))
