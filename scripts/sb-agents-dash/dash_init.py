@@ -41,12 +41,12 @@ class DashInitMixin:
     prioritize = True
     CHAINS_LABEL = " ⛓ Chains "
     _chains_span = None  # chain launcher button, left of ≡ on the Models row
-    RAM_LABEL = " RAM "
-    _ram_span = None  # RAM button, left of ⛓ Chains on the Models row
+    _ram_span = None  # RAM button on the tabs row; click / Enter opens the memory modal
     FLAT_ON_LABEL = " ≣ flat "
     FLAT_OFF_LABEL = " ≣ grouped "
     flat_view = False
     _flat_span = None  # kept for compat; always None now (moved to view block)
+    _ram_focus = False
     _awake_focus = False
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _tooltip_sticky = False  # when True, tooltip stays visible across navigation
