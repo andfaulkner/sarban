@@ -426,7 +426,7 @@ class DashInputMixin:
             return None
         if getattr(self, "_ram_focus", False):
             sp = self._ram_span
-            return (TABS_Y, sp[0], sp[1]) if sp else None
+            return (getattr(self, "_ram_y", TABS_Y), sp[0], sp[1]) if sp else None
         if getattr(self, "_awake_focus", False):
             sp = self._awake_span
             return (TABS_TOP_Y, sp[0], sp[1]) if sp else None
