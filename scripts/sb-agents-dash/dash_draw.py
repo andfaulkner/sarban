@@ -286,8 +286,8 @@ class DashDrawMixin:
             self._restart_span = (restart_x, restart_x + display_width(RESTART_LABEL))
             restart_x = self._restart_span[1] + 2
         # Jobs that wait on a background command in which nothing runs: a
-        # red chip, so they are seen from anywhere in the table. A click
-        # moves to the next one.
+        # red chip, so they are seen from anywhere in the table. A click,
+        # or Enter while it has the focus, lists them.
         after_stuck_x = Dashboard._draw_stuck_chip(self, restart_x, w)
         # RAM button on the tabs row (Jobs tab only). Click or Enter
         # (when focused) opens the memory modal. When it does not fit
