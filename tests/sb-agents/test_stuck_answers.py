@@ -711,9 +711,7 @@ class AutoStopSetting(Tmp):
         return said, sorted(sent), d
 
     def test_off_by_default_nothing_is_stopped(self):
-        self.assertIsNone(StuckDash.stuck_auto_stop
-                          if hasattr(StuckDash, "stuck_auto_stop")
-                          else dash.Dashboard.stuck_auto_stop)
+        self.assertIsNone(dash.Dashboard.stuck_auto_stop)
         said, sent, _ = self.watch(None, 50 * LIMIT)
         self.assertEqual((said, sent), (False, []))
 
@@ -777,18 +775,33 @@ class AutoStopSetting(Tmp):
 class Keys(unittest.TestCase):
     """W on the Jobs tab and in the zombie view, and the chip's click."""
 
-    def test_w_is_bound_where_jobs_are_listed(self):
-        src = (bs.SCRIPTS_DIR / "sb-agents-dash" / "dash_keys_mouse.py").read_text()
-        zombie = (bs.SCRIPTS_DIR / "sb-agents-dash"
-                  / "dash_pr_review_zombie.py").read_text()
-        for text in (src, zombie):
-            self.assertIn('elif ch == ord("W"):  # what a job waits on', text)
-        self.assertIn("self._action_next_stuck()", src)
+    def make(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.flash_msg, d.rows, d.cursor = "", [row()], 0
+        d.zombie_mode, d.tab, d.searching = False, dash.TAB_JOBS, False
+        d._action_bg_command = mock.Mock()
+        d._action_next_stuck = mock.Mock()
+        return d
+
+    def test_w_on_the_jobs_tab(self):
+        d = self.make()
+        self.assertTrue(d._handle_key(ord("W")))
+        d._action_bg_command.assert_called_once_with()
 
     def test_w_in_the_zombie_view(self):
-        d = mock.Mock(rows=[row()])
-        self.assertTrue(dash.Dashboard._handle_zombie_key(d, ord("W")))
+        d = self.make()
+        self.assertTrue(d._handle_zombie_key(ord("W")))
         d._action_bg_command.assert_called_once_with()
+
+    def test_a_click_on_the_chip_moves_to_the_next_stuck_job(self):
+        d = self.make()
+        d._stuck_span, d._restart_span, d._awake_span = (40, 52), None, None
+        d._tab_spans = []
+        d._on_mouse(41, dash.TABS_Y, dash.curses.BUTTON1_CLICKED)
+        d._action_next_stuck.assert_called_once_with()
+        d._on_mouse(52, dash.TABS_Y, dash.curses.BUTTON1_CLICKED)   # beside it
+        d._on_mouse(41, dash.TABS_TOP_Y, dash.curses.BUTTON1_CLICKED)
+        d._action_next_stuck.assert_called_once_with()
 
 
 if __name__ == "__main__":
