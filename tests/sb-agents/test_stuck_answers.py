@@ -15,9 +15,10 @@ only for the commands the job had when they were given.
 
 Covers, in the helper: the marks, claude_turn_verdict / job_activity /
 parent_status with a mark, bg_commands, bg_auto_stop_due, why_lines and
-`sb agents-cli stuck`. In the dashboard: W and its dialog, the "N stuck" chip,
-the message for a job that has just become stuck, the Settings row that
-stops a hung command by itself, the menu entry and the footer hint.
+`sb agents-cli stuck`. In the dashboard: W and its dialog, the "N stuck" chip
+(its focus stop on the tabs row, and the list of stuck jobs it opens), the
+message for a job that has just become stuck, the Settings row that stops a
+hung command by itself, the menu entry and the footer hint.
 
 Run directly:  python3 tests/sb-agents/test_stuck_answers.py
 """
@@ -430,6 +431,15 @@ class DialogText(unittest.TestCase):
         gone = dash.bg_dialog_lines([target(pids=())], now=NOW)
         self.assertIn("no process is left under it", gone[-1])
 
+    def test_a_job_the_table_hides_has_no_row_to_stop_or_open(self):
+        hidden = dict(target(), hidden=True)
+        self.assertEqual(self.actions(hidden),
+                         [dash.BG_STOP, dash.BG_WAIT, dash.BG_LEAVE])
+        self.assertEqual(dash.bg_dialog_lines([hidden], now=NOW)[-1],
+                         dash.BG_HIDDEN_LINE)
+        self.assertNotIn(dash.BG_HIDDEN_LINE,
+                         dash.bg_dialog_lines([target()], now=NOW))
+
     def test_several_jobs_get_a_line_each(self):
         lines = dash.bg_dialog_lines(
             [target(), target("working", ack=WAIT, jid="job2")], now=NOW)
@@ -495,7 +505,7 @@ class StuckDash:
         self.pick, self.selected, self.stuck_ids = pick, set(selected), stuck_ids
         self.dialogs, self.reloads, self.flash_msg = [], 0, ""
         self.opened = self.stops = 0
-        self.drawn = []
+        self.drawn, self.attrs = [], []
 
     def _bg_dialog(self, targets):
         self.dialogs.append(targets)
@@ -515,6 +525,7 @@ class StuckDash:
 
     def _safe_addstr(self, y, x, text, attr=0):
         self.drawn.append((y, x, text))
+        self.attrs.append(attr)
 
 
 class WAction(Tmp):
@@ -659,7 +670,43 @@ class Seeing(Tmp):
             d.stuck_ids, d.tab = ("a",), dash.TAB_PRS
             self.assertEqual(d._draw_stuck_chip(30, 120), 30)
 
-    def test_a_click_on_it_walks_the_stuck_jobs(self):
+    def test_the_focused_chip_is_filled_cyan_with_a_pointer_on_each_side(self):
+        d = StuckDash([], self.jobs, stuck_ids=("a", "b"))
+        fill = dash.curses.A_BOLD | dash.curses.A_REVERSE
+        with mock.patch.object(dash.curses, "color_pair",
+                               side_effect=lambda n: n << 8):
+            d._draw_stuck_chip(30, 120)
+            plain = (d._stuck_span, list(d.drawn), list(d.attrs))
+            d.drawn, d.attrs = [], []
+            d._stuck_focus = True
+            after = d._draw_stuck_chip(30, 120)
+        # not focused: one write, red; the chip is where it was either way
+        self.assertEqual(plain[1], [(dash.TABS_Y, 30, " 2 stuck: W ")])
+        self.assertEqual(plain[2], [(dash.C_RED << 8) | fill])
+        self.assertEqual((d._stuck_span, after), (plain[0], 44))
+        self.assertEqual(d.drawn, [(dash.TABS_Y, 29, "▸"), (dash.TABS_Y, 42, "◂"),
+                                   (dash.TABS_Y, 30, " 2 stuck: W ")])
+        cyan = dash.C_CYAN << 8
+        self.assertEqual(d.attrs, [cyan | dash.curses.A_BOLD] * 2 + [cyan | fill])
+        self.assertTrue(d._stuck_focus)
+
+    def test_the_focus_is_dropped_when_the_chip_is_not_drawn(self):
+        for change in ({"stuck_ids": ()}, {"tab": dash.TAB_PRS},
+                       {"zombie_mode": True}):
+            d = StuckDash([], self.jobs, stuck_ids=("a",))
+            d._stuck_focus = True
+            for name, value in change.items():
+                setattr(d, name, value)
+            with mock.patch.object(dash.curses, "color_pair", return_value=0):
+                d._draw_stuck_chip(30, 120)
+            self.assertFalse(d._stuck_focus, change)
+        d = StuckDash([], self.jobs, stuck_ids=("a",))
+        d._stuck_focus = True
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_stuck_chip(30, 40)  # no room
+        self.assertFalse(d._stuck_focus)
+
+    def test_w_on_another_row_walks_the_stuck_jobs(self):
         rows = [row("working", jid="w"), row(jid="s1"), row("idle", jid="i"),
                 row(jid="s2")]
         d = StuckDash(rows, self.jobs, stuck_ids=("s1", "s2"))
@@ -707,6 +754,160 @@ class Seeing(Tmp):
         self.assertIn(entry, dash.job_action_entries(row(), 0))
         self.assertIn(entry, dash.job_action_entries(row("idle", bg_ack=LEAVE), 0))
         self.assertNotIn(entry, dash.job_action_entries(row("working"), 0))
+
+
+class ListDash(StuckDash):
+    """StuckDash with the list the chip opens: `picks` are the job ids
+    picked in the list in turn (Esc once they run out), `answers` what the
+    W dialog returns each time it opens (None = Esc)."""
+    _action_stuck_list = dash.Dashboard._action_stuck_list
+    TABS_ROW_BUTTONS = dash.Dashboard.TABS_ROW_BUTTONS
+    _topbar_focus = _view_focus = _tab_focus = None
+
+    def __init__(self, rows, jobs_dir, picks=(), answers=(), on_screen=True,
+                 **kw):
+        super().__init__(rows, jobs_dir, **kw)
+        self.picks, self.answers = list(picks), list(answers)
+        self.on_screen, self.lists, self.revealed = on_screen, [], []
+        self.jobs, self.sidecar, self.pin_set, self.activity_map = [], {}, set(), {}
+
+    def _fuzzy_pick(self, title, items, label, haystack, footer=None,
+                    start=None):
+        self.lists.append({
+            "title": title, "footer": footer,
+            "ids": [t["row"]["id"] for t in items],
+            "text": ["".join(text for text, _ in label(t)) for t in items],
+            "start": start and start["row"]["id"],
+        })
+        pick = self.picks.pop(0) if self.picks else None
+        return next((t for t in items if t["row"]["id"] == pick), None)
+
+    def _reveal_job(self, jid):
+        self.revealed.append(jid)
+        at = [r["id"] for r in self.rows]
+        if self.on_screen and jid in at:
+            self.cursor = at.index(jid)
+            return True
+        return False
+
+    def _bg_dialog(self, targets):
+        self.dialogs.append(targets)
+        return self.answers.pop(0) if self.answers else None
+
+
+class StuckList(Tmp):
+    """The modal a click or Enter on the chip opens: every stuck job."""
+
+    QUIET = {"job1": 1000.0, "job2": 5000.0, "job3": 2000.0}
+
+    def setUp(self):
+        super().setUp()
+        for jid in ("job1", "job2", "job3"):
+            (self.jobs / jid).mkdir(exist_ok=True)
+            (self.jobs / jid / "state.json").write_text(
+                json.dumps(fan_state(jid)))
+
+    def info(self, job_dir, state, pid, procs, children, now=None):
+        jid = Path(job_dir).name
+        return {"commands": [{"id": jid, "label": f"run {jid}.sh",
+                              "started": NOW - 4000}],
+                "pids": [60, 61, 62] if pid == 50 else [], "quiet": self.QUIET[jid],
+                "limit": float(LIMIT), "stuck": True, "ack": None}
+
+    def run_list(self, d):
+        sent = []
+        with mock.patch.object(helper, "read_process_table",
+                               return_value=table(hung_tree())), \
+             mock.patch.object(helper, "bg_commands", side_effect=self.info), \
+             mock.patch.object(helper.os, "kill",
+                               side_effect=lambda pid, sig: sent.append(pid)), \
+             mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_stuck_list()
+        return sorted(sent)
+
+    def dash_with(self, **kw):
+        """job1 and job2 are rows of the table; job3 is folded or filtered
+        away, so only the job list has it."""
+        rows = [row("working", jid="w"), row(jid="job1"),
+                row(jid="job2", pid=150)]
+        d = ListDash(rows, self.jobs, stuck_ids=("job1", "job2", "job3"), **kw)
+        d.jobs = [{"_id": "job3", "name": "Third job", "state": "working"}]
+        d.activity_map = {"job3": {
+            "level": STUCK, "bg_active": 1, "last_output": None, "alive": True,
+            "pid": 250}}
+        return d
+
+    def test_it_lists_every_stuck_job_longest_first(self):
+        d = self.dash_with()
+        self.assertEqual(self.run_list(d), [])
+        self.assertEqual(len(d.lists), 1)
+        shown = d.lists[0]
+        self.assertEqual(shown["ids"], ["job2", "job3", "job1"])
+        self.assertIn("Stuck jobs (3)", shown["title"])
+        self.assertEqual(shown["footer"], dash.STUCK_LIST_FOOTER)
+        self.assertRegex(shown["text"][0], r"^job2 +My job +1h23 +run job2\.sh$")
+        # the job the table hides is listed too, under its own name
+        self.assertRegex(shown["text"][1], r"^job3 +Third job +33m +run job3\.sh$")
+        self.assertEqual((d.dialogs, d.revealed, d.flash_msg), ([], [], ""))
+
+    def test_enter_on_a_job_moves_to_it_and_asks_what_to_do(self):
+        d = self.dash_with(picks=["job1"], answers=[dash.BG_STOP])
+        d._stuck_focus = True
+        self.assertEqual(self.run_list(d), [60, 61, 62])
+        self.assertEqual((d.revealed, d.cursor), (["job1"], 1))
+        self.assertEqual([t["row"]["id"] for t in d.dialogs[0]], ["job1"])
+        self.assertFalse(d.dialogs[0][0]["hidden"])
+        self.assertIn("Stopped the background command of job1", d.flash_msg)
+        # the answer is given: one list, and keys go to the table again
+        self.assertEqual((len(d.lists), d.reloads, d._stuck_focus), (1, 1, False))
+
+    def test_esc_in_the_dialog_comes_back_to_the_list_on_that_job(self):
+        d = self.dash_with(picks=["job3", "job1"], answers=[None, dash.BG_WAIT])
+        d._stuck_focus = True
+        self.run_list(d)
+        self.assertEqual([l["start"] for l in d.lists], [None, "job3"])
+        self.assertEqual([t[0]["row"]["id"] for t in d.dialogs], ["job3", "job1"])
+        self.assertIn("Keep waiting: job1", d.flash_msg)
+
+    def test_esc_in_the_list_changes_nothing_and_keeps_the_focus(self):
+        d = self.dash_with()
+        d._stuck_focus, d.cursor = True, 2
+        self.run_list(d)
+        self.assertEqual((d.cursor, d.reloads, d.flash_msg, d._stuck_focus),
+                         (2, 0, "", True))
+
+    def test_a_job_the_table_cannot_show_is_answered_without_a_row(self):
+        d = self.dash_with(picks=["job3"], answers=[dash.BG_LEAVE])
+        self.run_list(d)
+        picked = d.dialogs[0][0]
+        self.assertTrue(picked["hidden"])
+        self.assertEqual((picked["row"]["id"], picked["row"]["pid"]),
+                         ("job3", 250))
+        self.assertNotIn(dash.BG_OPEN,
+                         [c[0] for c in dash.bg_dialog_choices([picked])])
+        self.assertIn("Left running: job3", d.flash_msg)
+        self.assertEqual(d.cursor, 0)  # nowhere to move to
+
+    def test_no_stuck_job_left(self):
+        d = ListDash([row("working")], self.jobs, stuck_ids=())
+        self.run_list(d)
+        self.assertEqual((d.lists, d.flash_msg), ([], "No stuck jobs"))
+
+    def test_a_row_of_the_list(self):
+        t = target(quiet=4000.0)
+        t["row"]["name"] = "A name that is far too long for its column"
+        t["info"]["commands"].append({"id": "b", "label": "", "started": None})
+        parts = dash.stuck_list_label(t, ("id", "quiet", "cmd"))
+        self.assertEqual([attr for _text, attr in parts],
+                         ["id", 0, "quiet", "cmd"])
+        self.assertEqual(parts[0][0], "job1  ")
+        self.assertEqual(parts[1][0], "A name that is far too long   ")
+        self.assertEqual(dash.display_width(parts[1][0]),
+                         dash.STUCK_LIST_NAME_CELLS + 2)
+        self.assertEqual(parts[2][0], "  1h06  ")
+        self.assertEqual(parts[3][0], "run a.sh  (+1 more)")
+        self.assertIn("run a.sh", dash.stuck_list_haystack(t))
+        self.assertIn("A name", dash.stuck_list_haystack(t))
 
 
 class AutoStopSetting(Tmp):
@@ -786,7 +987,10 @@ class AutoStopSetting(Tmp):
 
 
 class Keys(unittest.TestCase):
-    """W on the Jobs tab and in the zombie view, and the chip's click."""
+    """W on the Jobs tab and in the zombie view; the chip: its click, and
+    its place among the focus stops of the tabs row."""
+
+    LAST_TAB = len(dash.TABS) - 1
 
     def make(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
@@ -794,7 +998,27 @@ class Keys(unittest.TestCase):
         d.zombie_mode, d.tab, d.searching = False, dash.TAB_JOBS, False
         d._action_bg_command = mock.Mock()
         d._action_next_stuck = mock.Mock()
+        d._action_stuck_list = mock.Mock()
+        d._show_top_memory = mock.Mock()
+        d._read_escape_seq = lambda: ""
+        d._switch_tab = mock.Mock()
         return d
+
+    def on_tabs_row(self, stuck=(60, 72), ram=(74, 90), awake=(150, 165)):
+        """The tabs row as draw() leaves it: four tabs, then the chip, RAM
+        and Stay Awake; under it a Models row with a button below the chip."""
+        d = self.make()
+        d._tab_spans = [(1 + i * 11, 10 + i * 11, t)
+                        for i, t in enumerate(dash.TABS)]
+        d._stuck_span, d._ram_span, d._awake_span = stuck, ram, awake
+        d._topbar_items = ((1, 20, "_action_pick_claude_model"),
+                           (58, 70, "_action_pick_job_mode"),
+                           (166, 169, "_global_menu"))
+        d._view_items = ()
+        return d
+
+    def focus(self, d):
+        return (d._tab_focus, d._stuck_focus, d._ram_focus, d._awake_focus)
 
     def test_w_on_the_jobs_tab(self):
         d = self.make()
@@ -806,15 +1030,119 @@ class Keys(unittest.TestCase):
         self.assertTrue(d._handle_zombie_key(ord("W")))
         d._action_bg_command.assert_called_once_with()
 
-    def test_a_click_on_the_chip_moves_to_the_next_stuck_job(self):
+    def test_a_click_on_the_chip_lists_the_stuck_jobs(self):
         d = self.make()
         d._stuck_span, d._restart_span, d._awake_span = (40, 52), None, None
         d._tab_spans = []
         d._on_mouse(41, dash.TABS_Y, dash.curses.BUTTON1_CLICKED)
-        d._action_next_stuck.assert_called_once_with()
+        d._action_stuck_list.assert_called_once_with()
         d._on_mouse(52, dash.TABS_Y, dash.curses.BUTTON1_CLICKED)   # beside it
         d._on_mouse(41, dash.TABS_TOP_Y, dash.curses.BUTTON1_CLICKED)
-        d._action_next_stuck.assert_called_once_with()
+        d._action_stuck_list.assert_called_once_with()
+        d._action_next_stuck.assert_not_called()
+
+    def test_right_of_the_last_tab_is_the_chip_then_ram_then_stay_awake(self):
+        d = self.on_tabs_row()
+        d._tab_focus = self.LAST_TAB
+        seen = []
+        for _ in range(4):
+            self.assertTrue(d._handle_key(dash.curses.KEY_RIGHT))
+            seen.append(self.focus(d))
+        self.assertEqual(seen, [(None, True, False, False),
+                                (None, False, True, False),
+                                (None, False, False, True),
+                                (0, False, False, False)])
+        for _ in range(3):
+            d._handle_key(dash.curses.KEY_LEFT)
+        self.assertEqual(self.focus(d), (None, True, False, False))
+        d._handle_key(dash.curses.KEY_LEFT)
+        self.assertEqual(self.focus(d), (self.LAST_TAB, False, False, False))
+
+    def test_with_no_chip_the_stops_are_as_before(self):
+        d = self.on_tabs_row(stuck=None)
+        d._tab_focus = self.LAST_TAB
+        d._handle_key(dash.curses.KEY_RIGHT)
+        self.assertEqual(self.focus(d), (None, False, True, False))
+        d = self.on_tabs_row(stuck=None, ram=None, awake=None)
+        d._tab_focus = self.LAST_TAB
+        d._handle_key(dash.curses.KEY_RIGHT)
+        self.assertEqual(self.focus(d), (0, False, False, False))
+
+    def test_enter_and_space_on_the_focused_chip_list_the_stuck_jobs(self):
+        for key in (10, dash.curses.KEY_ENTER, ord(" ")):
+            d = self.on_tabs_row()
+            d._stuck_focus = True
+            self.assertTrue(d._handle_key(key))
+            d._action_stuck_list.assert_called_once_with()
+            self.assertTrue(d._stuck_focus)  # still there once the list closes
+            d._show_top_memory.assert_not_called()
+
+    def test_esc_and_q_leave_the_chip(self):
+        for key in (27, ord("q")):
+            d = self.on_tabs_row()
+            d._confirm_quit = mock.Mock()
+            d._stuck_focus = True
+            self.assertTrue(d._handle_key(key))
+            self.assertEqual(self.focus(d), (None, False, False, False))
+            d._confirm_quit.assert_not_called()
+
+    def test_esc_leaves_the_ram_button_too(self):
+        d = self.on_tabs_row()
+        d._confirm_quit = mock.Mock()
+        d._ram_focus = True
+        self.assertTrue(d._handle_key(27))
+        self.assertFalse(d._ram_focus)
+        d._confirm_quit.assert_not_called()
+
+    def test_down_from_the_chip_and_up_to_it_go_by_column(self):
+        d = self.on_tabs_row()
+        d._stuck_focus = True
+        self.assertTrue(d._handle_key(dash.curses.KEY_DOWN))
+        self.assertEqual(self.focus(d), (None, False, False, False))
+        self.assertEqual(d._topbar_focus, 1)  # the button under the chip
+        self.assertTrue(d._handle_key(dash.curses.KEY_UP))
+        self.assertEqual(self.focus(d), (None, True, False, False))
+        self.assertIsNone(d._topbar_focus)
+        # the buttons at the right edge still pair up with each other
+        d._handle_key(dash.curses.KEY_RIGHT)
+        d._handle_key(dash.curses.KEY_RIGHT)
+        d._handle_key(dash.curses.KEY_DOWN)
+        self.assertEqual(d._topbar_focus, 2)
+        d._handle_key(dash.curses.KEY_UP)
+        self.assertEqual(self.focus(d), (None, False, False, True))
+
+    def test_shift_arrows_count_the_chip_as_a_stop(self):
+        d = self.on_tabs_row()
+        d._tab_focus = 0
+        d._handle_key(dash.curses.KEY_SRIGHT)   # 0 + 5: past 4 tabs and the chip
+        self.assertEqual(self.focus(d), (None, False, True, False))
+        d._handle_key(dash.curses.KEY_SLEFT)
+        self.assertEqual(self.focus(d), (0, False, False, False))
+
+    def test_another_key_leaves_the_chip_and_does_its_own_work(self):
+        d = self.on_tabs_row()
+        d._stuck_focus = True
+        self.assertTrue(d._handle_key(ord("W")))
+        self.assertFalse(d._stuck_focus)
+        d._action_bg_command.assert_called_once_with()
+        d._stuck_focus = True
+        d._handle_key(ord("2"))
+        self.assertFalse(d._stuck_focus)
+        d._switch_tab.assert_called_once_with(dash.TAB_PRS)
+
+    def test_a_click_on_a_button_takes_the_focus_off_the_chip(self):
+        d = self.on_tabs_row()
+        d._stuck_focus = True
+        dash.Dashboard._clear_button_focus(d)
+        self.assertEqual(self.focus(d), (None, False, False, False))
+
+    def test_the_tooltip_of_the_focused_chip(self):
+        d = self.on_tabs_row()
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 180)
+        d._stuck_focus = True
+        self.assertIn("Enter to list them", d._tooltip_text())
+        self.assertEqual(d._tooltip_anchor(), (dash.TABS_Y, 60, 72))
 
 
 if __name__ == "__main__":
