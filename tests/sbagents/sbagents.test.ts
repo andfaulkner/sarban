@@ -4,10 +4,12 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -157,6 +159,14 @@ async function where(bundle: string, cwd: string, env: Record<string, string>) {
   const r = await run(bundle, ["cli", "where", "--json"], cwd, env);
   expect(r.exitCode, r.stderr).toBe(0);
   return JSON.parse(r.stdout);
+}
+
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 function versions(cache: string): string[] {
@@ -519,7 +529,7 @@ describe("installer", () => {
     const target = join(b.bin, "sbagents");
     expect(statSync(target).mode & 0o777).toBe(0o755);
     expect(first.stdout).toContain("is not on your PATH");
-    expect(readdirSync(b.bin)).toEqual(["sbagents"]);
+    expect(readdirSync(b.bin).sort()).toEqual(["sarban", "sbagents"]);
     const v = await run(target, ["--version"], b.base, b.env);
     expect(v.stdout).toContain(`source: ${src}`);
 
@@ -540,6 +550,112 @@ describe("installer", () => {
     expect(gone.exitCode).toBe(0);
     expect(gone.stdout).toContain("removed");
     expect(existsSync(target)).toBe(false);
+    expect(readdirSync(b.bin)).toEqual([]);
+  });
+
+  it("links sarban to sbagents, and sarban runs the same command from another folder", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    const first = await install(b, src);
+    expect(first.exitCode, first.stderr).toBe(0);
+    const alias = join(b.bin, "sarban");
+    expect(isLink(alias)).toBe(true);
+    expect(readlinkSync(alias)).toBe("sbagents");
+    expect(first.stdout).toContain("sbagents (or sarban)");
+    const m = manifest(join(b.bin, "sbagents"));
+
+    const env = { ...b.env, PATH: `${b.bin}:${b.env.PATH}` };
+    const dir = tmp("sba-cwd-");
+    const v = await run("sarban", ["--version"], dir, env);
+    expect(v.exitCode, v.stderr).toBe(0);
+    expect(v.stdout).toContain(`sbagents ${m.version}`);
+    const h = await run("sarban", ["--help"], dir, env);
+    expect(h.stdout).toContain("`sarban` is the same command");
+
+    // Same code, same project (the folder it starts in) as sbagents.
+    const viaAlias = await run("sarban", ["cli", "where", "--json"], dir, env);
+    const viaName = await run("sbagents", ["cli", "where", "--json"], dir, env);
+    expect(viaAlias.exitCode, viaAlias.stderr).toBe(0);
+    const w = JSON.parse(viaAlias.stdout);
+    expect(w).toEqual(JSON.parse(viaName.stdout));
+    expect(w.code_root).toBe(src);
+    expect(w.project).toBe(dir);
+
+    const bundled = await run("sarban", ["cli", "where", "--json"], dir, {
+      ...env,
+      SBAGENTS_SOURCE: "bundle",
+    });
+    expect(bundled.exitCode, bundled.stderr).toBe(0);
+    expect(JSON.parse(bundled.stdout).bundle_version).toBe(m.version);
+
+    const status = await install(b, src, ["--status"]);
+    expect(status.exitCode, status.stdout).toBe(0);
+    expect(status.stdout).toMatch(/alias\s+\S+\/sarban -> sbagents/);
+  });
+
+  it("status exits 1 when the sarban link is missing, and the next install puts it back", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    expect((await install(b, src)).exitCode).toBe(0);
+    const alias = join(b.bin, "sarban");
+    rmSync(alias);
+
+    const status = await install(b, src, ["--status"]);
+    expect(status.exitCode).toBe(1);
+    expect(status.stdout).toContain("sarban alias is missing");
+
+    const again = await install(b, src);
+    expect(again.exitCode, again.stderr).toBe(0);
+    expect(readlinkSync(alias)).toBe("sbagents");
+    expect((await install(b, src, ["--status"])).exitCode).toBe(0);
+
+    const third = await install(b, src);
+    expect(third.stdout).toContain("already exists");
+    expect(readlinkSync(alias)).toBe("sbagents");
+  });
+
+  it("leaves a foreign sarban alone unless --force, which moves it aside", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    mkdirSync(b.bin);
+    const alias = join(b.bin, "sarban");
+    const target = join(b.bin, "sbagents");
+    writeFileSync(alias, "#!/bin/sh\necho mine\n");
+
+    const kept = await install(b, src);
+    expect(kept.exitCode, kept.stderr).toBe(0);
+    expect(kept.stderr).toContain("--force");
+    expect(kept.stdout).not.toContain("(or sarban)");
+    expect(readFileSync(alias, "utf8")).toBe("#!/bin/sh\necho mine\n");
+    expect(manifest(target).name).toBe("sbagents");
+
+    const status = await install(b, src, ["--status"]);
+    expect(status.exitCode, status.stdout).toBe(0);
+    expect(status.stdout).toContain("not our symlink");
+
+    const gone = await install(b, src, ["--uninstall"]);
+    expect(gone.exitCode).toBe(0);
+    expect(existsSync(target)).toBe(false);
+    expect(readFileSync(alias, "utf8")).toBe("#!/bin/sh\necho mine\n");
+
+    const forced = await install(b, src, ["--force"]);
+    expect(forced.exitCode, forced.stderr).toBe(0);
+    const moved = forced.stdout.match(/moved\s+\S+ -> (\S+)/);
+    expect(moved).not.toBeNull();
+    expect(readFileSync(moved![1], "utf8")).toBe("#!/bin/sh\necho mine\n");
+    expect(readlinkSync(alias)).toBe("sbagents");
+  });
+
+  it("uninstall removes a sarban link whose sbagents is already gone", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    expect((await install(b, src)).exitCode).toBe(0);
+    rmSync(join(b.bin, "sbagents"));
+    expect(isLink(join(b.bin, "sarban"))).toBe(true);
+
+    const gone = await install(b, src, ["--uninstall"]);
+    expect(gone.exitCode, gone.stderr).toBe(0);
+    expect(readdirSync(b.bin)).toEqual([]);
   });
 
   it("leaves a foreign file alone unless --force, which moves it aside", async () => {
