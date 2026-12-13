@@ -11,6 +11,8 @@ Usage:
   ./sb agents-install --status [--bin-dir DIR]       installed? which version? same as this checkout?
   ./sb agents-install --uninstall [--bin-dir DIR]    remove it
   ./sb agents-install --list-payload                 print the files the bundle packs, one per line
+  ./sb agents-install --build-only --release TAG     build a release file (scripts/package-release.sh)
+  ./sb agents-install --from-bundle FILE             install that built file instead of building one
 
 Options:
   --source-root DIR  the checkout to pack and record as source_root
@@ -19,6 +21,10 @@ Options:
                      (default: $SBAGENTS_INSTALL_BIN_DIR, else ~/.local/bin)
   --force            move aside a file at sbagents that is not an sbagents bundle, or
                      one at sarban that is not our link, as <name>.bak-<timestamp>
+  --release TAG      record TAG (vX.Y.Z) as the release and no source checkout. Refused
+                     outside the top of a git repo, and when a packed file is untracked or
+                     differs from HEAD, so nothing local gets into a release
+  --from-bundle FILE with an install: copy FILE (a built sbagents file) instead of building
   -h, --help         show this help
 
 The bundle is a zip with a `#!/usr/bin/env python3` first line (Python's zipapp
@@ -32,6 +38,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -80,6 +87,10 @@ PAYLOAD_GLOBS = [
 # The data layer that reads kit.json. Every `src` there is packed too: a file
 # as is, a folder whole with the kit's own skip rules.
 SETUP_MODULE = "scripts/sb-agents-setup.py"
+
+
+# A release tag: v1.2.3, optionally with a suffix such as -rc.1 or -test.
+RELEASE_TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$")
 
 
 class InstallError(Exception):
@@ -186,21 +197,77 @@ def current_version(source_root: Path) -> str:
     return compute_version(collect(source_root), launcher_bytes(source_root))
 
 
-def build_bytes(source_root: Path) -> tuple[bytes, dict]:
+def release_check(source_root: Path, paths: list[str]) -> None:
+    """Raise InstallError unless every path (relative to `source_root`) is a
+    file git tracks there, unchanged from HEAD. The check uses each file's real
+    path, so a file reached through a symlink is checked where it lives."""
+    def git(*args):
+        try:
+            return subprocess.run(["git", "--literal-pathspecs", "-C", str(source_root), *args],
+                                  capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise InstallError(f"--release: cannot run git: {exc}") from exc
+
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode != 0 or Path(top.stdout.strip()).resolve() != source_root:
+        raise InstallError(f"--release: {source_root} is not the top of a git repository")
+    if git("rev-parse", "--verify", "--quiet", "HEAD").returncode != 0:
+        raise InstallError(f"--release: {source_root} has no commit yet")
+
+    real: list[str] = []
+    outside: list[str] = []
+    for rel in paths:
+        target = Path(os.path.realpath(source_root / rel))
+        try:
+            real.append(target.relative_to(source_root).as_posix())
+        except ValueError:
+            outside.append(f"{rel} -> {target}")
+    if outside:
+        raise InstallError("--release: these files are outside the checkout:\n  "
+                           + "\n  ".join(outside))
+    real = sorted(set(real))
+
+    listed = git("ls-files", "-z", "--", *real)
+    if listed.returncode != 0:
+        raise InstallError(f"--release: git ls-files failed: {listed.stderr.strip()}")
+    tracked = set(p for p in listed.stdout.split("\0") if p)
+    untracked = [p for p in real if p not in tracked]
+    if untracked:
+        raise InstallError("--release: these files are not tracked by git:\n  "
+                           + "\n  ".join(untracked))
+
+    changed = git("diff", "--name-only", "-z", "HEAD", "--", *real)
+    if changed.returncode != 0:
+        raise InstallError(f"--release: git diff failed: {changed.stderr.strip()}")
+    names = sorted(p for p in changed.stdout.split("\0") if p)
+    if names:
+        raise InstallError("--release: these files differ from HEAD (commit them first):\n  "
+                           + "\n  ".join(names))
+
+
+def build_bytes(source_root: Path, release: str = "") -> tuple[bytes, dict]:
     source_root = source_root.resolve()
     files = collect(source_root)
     launcher = launcher_bytes(source_root)
-    commit, dirty = git_info(source_root, [f["path"] for f in files] + [LAUNCHER])
+    paths = [f["path"] for f in files] + [LAUNCHER]
+    if release:
+        if not RELEASE_TAG_RE.match(release):
+            raise InstallError(f"--release: {release!r} is not a tag like v1.2.3")
+        release_check(source_root, paths)
+    commit, dirty = git_info(source_root, paths)
     manifest = {
         "name": NAME,
         "format": FORMAT,
         "version": compute_version(files, launcher),
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "source_root": str(source_root),
+        # A release runs its own copy wherever it is installed: no checkout.
+        "source_root": "" if release else str(source_root),
         "commit": commit,
         "dirty": dirty,
         "files": [{"path": f["path"], "mode": f["mode"]} for f in files],
     }
+    if release:
+        manifest["release"] = release
 
     def add(zf, name, data, mode):
         info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
@@ -272,11 +339,25 @@ def path_note(bin_dir: Path) -> None:
 # ── Modes ───────────────────────────────────────────────────────────────────
 
 
-def do_build_only(source_root: Path, output: Path) -> int:
-    data, m = build_bytes(source_root)
+def describe(m: dict) -> str:
+    """'version X' plus ', release TAG' when the manifest has one."""
+    text = f"version {m.get('version')}"
+    return text + (f", release {m['release']}" if m.get("release") else "")
+
+
+def do_build_only(source_root: Path, output: Path, release: str = "") -> int:
+    data, m = build_bytes(source_root, release)
     write_atomic(output, data)
-    print(f"  built    {output} (version {m['version']}, {len(m['files'])} files)")
+    print(f"  built    {output} ({describe(m)}, {len(m['files'])} files)")
     return 0
+
+
+def read_bundle(path: Path) -> tuple[bytes, dict]:
+    """The bytes and manifest of a built sbagents file, for --from-bundle."""
+    m = bundle_manifest(path)
+    if m is None:
+        raise InstallError(f"--from-bundle: {path} is not an sbagents bundle")
+    return path.read_bytes(), m
 
 
 def do_list_payload(source_root: Path) -> int:
@@ -285,8 +366,12 @@ def do_list_payload(source_root: Path) -> int:
     return 0
 
 
-def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
+def do_install(source_root: Path, bin_dir: Path, force: bool,
+               release: str = "", from_bundle: Path | None = None) -> int:
     target = bin_dir / NAME
+    # Read or build first: a bad --from-bundle file or a refused release
+    # leaves whatever is installed as it is.
+    data, m = read_bundle(from_bundle) if from_bundle else build_bytes(source_root, release)
     if os.path.lexists(target) and bundle_manifest(target) is None:
         if not force:
             print(f"  skipped  {target} exists and is not an sbagents bundle; "
@@ -295,9 +380,8 @@ def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
         backup = target.with_name(f"{NAME}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
         os.rename(target, backup)
         print(f"  moved    {target} -> {backup}")
-    data, m = build_bytes(source_root)
     write_atomic(target, data)
-    print(f"  installed {target} (version {m['version']})")
+    print(f"  installed {target} ({describe(m)})")
     linked = []
     for alias in ALIASES:
         link = bin_dir / alias
@@ -387,6 +471,8 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--uninstall", action="store_true")
     mode.add_argument("--list-payload", action="store_true")
+    mode.add_argument("--from-bundle", default="")
+    p.add_argument("--release", default="")
     p.add_argument("--output", default="")
     p.add_argument("--bin-dir", default="")
     p.add_argument("--source-root", default="")
@@ -401,6 +487,9 @@ def main(argv: list[str]) -> int:
         print(__doc__.split("\n", 1)[1].strip("\n"), file=sys.stderr)
         return 1
 
+    if args.release and (args.status or args.uninstall or args.list_payload or args.from_bundle):
+        print("--release goes with --build-only or a plain install", file=sys.stderr)
+        return 1
     source_root = Path(args.source_root).expanduser().resolve() if args.source_root else THIS_CHECKOUT
     bin_dir = Path(args.bin_dir or os.environ.get("SBAGENTS_INSTALL_BIN_DIR")
                    or Path.home() / ".local" / "bin").expanduser().absolute()
@@ -408,14 +497,15 @@ def main(argv: list[str]) -> int:
         if args.build_only:
             output = Path(args.output).expanduser().absolute() if args.output \
                 else source_root / "tmp" / "sbagents" / NAME
-            return do_build_only(source_root, output)
+            return do_build_only(source_root, output, args.release)
         if args.status:
             return do_status(source_root, bin_dir)
         if args.uninstall:
             return do_uninstall(bin_dir)
         if args.list_payload:
             return do_list_payload(source_root)
-        return do_install(source_root, bin_dir, args.force)
+        from_bundle = Path(args.from_bundle).expanduser().absolute() if args.from_bundle else None
+        return do_install(source_root, bin_dir, args.force, args.release, from_bundle)
     except InstallError as exc:
         print(f"sbagents-install: {exc}", file=sys.stderr)
         return 1
