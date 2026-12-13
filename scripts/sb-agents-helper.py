@@ -163,8 +163,81 @@ def workspace_env_path():
     return config_dir() / ".env"
 
 
+_SETUP_MODULE = None
+
+
+def _setup_module():
+    """scripts/sb-agents-setup.py: setup state, records and the folder file."""
+    global _SETUP_MODULE
+    if _SETUP_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            "sb_agents_setup", SCRIPT_DIR / "sb-agents-setup.py"
+        )
+        _SETUP_MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_SETUP_MODULE)
+    return _SETUP_MODULE
+
+
+# How long project_env_path() keeps its answer for one folder. The answer
+# walks up the disk, and env_value() is called often.
+SETTINGS_CACHE_SECS = 5.0
+_PROJECT_ENV_CACHE = {}
+
+
+def drop_settings_cache():
+    """Forget project_env_path()'s answers (after a setup run)."""
+    _PROJECT_ENV_CACHE.clear()
+
+
+def project_env_path():
+    """The folder file (<root>/.sarban/.env) of the set-up project that covers
+    the current folder, when it exists. None in a Sarban checkout, when
+    $SB_AGENTS_ENV_FILE is set, and when no set-up project covers the folder."""
+    if os.environ.get("SB_AGENTS_ENV_FILE", "").strip():
+        return None
+    cwd = os.getcwd()
+    now = time.monotonic()
+    hit = _PROJECT_ENV_CACHE.get(cwd)
+    if hit is not None and now - hit[0] < SETTINGS_CACHE_SECS:
+        return hit[1]
+    path = _setup_module().project_env(cwd, Path.home())
+    _PROJECT_ENV_CACHE[cwd] = (now, path)
+    return path
+
+
+def env_values():
+    """The settings as one dict: the base file's pairs with the folder file's
+    laid over them. A key the folder file has wins even when its value is
+    empty (a setting the user said not to use in this folder)."""
+    values = read_env_file(workspace_env_path())
+    folder = project_env_path()
+    if folder is not None:
+        values.update(read_env_file(folder))
+    return values
+
+
 def env_value(key):
-    return os.environ.get(key) or read_env_file(workspace_env_path()).get(key, "")
+    """A setting: the process environment, then env_values()."""
+    return os.environ.get(key) or env_values().get(key, "")
+
+
+def env_write_path(key):
+    """Where a setting is saved: the folder file when it already has `key`,
+    else the base file (workspace_env_path())."""
+    folder = project_env_path()
+    if folder is not None and key in read_env_file(folder):
+        return folder
+    return workspace_env_path()
+
+
+def _write_env_by_key(updates):
+    """Write each KEY=VALUE to env_write_path(KEY). Returns the paths written."""
+    by_path = {}
+    for key, value in updates.items():
+        by_path.setdefault(env_write_path(key), {})[key] = value
+    for path, values in by_path.items():
+        write_env_values(path, values)
+    return list(by_path)
 
 
 USERNAME_KEY = "username"
