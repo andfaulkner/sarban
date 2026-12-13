@@ -439,6 +439,21 @@ class DashRowsViewsMixin:
             self._select_by_id(keep)
         return s
 
+    def _view_is_current(self):
+        """A test for the rows of the Save and Load boxes: True for a view
+        whose settings are the live Jobs-tab view. Both sides are repaired
+        the same way first (sanitize_settings), so a view with a stale value
+        matches the view it loads as. The live view is read once: it does
+        not change while a box is open."""
+        def clean(settings):
+            return _views.sanitize_settings(
+                settings, [c for c, _ in HIDEABLE_COLUMNS], SORT_MODES,
+                GROUP_MODES, GROUP_COLUMN_MODES,
+            )
+
+        live = clean(self._current_view_settings())
+        return lambda v: is_view_row(v) and clean(v["settings"]) == live
+
     def _pick_saved_view(self, title, entries, footer, typed=None,
                          pinned=None, on_pin=None):
         """`typed(query)` may give the first row for the text typed into the
@@ -446,9 +461,13 @@ class DashRowsViewsMixin:
         a typed name saves that name and never a view it merely filters to.
         With `pinned` (a list of names, kept current by `on_pin`), each view
         gets a ★ column. A default view says `default` where a saved one
-        says when it was saved."""
+        says when it was saved. A view that sets exactly the live view is
+        the current one: its name is green and bold and VIEW_CURRENT_TAG
+        follows it."""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         default_attr = curses.color_pair(C_RED)
+        current_attr = curses.color_pair(C_GREEN) | curses.A_BOLD
+        is_current = self._view_is_current()
 
         def label(v):
             if v.get("locked"):
@@ -472,11 +491,14 @@ class DashRowsViewsMixin:
                 } else "  "
             is_default = _views.is_default_view(v)
             when = "default" if is_default else view_saved_when(v["saved_at"])
-            name_attr = default_attr if is_default else 0
-            return [
-                (star + v["name"], name_attr),
-                (f"  {when}  {view_settings_summary(v['settings'])}", dim),
-            ]
+            tail = (f"  {when}  {view_settings_summary(v['settings'])}", dim)
+            if is_current(v):
+                return [
+                    (star + v["name"], current_attr),
+                    (f"  {VIEW_CURRENT_TAG}", curses.color_pair(C_GREEN)),
+                    tail,
+                ]
+            return [(star + v["name"], default_attr if is_default else 0), tail]
 
         total = sum(1 for v in entries if is_saved_view(v))
         defaults = sum(1 for v in entries if _views.is_default_view(v))

@@ -363,6 +363,9 @@ def group_column_shown(group_mode, cluster_groups=True):
 
 # Saved Jobs-tab views (docs/todos/todo-agents-saved-views.md).
 VIEW_NEW_ENTRY = {"name": "＋ New view…", "new": True}
+# Beside the name of the view that is the live view, in the Save and Load
+# boxes. Not "active": that is the name of the hide-done box and its views.
+VIEW_CURRENT_TAG = "✓ current"
 
 
 def view_typed_entry(query, views):
