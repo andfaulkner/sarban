@@ -670,3 +670,58 @@ Checks:
 
 For the next steps:
 - Step 10's `--release` check must cover the kit files under `.claude/skills/` and `.devin/skills/` too. `git_info`'s dirty check already looks at every payload path.
+
+## Status — 2026-12-13 — step 8: dashboard state, colour, Models-row button, menus, `_choice_dialog`
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 7, my edits were committed by something else in the session as I made them (`41bb0651` to `5842585e`, some with the scope `setup`, `dash` or none instead of `agents`). This section is in the commit that carries it.
+
+What was added:
+- `scripts/sb-agents-dash/dash_setup.py` (`DashSetupMixin`, 167 lines), in `PARTS` after `dash_stuck.py` and in the bases of `dashboard.py` in the same place. It has:
+  - `_setup_state` (class default `None`) and `_setup_refresh()`, which reads `_helper._setup_module().state(os.getcwd(), Path.home())`. It returns `None` on `OSError` / `ValueError`. It is called in `__init__` before the first `reload()`, and never from `draw`.
+  - `_setup_label()`, `_setup_tooltip()`, `_draw_setup_button(chains_x0, rx)` and `_setup_button_attr()`.
+  - `with_setup_entry(entries, state)` (module level) and `_with_setup_entry`.
+  - `_choice_dialog(title, lines, choices, default=0)`.
+  - `_action_setup`, a stub that flashes `Setup: coming in the next step`.
+- `sb-agents-setup.py` is in `CODE_FILES`, through `_helper._setup_module()`.
+- `prefs.py`:
+  - `C_SETUP = 11`, white on blue. It is set up when `NO_COLOR` is unset and `curses.has_colors()` is true; a `curses.error` from `has_colors` counts as no colour.
+  - `setup_button_attr()` returns `color_pair(C_SETUP) | A_BOLD`, else `C_DIM | A_REVERSE | A_BOLD`.
+  - `C_SETUP` is added to `BACKGROUND_PAIRS`.
+- `dash_draw.py`: the button is drawn one blank cell left of `⛓ Chains`. It is drawn only inside the branch that drew Chains, and only when it starts right of `rx + 2`. Its `_topbar_items` entry comes just before Chains. `_setup_span` is reset with the other spans. The focused-label dict has `_action_setup`.
+- `dash_input.py`: `TOPBAR_RIGHT_ACTIONS` starts with `_action_setup`. `_tooltip_text` gives the button its own text:
+  - `Set up Sarban in this folder — Enter to choose how`
+  - `Run setup again in this folder — Enter to see what it does`
+- Left / Right, Enter and a click go through the existing topbar code. Nothing new was needed there.
+- `dash_keys_mouse.py`: `_global_menu` passes its entries through `_with_setup_entry`:
+  - status `none`: `Set up Sarban in this folder…` comes first;
+  - status `done`: `Rerun setup…` comes just above Settings, on every tab;
+  - no state: the menu is unchanged.
+  This covers `≡` and the right-click on empty space. A job row's `.` menu is built from `job_action_entries` and does not get the entry.
+- `?` help: a `click Setup` line in the Jobs tab's Dashboard section.
+- Tests:
+  - `tests/sb-agents/test_dash_setup.py` (44 tests) + `dash-setup.test.ts`. They cover the state (read, error, never in draw, read in `__init__`), the colour (pair, `NO_COLOR`, no colour), and the button: label per state, checkout labels, no state, place, attributes, every width from 24 to 160, Jobs tab only, click, Enter, Left / Right, right-edge stops, focused redraw, tooltip. They also cover the menus (first / above Settings / none, empty right-click, a job row's menu without it, the chosen entry runs), the help line, the stub, and `_choice_dialog`: default, cursor, arrows, j/k, digits, Esc, q, an escape-sequence arrow, a click on a choice and elsewhere, the 70-cell cut, no choices, the frame size.
+  - `test_dash_parts.py` and `test_dash_restart.py` now expect `sb-agents-setup.py` among the code files (11 + parts).
+- `docs/reference/sb-agents-code-map.md`: 57 parts, a row for `dash_setup.py`.
+
+Assumptions:
+- When the state cannot be read (`None`), there is no button and no menu entry. A wrong label would be worse than none.
+- In a Sarban checkout the label follows the status as for a project: `Setup` until `.claude/selected-repos.txt` exists, then `Rerun setup`.
+- `_choice_dialog`'s box is 76 columns (70 for text plus margins). A choice's text starts after the longest label and is cut at the box edge. Digits pick the first nine choices. `q` cancels like Esc.
+- The plan's Tests-table row for `test_dash_setup.py` also lists the empty-area button, the type picker, the codebase box, the rerun box, the argv, the pane zoom and a re-read after a run. Those are step 9's work and get their tests then.
+
+Checks:
+- `python3 -m py_compile scripts/sb-agents-dash.py scripts/sb-agents-dash/*.py`: OK.
+- `python3 scripts/sb-agents-dash.py --render | head -5`: prints job rows.
+- `npx vitest run --project sb-agents` (outside the sandbox): 263 passed, 3 failed. Two of the failures were from this step and are fixed: `test_dash_restart.py` listed the code files by hand, and `_init_colors` called `has_colors()` without `initscr` in `test_dash_jira.py`. After the fix, `unit.test.ts`, `dash-setup.test.ts`, `anywhere.test.ts` and `setup-state.test.ts` give 246 passed and 1 failed. The 3 failures that remain also failed before this step (see step 3):
+  - `test_dash_auto_refresh.py` (`15 != 30`);
+  - the four `narrow:` scenarios of `integration_panel.py`.
+- No file in `scripts/sb-agents-dash/` is over 1000 lines (`test_dash_parts.py` OK; `prefs.py` is 905).
+- The real screen under `ht`, in a temp git repo that is not set up (temp `HOME`, jobs dir, prefs, `SB_AGENTS_PANEL=0`):
+  - At 120 columns the Models row reads `Claude mode: default   Devin not set   …   Setup   ⛓ Chains   ≡`. `Setup` sits one cell left of Chains. The colour PNG shows it bold white on blue.
+  - At 80 columns the row reads `Claude mode: default   Devin not set   Setup   ⛓ Chains   ≡`. All three fit.
+  - The unit tests check every width from 24 to 160: Chains and `≡` sit at the same place with and without the button, and at some widths the button is dropped while Chains stays.
+
+For step 9:
+- `_choice_dialog` returns the choice id or `None`. Call it for the checkout, rerun, type-picker and codebase boxes.
+- `_setup_refresh()` is the call that re-reads the state after a run. Call `_helper.drop_settings_cache()` before it.
+- `_action_setup` is the method to replace. The button, the menus and the help already call it.
