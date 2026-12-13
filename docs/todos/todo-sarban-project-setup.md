@@ -725,3 +725,71 @@ For step 9:
 - `_choice_dialog` returns the choice id or `None`. Call it for the checkout, rerun, type-picker and codebase boxes.
 - `_setup_refresh()` is the call that re-reads the state after a run. Call `_helper.drop_settings_cache()` before it.
 - `_action_setup` is the method to replace. The button, the menus and the help already call it.
+
+## Status — 2026-12-13 — step 9: empty-area button, the setup flow, the PTY test
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 8, my edits were committed by something else in the session as I made them (`1870a0ce` to `4f2082f4`, with the scope `dash`). This section and the code map row are in the commit that carries them.
+
+What was added, all in `scripts/sb-agents-dash/dash_setup.py` (424 lines) unless named:
+- **The empty-area block.** `_setup_cta_visible()`, `_setup_cta_focused()`, `_draw_setup_cta(top, bottom)` and `_setup_cta_span = (y, x0, x1)`.
+  - `dash_draw.py` draws the block after the row loop and resets the span every frame.
+  - It follows Part 6's sketch: the head line at `rows_y + 1`, the button at `rows_y + 3` (x 3), the two lines of text two rows below.
+  - With fewer than three free rows only the button is drawn, at `rows_y`.
+  - The button has `▸` / `◂` around it while no tab, topbar, view or tabs-row button has the focus.
+- **Enter and click.** `_setup_cta_key` sits in `_handle_key` (`dash_keys_mouse.py`) just before the Enter → `_enter_job` branch. Any other focus has already taken Enter by then. `_setup_cta_click` runs from `_on_mouse` for a click on the rows area. Up from the empty table still moves to the view row, as before.
+- **`_action_setup`.** It reads the state again first, then:
+  - `_setup_plan` asks what to run:
+    - checkout box;
+    - rerun box (title `Rerun the single-repo setup?` / `Rerun the polyrepo workspace setup?`, the text from `rerun_lines`, cursor on Cancel);
+    - type picker (cursor on Single repo);
+    - codebase box for polyrepo (cursor on Back). Back returns to the picker with the cursor on Polyrepo workspace.
+  - A refused root ($HOME, /) flashes its reason and runs nothing.
+  - `setup_argv(_helper.WORKSPACE, …)` builds the command.
+  - `_setup_run` runs it.
+  - `_setup_after` drops the settings cache, calls `_setup_refresh()` and `reload()`, then flashes `Setup finished: <type>` (exit 0 and now done) or `Setup did not finish (exit N)`.
+- **`_setup_run`.**
+  - In the side panel host with a job open and not zoomed: `focus("dash")` then `zoom_active()` (zooms the dashboard's own pane). `zoom("off")` puts it back in a `finally`.
+  - Inside `_terminal_released()` it prints what runs, runs the program, says how it ended, then waits on `Press Enter to return to the dashboard`. Ctrl-C and EOF at that prompt are fine.
+  - `curses.flushinp()` after.
+- **`_run_setup_program`** (module level):
+  - Ctrl-C: while the program runs, SIGINT in the dashboard goes to a Python handler that does nothing. The setup program alone handles it (its trap cleans up and exits 130) and the dashboard waits for it to end. Plain `subprocess.run` would SIGKILL the child 0.25 s after Ctrl-C, before its trap is done. `SIG_IGN` would be inherited across exec, and bash cannot trap a signal ignored on entry.
+  - 127 when the program cannot start.
+  - New, found by the PTY test: the setup scripts ask on stderr. When the dashboard's stderr is not a terminal but its stdout is, the program's stderr goes to stdout. Otherwise the prompts are invisible. `scripts/sb-agents` does not redirect stderr, but a caller can.
+
+Tests:
+- `tests/sb-agents/test_dash_setup.py`: 85 tests, up from 44. The stub test is replaced by:
+  - `CtaTests` (14): drawn, 80-column fit, attr and focus marks, no marks with other focus, short screen, every hidden case, Enter, Enter otherwise, Enter with another button focused, click, click beside, Up.
+  - `FlowTests` (19): picker on single, Esc, single argv, polyrepo with and without signs, polyrepo root = cwd, Back, Esc in both boxes, the rerun box (text = `rerun_lines`, cursor on Cancel, no picker, Cancel / Esc run nothing, keeps the type, `--rerun`), checkout box and Cancel, $HOME refused, `SB_AGENTS_SETUP_BIN`, state read again with the cache dropped and `reload`, failed run, no state, and Cancel / Back / Esc leave a real temp repo's files unchanged.
+  - `RunTests` (10): runs in the root and waits for Enter, stderr routing, program missing, Ctrl-C reaches the program while the dashboard waits and the old handler comes back, Ctrl-C / EOF at the prompt, no zoom outside the host or with no open job, zoom in → run → zoom off in that order, an already zoomed window left alone, zoom put back when the run raises.
+- `tests/sb-agents/integration_setup.py` + `setup-integration.test.ts` (PTY, `ht`, 28 checks), both scenarios of the plan's row:
+  1. A temp git repo with a stub `SB_AGENTS_SETUP_BIN` that writes the record through the helper. Checked: the block and the Models-row button on screen; Enter opens the picker; Esc changes nothing; Enter, Enter runs the stub with `--type single --root <repo>`; the dashboard waits for Enter, then comes back with `Setup finished: single` and `Rerun setup`, and the block is gone. Then keys work (Up, Up, Left ×3, Enter opens the rerun box with its text, cursor on Cancel), Esc and `q` leave the record as it was, and an SGR mouse click on the button opens the box (the mouse is back).
+  2. An empty folder with `repos/alpha` and `repos/beta` (origins are local bare repos) and the real `setup-project.sh`. The picker's Polyrepo workspace runs it with no codebase box. The test answers each prompt from a table by its text (Claude steps, turn hook and plugins: n; everything else: Enter). It drives the real repo selector (Space drops alpha, Enter). The dashboard comes back with `Setup finished: polyrepo`; the record says polyrepo, `selected-repos.txt` is `beta`, and `claude -p` was never called.
+  - If `gum` is installed, scenario 2 prints SKIP: setup would use gum's selector, not the bash one.
+
+`rerun_lines` checked against the scripts (run twice each in temp folders with a temp `HOME` and stubs):
+- `setup-project.sh --type single --defaults --no-ai`, twice, plus a third run after editing `.claude/rules/sidekick.md`. Every line holds: the settings question ("Go through the settings again?") and new keys, unedited kit files `current` / updated, the edited one `kept … left as it is` and listed, the groups offered again, the turn hook, PinchTab and plugins checked again. Nothing else is touched; `.git/info/exclude` is local, not a commit.
+- `setup-project.sh --type polyrepo --defaults --no-ai`, twice: selection kept (`Found 1 previously selected repos`), the clone question, the repo lists and base branches rewritten, details and map only when the list changed or they are missing (step 6's tests cover the Claude path), nothing deleted.
+- `setup.sh --defaults` in a `git archive` copy of the checkout, twice: the settings (`.env already exists — reconfigure? [y/N]`), the earlier repo selection restored, the clone browser, then the context files. "Your previous choices are the defaults" holds.
+- **No text or script was changed.** All three texts agree with what the scripts do.
+
+Found while checking `setup.sh`, outside this step, left as they were (for step 12):
+- `setup.sh --defaults` with stdin closed exits 1 at the first question of `migrate-repos.sh`, because `read` hits EOF. Fed Enter on stdin, it runs. `--defaults` does not reach the migrate tool. The dashboard runs `./sb setup` on a terminal, so the button is not affected.
+- `setup-plugins.sh` line 75, `installed_list=$(claude plugin list 2>/dev/null)`, exits `setup.sh` under `set -e` when `claude plugin list` fails. Seen with a stub `claude` that fails. The project scripts call it where errexit is off, so they go on. The fix is `|| true`.
+- The CLI rerun title in `setup-project.sh` is `Rerun the single setup?`; the dashboard's box says `single-repo`. Cosmetic.
+
+Assumptions:
+- "No search or filter is typed" also counts the only-chains / only-groups / only-queues filters, because each of them can empty the list by itself. The project scope (`*`) and hide-done do not count.
+- Enter only (not → or `l`) runs the block's button.
+- `_action_setup` reads the state again before it asks, so a setup done in another terminal is seen.
+- The PTY test sends its mouse click as a raw SGR report through `ht send --raw`.
+
+Checks:
+- `python3 -m py_compile scripts/sb-agents-dash.py scripts/sb-agents-dash/*.py`: OK.
+- `python3 tests/sb-agents/test_dash_setup.py`: 85 tests OK.
+- `python3 tests/sb-agents/integration_setup.py` (outside the sandbox): ALL PASS (28 checks), three runs.
+- `npx vitest run --project sb-agents` (outside the sandbox), twice:
+  - Second run: 265 passed, 2 failed. Both failures also failed before this step: `test_dash_auto_refresh.py` (`15 != 30`, see step 3) and the four `narrow:` scenarios of `integration_panel.py`.
+  - First run: one more failure, `test_dash_sgr_mouse.py` (`ht send` exit 3, a timeout under load). It passed in the second run and alone.
+- `npx vitest run --project sb-agents tests/sb-agents/setup-integration.test.ts tests/sb-agents/dash-setup.test.ts tests/sb-agents/setup-state.test.ts tests/sb-agents/anywhere.test.ts`: 7 passed.
+- No script under `scripts/setup/` changed, so the `setup-project` project was not run.
+- Every part is at most 1000 lines (`dash_keys_mouse.py` 875, `dash_draw.py` 600).
