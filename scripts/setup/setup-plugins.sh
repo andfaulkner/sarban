@@ -4,6 +4,8 @@
 #
 # Ensures all required marketplaces are registered and up to date, then
 # installs plugins declared in .claude/settings.json enabledPlugins.
+# SB_PLUGIN_SETTINGS names another settings file to read the list from, and
+# SB_PLUGIN_SCOPE the --scope of every claude plugin call (default: project).
 #
 # Can be sourced by setup.sh (inherits variables) or run standalone.
 # =============================================================================
@@ -29,6 +31,9 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   ok()    { echo -e "${GREEN}✔${RESET} $*"; }
 fi
 
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+
 # ─── Marketplace → GitHub repo mapping ───────────────────────────────────────
 
 # Maps marketplace name to the GitHub repo that hosts it.
@@ -45,7 +50,7 @@ setup_plugins() {
     return 0
   fi
 
-  local settings_file="$WORKSPACE/.claude/settings.json"
+  local settings_file="$SB_PLUGIN_SETTINGS"
   if [[ ! -f "$settings_file" ]]; then
     warn "No settings.json found at $settings_file — skipping plugin setup"
     return 0
@@ -82,7 +87,7 @@ setup_plugins() {
         && ok "Marketplace $marketplace up to date" \
         || warn "Failed to update marketplace $marketplace"
     else
-      if claude plugin marketplace add "$repo" --scope project &>/dev/null; then
+      if claude plugin marketplace add "$repo" --scope "$SB_PLUGIN_SCOPE" &>/dev/null; then
         ok "Added marketplace $marketplace"
       else
         warn "Failed to add marketplace $marketplace — skipping its plugins"
@@ -102,7 +107,7 @@ setup_plugins() {
       if echo "$installed_list" | grep -q "$plugin_spec"; then
         ok "Plugin $plugin_name already installed"
       else
-        if claude plugin install "$plugin_spec" --scope project &>/dev/null; then
+        if claude plugin install "$plugin_spec" --scope "$SB_PLUGIN_SCOPE" &>/dev/null; then
           ok "Installed plugin $plugin_name"
         else
           warn "Failed to install plugin $plugin_name"

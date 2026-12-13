@@ -27,10 +27,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$WORKSPACE/.env"
+ENV_FILE="${SB_ENV_FILE:-$WORKSPACE/.env}"
 COWORKERS_FILE="$WORKSPACE/.claude/coworkers-common.md"
 OLD_SQUAD_FILE="$WORKSPACE/.claude/squad-members.md"
-TMP_DIR="$WORKSPACE/tmp"
+TMP_DIR="${SB_TMP_DIR:-$WORKSPACE/tmp}"
 
 BOLD='\033[1m'
 DIM='\033[2m'

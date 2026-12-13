@@ -110,8 +110,8 @@ setup_git_credentials() {
 
   # Seed the token cache now if gh is available
   if command -v gh &>/dev/null && gh auth status &>/dev/null 2>&1; then
-    local cache_file="$WORKSPACE/tmp/.gh-token-cache"
-    mkdir -p "$WORKSPACE/tmp"
+    local cache_file="$SB_TMP_DIR/.gh-token-cache"
+    mkdir -p "$SB_TMP_DIR"
     local token
     token=$(gh auth token 2>/dev/null)
     if [[ -n "$token" ]]; then
