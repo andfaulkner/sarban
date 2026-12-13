@@ -884,7 +884,12 @@ Every Vitest project that needs no Docker was run outside the sandbox, one by on
 - `sb-agents`, `test_dash_auto_refresh.py`: **fixed**. `7bd28c20` set the interval to 15 s on purpose and left the test at 30 s.
 - `sb-agents`, `integration_panel.py`, the four `narrow:` scenarios (tmux zoom state): **not fixed**. This branch never touched the panel host (`git log main..HEAD` on its files is empty), so the failure comes from `main`. It is not part of this feature.
 
-Results after the fixes: RESULTS_PLACEHOLDER
+Results after the fixes:
+- `unit` 16, `clone-repos` 27, `sb-menu` 20, `discover-repos` 42, `setup-env` 59, `setup-project` 84, `standup` 59, `standup-async` 74, `what-next` 23, `dispatch-comment-fix` 2, `scrape-site` 4, `fix-pr-loop` 2, `claude-chain` 42, `chain-watch` 13, `hooks` 19, `statusline` 18: all passed. The four setup projects were rerun after the last code change.
+- `sbagents` 42 and `sb-agents` (rerun after the last change, together): 307 passed, 2 failed. The failures:
+  - `integration_panel.py`, the `narrow:` scenarios, which come from `main` (see above);
+  - `test_dash_sgr_mouse.py` (`ht send` timeout under load, as in step 9). Alone it passes: 16 OK.
+- `setup-integration.test.ts` (the PTY setup test, both scenarios) passed after the dialog and selector changes.
 
 ### 2. The four cases on the real screen
 
@@ -922,4 +927,8 @@ README and `CLAUDE.md` were read against the walk: the three places to start set
 
 ### Verdict
 
-VERDICT_PLACEHOLDER
+What works: all four cases the user named, start to end, from a built bundle with a clean `HOME`, plus the codebase warning, Cancel, the rerun, Ctrl-C, the menus and `sarban git`. Every test written for this feature passes.
+
+What does not: nothing in this feature that I found. Outside it, the `narrow:` panel-host scenarios fail on `main` too. The panel-host zoom during setup and the release workflow on GitHub have not been seen running (step 13 runs the workflow).
+
+Ready to release
