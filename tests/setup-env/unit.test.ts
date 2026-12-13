@@ -137,7 +137,7 @@ WORKSPACE="${workspace}"
 BOLD="" DIM="" RESET="" CYAN="" YELLOW="" RED="" GREEN=""
 info() { :; }; warn() { :; }; error() { :; }; ok() { :; }
 source "${UTILS}"
-eval "$(awk '/^prompt_env_value\(\) \{$/,/^\}$/' "${SETUP_UI}")"
+eval "$(awk '/^prompt_env_value\\(\\) \\{$/,/^\\}$/' "${SETUP_UI}")"
 source "${SETUP_SETTINGS}"
 setup_env
 `;
