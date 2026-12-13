@@ -371,7 +371,8 @@ project_kit() {
   listing=$(sb_helper setup kit-groups --type "$type") \
     || { error "Could not read the kit"; return 1; }
   local -a chosen=()
-  while IFS=$'\t' read -r id mark title; do
+  # The listing is on fd 3: ask_yes_no in the loop reads the answers on stdin.
+  while IFS=$'\t' read -r -u 3 id mark title; do
     [[ -n "$id" ]] || continue
     if [[ "$mark" == required ]]; then
       chosen+=("$id")
@@ -386,7 +387,7 @@ project_kit() {
     if ask_yes_no "Add $title?" "$default"; then
       chosen+=("$id")
     fi
-  done <<<"$listing"
+  done 3<<<"$listing"
 
   local -a args=(setup kit-install --root "$WORKSPACE" --type "$type"
                  --groups "$(IFS=,; echo "${chosen[*]}")")
