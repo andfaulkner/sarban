@@ -241,12 +241,12 @@ def scenario_stub():
         check("1 it says the setup finished", "Setup finished: single" in frame)
         check("1 the setup block is gone", "Sarban is not set up" not in frame)
 
+        # Up to the view row, Up to the Models row's first item, then Left
+        # wraps to ≡, ⛓ Chains and the button.
         d.send("<Up>")
-        for _ in range(12):
-            if "▸" in line_with(d.view(), "Rerun setup") or "Rerun setup" in d.view() \
-                    and "Run setup again" in d.view():
-                break
-            d.send("<Right>")
+        d.send("<Up>")
+        for _ in range(3):
+            d.send("<Left>")
         d.send("<Enter>")
         frame = d.view()
         show("1 rerun box", frame)
