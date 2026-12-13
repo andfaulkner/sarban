@@ -342,6 +342,7 @@ class DashDrawMixin:
         self._flat_span = None
         self._chains_span = None
         self._setup_span = None
+        self._setup_cta_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -582,6 +583,9 @@ class DashDrawMixin:
                 )
                 row_y += max(1, len(lines))
                 ri += 1
+            self._setup_cta_span = None
+            if self.tab == TAB_JOBS and Dashboard._setup_cta_visible(self):
+                Dashboard._draw_setup_cta(self, lay.rows_y, bottom)
 
         # Footer
         foot_y = h - 1

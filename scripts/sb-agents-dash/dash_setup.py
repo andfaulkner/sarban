@@ -36,9 +36,8 @@ def _run_setup_program(argv, cwd):
     it is never killed half way. A Python handler, not SIG_IGN, so the child
     starts with the default (an ignored signal would stay ignored in it).
     127 when the program cannot be started."""
-    stopped = []
     try:
-        old = signal.signal(signal.SIGINT, lambda *_: stopped.append(1))
+        old = signal.signal(signal.SIGINT, lambda *_: None)
     except ValueError:  # not the main thread
         old = None
     try:
