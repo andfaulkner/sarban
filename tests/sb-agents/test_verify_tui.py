@@ -227,6 +227,13 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("4 frames: 1 match, 1 changed (1 cells inside the expected region, 3 outside)"
                       ", 2 without a matching golden", text)
 
+    def test_rows_prints_each_changed_row_before_and_after(self):
+        text = vt.report(self.compare(), show_rows=True)
+        self.assertIn('  r2 c0-2  "end" -> "END"\n'
+                      "  - r1  |two\n  + r1  |tWo\n  - r2  |end\n  + r2  |END\n", text)
+        self.assertNotIn("|one", text)
+        self.assertNotIn("  - r", vt.report(self.compare()))
+
     def test_update_is_refused_while_a_change_is_outside(self):
         results = self.compare("r1")
         self.assertEqual(vt.update_goldens(results, self.frames, self.golden), [])

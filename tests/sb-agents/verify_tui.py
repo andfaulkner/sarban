@@ -443,6 +443,7 @@ class FrameResult(NamedTuple):
     name: str
     status: str        # same / changed / new / stale
     runs: list
+    lines: dict = {}   # changed row → (golden line, captured line)
 
     @property
     def outside(self) -> int:
@@ -466,8 +467,12 @@ def compare(frames: dict, golden_dir: Path, regions=(), sizes=()) -> list:
             results.append(FrameResult(name, "new", []))
             continue
         size, step = split_frame_name(name)
-        runs = diff_frames(path.read_text(), frames[name], size, step, regions)
-        results.append(FrameResult(name, "changed" if runs else "same", runs))
+        golden = path.read_text()
+        runs = diff_frames(golden, frames[name], size, step, regions)
+        old, new = golden.split("\n"), frames[name].split("\n")
+        lines = {row: (old[row] if row < len(old) else "", new[row] if row < len(new) else "")
+                 for row in sorted({run.row for run in runs})}
+        results.append(FrameResult(name, "changed" if runs else "same", runs, lines))
     if golden_dir.is_dir():
         for path in sorted(golden_dir.glob("*.txt")):
             if path.name not in frames and split_frame_name(path.name)[0] in sizes:
@@ -475,7 +480,9 @@ def compare(frames: dict, golden_dir: Path, regions=(), sizes=()) -> list:
     return results
 
 
-def report(results: list, regions=()) -> str:
+def report(results: list, regions=(), show_rows: bool = False) -> str:
+    """The changed cells of every frame, then one line of totals. With
+    `show_rows`, each changed row follows whole, before (-) and after (+)."""
     lines = []
     for res in results:
         size, step = split_frame_name(res.name)
@@ -489,6 +496,9 @@ def report(results: list, regions=()) -> str:
             for run in res.runs:
                 mark = "" if run.expected else "   <-- outside the expected region"
                 lines.append("  " + run.text() + (mark if regions else ""))
+            for row, (old, new) in (res.lines.items() if show_rows else ()):
+                lines.append("  - r%-3d|%s" % (row, old))
+                lines.append("  + r%-3d|%s" % (row, new))
     changed = [r for r in results if r.status == "changed"]
     inside = sum(r.inside for r in changed)
     outside = sum(r.outside for r in changed)
@@ -557,6 +567,8 @@ def parse_args(argv):
     p.add_argument("--tour", default=str(TOUR_FILE), help="tour file (default: %(default)s)")
     p.add_argument("--golden", default=str(GOLDEN_DIR), help="golden frames folder")
     p.add_argument("--out", default="", help="where the captured frames go (default: tmp/verify-tui/<run>)")
+    p.add_argument("--rows", action="store_true",
+                   help="also print each changed row whole, before (-) and after (+)")
     p.add_argument("--list", action="store_true", help="print the tour's steps and stop")
     return p.parse_args(argv)
 
@@ -588,7 +600,7 @@ def main(argv=None) -> int:
     save_frames(frames, out)
     golden_dir = Path(args.golden)
     results = compare(frames, golden_dir, regions, sizes)
-    print(report(results, regions))
+    print(report(results, regions, args.rows))
     print("captured frames: %s" % out)
     ok = passed(results)
     if args.update:
