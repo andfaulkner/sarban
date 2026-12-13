@@ -95,7 +95,10 @@ polyrepo_in_place() {
     name=$(basename "$dir")
     [[ "$name" == repos || "$name" == .* ]] && continue
     [[ -e "$dir/.git" ]] || continue
-    _sb_path_excluded "$dir" && continue
+    if _sb_path_excluded "$dir"; then
+      info "Skipped $name/: it is Sarban's own folder"
+      continue
+    fi
     if [[ -z "$(git -C "$dir" remote get-url origin 2>/dev/null || true)" ]]; then
       no_origin+=("$name")
     else
