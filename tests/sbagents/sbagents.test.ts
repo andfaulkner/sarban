@@ -788,6 +788,9 @@ describe("sarban commands for the current folder", () => {
     return b;
   }
 
+  /** `s` without ANSI colour codes. */
+  const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
   function git(cwd: string, ...args: string[]) {
     execFileSync("git", args, { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, stdio: "pipe" });
   }
@@ -827,12 +830,14 @@ describe("sarban commands for the current folder", () => {
     for (const cwd of [root, alpha]) {
       const r = await run(out, ["git", "status"], cwd, b.env, "");
       expect(r.exitCode, r.stderr).toBe(0);
-      expect(r.stdout).toContain("alpha (feature-x)");
-      expect(r.stdout).toContain("untracked only-in-alpha.txt");
+      // sb-git colours its output whatever the terminal.
+      const text = plain(r.stdout);
+      expect(text).toContain("alpha (feature-x)");
+      expect(text).toContain("untracked only-in-alpha.txt");
     }
     const short = await run(out, ["branches"], root, b.env, "");
     expect(short.exitCode, short.stderr).toBe(0);
-    expect(short.stdout).toMatch(/alpha\s+feature-x/);
+    expect(plain(short.stdout)).toMatch(/alpha\s+feature-x/);
 
     // An empty folder, and a folder set up as a single repo.
     const empty = tmp("sba-none-");
