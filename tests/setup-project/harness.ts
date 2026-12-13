@@ -34,6 +34,7 @@ const CLEARED = [
   'SB_BASE_ENV_FILE', 'CLAUDE_JOB_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'XDG_CONFIG_HOME',
 ];
 
+/** A secret in the base file: it must never appear under a root after a run. */
 export const TOKEN = 'tok-SECRET-0123456789abcdef';
 
 /** The base settings file the tests reuse from: identity, a token, Jira, org
@@ -51,6 +52,7 @@ export const BASE_ENV = [
   '',
 ].join('\n');
 
+/** What a script run gave back. */
 export interface Run {
   stdout: string;
   stderr: string;
@@ -58,6 +60,10 @@ export interface Run {
   out: string; // stdout + stderr
 }
 
+/**
+ * A temp folder with a HOME, a stub bin first on PATH, a base settings file
+ * (the Sarban dir's .env) and a log of every stub call.
+ */
 export class Sandbox {
   tmp: string;
   home: string;
@@ -96,10 +102,16 @@ export class Sandbox {
     );
   }
 
+  /** Every logged stub call so far, one per line. */
   calls(): string {
     return existsSync(this.log) ? readFileSync(this.log, 'utf-8') : '';
   }
 
+  /**
+   * The environment of a run: the caller's, minus the setup variables, with
+   * the temp HOME, the stub bin first on PATH and every settings path in the
+   * sandbox, then `extra`.
+   */
   env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     const out: NodeJS.ProcessEnv = { ...process.env };
     for (const k of CLEARED) delete out[k];
@@ -151,12 +163,14 @@ export class Sandbox {
     return d;
   }
 
+  /** Run git in `cwd` with the sandbox environment; throws when it fails. */
   git(cwd: string, ...args: string[]): string {
     const r = spawnSync('git', args, { cwd, encoding: 'utf-8', env: this.env() });
     if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
     return r.stdout;
   }
 
+  /** Remove the sandbox. */
   cleanup(): void {
     rmSync(this.tmp, { recursive: true, force: true });
   }
@@ -179,10 +193,12 @@ export function filesContaining(dir: string, needle: string): string[] {
   return walk(dir).filter((f) => readFileSync(f).includes(needle));
 }
 
+/** The parsed JSON file at `p`. */
 export function readJson(p: string): any {
   return JSON.parse(readFileSync(p, 'utf-8'));
 }
 
+/** The setup record of `root` (`.sarban/setup.json`). */
 export function record(root: string): any {
   return readJson(path.join(root, '.sarban', 'setup.json'));
 }
