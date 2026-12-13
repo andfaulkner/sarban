@@ -358,7 +358,7 @@ The Jobs tab lists the jobs started in the folder you run it from (and below it)
 
 **Limits.**
 
-- The Sarban hooks and `CLAUDE.md` rules (auto-commit, guardrails) apply only to jobs whose folder is this workspace. Jobs in other repos follow that repo's own setup.
+- The Sarban hooks and `CLAUDE.md` rules (auto-commit, guardrails) apply only to jobs whose folder is this workspace. Jobs in other repos follow that repo's own setup. Setup there adds a rule file with the commit rules, but not the hooks (see [Limits Outside a Checkout](#limits-outside-a-checkout)).
 - The sidekick is the same until you install it for every project: `./sb agents-cli sidekick install` (or `sbagents cli sidekick install`). See [Subagents](#subagents).
 - `U` (the `/fix-pr-loop` fix) needs the `fix-pr-loop` skill installed for that project or for your user. Without it the dashboard says so and launches nothing. To install it for your user:
 
