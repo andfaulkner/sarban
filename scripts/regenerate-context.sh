@@ -73,7 +73,7 @@ show_age() {
   if [[ -f "$path" ]]; then
     local now mtime age_days
     now=$(date +%s)
-    mtime=$(stat -f %m "$path" 2>/dev/null || stat -c %Y "$path" 2>/dev/null || echo 0)
+    mtime=$(stat -c %Y "$path" 2>/dev/null || stat -f %m "$path" 2>/dev/null || echo 0)
     age_days=$(( (now - mtime) / 86400 ))
     echo -e "  ${label}: ${DIM}${age_days} days old${RESET}"
   else

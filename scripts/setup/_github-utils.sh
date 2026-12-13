@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # _github-utils.sh — GitHub org/user resolution and repo-list cache.
 # Sourced by setup.sh and setup-clone-repos.sh. Expects these from the caller:
-#   WORKSPACE, GH_AVAILABLE, info/warn/ok helpers, env_get/env_set (_env-utils.sh)
+#   WORKSPACE (or SB_ENV_FILE / SB_TMP_DIR, see _defaults.sh), GH_AVAILABLE, info/warn/ok helpers, env_get/env_set (_env-utils.sh)
 # Defines: resolve_github_org, github_repos_endpoint, load_org_repo_list
 # and the shared cache variables (REPO_CACHE_*, ORG_REPO_SET).
+
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
 
 GITHUB_ORG_KEY="GITHUB_ORG"
 
@@ -18,7 +21,7 @@ GITHUB_ORG_KEY="GITHUB_ORG"
 # prompted; ORG_NAME stays empty and GitHub features are skipped.
 resolve_github_org() {
   local mode="${1:-interactive}"
-  local env_file="$WORKSPACE/.env"
+  local env_file="$SB_ENV_FILE"
   local current="${GITHUB_ORG:-}"
   [[ -z "$current" ]] && current="$(env_get "$GITHUB_ORG_KEY" "$env_file")"
 
@@ -80,7 +83,7 @@ github_repos_endpoint() {
 
 # ─── Repo list cache ─────────────────────────────────────────────────────────
 
-REPO_CACHE_DIR="$WORKSPACE/tmp"
+REPO_CACHE_DIR="$SB_TMP_DIR"
 REPO_CACHE_MAX_AGE=600  # 10 minutes in seconds
 REPO_CACHE_LOADED=false
 REPO_CACHE_FILE=""      # set by load_org_repo_list (per-org filename)
@@ -98,7 +101,7 @@ load_org_repo_list() {
   local use_cache=false
   local cache_age=0
   if [[ -f "$REPO_CACHE_FILE" ]]; then
-    cache_age=$(( $(date +%s) - $(stat -f %m "$REPO_CACHE_FILE" 2>/dev/null || echo 0) ))
+    cache_age=$(( $(date +%s) - $(stat -c %Y "$REPO_CACHE_FILE" 2>/dev/null || stat -f %m "$REPO_CACHE_FILE" 2>/dev/null || echo 0) ))
     [[ $cache_age -lt $REPO_CACHE_MAX_AGE ]] && use_cache=true
   fi
 
