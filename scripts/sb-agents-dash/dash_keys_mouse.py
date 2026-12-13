@@ -411,6 +411,8 @@ class DashKeysMouseMixin:
                 self._action_close_panel()  # a second ← collapses as before
             else:
                 self._collapse_chain_at_cursor()
+        elif Dashboard._setup_cta_key(self, ch):
+            pass  # Enter on the Setup button of an empty, not set up Jobs tab
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
             self._enter_job()
         elif ch == ord("o") and getattr(self, "panel_hosted", False):
@@ -673,6 +675,8 @@ class DashKeysMouseMixin:
             return
         if my >= lay.rows_y:
             Dashboard._clear_button_focus(self)
+            if Dashboard._setup_cta_click(self, mx, my):
+                return
         if my == lay.header_y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
