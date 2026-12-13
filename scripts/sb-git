@@ -92,7 +92,8 @@ cmd_status() {
 
   # Meta-repo status first
   local meta_status
-  meta_status=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | head -20)
+  # A polyrepo root made by `sarban setup` is often not a git repo itself.
+  meta_status=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | head -20 || true)
   if [[ -n "$meta_status" ]]; then
     echo -e "${BOLD}${CYAN}workspace (meta-repo)${RESET}"
     echo "$meta_status" | while IFS= read -r line; do
@@ -183,7 +184,7 @@ cmd_changes() {
 
   # Meta-repo
   local meta_count
-  meta_count=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+  meta_count=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | wc -l | tr -d ' ' || true)
   if [[ "$meta_count" -gt 0 ]]; then
     echo -e "  ${CYAN}workspace${RESET} (meta-repo)  ${YELLOW}${meta_count} change(s)${RESET}"
     found=true
