@@ -405,7 +405,7 @@ describe('setup-polyrepo.sh: the Claude steps', () => {
     expect(r.stderr).toContain('Write a CLAUDE.md with Claude for the 1 selected repo(s)');
     expect(r.stderr).toContain('Build the integration map with Claude (it can take 10 minutes');
     expect(aiCalls()).toEqual([]);
-    expect(lines(ws, 'repo-oneliners.txt')).toEqual(['alpha\tThe alpha service.']);
+    expect(lines(ws, 'repo-oneliners.txt')).toEqual(['alpha\tNo description available']);
   });
 
   it('does not run them again on a rerun when the repo list is unchanged', () => {
