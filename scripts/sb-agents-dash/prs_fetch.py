@@ -378,7 +378,7 @@ def slack_token_source(now=None):
     "dotenv" (SLACK_USER_TOKEN in .env), "claude" (Claude Code login), "expired", or ""."""
     if os.environ.get(_helper.SLACK_USER_TOKEN_KEY):
         return "env"
-    if read_env_file(workspace_env_path()).get(_helper.SLACK_USER_TOKEN_KEY):
+    if _helper.env_values().get(_helper.SLACK_USER_TOKEN_KEY):
         return "dotenv"
     token, err = claude_code_slack_token(now)
     if token:

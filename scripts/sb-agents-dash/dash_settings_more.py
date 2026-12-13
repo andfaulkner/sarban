@@ -492,7 +492,7 @@ class DashSettingsMoreMixin:
             self.flash_msg = f"Could not save username: {exc}"
             return
         self.flash_msg = (
-            f"Saved {', '.join(written)} to {workspace_env_path()}"
+            f"Saved {', '.join(written)} to {_helper.env_write_paths_text(written)}"
             if value.strip() else "Cleared username in .env"
         )
 
@@ -553,7 +553,7 @@ class DashSettingsMoreMixin:
             )
         else:
             self.flash_msg = (
-                f"Saved {', '.join(written)} to {workspace_env_path()} — syncing Jira…"
+                f"Saved {', '.join(written)} to {_helper.env_write_paths_text(written)} — syncing Jira…"
             )
         return True
 

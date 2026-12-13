@@ -684,7 +684,7 @@ class DashSettingsTagsSlackMixin:
         if os.environ.get(_helper.SLACK_USER_TOKEN_KEY):
             self.flash_msg = f"Signed in to Slack as {label}; saved to .env, but SLACK_USER_TOKEN is exported in this shell and takes precedence"
         else:
-            self.flash_msg = f"Signed in to Slack as {label} — SLACK_USER_TOKEN saved to {workspace_env_path()}"
+            self.flash_msg = f"Signed in to Slack as {label} — SLACK_USER_TOKEN saved to {_helper.env_write_path(_helper.SLACK_USER_TOKEN_KEY)}"
         return True
 
     def _announce_slack_login(self, token, source):
