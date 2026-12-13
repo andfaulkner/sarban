@@ -812,7 +812,11 @@ def _init_colors():
     _queue_pair_ok = not no_color and colors >= 256
     if _queue_pair_ok:
         curses.init_pair(C_QUEUE, QUEUE_HEADER_COLOR, -1)
-    _setup_pair_ok = not no_color and curses.has_colors()
+    try:
+        has_colors = curses.has_colors()
+    except curses.error:  # no initscr (tests)
+        has_colors = False
+    _setup_pair_ok = not no_color and has_colors
     if _setup_pair_ok:
         curses.init_pair(C_SETUP, curses.COLOR_WHITE, curses.COLOR_BLUE)
 
