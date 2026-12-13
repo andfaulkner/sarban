@@ -15,6 +15,7 @@ C_MAGENTA = 7
 C_BLACK_ON_WHITE = 8
 C_DARK = 9
 C_QUEUE = 10                    # a queue header's arrow and name
+C_SETUP = 11                    # the Setup button: white on blue
 
 TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
 # SB_AGENTS_DASH_PREFS points tests and manual runs at their own prefs file.
@@ -785,10 +786,13 @@ _queue_pair_ok = False
 # Orange from the fixed part of the 256-colour table, so a theme cannot
 # remap it onto one of the eight colours the other pairs use.
 QUEUE_HEADER_COLOR = 208
+# True once C_SETUP is initialised: colour on and not under NO_COLOR;
+# setup_button_attr() falls back to a reversed button otherwise.
+_setup_pair_ok = False
 
 
 def _init_colors():
-    global _dark_pair_ok, _queue_pair_ok
+    global _dark_pair_ok, _queue_pair_ok, _setup_pair_ok
     curses.start_color()
     curses.use_default_colors()
     hues = {
@@ -808,6 +812,9 @@ def _init_colors():
     _queue_pair_ok = not no_color and colors >= 256
     if _queue_pair_ok:
         curses.init_pair(C_QUEUE, QUEUE_HEADER_COLOR, -1)
+    _setup_pair_ok = not no_color and curses.has_colors()
+    if _setup_pair_ok:
+        curses.init_pair(C_SETUP, curses.COLOR_WHITE, curses.COLOR_BLUE)
 
 
 def queue_header_attr():
@@ -816,6 +823,15 @@ def queue_header_attr():
     fewer than 256 colours."""
     pair = C_QUEUE if _queue_pair_ok else C_BLUE
     return curses.color_pair(pair) | curses.A_BOLD
+
+
+def setup_button_attr():
+    """Attribute of the Setup button: bold white on blue; a bold reversed
+    button under NO_COLOR or with no colour. The label carries the meaning,
+    the colour only draws the eye."""
+    if _setup_pair_ok:
+        return curses.color_pair(C_SETUP) | curses.A_BOLD
+    return curses.color_pair(C_DIM) | curses.A_REVERSE | curses.A_BOLD
 
 
 def dark_attr():
@@ -856,7 +872,7 @@ CATEGORY_COLORS.update(_load_tag_colors())
 
 # Pairs that carry their own background; bold is skipped for these because
 # bold black renders as grey on many terminals and muddies the contrast.
-BACKGROUND_PAIRS = {C_BLACK_ON_WHITE}
+BACKGROUND_PAIRS = {C_BLACK_ON_WHITE, C_SETUP}
 
 _PASTE_SEQ = "<PASTE>"
 _SGR_MOUSE_RE = re.compile(r"\[<(\d+);(\d+);(\d+)([Mm])")
