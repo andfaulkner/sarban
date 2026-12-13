@@ -376,23 +376,35 @@ class DashSetupMixin:
         top = 2 + len(lines) + (1 if lines else 0)
         sel = min(max(default, 0), len(choices) - 1)
         numbered = min(len(choices), 9)
+        cols = CHOICE_DIALOG_TEXT_CELLS + 6
+        # A choice's text wraps under itself rather than being cut at the
+        # box edge. The inner width follows _menu_frame's own sizing.
+        text_x = lw + 8
+        try:
+            sw = self.scr.getmaxyx()[1]
+        except (curses.error, AttributeError, TypeError):
+            sw = cols + 4
+        text_w = max(10, max(24, min(sw - 4, cols)) - 2 - text_x)
+        wrapped = [textwrap.wrap(c[2], text_w) if c[2] else [] for c in choices]
+        heights = [max(1, len(parts)) for parts in wrapped]
         while True:
-            h, w, put = self._menu_frame(
-                rows=top + len(choices) + 4, cols=CHOICE_DIALOG_TEXT_CELLS + 6)
+            h, w, put = self._menu_frame(rows=top + sum(heights) + 4, cols=cols)
             put(0, 1, title, curses.A_BOLD)
             put(1, 0, "─" * w, curses.A_DIM)
             for i, line in enumerate(lines):
                 put(2 + i, 1, line)
             row_of = {}
-            for i, (_id, label, text) in enumerate(choices):
-                y = top + i
-                row_of[y] = i
+            y = top
+            for i, (_id, label, _text) in enumerate(choices):
+                for k in range(heights[i]):
+                    row_of[y + k] = i
                 num = str(i + 1) if i < numbered else " "
                 pad = " " * (lw - display_width(label))
                 put(y, 1, f" {num}  {label}{pad} ",
                     curses.A_REVERSE if i == sel else 0)
-                if text:
-                    put(y, lw + 8, text, dim)
+                for k, part in enumerate(wrapped[i]):
+                    put(y + k, text_x, part, dim)
+                y += heights[i]
             put(h - 1, 0, f" ↑/↓=move  Enter=select  1-{numbered}=pick  "
                           "Esc/q=cancel", dim)
             self.scr.refresh()
