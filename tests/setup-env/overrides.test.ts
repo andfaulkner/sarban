@@ -366,14 +366,16 @@ setup_plugins`, { env: { PATH: `${bin}:${process.env.PATH}` } });
       JSON.stringify({ enabledPlugins: { 'ws-plugin@claude-plugins-official': true } }),
     );
     const bin = stubClaudeBin('[ "$1 $2" = "plugin list" ] && exit 1; exit 0');
-    const out = bash(`
+    rmSync(path.join(tmp, 'claude-args.log'), { force: true });
+    const r = bash(`
 set -e
 WORKSPACE="${ws}"
 info() { :; }; warn() { :; }; ok() { :; }
 source "${SETUP}/setup-plugins.sh"
 setup_plugins
 echo AFTER`, { env: { PATH: `${bin}:${process.env.PATH}` } });
-    expect(out).toContain('AFTER');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('AFTER');
     const log = readFileSync(path.join(tmp, 'claude-args.log'), 'utf-8');
     expect(log).toContain('plugin install ws-plugin@claude-plugins-official --scope project');
   });
