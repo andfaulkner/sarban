@@ -1,0 +1,21 @@
+# Sarban in this repo
+
+Sarban was set up in this repo on {{DATE}} as a single repo. Sarban adds a dashboard for Claude Code background jobs and the skills, agents and rules under `.claude/` that came with this file.
+
+- `sarban` opens the dashboard here. `sarban setup` runs setup again.
+- The base branch is `{{BASE_BRANCH}}`. Branch from it for new work and open PRs against it.
+- `.sarban/` holds this folder's Sarban settings and setup record. It is local to you: never commit it.
+- Chain files (prompts run as a sequence of jobs) go in `docs/prompts/`.
+
+## Background jobs commit their own work
+
+A background job is a Claude Code session with a "Background Session" section in its system prompt (`$CLAUDE_JOB_DIR` is set), a chain step, or a Devin session whose prompt arrived as a `## Task` block. Such a job commits what it changes without being asked. In an interactive session, commit only when asked.
+
+- Commit each piece of work once it is done and checked. Do not end a turn with your own changes uncommitted.
+- Name your files on both commands: `git add -- <file>…`, then `git commit -m "…" -- <file>…`. Other jobs may share this working tree and its index, so never use `git add -A`, `git add .`, `git commit -a` or a bare `git commit` with no paths.
+- If a file holds another job's uncommitted changes as well as yours, leave it uncommitted and say so. Do not stage single hunks.
+- Never commit on the base branch (`{{BASE_BRANCH}}`): create a feature or fix branch first.
+- Follow this repo's commit message format. One commit per logical change.
+- Do not push or open a PR unless the task asks for it.
+- Commit before you write your final message, so that message stays last.
+- Do not commit when the user or the task says not to, when the work is unfinished or fails its checks, or when the file is gitignored. Say in one line what you left uncommitted and why.
