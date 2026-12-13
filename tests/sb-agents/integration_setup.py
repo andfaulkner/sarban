@@ -289,8 +289,19 @@ ANSWERS = (
 
 
 def prompt_line(frame):
-    lines = [line for line in frame.splitlines() if line.strip() and not line.startswith("cursor:")]
+    """The last line on screen: where a waiting prompt ends."""
+    lines = prompt_lines(frame)
     return lines[-1] if lines else ""
+
+
+def prompt_lines(frame):
+    return [line for line in frame.splitlines()
+            if line.strip() and not line.startswith("cursor:")]
+
+
+def prompt_text(frame):
+    """The last two lines joined, so a prompt that wrapped is matched whole."""
+    return "".join(prompt_lines(frame)[-2:])
 
 
 def scenario_real():
@@ -328,8 +339,9 @@ def scenario_real():
                     if prompt_line(d.view()) != last:
                         continue
                 seen.append(last)
-                answer = next((a for k, a in ANSWERS if k in last), "")
-                print(f"  prompt: {last.strip()[:100]!r} -> {answer or '<Enter>'}")
+                text = prompt_text(frame)
+                answer = next((a for k, a in ANSWERS if k in text), "")
+                print(f"  prompt: {text.strip()[-100:]!r} -> {answer or '<Enter>'}")
                 if answer:
                     d.send(answer)
                 d.send("<Enter>", idle="1500ms")
