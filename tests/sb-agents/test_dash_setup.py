@@ -904,6 +904,43 @@ class ChoiceDialogTests(unittest.TestCase):
         row = [(y, t) for y, x, t, a in d._puts if "Polyrepo workspace" in t]
         self.assertEqual(row[0][0], 6)
 
+    def test_long_choice_text_wraps_and_its_rows_pick_it(self):
+        # The picker's real texts: on a 120-column screen neither is cut.
+        long_choices = [
+            ("single", "Single repo",
+             "this folder is one codebase; adds the tools on top of it"),
+            ("polyrepo", "Polyrepo workspace",
+             "this folder will hold several repos under repos/, with a map of "
+             "how they connect"),
+            ("x", "Third", ""),
+        ]
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 120)
+        puts, sizes = [], []
+
+        def frame(rows=None, cols=None):
+            sizes.append(rows)
+            return rows - 2, cols - 2, lambda y, x, text, attr=0: puts.append((y, x, text))
+        d._menu_frame = frame
+        d._menu_mouse = lambda: (0, 3, 5, 0, curses.BUTTON1_CLICKED)
+        keys = iter([curses.KEY_MOUSE])
+        d._getch = lambda: next(keys)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            # No lines: choices start at row 2; the first takes rows 2-3,
+            # so row 5 is the second line of the polyrepo text.
+            result = d._choice_dialog("Title", [], long_choices)
+        self.assertEqual(result, "polyrepo")
+        text_x = max(len(c[1]) for c in long_choices) + 8
+        parts = [t for y, x, t in puts if x == text_x]
+        inner = min(120 - 4, dash.CHOICE_DIALOG_TEXT_CELLS + 6) - 2
+        self.assertTrue(all(text_x + len(p) <= inner for p in parts), parts)
+        joined = " ".join(parts)
+        for _id, _label, text in long_choices:
+            self.assertIn(text, joined)
+        # Rows: 2 (title, rule) + 2 + 2 + 1 choice rows + 4.
+        self.assertEqual(sizes[0], 2 + 5 + 4)
+
     def test_click_elsewhere_does_nothing(self):
         self.assertEqual(dialog([curses.KEY_MOUSE, 10],
                                 mouse=(0, 3, 2, 0, curses.BUTTON1_CLICKED))[1], "a")
