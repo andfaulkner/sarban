@@ -6,13 +6,15 @@ file as `_setup_module()` and exposes it as `sb agents-cli setup …`.
 
 Every function takes what it needs (`cwd`, `code_root`, `home`) so tests can
 pass temp folders. A git work tree is found by walking up for a `.git`
-entry; `git` itself is never run here.
+entry; `git` is run only by `git_exclude`.
 
 Words:
 - root: the folder that is set up. Its record is `<root>/.sarban/setup.json`
   and its own settings file (the folder file) `<root>/.sarban/.env`.
 - kind: `checkout` (inside a Sarban checkout), else `project`.
 - type: `single` or `polyrepo` (a project only).
+- kit: the Claude Code files setup copies into a root (scripts/setup/kit.json,
+  Part 3); `git_exclude` is the one place that runs `git`.
 """
 
 import hashlib
@@ -444,6 +446,379 @@ def update_record(root, setup_type, now=None, **fields):
     record.update(fields)
     _write_record_file(root, record)
     return record
+
+
+# ── The kit ─────────────────────────────────────────────────────────────────
+#
+# scripts/setup/kit.json lists the Claude Code files setup copies into a root
+# (Part 3 of the plan). kit_install records each file's sha256 in the record,
+# so a rerun can tell Sarban's unedited copy (update it) from a file the user
+# wrote or edited (keep it). Nothing here ever deletes a file.
+
+KIT_REL = "scripts/setup/kit.json"
+KIT_SKIP_DIRS = ("__pycache__", "node_modules", "tests")
+TEMPLATE_SUFFIX = ".tmpl"
+TEMPLATE_KEYS = ("BASE_BRANCH", "TYPE", "DATE", "ROOT_NAME")
+EXCLUDE_BEGIN = "# >>> sarban"
+EXCLUDE_END = "# <<< sarban"
+
+# What kit_install did with one file.
+KIT_INSTALLED = "installed"   # it was not there
+KIT_CURRENT = "current"       # it was there, the same bytes
+KIT_UPDATED = "updated"       # Sarban's earlier copy, unedited: replaced
+KIT_KEPT = "kept"             # the user's file, or Sarban's copy edited since
+
+
+class KitError(ValueError):
+    """kit.json is broken, or a group or file it names does not exist."""
+
+
+def load_kit(code_root):
+    """kit.json of `code_root` as a dict, checked: each group has an id and
+    files, and every dest stays inside the root."""
+    path = Path(code_root) / KIT_REL
+    try:
+        kit = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise KitError(f"cannot read {path}: {exc}") from exc
+    groups = kit.get("groups") if isinstance(kit, dict) else None
+    if not isinstance(groups, list):
+        raise KitError(f"{path}: no groups")
+    for group in groups:
+        if not group.get("id") or not isinstance(group.get("files"), list):
+            raise KitError(f"{path}: a group needs an id and files")
+        for entry in group["files"]:
+            dest = str(entry.get("dest") or "")
+            if (not entry.get("src") or not dest or os.path.isabs(dest)
+                    or ".." in Path(dest).parts):
+                raise KitError(f"{path}: bad file entry in {group['id']}: {entry}")
+    return kit
+
+
+def _group_view(group, setup_type):
+    default = group.get("default") or {}
+    return {
+        "id": group["id"],
+        "title": group.get("title", ""),
+        "required": bool(group.get("required")),
+        "default": bool(group.get("required") or default.get(setup_type)),
+        "files": [
+            {"src": e["src"], "dest": e["dest"], "if_missing": bool(e.get("if_missing"))}
+            for e in group["files"]
+            if setup_type in (e.get("types") or TYPES)
+        ],
+    }
+
+
+def kit_groups(code_root, setup_type):
+    """The kit's groups for `setup_type`, in kit.json order:
+    [{"id", "title", "required", "default", "files": [{"src", "dest",
+    "if_missing"}]}], each with only the files that apply to the type."""
+    if setup_type not in TYPES:
+        raise KitError(f"unknown setup type: {setup_type}")
+    return [
+        _group_view(g, setup_type)
+        for g in load_kit(code_root)["groups"]
+        if setup_type in (g.get("types") or TYPES)
+    ]
+
+
+def _chosen_groups(code_root, setup_type, groups, strict=True):
+    """The groups to install: the required ones and those named, in kit.json
+    order. An unknown name is a KitError when strict, else ignored."""
+    views = kit_groups(code_root, setup_type)
+    known = {g["id"] for g in views}
+    wanted = set(groups or ())
+    unknown = sorted(wanted - known)
+    if unknown and strict:
+        raise KitError(f"no such kit group for {setup_type}: {', '.join(unknown)}")
+    return [g for g in views if g["required"] or g["id"] in wanted]
+
+
+def _walk_files(folder):
+    """Regular files under `folder`, sorted, as paths relative to it. Skips
+    __pycache__, node_modules, tests, dot folders and symlinks."""
+    found = []
+    for dirpath, dirs, files in os.walk(folder):
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in KIT_SKIP_DIRS and not d.startswith(".")
+            and not os.path.islink(os.path.join(dirpath, d))
+        )
+        for name in files:
+            path = Path(dirpath) / name
+            if path.is_file() and not path.is_symlink():
+                found.append(path.relative_to(folder))
+    return sorted(found)
+
+
+def _render(src, values):
+    data = Path(src).read_bytes()
+    if not str(src).endswith(TEMPLATE_SUFFIX):
+        return data
+    text = data.decode("utf-8")
+    for key, value in values.items():
+        text = text.replace("{{" + key + "}}", str(value))
+    return text.encode("utf-8")
+
+
+def _file_mode(path):
+    return 0o755 if os.stat(path).st_mode & 0o111 else 0o644
+
+
+def kit_values(root, setup_type, record=None, given=None):
+    """The template values: TYPE, ROOT_NAME, DATE (the day the folder was first
+    set up, so a rerun renders the same text), BASE_BRANCH (the record's, else
+    main), with `given` laid over them."""
+    record = record or {}
+    values = {
+        "TYPE": setup_type,
+        "ROOT_NAME": _real(root).name,
+        "DATE": str(record.get("created_at") or _now())[:10],
+        "BASE_BRANCH": record.get("base_branch") or "main",
+    }
+    values.update({k: str(v) for k, v in (given or {}).items()})
+    return values
+
+
+def kit_files(code_root, setup_type, groups, values, strict=True):
+    """Every file the chosen groups put in a root, expanded and rendered:
+    [{"group", "src", "dest", "data", "mode", "if_missing"}]. `src` is an
+    absolute path, `dest` a path relative to the root. A src that is missing,
+    or that is reached through a symlink, is a KitError."""
+    code_root = Path(code_root)
+    out, seen = [], set()
+    for group in _chosen_groups(code_root, setup_type, groups, strict=strict):
+        for entry in group["files"]:
+            src = code_root / entry["src"]
+            if not src.exists():
+                raise KitError(f"kit file missing: {entry['src']}")
+            if os.path.realpath(src) != os.path.abspath(src):
+                raise KitError(f"kit src goes through a symlink: {entry['src']}")
+            if src.is_dir():
+                pairs = [(src / rel, Path(entry["dest"]) / rel) for rel in _walk_files(src)]
+            else:
+                pairs = [(src, Path(entry["dest"]))]
+            for path, dest in pairs:
+                dest = dest.as_posix()
+                if dest in seen:
+                    continue
+                seen.add(dest)
+                out.append({
+                    "group": group["id"],
+                    "src": str(path),
+                    "dest": dest,
+                    "data": _render(path, values),
+                    "mode": _file_mode(path),
+                    "if_missing": entry["if_missing"],
+                })
+    return out
+
+
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _through_link(root, dest):
+    """True when `dest`, or a folder between `root` and it, is a symlink:
+    writing there would land outside the root's own files."""
+    path = Path(root)
+    for part in Path(dest).parts:
+        path = path / part
+        if path.is_symlink():
+            return True
+    return False
+
+
+def kit_install(code_root, root, setup_type, groups, values=None, now=None):
+    """Copy the chosen groups' files into `root` and record them.
+
+    For each file: not there → installed; the same bytes → current; the record
+    has its sha and the file still matches it (Sarban's copy, unedited) →
+    updated; else (the user's file, or edited since) → kept, untouched. A file
+    reached through a symlink in the root is kept. Never deletes anything.
+
+    The record's `kit` gets `groups` (the ones installed, required included),
+    `values` and `files` ({dest: {"sha256"}}, earlier entries kept). Returns
+    [(dest, state)] in kit order."""
+    root = _real(root)
+    record = read_record(root) or {}
+    if record.get("type") not in (None, setup_type):
+        raise KitError(f"this folder was set up as {record['type']}; "
+                       "a rerun keeps the type")
+    values = kit_values(root, setup_type, record, values)
+    chosen = _chosen_groups(code_root, setup_type, groups)
+    files = kit_files(code_root, setup_type, [g["id"] for g in chosen], values)
+    old_kit = record.get("kit") or {}
+    recorded = dict(old_kit.get("files") or {})
+    results = []
+    for item in files:
+        dest_rel, data = item["dest"], item["data"]
+        dest = root / dest_rel
+        sha = _sha(data)
+        if _through_link(root, dest_rel) or (os.path.lexists(dest) and not dest.is_file()):
+            results.append((dest_rel, KIT_KEPT))
+            continue
+        if dest.is_file():
+            current = _sha(dest.read_bytes())
+            if current == sha:
+                state = KIT_CURRENT
+            elif (recorded.get(dest_rel) or {}).get("sha256") == current:
+                state = KIT_UPDATED
+            else:
+                results.append((dest_rel, KIT_KEPT))
+                continue
+        else:
+            state = KIT_INSTALLED
+        if state != KIT_CURRENT:
+            _write_atomic(dest, data, mode=item["mode"])
+        recorded[dest_rel] = {"sha256": sha}
+        results.append((dest_rel, state))
+    kit = dict(old_kit)
+    kit.update({"groups": [g["id"] for g in chosen], "values": values, "files": recorded})
+    update_record(root, setup_type, now=now, kit=kit)
+    return results
+
+
+# What kit_status says about one file.
+KIT_STALE = "stale"       # Sarban's copy, unedited, older than the code's
+KIT_EDITED = "edited"     # Sarban's copy, edited since
+KIT_MISSING = "missing"   # not there
+
+
+def kit_status(code_root, root):
+    """Each kit file of the groups the record lists, with its state now:
+    current, stale (a rerun updates it), edited, kept (the user's own file,
+    never recorded) or missing. [{"dest", "group", "state"}]; [] for a folder
+    with no record."""
+    root = _real(root)
+    record = read_record(root)
+    if not record or record.get("type") not in TYPES:
+        return []
+    setup_type = record["type"]
+    kit = record.get("kit") or {}
+    values = kit_values(root, setup_type, record, kit.get("values"))
+    recorded = kit.get("files") or {}
+    out = []
+    for item in kit_files(code_root, setup_type, kit.get("groups") or [], values, strict=False):
+        dest_rel = item["dest"]
+        dest = root / dest_rel
+        mine = (recorded.get(dest_rel) or {}).get("sha256")
+        if not dest.is_file():
+            state = KIT_KEPT if os.path.lexists(dest) else KIT_MISSING
+        else:
+            current = _sha(dest.read_bytes())
+            if current == _sha(item["data"]):
+                state = KIT_CURRENT
+            elif mine is None:
+                state = KIT_KEPT
+            elif mine == current:
+                state = KIT_STALE
+            else:
+                state = KIT_EDITED
+        out.append({"dest": dest_rel, "group": item["group"], "state": state})
+    return out
+
+
+def kit_exclude_paths(code_root, root):
+    """The paths to keep out of git status for `root`: each kit entry that
+    the record has files under (a folder entry as `dest/`), and the record's
+    files that no entry covers. Files the user owns (kept, never recorded)
+    are not listed."""
+    root = _real(root)
+    record = read_record(root) or {}
+    recorded = sorted(((record.get("kit") or {}).get("files") or {}))
+    if not recorded or record.get("type") not in TYPES:
+        return []
+    entries = []
+    for group in kit_groups(code_root, record["type"]):
+        for entry in group["files"]:
+            is_dir = (Path(code_root) / entry["src"]).is_dir()
+            entries.append((entry["dest"], is_dir))
+    paths = []
+    for rel in recorded:
+        pattern = rel
+        for dest, is_dir in entries:
+            if is_dir and rel.startswith(dest.rstrip("/") + "/"):
+                pattern = dest.rstrip("/") + "/"
+                break
+        if pattern not in paths:
+            paths.append(pattern)
+    return paths
+
+
+def _git_paths(root):
+    """(work tree top, info/exclude path) for `root`, else None."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel",
+             "--git-path", "info/exclude"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = out.stdout.splitlines()
+    if out.returncode != 0 or len(lines) < 2:
+        return None
+    top = _real(lines[0])
+    exclude = Path(lines[1])
+    if not exclude.is_absolute():
+        exclude = Path(root) / exclude
+    return top, exclude
+
+
+def exclude_block(paths, prefix=""):
+    """The marked block of info/exclude lines for `paths` (relative to the
+    root; `prefix` is the root's path inside the work tree). "" for none."""
+    if not paths:
+        return ""
+    lines = [EXCLUDE_BEGIN]
+    for rel in paths:
+        joined = "/".join(p for p in (prefix.strip("/"), rel) if p)
+        lines.append("/" + joined)
+    lines.append(EXCLUDE_END)
+    return "\n".join(lines) + "\n"
+
+
+def _strip_block(text):
+    out, inside = [], False
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\n")
+        if bare == EXCLUDE_BEGIN:
+            inside = True
+            continue
+        if inside:
+            if bare == EXCLUDE_END:
+                inside = False
+            continue
+        out.append(line)
+    return "".join(out)
+
+
+def git_exclude(root, paths):
+    """Write `paths` (relative to `root`) between `# >>> sarban` and
+    `# <<< sarban` in the info/exclude file of the git repo `root` is in,
+    replacing an older block; with no paths, the block is removed. Local to
+    this clone, never committed. Returns the file's path, or None when `root`
+    is not in a git work tree."""
+    root = _real(root)
+    found = _git_paths(root)
+    if found is None:
+        return None
+    top, exclude = found
+    prefix = "" if root == top else os.path.relpath(root, top)
+    try:
+        text = exclude.read_text()
+    except OSError:
+        text = ""
+    text = _strip_block(text)
+    block = exclude_block(paths, prefix)
+    if block:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += block
+    _write_atomic(exclude, text.encode())
+    return exclude
 
 
 if __name__ == "__main__":
