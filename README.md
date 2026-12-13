@@ -16,6 +16,7 @@ Note: work in progress.
 - [How It Works](#how-it-works) · [Quick Start](#quick-start) · [Commands](#commands)
 - Repos: [What the Setup Script Does](#what-the-setup-script-does) · [Available Repositories](#available-repositories) · [Repos That Live Elsewhere on Disk](#repos-that-live-elsewhere-on-disk-repo_sources) · [Multi-Repo Git, Tickets and Worktrees](#multi-repo-git-tickets-and-worktrees)
 - Agents: [Agent Dashboard](#agent-dashboard) · [Background Jobs and Chains](#background-jobs-and-chains) · [Chains From Any Repo](#chains-from-any-repo) · [The Dashboard From Any Folder](#the-dashboard-from-any-folder)
+- Any folder: [Install From a Release](#install-from-a-release) · [Set Up Any Folder](#set-up-any-folder) · [The `sarban` Commands](#the-sarban-commands) · [Limits Outside a Checkout](#limits-outside-a-checkout)
 - [Daily-Work Helpers](#daily-work-helpers) · [What Claude Code Loads Here](#what-claude-code-loads-here) · [Configuration](#configuration)
 - [Directory Layout](#directory-layout) · [Tests](#tests) · [Documentation](#documentation) · [Troubleshooting](#troubleshooting)
 
@@ -26,6 +27,8 @@ You clone the repositories you need into `repos/` (or point Sarban at repos else
 Different developers work on different parts of a polyrepo ecosystem. A frontend developer might clone a handful of UI repos. A backend developer might clone an API and a shared library. Setup adapts to whatever you have — there is no fixed set of repos. If you switch to different work, change your selection and regenerate.
 
 The agent tools do not need any of that. The dashboard, `./sb bg` and `./sb chain` work on this repo alone, and `sbagents` and `claude-chain` can be installed to run from any folder.
+
+You can also skip the checkout. Install `sarban` from a GitHub release, run it in any folder, and press **Setup** to give that folder Sarban's tools: as a single repo, or as a polyrepo workspace like this one. See [Set Up Any Folder](#set-up-any-folder).
 
 ## Quick Start
 
