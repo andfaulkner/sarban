@@ -16,7 +16,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE="$(dirname "$SCRIPT_DIR")"
+# SB_WORKSPACE names another workspace root (a polyrepo set up by sarban
+# setup). The Claude prompts name files relative to the root, so run there.
+if [[ -n "${SB_WORKSPACE:-}" ]]; then
+  WORKSPACE="$(cd "$SB_WORKSPACE" && pwd)"
+  cd "$WORKSPACE"
+else
+  WORKSPACE="$(dirname "$SCRIPT_DIR")"
+fi
 CLAUDE_DIR="$WORKSPACE/.claude"
 SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
 
@@ -38,7 +45,7 @@ die()   { echo -e "${RED}✘${RESET} $*" >&2; exit 1; }
 
 # ─── Preflight ──────────────────────────────────────────────────────────────
 
-[[ -f "$SELECTED_REPOS_FILE" ]] || die "No selected-repos.txt — run ${CYAN}./sb setup${RESET} first."
+[[ -f "$SELECTED_REPOS_FILE" ]] || die "No selected-repos.txt — run ${CYAN}${SB_SETUP_CMD:-./sb setup}${RESET} first."
 command -v claude &>/dev/null || die "claude CLI not found. Install Claude Code to regenerate context."
 
 # ─── Parse args ─────────────────────────────────────────────────────────────
