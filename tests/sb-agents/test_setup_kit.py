@@ -131,19 +131,15 @@ class RealKitTests(unittest.TestCase):
                 if src.is_file() and entry["src"].endswith(".tmpl"):
                     self.assertTrue(entry["src"].startswith("scripts/setup/templates/"))
 
-    def test_every_src_is_tracked_by_git(self):
-        # A release packs only tracked files (Part 7), so a kit src must be
-        # tracked too. New templates count once they are added.
+    def test_no_src_is_gitignored(self):
+        # A release packs only files git tracks (Part 7), so no kit src may be
+        # one the deny-all .gitignore leaves out.
         for group in self.kit["groups"]:
             for entry in group["files"]:
                 out = subprocess.run(
-                    ["git", "-C", str(REPO), "ls-files", "--", entry["src"]],
+                    ["git", "-C", str(REPO), "check-ignore", "-q", "--", entry["src"]],
                     capture_output=True, text=True, timeout=30)
-                untracked = subprocess.run(
-                    ["git", "-C", str(REPO), "ls-files", "--others", "--", entry["src"]],
-                    capture_output=True, text=True, timeout=30)
-                self.assertTrue(out.stdout.strip() or untracked.stdout.strip(),
-                                f"{entry['src']} is not in this repo")
+                self.assertEqual(out.returncode, 1, f"{entry['src']} is gitignored")
 
     def test_groups_per_type(self):
         single = {g["id"]: g for g in setup.kit_groups(REPO, "single")}
@@ -176,7 +172,7 @@ class RealKitTests(unittest.TestCase):
             self.assertEqual({st for _d, st in results}, {"installed"})
             rule = (root / ".claude" / "rules" / "sarban.md").read_text()
             self.assertNotIn("{{", rule)
-            self.assertIn("2026-" if False else "Sarban", rule)
+            self.assertIn("Sarban", rule)
             if setup_type == "single":
                 self.assertIn("`dev`", rule)
             else:
