@@ -104,7 +104,7 @@ Sarban runs on macOS and Linux. The morning-briefing schedule (launchd) and the 
 | `./sb chain` | Run a file of prompts as a sequence of jobs |
 | `./sb chain-watch` | Start a chain detached and watch it (`start`, `status`, `wait`) |
 | `./sb prs`, `./sb jira` | Print the dashboard's PRs or Jira tab as text, from the cache |
-| `./sb agents-install` | Install `sbagents`, the dashboard for any folder |
+| `./sb agents-install` | Install `sbagents` (also as `sarban`), the dashboard for any folder |
 | `./sb chain-install` | Install `claude-chain`, `chain-watch` and the chain skills for any repo |
 | **Daily work** | |
 | `./sb standup` | Write the daily standup from your git, GitHub, Jira and Slack activity |
@@ -308,16 +308,17 @@ and `/create-chain` writes a chain file for that repository. `/feature-chain` pl
 
 ## The Dashboard From Any Folder
 
-`sbagents` opens the same dashboard as `./sb agents` from any folder, with no Sarban checkout there. It is one executable file that carries its own copy of the dashboard code. Install it once:
+`sbagents` opens the same dashboard as `./sb agents` from any folder, with no Sarban checkout there. It is one executable file that carries its own copy of the dashboard code. The install also links `sarban` to it, so either name works. Install it once:
 
 ```bash
-./sb agents-install       # builds the file and copies it to ~/.local/bin/sbagents
+./sb agents-install       # builds the file, copies it to ~/.local/bin/sbagents, links ~/.local/bin/sarban to it
 ```
 
 Then, in any folder:
 
 ```bash
 sbagents                  # the dashboard (same options as ./sb agents, e.g. --open <id>)
+sarban                    # the same command under another name; takes everything below too
 sbagents cli <cmd> ...    # = ./sb agents-cli <cmd> ... (global options go first: cli --jobs-dir J list)
 sbagents prs              # = ./sb prs
 sbagents jira             # = ./sb jira
@@ -333,9 +334,9 @@ The Jobs tab lists the jobs started in the folder you run it from (and below it)
 
 **`.sarban/`.** In a folder that is not a Sarban workspace, the dashboard keeps its own temp files (today: images pasted into the new-job prompt) in `./.sarban/`. It is made only when something is first written there, never by just opening the dashboard, and it holds a `.gitignore` of `*` so it never shows in `git status`. Chain logs and state go in the project's `tmp/chain-runs/`, which also gets a `*` `.gitignore`. Inside this workspace nothing moves: temp files stay in `tmp/`.
 
-**Updating.** The copy inside the file is as new as your last install. Run `./sb agents-install` again after pulling. `./sb agents-install --status` says whether the installed file matches what this checkout would build (exit 1 when missing or out of date). `--bin-dir DIR` installs somewhere else, `--build-only` only builds (to `tmp/sbagents/sbagents`).
+**Updating.** The copy inside the file is as new as your last install. Run `./sb agents-install` again after pulling. `./sb agents-install --status` says whether the installed file matches what this checkout would build (exit 1 when missing or out of date, or when the `sarban` link is missing). If a `sarban` that is not this link is already in the folder, the install leaves it alone and says so; `--force` moves it aside as `sarban.bak-<timestamp>`. `--bin-dir DIR` installs somewhere else, `--build-only` only builds (to `tmp/sbagents/sbagents`).
 
-**Uninstall.** `./sb agents-install --uninstall` removes `~/.local/bin/sbagents`. It only removes a file that is an `sbagents` bundle. Delete `~/.cache/sarban/sbagents/` too if you want the unpacked copies gone.
+**Uninstall.** `./sb agents-install --uninstall` removes `~/.local/bin/sbagents` and the `sarban` link. It only removes a file that is an `sbagents` bundle, and a `sarban` that is its link. Delete `~/.cache/sarban/sbagents/` too if you want the unpacked copies gone.
 
 **Limits.**
 

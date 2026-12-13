@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- **sb-agents**: `sarban` is a second name for `sbagents`: `./sb agents-install` links it beside `sbagents` in `~/.local/bin`, `--status` reports it and `--uninstall` removes it.
 - **sb-agents**: `./sb agents-cli sidekick install` makes the sidekick (the cheaper helper agent and its rule) work in every project, by copying both files to `~/.claude/agents` and `~/.claude/rules`. The dashboard keeps the copies current; `sidekick` shows the state and `sidekick uninstall` removes them.
 - **sb**: `./sb scrape-site <url>` runs the whole scrape with no choices to make: fixed scope rule and recoveries, a `result.json` with status and next commands, matching exit codes; `/scrape-site` now uses it.
 - **skills**: `/scrape-site` saves all the text of a website (or one section) as markdown with a standard-library Python script: pages come from sitemaps, the WordPress API, `llms.txt` and links; menus and footers are stored once; JavaScript pages can be rendered with headless Chrome or Jina Reader. `docs/tools/web-scraping-options.md` compares the alternatives.
