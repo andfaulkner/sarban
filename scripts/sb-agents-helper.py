@@ -6932,10 +6932,95 @@ def setup_record_fields(args, old):
     return fields
 
 
+def _setup_root_arg(setup, args, home):
+    """--root as a Path, after the checks every write needs; exits on error."""
+    if not args.root:
+        print(f"Error: setup {args.action} needs --root", file=sys.stderr)
+        sys.exit(2)
+    root = Path(args.root).expanduser()
+    if not root.is_dir():
+        print(f"Error: no such folder: {root}", file=sys.stderr)
+        sys.exit(1)
+    refused = setup.root_refused(root, home)
+    if refused:
+        print(f"Error: {root} cannot be set up: {refused}", file=sys.stderr)
+        sys.exit(1)
+    return root
+
+
+def _setup_set_values(pairs):
+    values = {}
+    for pair in pairs or []:
+        key, sep, value = pair.partition("=")
+        if not sep or not key.strip():
+            print(f"Error: --set needs KEY=VALUE, got {pair!r}", file=sys.stderr)
+            sys.exit(2)
+        values[key.strip()] = value
+    return values
+
+
+def cmd_setup_kit(setup, args, home):
+    """setup kit-groups | kit-install | kit-status | exclude (Part 3 of the
+    plan): the kit files setup copies into a root, and its git exclude block."""
+    action = args.action
+    try:
+        if action == "kit-groups":
+            if args.type not in setup.TYPES:
+                print("Error: setup kit-groups needs --type single|polyrepo",
+                      file=sys.stderr)
+                sys.exit(2)
+            groups = setup.kit_groups(WORKSPACE, args.type)
+            if args.json_output:
+                print(json.dumps(groups, indent=2))
+                return
+            for g in groups:
+                mark = "required" if g["required"] else ("yes" if g["default"] else "no")
+                print(f"{g['id']}\t{mark}\t{g['title']}")
+        elif action == "kit-install":
+            if args.type not in setup.TYPES:
+                print("Error: setup kit-install needs --type single|polyrepo",
+                      file=sys.stderr)
+                sys.exit(2)
+            root = _setup_root_arg(setup, args, home)
+            results = setup.kit_install(WORKSPACE, root, args.type,
+                                        _split_list(args.groups or ""),
+                                        _setup_set_values(args.set_values))
+            if args.json_output:
+                print(json.dumps([{"dest": d, "state": st} for d, st in results], indent=2))
+                return
+            for dest, state in results:
+                print(f"{state}\t{dest}")
+        elif action == "kit-status":
+            root = _setup_root_arg(setup, args, home)
+            if setup.read_record(root) is None:
+                print(f"Error: {root} is not set up", file=sys.stderr)
+                sys.exit(1)
+            rows = setup.kit_status(WORKSPACE, root)
+            if args.json_output:
+                print(json.dumps(rows, indent=2))
+                return
+            for row in rows:
+                print(f"{row['state']}\t{row['dest']}")
+        elif action == "exclude":
+            root = _setup_root_arg(setup, args, home)
+            path = setup.git_exclude(root, setup.kit_exclude_paths(WORKSPACE, root))
+            if path is None:
+                print(f"Error: {root} is not in a git repository", file=sys.stderr)
+                sys.exit(1)
+            print(path)
+    except (setup.KitError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def cmd_setup(args):
-    """setup state | signs | rerun-text | base-env | record: the data layer of
-    Sarban setup in any folder (docs/todos/todo-sarban-project-setup.md)."""
+    """setup state | signs | rerun-text | base-env | record | kit-groups |
+    kit-install | kit-status | exclude: the data layer of Sarban setup in any
+    folder (docs/todos/todo-sarban-project-setup.md)."""
     setup = _setup_module()
+    if args.action in ("kit-groups", "kit-install", "kit-status", "exclude"):
+        cmd_setup_kit(setup, args, Path.home())
+        return
     folder = str(Path(args.dir).expanduser()) if getattr(args, "dir", None) else os.getcwd()
     home = Path.home()
     action = args.action
@@ -7418,10 +7503,11 @@ def build_parser():
     p_where = sub.add_parser("where")
     p_where.add_argument("--json", dest="json_output", action="store_true")
 
-    # setup: Sarban setup in any folder (state, signs, rerun text, record)
+    # setup: Sarban setup in any folder (state, signs, rerun text, record, kit)
     p_setup = sub.add_parser("setup")
     p_setup.add_argument("action",
-                         choices=["state", "signs", "rerun-text", "base-env", "record"])
+                         choices=["state", "signs", "rerun-text", "base-env", "record",
+                                  "kit-groups", "kit-install", "kit-status", "exclude"])
     p_setup.add_argument("--json", dest="json_output", action="store_true")
     p_setup.add_argument("--dir", help="folder to look at (default: the current one)")
     p_setup.add_argument("--root")
@@ -7433,6 +7519,8 @@ def build_parser():
     p_setup.add_argument("--reused")
     p_setup.add_argument("--declined")
     p_setup.add_argument("--own")
+    p_setup.add_argument("--set", dest="set_values", action="append", metavar="KEY=VALUE",
+                         help="kit-install: a template value (BASE_BRANCH, DATE, ...)")
 
     return parser
 
