@@ -42,6 +42,13 @@ interactive_select() {
     candidates+=("$dirname")
   done
 
+  # SB_SETUP_SELECT=all or a comma list: take exactly these, in any mode, with
+  # no selector (scripted runs and tests). A listed name must be discovered.
+  if [[ -n "${SB_SETUP_SELECT:-}" ]]; then
+    _select_from_list "$SB_SETUP_SELECT" candidates
+    return
+  fi
+
   # Determine defaults: use previous selections if available, otherwise
   # pre-select every discovered repo (the user chose what to put in the workspace)
   declare -A default_selected
@@ -80,6 +87,34 @@ interactive_select() {
   else
     select_with_bash candidates default_selected
   fi
+}
+
+# _select_from_list SPEC CANDIDATES_NAME — fill SELECTED_REPOS from
+# SB_SETUP_SELECT's value: "all" takes every candidate; otherwise each name of
+# the comma list that discovery recorded, in list order, once. An unknown name
+# is warned about and skipped.
+_select_from_list() {
+  local spec="$1"
+  local -n _sfl_candidates=$2
+  if [[ "$spec" == all ]]; then
+    SELECTED_REPOS=("${_sfl_candidates[@]}")
+    ok "Including all ${#SELECTED_REPOS[@]} repos (SB_SETUP_SELECT=all)"
+    return
+  fi
+  local -a names=()
+  local name seen=","
+  IFS=',' read -ra names <<< "$spec"
+  for name in "${names[@]}"; do
+    name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+    [[ -z "$name" || "$seen" == *",$name,"* ]] && continue
+    seen+="$name,"
+    if [[ -n "${DIR_PATH[$name]:-}" ]]; then
+      SELECTED_REPOS+=("$name")
+    else
+      warn "Repo not found in any source: $name (skipping)"
+    fi
+  done
+  ok "Selected ${#SELECTED_REPOS[@]} repos (SB_SETUP_SELECT)"
 }
 
 select_with_gum() {
