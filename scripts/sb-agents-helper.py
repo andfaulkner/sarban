@@ -274,13 +274,18 @@ def username():
 
 def save_username(value, path=None):
     """Write username= to .env, also filling github_username= when it is unset.
-    Returns the sorted list of keys written."""
-    path = path or workspace_env_path()
+    Returns the sorted list of keys written. Without `path` each key goes to
+    env_write_path(key), and github_username counts as set when any settings
+    file gives it a value."""
     value = value.strip().lstrip("@")
     updates = {USERNAME_KEY: value}
-    if value and not read_env_file(path).get("github_username"):
+    have = read_env_file(path) if path else env_values()
+    if value and not have.get("github_username"):
         updates["github_username"] = value
-    write_env_values(path, updates)
+    if path:
+        write_env_values(path, updates)
+    else:
+        _write_env_by_key(updates)
     return sorted(updates)
 
 
@@ -290,12 +295,15 @@ JIRA_TOKEN_KEY = "JIRA_API_TOKEN"
 
 def save_jira_credentials(email, token, path=None):
     """Write JIRA_EMAIL / JIRA_API_TOKEN to .env. A None token keeps the
-    existing one. Returns the sorted list of keys written."""
-    path = path or workspace_env_path()
+    existing one. Returns the sorted list of keys written. Without `path`
+    each key goes to env_write_path(key)."""
     updates = {JIRA_EMAIL_KEY: email.strip()}
     if token is not None:
         updates[JIRA_TOKEN_KEY] = token.strip()
-    write_env_values(path, updates)
+    if path:
+        write_env_values(path, updates)
+    else:
+        _write_env_by_key(updates)
     return sorted(updates)
 
 
@@ -303,8 +311,9 @@ SLACK_USER_TOKEN_KEY = "SLACK_USER_TOKEN"
 
 
 def save_slack_user_token(token, path=None):
-    """Write SLACK_USER_TOKEN to .env. Returns the sorted list of keys written."""
-    path = path or workspace_env_path()
+    """Write SLACK_USER_TOKEN to .env (env_write_path without `path`).
+    Returns the sorted list of keys written."""
+    path = path or env_write_path(SLACK_USER_TOKEN_KEY)
     write_env_values(path, {SLACK_USER_TOKEN_KEY: token.strip()})
     return [SLACK_USER_TOKEN_KEY]
 
