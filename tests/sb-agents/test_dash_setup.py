@@ -410,7 +410,7 @@ class ChoiceDialogTests(unittest.TestCase):
         self.assertEqual(dialog([curses.KEY_DOWN, 10])[1], "b")
         self.assertEqual(dialog([curses.KEY_DOWN, curses.KEY_DOWN,
                                  curses.KEY_DOWN, 10])[1], "c")
-        self.assertEqual(dialog([ord("j"), ord("k"), 10], default=2)[1], "c")
+        self.assertEqual(dialog([ord("j"), ord("j"), ord("k"), 10])[1], "b")
         self.assertEqual(dialog([curses.KEY_UP, 10], default=1)[1], "a")
         self.assertEqual(dialog([-1, curses.KEY_DOWN, 10])[1], "b")
 
