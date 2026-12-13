@@ -6857,7 +6857,121 @@ def where_info(cwd=None):
         "project": project,
         "project_tmp_dir": str(project_tmp_dir(project)),
         "config_dir": str(config_dir()),
+        "setup": setup_summary(setup),
+        "project_env_file": str(folder_env) if folder_env is not None else None,
     }
+
+
+# ── Setup in any folder (sb-agents-setup.py) ────────────────────────────────
+
+
+def setup_summary(state):
+    """`<status> <type> <root>` for `where`; the type is `-` when there is none
+    (a checkout, or a folder not set up)."""
+    return f"{state['status']} {state.get('type') or '-'} {state['root']}"
+
+
+def _split_list(raw):
+    return [part.strip() for part in (raw or "").split(",") if part.strip()]
+
+
+def setup_base_env():
+    """The base file a setup reuses: $SB_SETUP_BASE_ENV when set (`none` means
+    no base file, returned as None), else workspace_env_path()."""
+    raw = os.environ.get("SB_SETUP_BASE_ENV", "").strip()
+    if raw == "none":
+        return None
+    return Path(raw).expanduser() if raw else workspace_env_path()
+
+
+def setup_sarban_info():
+    """The record's `sarban` part: which Sarban wrote it."""
+    info = bundle_info() or {}
+    return {
+        "version": info.get("version") or "checkout" if info else "checkout",
+        "release": info.get("release") or None,
+        "code_root": WORKSPACE_STR,
+    }
+
+
+def setup_record_fields(args, old):
+    """The record fields the `setup record` options give, laid over `old`'s
+    settings and kit parts. An option not given keeps the old value."""
+    fields = {"sarban": setup_sarban_info()}
+    base = setup_base_env()
+    settings = dict(old.get("settings") or {})
+    settings["base"] = str(base) if base is not None else None
+    for key in ("reused", "declined", "own"):
+        raw = getattr(args, key)
+        if raw is not None:
+            settings[key] = _split_list(raw)
+        settings.setdefault(key, [])
+    fields["settings"] = settings
+    if args.base_branch is not None:
+        fields["base_branch"] = args.base_branch
+    if args.groups is not None:
+        kit = dict(old.get("kit") or {})
+        kit["groups"] = _split_list(args.groups)
+        kit.setdefault("files", {})
+        fields["kit"] = kit
+    if args.git_exclude is not None:
+        fields["git_exclude"] = args.git_exclude == "1"
+    if args.repos is not None:
+        fields["repos"] = _split_list(args.repos)
+    return fields
+
+
+def cmd_setup(args):
+    """setup state | signs | rerun-text | base-env | record: the data layer of
+    Sarban setup in any folder (docs/todos/todo-sarban-project-setup.md)."""
+    setup = _setup_module()
+    folder = str(Path(args.dir).expanduser()) if getattr(args, "dir", None) else os.getcwd()
+    home = Path.home()
+    action = args.action
+    if action == "state":
+        state = setup.state(folder, home)
+        if args.json_output:
+            print(json.dumps(state, indent=2))
+        else:
+            print(setup_summary(state))
+    elif action == "signs":
+        signs = setup.codebase_signs(folder)
+        if args.json_output:
+            print(json.dumps(signs))
+        else:
+            for sign in signs:
+                print(sign)
+    elif action == "rerun-text":
+        for line in setup.rerun_lines(setup.state(folder, home), home):
+            print(line)
+    elif action == "base-env":
+        base = setup_base_env()
+        print(base if base is not None else "none")
+    elif action == "record":
+        if not args.root or args.type not in setup.TYPES:
+            print("Error: setup record needs --root and --type single|polyrepo",
+                  file=sys.stderr)
+            sys.exit(2)
+        root = Path(args.root).expanduser()
+        if not root.is_dir():
+            print(f"Error: no such folder: {root}", file=sys.stderr)
+            sys.exit(1)
+        refused = setup.root_refused(root, home)
+        if refused:
+            print(f"Error: {root} cannot be set up: {refused}", file=sys.stderr)
+            sys.exit(1)
+        old = setup.read_record(root) or {}
+        if old.get("type") not in (None, args.type):
+            print(f"Error: this folder was set up as {old['type']}; "
+                  "a rerun keeps the type", file=sys.stderr)
+            sys.exit(1)
+        record = setup.write_record(root, args.type, **setup_record_fields(args, old))
+        drop_settings_cache()
+        if args.json_output:
+            print(json.dumps(record, indent=2))
+        else:
+            print(f"Recorded {args.type} setup of {record['root']} "
+                  f"(run {record['runs']})")
 
 
 def cmd_where(args):
