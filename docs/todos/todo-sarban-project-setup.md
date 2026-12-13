@@ -582,3 +582,50 @@ For step 6:
 - `setup-polyrepo.sh` follows `setup-single.sh`: guard, `SB_CODE_ROOT`, `source _project-common.sh`, `project_parse_args "$@"`, `project_init polyrepo`, then the libraries at top level. `PROJECT_MODE`, `PROJECT_SELECT`, `PROJECT_CLONE`, `PROJECT_CLONE_URLS` and `PROJECT_NO_AI` are set. Pass the repos with `project_record polyrepo --repos a,b`. Export `GITHUB_ORG` from `settings_get GITHUB_ORG` before `resolve_github_org`.
 - A loop that reads a list must not read it from stdin when its body asks a question (`ask_yes_no` reads stdin): use another fd (`read -u 3 … done 3<<<"$list"`), as `project_kit` does.
 - `dispatcher.test.ts` already covers the hand-over to `setup-polyrepo.sh` (with a stand-in) and the codebase warning. Step 6 adds the end-to-end polyrepo cases.
+
+## Status — 2026-12-13 — step 6: the polyrepo script
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 5, my edits were committed by something else in the session as I made them (`87028d31` to `38e7a3af`). This section is in the commit that carries it.
+
+What was added:
+- `scripts/setup/setup-polyrepo.sh`, in Part 4's order: banner, `mkdir -p repos .claude .sarban`, `project_settings`, `check_dependencies`, `GITHUB_ORG` from `settings_get` then `resolve_github_org`, `project_kit` → discovery → cloning → generation → `project_git_exclude` → `project_machine_tools` → `project_record polyrepo --repos …` → summary.
+- `_project-common.sh`: `project_set_traps` (the EXIT / INT / TERM traps), called by `project_init`. The repo selector and the clone browser end with `trap - EXIT INT TERM`, so the polyrepo script sets the traps again after them.
+- `tests/setup-project/polyrepo.test.ts` (19 tests) and two harness helpers: `bareRepo(name)` (a bare repo with a README, returns its `file://` URL) and `repoAt(dir, origin?)`. A stub `gum` logs and fails, so a test fails if a selector opens. A stub `claude` writes the file each generator expects (CLAUDE.md temp file, repo details, one-liners, integration map) and logs the folder it ran in.
+
+How the script keeps the Sarban dir out:
+- `REPO_SOURCES=repos` is set and every `REPO_EXTERNAL_*` variable is unset in the script, so neither the base file nor the caller's environment can add a source.
+- `SB_EXCLUDE_ROOTS` is the code root plus the base file's folder when that folder is a Sarban checkout (`sb` and `scripts/sb-agents`). A base file elsewhere (`~/.config/sarban/.env`, a file in `$HOME`) adds nothing, so it cannot hide the user's own repos.
+- The Sarban dir's `.claude/selected-repo*.txt` are never read: every generator reads `$WORKSPACE/.claude`.
+- A test builds a fake Sarban dir (`sb`, `scripts/sb-agents`, `repos/x`, both repo lists, a `.env` with `REPO_SOURCES=external,repos` and `REPO_EXTERNAL_FILE` naming another repo), also exports `REPO_SOURCES` / `REPO_EXTERNAL_FILE`, and checks that none of it reaches the workspace. A second test puts the Sarban dir in the root as a git repo with an origin: it is skipped with `Skipped my-sarban/: it is Sarban's own folder`.
+
+Assumptions:
+- **Order of the context steps.** `generate_repo_list` runs first, then `generate_missing_claude_md`, `generate_context_file`, `generate_base_branches`, repo details, one-liners, integration map, `generate_additional_directories`. Part 4 lists the CLAUDE.md step first, but it reads `.claude/selected-repos.txt`, which does not exist yet on a first run. Writing CLAUDE.md before `local-repos.md` keeps its "CLAUDE.md: Yes" column right.
+- **Claude steps.** Each asks first, defaulting to yes, the one-liners included, because the plan's Assumptions say every `claude -p` step asks. The details, one-liners and map questions are only asked when the repo list changed or the file is missing; else the script says it keeps them. A no to the one-liners, `--no-ai`, no `claude`, or no repos writes `repo-oneliners.txt` from each repo's files, the same way the generator falls back.
+- **No terminal.** An interactive run whose stdin is not a terminal uses the `defaults` mode for the selector and the clone browser. It says so (`No terminal for the repo selector…`). Both read keys from `/dev/tty`, so stdin answers cannot drive them. `--select` still applies.
+- **Repos already in the folder.** These are direct children of the root (not `repos/`, not dot folders) that have a `.git` entry. One question covers all of them. A child with no `origin` is listed as skipped, with the reason, and is not recorded. Folders under `SB_EXCLUDE_ROOTS` are skipped with a message.
+- **Cloning.** The URL question comes first, then the `--clone-url` URLs. `--clone` calls `clone_additional_repos` in any mode, with no `gh` check, as `SB_SETUP_CLONE` is defined. The browser runs only in interactive mode with a terminal, an org and a working `gh`. The ssh / https question is asked only before cloning from the org, and only when `SB_CLONE_URL_TEMPLATE` is unset. https sets `https://{host}/{org}/{repo}.git`.
+- **`--select` and `--clone-url` in one run.** A repo cloned in the same run is added by `integrate_cloned_repos` whatever `--select` says, because selection happens before cloning (Part 4's order). `--select` naming such a repo warns `Repo not found` first, then the repo is added anyway.
+- **git exclude.** `project_git_exclude` is called, which Part 4 does not list for polyrepo. It does nothing outside a git repo, and a polyrepo root inside one gets the same offer a single repo gets.
+- **Plugins.** Under `--defaults` the polyrepo plugin question is yes, as Part 4 says. `--no-ai` does not skip it, because it does not run `claude -p`.
+
+Checks:
+- `for f in scripts/setup/*.sh; do bash -n "$f" || echo "FAIL $f"; done`: no FAIL.
+- `npx vitest run --project setup-project --project discover-repos --project clone-repos`: 7 files, 152 passed.
+- The polyrepo tests cover these cases:
+  - a first run with two `--clone-url` bare repos, `--select all`, `--defaults --no-ai`
+  - a `--select` subset, and every repo selected under `--defaults` without `--select`
+  - `n` answers on stdin that `--defaults` never reads
+  - `--clone` with a `file://…/{repo}.git` template
+  - no token, Jira domain or org copied into the root
+  - repos kept in place, with and without an origin, and a no to using them, with stdin answers and no terminal
+  - the fake Sarban dir, both ways
+  - a rerun through the dispatcher: the selection kept, `runs` 2, `created_at` kept, `repos/beta` and the user's files left alone, an edited kit file and an edited `CLAUDE.md` kept
+  - a rerun that clones one more repo
+  - no repos at all, with and without `claude`
+  - the Claude steps run from the root and leave no temp file; no to each skips it; a rerun with the same repo list does not call Claude again; a failed step's temp files are removed
+  - the dispatcher's `--type polyrepo --defaults --no-ai --clone-url … --select all` in an empty folder (the release smoke test's case)
+- `rerun_lines` for polyrepo checked against the script: selection kept and more clones possible, repo lists and base branches rewritten, details and map rebuilt only when the list changed or they are missing, nothing deleted. All true.
+
+For the next steps:
+- Step 7 must pack `scripts/setup/setup-polyrepo.sh` (covered by `scripts/setup/*.sh`) and the three generators.
+- A manual run outside the tests, with the real `claude` on `PATH`, tried `claude plugin` under a temp HOME. The tests stub `claude`. Any later manual check should do the same, or answer no to the plugins.
