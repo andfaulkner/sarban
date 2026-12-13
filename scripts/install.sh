@@ -142,6 +142,7 @@ fetch SHA256SUMS
 want="$(awk '$2 == "sarban" || $2 == "*sarban" { print $1; exit }' "$TMP_DIR/SHA256SUMS")"
 [ -n "$want" ] || die "SHA256SUMS has no line for sarban"
 got="$(sha256_of "$TMP_DIR/sarban")"
+[ -n "$got" ] || die "could not compute the sha256 of the download"
 if [ "$got" != "$want" ]; then
   die "checksum mismatch for sarban (expected $want, got $got); nothing was installed"
 fi
