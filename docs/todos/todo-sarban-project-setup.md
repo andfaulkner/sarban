@@ -629,3 +629,44 @@ Checks:
 For the next steps:
 - Step 7 must pack `scripts/setup/setup-polyrepo.sh` (covered by `scripts/setup/*.sh`) and the three generators.
 - A manual run outside the tests, with the real `claude` on `PATH`, tried `claude plugin` under a temp HOME. The tests stub `claude`. Any later manual check should do the same, or answer no to the plugins.
+
+## Status — 2026-12-13 — step 7: command line and bundle contents
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 6, my edits were committed by something else in the session as I made them (`2cfce357` to `ee1bb489`). This section and the code map edit are in the commit that carries them.
+
+What was added:
+- `scripts/sarban-project.sh`: the bash 4 guard from `setup.sh`, then:
+  - `setup` → `scripts/setup/setup-project.sh` with the same arguments (the dispatcher already finds the root and handles a checkout).
+  - `git <args>`, `status`, `branches`, `changes`, `pull` → `sb-git`, and `regenerate-context` → `regenerate-context.sh`. Both run with `SB_WORKSPACE` = the root from `setup state --json --dir $PWD`, plus `SB_ENV_FILE` / `SB_TMP_DIR` under `<root>/.sarban/` and `SB_SETUP_CMD="sarban setup"`, so the generators that `regenerate-context.sh` sources use the root's own files.
+  - Outside a polyrepo root they exit 1 with `not in a Sarban polyrepo workspace (run: sarban setup)`. In a Sarban checkout they say `use ./sb <cmd> there` and exit 1.
+  - `help` / `-h` prints the commands. An unknown word exits 2.
+- `scripts/sbagents.py`: `PROJECT_COMMANDS` (the seven words) go to `bash <root>/scripts/sarban-project.sh <word> …`; `USAGE` lists them. Parses under the system Python 3.9 (`ast.parse` with `/usr/bin/python3`).
+- `scripts/sbagents-install.py`:
+  - `PAYLOAD_GLOBS` gains Part 5's list.
+  - `kit_paths()` loads the source root's own `sb-agents-setup.py` and reads `kit.json` with its `load_kit`. A folder `src` is walked with its `_walk_files`, so the bundle uses the kit's own skip rules (`__pycache__`, `node_modules`, `tests`, dot folders, symlinks). A missing `src` fails the build.
+  - `--list-payload` prints the payload, one path per line: 141 files today.
+- `scripts/sb-git` (fix): `status` and `changes` failed with exit 128 when the workspace root is not a git repo. `git -C <root> status | head` fails under `pipefail`. A polyrepo root made by `sarban setup` is usually a plain folder. Both lines now end in `|| true`. A root that is a git repo behaves as before.
+- `tests/sbagents/sbagents.test.ts`:
+  - `fakeCheckout()` copies the `--list-payload` list plus `scripts/sbagents.py`. `PAYLOAD_RE` is gone. `run()` takes optional stdin input.
+  - New tests (27 in all, up from 22):
+    - the list names the setup files and every kit source, and the build packs exactly that list;
+    - a missing kit source fails the build;
+    - `sarban setup --type single --defaults --no-ai` runs from the unpacked bundle (`SBAGENTS_SOURCE=bundle`, temp `HOME`, cache, config; stub `claude` / `gh` / `npm` / `pinchtab`) in a temp git repo and writes the record. The record's `code_root` is in the cache, and the record has `.claude/rules/sarban.md`;
+    - `sarban git status` from the polyrepo root and from `repos/alpha` shows alpha's branch and untracked file, and `sarban branches` works;
+    - `git status`, `status` and `regenerate-context` fail with the plan's message in an empty folder and in a single-repo folder, and `status` says `use ./sb status` in a checkout;
+    - `--help` lists the commands.
+- `docs/reference/sb-agents-code-map.md`: the `sbagents.py` and `sbagents-install.py` rows, and a row for `sarban-project.sh`.
+
+Assumptions:
+- "In a Sarban checkout these commands say to use `./sb`" applies to the git commands and `regenerate-context`. `sarban setup` in a checkout goes to the dispatcher, which runs that checkout's own `setup.sh` (Part 4 step 2), so the dashboard's button and the command line agree.
+- The polyrepo record in the git test is written with `sarban cli setup record`, not by a full polyrepo setup. Full setups are covered in `tests/setup-project`.
+- Packing `.claude/settings.json` ships the checkout's shared settings file, which is committed and holds no secrets. It is read only as the plugin list (`SB_PLUGIN_SETTINGS`).
+
+Checks:
+- `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py` and `bash -n scripts/sarban-project.sh`: OK.
+- `npx vitest run --project sbagents --project setup-project --project setup-env --project sb-menu`: 8 files, 189 passed. (`setup-env` and `sb-menu` because `sb-git` changed.)
+- `npx vitest run --project sb-agents tests/sb-agents/anywhere.test.ts tests/sb-agents/setup-state.test.ts`: 5 passed.
+- No real install was run. Every build went to a temp folder with `--build-only`.
+
+For the next steps:
+- Step 10's `--release` check must cover the kit files under `.claude/skills/` and `.devin/skills/` too. `git_info`'s dirty check already looks at every payload path.
