@@ -847,3 +847,28 @@ Checks (after the commits):
 For step 13:
 - `package.json` is still `0.1.0`. The release workflow fails unless the tag is `v` + that version, so set `0.2.0` before tagging.
 - The workflow has not run on GitHub, and the `setup-project` tests have not run on Linux yet.
+
+## Status — 2026-12-13 — step 11: docs
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 10, my edits were committed by something else in the session as I made them (`5ae376aa..7828257a`, 16 commits, scopes `readme`, `claude`, `code-map`, `setup-rule`, `agents-install`). This section is in the commit that carries it.
+
+What was written:
+- `README.md`:
+  - New sections: "Install From a Release" (the `curl` line, what it needs, where it puts things, options, update and removal, `./sb package` and the release workflow), "Set Up Any Folder" (starting setup from the three places in the dashboard and from `sarban setup`, its options, which folder, the checkout case, both setups step by step with tables of what each writes, "Settings in a set-up folder", "What a rerun does"), "The `sarban` Commands" and "Limits Outside a Checkout".
+  - Updated: the Contents list, How It Works, a "Quick Start without a checkout", the `./sb package` row, "The Dashboard From Any Folder", "What Claude Code Loads Here" (what a set-up folder gets), the directory layout, Tests (the `setup-project` project, CI) and Troubleshooting.
+- `CLAUDE.md`: a "Setup in other folders" section (scripts and libraries, the record and folder file, the kit, the `sarban` commands, the env a test must set, pointer to the code map), the `./sb package` row, `agents-install`'s new flags, and the new files in the tree (`dist/` too).
+- `docs/reference/sb-agents-code-map.md`: the record's fields, the kit functions and states, the helper's new `setup` subcommands and `test_setup_kit.py` in the `sb-agents-setup.py` row; new rows for the four setup scripts, `install.sh` and `package-release.sh` (with `release.yml`); `sbagents install` and `--version`'s release line; `--release` / `--from-bundle` in the installer row; the release tests in the `tests/sbagents/` row; a "Setup in any folder" paragraph with the state locations, the settings rule and every new env variable. `dash_setup.py` already had its row and the part count (57) was already right.
+- `.claude/rules/setup-script.md`: the `setup.sh` `main` order was checked and is unchanged; the table gains `_project-common.sh`, `setup-single.sh`, `setup-polyrepo.sh` and the new helper functions; a "Setup in other folders" section gives both scripts' `main` order and what they never call.
+- `./sb help`: no command was missing (`package` was added in step 10). The `agents-install` row now lists `--release` and `--from-bundle`.
+
+How the claims were checked:
+- Ran `setup-project.sh --type single --defaults --no-ai` in a temp git repo and `--type polyrepo --defaults --no-ai --clone-url <bare repo> --select all` in an empty folder (temp `HOME`, stubs first on `PATH`). The "writes" tables in the README list what those runs wrote. `.sarban/.env` is mode 600.
+- Read the help of `install.sh`, `sarban-project.sh`, `setup-project.sh` and `sbagents.py`, and the prompts in `_settings.sh`, `_project-common.sh` and `setup-project.sh`.
+- Grepped every path, function, env variable and dashboard string the docs name: all exist.
+- `npx vitest run --project sb-menu`: 20 passed.
+
+Assumptions:
+- The README documents the release install line even though `v0.2.0` is not published yet (step 13 publishes it).
+- `install.sh` options are shown as passed through `bash -s --` after the pipe, which is plain bash behaviour.
+
+For step 12: compare the README's "Set Up Any Folder" steps and the dashboard texts against a real run, as the plan asks; nothing in this step changed code.
