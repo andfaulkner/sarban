@@ -1,0 +1,6 @@
+{
+  "ready": "Untagged scratch job",
+  "steps": [
+    {"name": "01-landing", "keys": []}
+  ]
+}
