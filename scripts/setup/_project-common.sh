@@ -441,7 +441,9 @@ project_machine_tools() {
   ask_yes_no "Install the Claude Code plugins Sarban uses?" "$default" || return 0
   local scope=project
   if [[ "$type" == single ]]; then
-    if claude plugin install --help 2>&1 | grep -qw local; then
+    local help
+    help=$(claude plugin install --help 2>&1 || true)
+    if grep -qw local <<<"$help"; then
       scope=local
     else
       info "This claude has no local plugin scope — skipping plugins (they would go into the repo's settings)"

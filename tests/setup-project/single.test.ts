@@ -147,7 +147,7 @@ describe('setup-single.sh: a first run', () => {
   it('saves an identity answer to the folder file when the base has the key', () => {
     writeFileSync(sb.base, 'full_name=\nemail=b@x.dev\nusername=u\ngithub_username=g\n');
     const repo = sb.gitRepo('repo');
-    const r = sb.run(SINGLE, ['--no-ai'], { cwd: repo, input: '\n\n\n\nFolder Name\n' });
+    const r = sb.run(SINGLE, ['--no-ai'], { cwd: repo, input: '\n\n\nFolder Name\n' });
     expect(r.status, r.out).toBe(0);
     expect(folderPairs(repo)).toEqual(['full_name=Folder Name']);
     expect(readFileSync(sb.base, 'utf-8')).toContain('full_name=\n');
