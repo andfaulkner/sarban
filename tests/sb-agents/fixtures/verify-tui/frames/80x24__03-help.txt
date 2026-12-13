@@ -1,0 +1,24 @@
+ Keyboard shortcuts                                                    1-20/469
+──────────────────────────────────────────────────
+
+  Tabs
+    1 / 2 / 3 / 4         Jobs tab / PRs tab / Jira tab / Docker tab
+    [ / ]                 Previous / next tab
+    ↑ (at the top)        Focus the tab strip; ← / → pick a tab, Space / Enter
+                          switch to it, ↓ / Esc leave
+
+  Move around
+    ↑ / ↓                 Move cursor
+    Ctrl-D / Ctrl-U       Jump 5 jobs down / up (Shift+↓/↑)
+    PgUp / PgDn           Page up / down
+    Home / End            Jump to top / bottom
+                          Shift+↓/↑, PgUp/PgDn and Home/End also work in every
+                          menu, picker and viewer
+    ↑ (at top row)        Enter the sort / group boxes above the table — ←/→
+                          switch box, Enter opens its picker, ↑ again reaches
+                          the models row (Claude model, effort, mode of new
+                          jobs, Devin model); ↓/Esc exits
+
+  Search & filter
+    / or f                Search / filter by name, category, state, PR label
+ / search · ↑/↓/wheel scroll · ←/→ page · Esc/q close · drag to select & copy

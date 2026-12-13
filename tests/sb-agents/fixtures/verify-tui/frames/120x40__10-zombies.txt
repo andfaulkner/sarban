@@ -1,0 +1,40 @@
+
+ zombies  (oldest first)  auto:15s
+─ 1 idle/blocked/stuck/stale job(s) ────────────────────────────────────────────────────────── RAM: … used ─
+ Claude mode: default   Devin not set                                                             Setup   ⛓ Chains   ≡
+ filter: proj
+✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs       Opened          Model       Effort  Ca
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   🔀       a1000002  📌   stale     YY-MM-DD HH:MM    2d     -      -            YY-MM-DD HH:MM  opus 5.5    xhigh  [+]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  w=full name  W=stuck: what it waits on  K=stop  x=delete  r=refresh  Es

@@ -1,0 +1,40 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+─╯│ Settings                                                                                                         │──
+ C│────────────────────────────────────────                                                                          │
+  │ >                                                                                                                │
+ ╭│  ── Filters ──                                                                                                   │╮
+ ││   Jobs shown: this project only / all projects (*)  all projects                                                 ││
+─┴│   Filter: show only chain jobs  off                                                                              │┴
+✓ │   Filter: show only queues  off                                                                                  │Ca
+──│   Filter: show only grouped jobs  off                                                                            │─
+  │                                                                                                                  │+]
+  │  ── Sort & group ──                                                                                              │
+✅│   Sort modes in s cycle  all                                                                                     │+]
+  │   Grouping modes in g cycle  all                                                                                 │+]
+  │   Cluster jobs by their group  on                                                                                │+]
+  │   Flat view: show all jobs in a plain list  off                                                                  │+]
+  │                                                                                                                  │+]
+  │  ── Columns & tags ──                                                                                            │+]
+  │   Hide/show columns                                                                                              │+]
+  │   Name column: given name / original prompt  given name                                                          │+]
+  │   Customize tag colours                                                                                          │
+  │   Customize tag icons                                                                                            │+]
+  │                                                                                                                  │+]
+  │  ── Opening jobs ──                                                                                              │+]
+  │   Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)  off                                            │
+  │                                                                                                                  │
+  │  ── Prompt editor ──                                                                                             │
+  │   Editor mode: vim keybindings in multiline prompts  normal (default)                                            │
+  │   Manage prompt templates (Ctrl-T in the prompt editor)  none                                                    │
+  │                                                                                                                  │
+  │  ── Model ──                                                                                                     │
+  │   Claude Code model  not set                                                                                     │
+  │   Claude Code effort level  not set                                                                              │
+  │   Mode new Claude jobs start in  default                                                                         │
+  │   Devin model  not set                                                                                           │
+  │                                                                                                                  │
+  │  ── Stuck jobs ──                                                                                                │
+  │ Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back                                                           │
+  └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  !/c/t/±=tier  G/^g=

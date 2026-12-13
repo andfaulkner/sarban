@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  auto:15s
+─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 2/12 jobs · all projects ────────
+ Claude mode: default   Devin not set                     Setup   ⛓ Chains   ≡
+ filter: proj
+ ╭──────────────────╮ ╭────────────────╮ ╭────────╮     ╭─────────╮ ╭─────────╮
+ │ sort: category s │ │ group: chain g │ │ active │     │ save ^S │ │ load ^L │
+─┴──────────────────┴─┴────────────────┴─┴────────┴─────┴─────────┴─┴─────────┴
+✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs
+───────────────────────────────────────────────────────────────────────────────
+            a1000010       stopped   YY-MM-DD HH:MM    3d     -      -       [+]
+            a1000009       done      YY-MM-DD HH:MM    3d     -      -       [+]
+
+
+
+
+
+
+
+
+
+
+
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=n

@@ -1,0 +1,50 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  auto:15s    RAM: … used
+─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 15/12 jobs · all projects ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Claude mode: default   Devin not set                                                                                                                                             Setup   ⛓ Chains   ≡
+
+ ╭──────────────╮ ╭───────────────╮ ╭────────╮ ╭─────────────╮ ╭──────────╮ ╭───────────╮ ╭────────╮ ╭───╮                                                                      ╭─────────╮ ╭─────────╮
+ │ sort: name s │ │ group: none g │ │ active │ │ prioritized │ │ ⛓ chains │ │ ≣ grouped │ │ queues │ │ ? │                                                                      │ save ^S │ │ load ^L │
+─┴──────────────┴─┴───────────────┴─┴────────┴─┴─────────────┴─┴──────────┴─┴───────────┴─┴────────┴─┴───┴──────────────────────────────────────────────────────────────────────┴─────────┴─┴─────────┴
+✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs       Opened          Model       Effort  Category      Name
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   🔀       a1000002  📌   stale     YY-MM-DD HH:MM    2d     -      -            YY-MM-DD HH:MM  opus 5.5    xhigh   [PR]          [PR] Review the pagination change
+  ────────────────────────────────────────────────────────────────────────────────
+✅ 🧰       a1000001       done      YY-MM-DD HH:MM    1w     -      -            YY-MM-DD HH:MM  sonnet 5.5  high    [AIW]         [AIW] Tidy the setup script
+   🤖       a1000007       done      YY-MM-DD HH:MM    1d     -      -            YY-MM-DD HH:MM                      [CLAUDE]      [CLAUDE] Write the release notes for the next version of the da… [+]
+   🔍       a1000011       done      YY-MM-DD HH:MM    6d     -      -            YY-MM-DD HH:MM                      [REVIEW]      [REVIEW] Second look at the cache layer
+   💬       a1000008       done      YY-MM-DD HH:MM   1mo     -      -            YY-MM-DD HH:MM                      [SLACK]       [SLACK] Catch up on the review channel
+   ♿       a1000003       stopped   YY-MM-DD HH:MM    2w     -      -            YY-MM-DD HH:MM                      [WCAG]        [WCAG] Audit the checkout form
+            a1000009       done      YY-MM-DD HH:MM    3d     -      -            YY-MM-DD HH:MM  fable 5.2   max     [PROJ]        PROJ-123 Add an export button
+            a1000010       stopped   YY-MM-DD HH:MM    3d     -      -            YY-MM-DD HH:MM                      [PROJ]        PROJ-124 Fix the date picker
+            a1000012       done      YY-MM-DD HH:MM   11h     -      -            YY-MM-DD HH:MM                                    Untagged scratch job
+   🔗                    ▾ ⛓ ✅ Widget (3/3 steps: 2 done, 1 failed)
+   🔗       a1000004     │   done      YY-MM-DD HH:MM    4d     -      -            YY-MM-DD HH:MM  opus 5.5            ⛓⛓⛓⛓⛓         Widget Chain [1/3] Plan the widget
+   🔗       a1000005     │   done      YY-MM-DD HH:MM    4d     -      -            YY-MM-DD HH:MM  sonnet 5.5  medium  ⛓⛓⛓⛓⛓         Widget Chain [2/3] Build the widget
+   🔗       a1000006     │   failed    YY-MM-DD HH:MM    4d     -      -            YY-MM-DD HH:MM  haiku 5.5   low     ⛓⛓⛓⛓⛓         Widget Chain [3/3] Check the widget
+                         └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  !/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  Q=park in queue  x=delete

@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  auto:15s
+─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 15/12 jobs · all projects ───────
+ Claude mode: default   Devin not set                     Setup   ⛓ Chains   ≡
+
+ ╭──────────────╮ ╭───────────────╮ ╭────────╮          ╭─────────╮ ╭─────────╮
+ │ sort: name s │ │ group: none g │ │ active │          │ save ^S │ │ load ^L │
+─┴──────────────┴─┴───────────────┴─┴────────┴──────────┴─────────┴─┴─────────┴
+✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs
+───────────────────────────────────────────────────────────────────────────────
+   🔀       a1000002  📌   stale     YY-MM-DD HH:MM    2d     -      -       [+]
+  ────────────────────────────────────────────────────────────────────────────
+✅ 🧰       a1000001       done      YY-MM-DD HH:MM    1w     -      -       [+]
+   🤖       a1000007       done      YY-MM-DD HH:MM    1d     -      -       [+]
+   🔍       a1000011       done      YY-MM-DD HH:MM    6d     -      -       [+]
+   💬       a1000008       done      YY-MM-DD HH:MM   1mo     -      -       [+]
+   ♿       a1000003       stopped   YY-MM-DD HH:MM    2w     -      -       [+]
+            a1000009       done      YY-MM-DD HH:MM    3d     -      -       [+]
+            a1000010       stopped   YY-MM-DD HH:MM    3d     -      -       [+]
+            a1000012       done      YY-MM-DD HH:MM   11h     -      -       [+]
+   🔗                    ▾ ⛓ ✅ Widget (3/3 steps: 2 done, 1 failed)
+   🔗       a1000004     │   done      YY-MM-DD HH:MM    4d     -      -     [+]
+   🔗       a1000005     │   done      YY-MM-DD HH:MM    4d     -      -     [+]
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=n

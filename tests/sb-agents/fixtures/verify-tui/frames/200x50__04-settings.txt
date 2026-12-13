@@ -1,0 +1,50 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+─╯        ╰─┴───────┴─┴───────│ Settings                                                                                                                                 │──────────────────────────────
+ Claude mode: default   Devin │────────────────────────────────────────                                                                                                  │        Setup   ⛓ Chains   ≡
+                              │ >                                                                                                                                        │
+ ╭──────────────╮ ╭───────────│  ── Filters ──                                                                                                                           │      ╭─────────╮ ╭─────────╮
+ │ sort: name s │ │ group: non│   Jobs shown: this project only / all projects (*)  all projects                                                                         │      │ save ^S │ │ load ^L │
+─┴──────────────┴─┴───────────│   Filter: show only chain jobs  off                                                                                                      │──────┴─────────┴─┴─────────┴
+✓  I  Sel   ID        Pin  Sta│   Filter: show only queues  off                                                                                                          │
+──────────────────────────────│   Filter: show only grouped jobs  off                                                                                                    │─────────────────────────────
+   🔀       a1000002  📌   sta│                                                                                                                                          │
+  ────────────────────────────│  ── Sort & group ──                                                                                                                      │
+✅ 🧰       a1000001       don│   Sort modes in s cycle  all                                                                                                             │
+   🤖       a1000007       don│   Grouping modes in g cycle  all                                                                                                         │he next version of the da… [+]
+   🔍       a1000011       don│   Cluster jobs by their group  on                                                                                                        │r
+   💬       a1000008       don│   Flat view: show all jobs in a plain list  off                                                                                          │
+   ♿       a1000003       sto│                                                                                                                                          │
+            a1000009       don│  ── Columns & tags ──                                                                                                                    │
+            a1000010       sto│   Hide/show columns                                                                                                                      │
+            a1000012       don│   Name column: given name / original prompt  given name                                                                                  │
+   🔗                    ▾ ⛓  │   Customize tag colours                                                                                                                  │
+   🔗       a1000004     │   d│   Customize tag icons                                                                                                                    │
+   🔗       a1000005     │   d│                                                                                                                                          │
+   🔗       a1000006     │   f│  ── Opening jobs ──                                                                                                                      │
+                         └╌╌╌╌│   Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)  off                                                                    │
+                              │                                                                                                                                          │
+                              │  ── Prompt editor ──                                                                                                                     │
+                              │   Editor mode: vim keybindings in multiline prompts  normal (default)                                                                    │
+                              │   Manage prompt templates (Ctrl-T in the prompt editor)  none                                                                            │
+                              │                                                                                                                                          │
+                              │  ── Model ──                                                                                                                             │
+                              │   Claude Code model  not set                                                                                                             │
+                              │   Claude Code effort level  not set                                                                                                      │
+                              │   Mode new Claude jobs start in  default                                                                                                 │
+                              │   Devin model  not set                                                                                                                   │
+                              │                                                                                                                                          │
+                              │  ── Stuck jobs ──                                                                                                                        │
+                              │   Stop a hung background command by itself  never                                                                                        │
+                              │                                                                                                                                          │
+                              │  ── Account ──                                                                                                                           │
+                              │   Username (GitHub / Slack handle)  not set                                                                                              │
+                              │                                                                                                                                          │
+                              │                                                                                                                                          │
+                              │                                                                                                                                          │
+                              │                                                                                                                                          │
+                              │                                                                                                                                          │
+                              │                                                                                                                                          │
+                              │ Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back                                                                                   │
+                              └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  !/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  Q=park in queue  x=delete

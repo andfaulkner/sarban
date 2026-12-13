@@ -1,0 +1,40 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  auto:15s    RAM: … used
+─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 15/12 jobs · all projects ───────────────────────────────────────────────
+ Claude mode: default   Devin not set                                                             Setup   ⛓ Chains   ≡
+                      ┌──────────────────────────────────────────────────────────────────────────┐
+ ╭──────────────╮ ╭───│ Actions — ⛓ Widget                                                       │────────╮ ╭─────────╮
+ │ sort: name s │ │ gr│────────────────────────────────────────────────────────────              │save ^S │ │ load ^L │
+─┴──────────────┴─┴───│ >   24 match(es)                                                         │────────┴─┴─────────┴
+✓  I  Sel   ID        │ sort: menu  (Tab switches to name)                                       │Model       Effort  Ca
+──────────────────────│ Expand / collapse chain        Enter / e                                 │─────────────────────
+   🔀       a1000002  │ Link to a PR…                  L                                         │opus 5.5    xhigh  [+]
+  ────────────────────│ Park chain in a queue…         Q                                         │
+✅ 🧰       a1000001  │ New Claude job…                n / Ctrl-N                                │sonnet 5.5  high   [+]
+   🤖       a1000007  │ Chain launcher…                H                                         │                   [+]
+   🔍       a1000011  │ New Devin session…             N / Ctrl-Alt-N                            │                   [+]
+   💬       a1000008  │ Prompt history…                I                                         │                   [+]
+   ♿       a1000003  │ Toggle active ⭐               !                                         │                   [+]
+            a1000009  │ Toggle current 🔥              c                                         │fable 5.2   max    [+]
+            a1000010  │ Toggle pin 📌                  t                                         │                   [+]
+            a1000012  │ Toggle done ✅                 D                                         │                   [+]
+   🔗                 │ Promote tier                   +                                         │
+   🔗       a1000004  │ Demote tier                    -                                         │  opus 5.5         [+]
+   🔗       a1000005  │ Move up                        <                                         │  sonnet 5.5  mediu[+]
+   🔗       a1000006  │ Move down                      >                                         │  haiku 5.5   low  [+]
+                      │ New group from this chain…     G                                         │
+                      │ Add to a group…                Ctrl-G                                    │
+                      │ Rename chain…                  Ctrl-R                                    │
+                      │ Archive                        a                                         │
+                      │ Delete                         x                                         │
+                      │ Copy chain name                y                                         │
+                      │ Undo last change               u                                         │
+                      │ Redo                           Ctrl-Y                                    │
+                      │ Show only this project's jobs  *                                         │
+                      │                                                                          │
+                      │ Type to filter  ↑/↓=move  Tab=sort  Enter=run  Esc=cancel                │
+                      └──────────────────────────────────────────────────────────────────────────┘
+
+
+
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  !/c/t/±=tier  G/^g=

@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │┌──────────────────────────────────────────────────────────────────────────┐
+─╯│ Actions — ⛓ Widget                                                       │──
+ C│────────────────────────────────────────────────────────────              │
+  │ >   24 match(es)                                                         │
+ ╭│ sort: menu  (Tab switches to name)                                       │╮
+ ││ Expand / collapse chain        Enter / e                                 ││
+─┴│ Link to a PR…                  L                                         │┴
+✓ │ Park chain in a queue…         Q                                         │
+──│ New Claude job…                n / Ctrl-N                                │─
+  │ Chain launcher…                H                                         │+]
+  │ New Devin session…             N / Ctrl-Alt-N                            │
+✅│ Prompt history…                I                                         │+]
+  │ Toggle active ⭐               !                                         │+]
+  │ Toggle current 🔥              c                                         │+]
+  │ Toggle pin 📌                  t                                         │+]
+  │ Toggle done ✅                 D                                         │+]
+  │ Promote tier                   +                                         │+]
+  │ Demote tier                    -                                         │+]
+  │ Move up                        <                                         │+]
+  │ Move down                      >                                         │
+  │ Type to filter  ↑/↓=move  Tab=sort  Enter=run  Esc=cancel                │+]
+  └──────────────────────────────────────────────────────────────────────────┘+]
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=n

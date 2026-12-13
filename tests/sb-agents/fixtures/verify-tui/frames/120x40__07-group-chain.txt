@@ -1,0 +1,40 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  auto:15s    RAM: … used
+─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 14/12 jobs · all projects ───────────────────────────────────────────────
+ Claude mode: default   Devin not set                                                             Setup   ⛓ Chains   ≡
+ Grouped by chain
+ ╭──────────────╮ ╭────────────────╮ ╭────────╮ ╭─────────────╮ ╭──────────╮ ╭───────────╮      ╭─────────╮ ╭─────────╮
+ │ sort: name s │ │ group: chain g │ │ active │ │ prioritized │ │ ⛓ chains │ │ ≣ grouped │      │ save ^S │ │ load ^L │
+─┴──────────────┴─┴────────────────┴─┴────────┴─┴─────────────┴─┴──────────┴─┴───────────┴──────┴─────────┴─┴─────────┴
+✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs       Opened          Model       Effort  Ca
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   🔗                    ▾ ⛓ ✅ Widget (3/3 steps: 2 done, 1 failed)
+   🔗       a1000004     │   done      YY-MM-DD HH:MM    4d     -      -            YY-MM-DD HH:MM  opus 5.5         [+]
+   🔗       a1000005     │   done      YY-MM-DD HH:MM    4d     -      -            YY-MM-DD HH:MM  sonnet 5.5  mediu[+]
+   🔗       a1000006     │   failed    YY-MM-DD HH:MM    4d     -      -            YY-MM-DD HH:MM  haiku 5.5   low  [+]
+                         └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   🔀       a1000002  📌   stale     YY-MM-DD HH:MM    2d     -      -            YY-MM-DD HH:MM  opus 5.5    xhigh  [+]
+✅ 🧰       a1000001       done      YY-MM-DD HH:MM    1w     -      -            YY-MM-DD HH:MM  sonnet 5.5  high   [+]
+   🤖       a1000007       done      YY-MM-DD HH:MM    1d     -      -            YY-MM-DD HH:MM                     [+]
+   🔍       a1000011       done      YY-MM-DD HH:MM    6d     -      -            YY-MM-DD HH:MM                     [+]
+   💬       a1000008       done      YY-MM-DD HH:MM   1mo     -      -            YY-MM-DD HH:MM                     [+]
+   ♿       a1000003       stopped   YY-MM-DD HH:MM    2w     -      -            YY-MM-DD HH:MM                     [+]
+            a1000009       done      YY-MM-DD HH:MM    3d     -      -            YY-MM-DD HH:MM  fable 5.2   max    [+]
+            a1000010       stopped   YY-MM-DD HH:MM    3d     -      -            YY-MM-DD HH:MM                     [+]
+            a1000012       done      YY-MM-DD HH:MM   11h     -      -            YY-MM-DD HH:MM                     [+]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  !/c/t/±=tier  G/^g=

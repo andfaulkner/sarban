@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  auto:15s
+─╯        ╰─┴───────┴─┴────────┴─┴──────────┴─ 15/12 jobs · all projects ───────
+ Claude mode: default   Devin not set                     Setup   ⛓ Chains   ≡
+
+ ╭┌──────────────────────────────────────────────────────────────────────────┐╮
+ ││ Load view                                                                ││
+─┴│────────────────────────────────────────────────────────────              │┴
+✓ │ >   6 default views, none saved yet                                      │
+──│                                                                          │─
+  │   Last opened  default  sort opened · group none · active only · not prio│+]
+  │   Last opened - prioritized  default  sort opened · group none · active o│
+✅│   Job state  default  sort state · group state · active only · flat · hid│+]
+  │   Memory  default  sort mem · group state · all jobs · not prioritized · │+]
+  │   Chains only  default  sort opened · group chain · active only · not pri│+]
+  │   Queues only  default  sort opened · group none · active only · flat · q│+]
+  │ Type to filter  ↑/↓=move  Enter=load  ^P=★ pin  Esc=cancel               │+]
+  └──────────────────────────────────────────────────────────────────────────┘+]
+            a1000010       stopped   YY-MM-DD HH:MM    3d     -      -       [+]
+            a1000012       done      YY-MM-DD HH:MM   11h     -      -       [+]
+   🔗                    ▾ ⛓ ✅ Widget (3/3 steps: 2 done, 1 failed)
+   🔗       a1000004     │   done      YY-MM-DD HH:MM    4d     -      -     [+]
+   🔗       a1000005     │   done      YY-MM-DD HH:MM    4d     -      -     [+]
+ 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=n
