@@ -30,7 +30,7 @@ scripts/**/node_modules/
 !tests/**
 
 # ─── Staged during test runs (generated) ────────
-tests/install-pinchtab/docker/setup.sh
+tests/install-pinchtab/docker/_deps.sh
 
 # ─── Documentation (committed) ──────────────────
 !docs/

@@ -7,15 +7,15 @@ import { homedir } from "os";
 // ── Paths ────────────────────────────────────────────────────────────────────
 
 const DOCKER_DIR = join(__dirname, "docker");
-const SETUP_SH_SRC = join(
+const DEPS_SH_SRC = join(
   __dirname,
   "..",
   "..",
   "scripts",
   "setup",
-  "setup.sh",
+  "_deps.sh",
 );
-const SETUP_SH_STAGED = join(DOCKER_DIR, "setup.sh");
+const DEPS_SH_STAGED = join(DOCKER_DIR, "_deps.sh");
 const IMAGE_NAME = "sb-install-pinchtab-test";
 
 // Corporate VPN proxy endpoints — deliberately unreachable inside the container
@@ -55,9 +55,9 @@ describe.skipIf(!DOCKER_AVAILABLE)(
   "install_pinchtab integration (docker)",
   () => {
     beforeAll(() => {
-      // Stage setup.sh into the Docker build context so the image always ships
+      // Stage _deps.sh (holds install_pinchtab) into the Docker build context so the image always ships
       // with the current version of the function under test.
-      copyFileSync(SETUP_SH_SRC, SETUP_SH_STAGED);
+      copyFileSync(DEPS_SH_SRC, DEPS_SH_STAGED);
       execaSync("docker", ["build", "-t", IMAGE_NAME, "."], {
         cwd: DOCKER_DIR,
         stdio: "pipe",
