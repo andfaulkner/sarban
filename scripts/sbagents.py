@@ -24,6 +24,9 @@ import zipfile
 MIN_PYTHON = (3, 10)
 MARKER = ".sbagents-bundle.json"
 KEEP_VERSIONS = 3
+# Words that go to scripts/sarban-project.sh: they work on the current folder.
+PROJECT_COMMANDS = ("setup", "git", "status", "branches", "changes", "pull",
+                    "regenerate-context")
 
 USAGE = """\
 sbagents: the Sarban agent dashboard, from any folder
@@ -33,6 +36,12 @@ Usage:
   sbagents cli <subcommand> ...   = ./sb agents-cli <subcommand> ... (sbagents cli help)
   sbagents prs [options]          = ./sb prs
   sbagents jira [options]         = ./sb jira
+  sbagents setup [options]        set up Sarban in this folder, or run it again
+                                  (sbagents setup -h for the options)
+  sbagents git <cmd> [args]       git across a polyrepo workspace's repos
+  sbagents status | branches | changes | pull
+                                  short for sbagents git <cmd>
+  sbagents regenerate-context     rebuild a polyrepo workspace's repo details and map
   sbagents --version              bundle version, build time, source checkout, commit
   sbagents --where                the launcher file and which code it runs
   sbagents --help | -h            this text
@@ -265,6 +274,8 @@ def command_for(root, args):
     dash = os.path.join(scripts, "sb-agents-dash.py")
     if args and args[0] == "cli":
         return ["bash", sb_agents] + args[1:]
+    if args and args[0] in PROJECT_COMMANDS:
+        return ["bash", os.path.join(scripts, "sarban-project.sh")] + args
     if args and args[0] == "prs":
         return ["python3", dash, "--render", "--tab", "prs", "--prs-from-cache",
                 "--expand-prs"] + args[1:]
@@ -281,7 +292,8 @@ def main(argv):
         return 0
     if first == "--version":
         return cmd_version()
-    if first and not first.startswith("-") and first not in ("cli", "prs", "jira"):
+    known = ("cli", "prs", "jira") + PROJECT_COMMANDS
+    if first and not first.startswith("-") and first not in known:
         sys.stderr.write("sbagents: unknown command: %s\n\n%s" % (first, USAGE))
         return 2
 
