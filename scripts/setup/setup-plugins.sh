@@ -72,7 +72,9 @@ setup_plugins() {
   fi
 
   local installed_list
-  installed_list=$(claude plugin list 2>/dev/null)
+  # `|| true`: a failed list means "nothing installed yet", not the end of a
+  # `set -e` caller such as setup.sh.
+  installed_list=$(claude plugin list 2>/dev/null) || true
 
   for marketplace in "${marketplaces[@]}"; do
     local repo="${MARKETPLACE_REPOS[$marketplace]:-}"
