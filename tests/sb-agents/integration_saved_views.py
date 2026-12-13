@@ -226,6 +226,9 @@ def picker_rows(d, title):
 DEFAULTS = ["Last opened", "Last opened - prioritized", "Job state", "Memory",
             "Chains only", "Queues only"]
 
+# Beside the name of the view that is the live view (VIEW_CURRENT_TAG).
+CURRENT = "✓ current"
+
 # The one view the user has saved when most scenarios start.
 SEED_VIEW = {
     "name": "My recent", "saved_at": "2026-12-01T05:03:00Z",
@@ -264,7 +267,10 @@ def both_boxes(d, label, names):
     for key, title in ((CTRL_S, "Save view"), (CTRL_L, "Load view")):
         load = title == "Load view"
         check(f"{label}: {title} opens", open_box(d, key, title), d.screen()[-600:])
-        rows = [r for r in picker_rows(d, title) if not r.startswith("＋")]
+        # The mark on the live view is scenario_current_view_is_marked's to
+        # check: here a row reads the same with or without it.
+        rows = [r.replace(f"  {CURRENT}", "", 1)
+                for r in picker_rows(d, title) if not r.startswith("＋")]
         if load:
             head, rows = rows[:len(DEFAULTS)], rows[len(DEFAULTS):]
             check(f"{label}: {title} lists the default views first, in order",
@@ -419,10 +425,6 @@ def scenario_default_views_on_a_first_run():
         both_boxes(d, "defaults, after a save", ["Memory, mine"])
     finally:
         d.close()
-
-
-# Beside the name of the view that is the live view (VIEW_CURRENT_TAG).
-CURRENT = "✓ current"
 
 
 def scenario_current_view_is_marked():
