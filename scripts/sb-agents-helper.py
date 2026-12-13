@@ -6843,6 +6843,10 @@ def where_info(cwd=None):
     info = bundle_info()
     project = cwd or os.getcwd()
     src = bundle_source_root()
+    setup = _setup_module().state(project, Path.home())
+    folder_env = None
+    if not os.environ.get("SB_AGENTS_ENV_FILE", "").strip():
+        folder_env = _setup_module().project_env(project, Path.home())
     return {
         "code_root": WORKSPACE_STR,
         "mode": "checkout" if info is None else "bundle",
