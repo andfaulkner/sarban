@@ -37,6 +37,8 @@ Usage:
   sbagents --where                the launcher file and which code it runs
   sbagents --help | -h            this text
 
+`sarban` is the same command: ./sb agents-install links it beside sbagents.
+
 Environment:
   SBAGENTS_SOURCE      bundle | checkout | <path to a Sarban checkout>
   SBAGENTS_CACHE_DIR   where the bundle unpacks (default ~/.cache/sarban/sbagents)

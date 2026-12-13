@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """sbagents-install: build the single-file `sbagents` and install it.
 
-Also creates a `sarban` symlink so the dashboard is available as either command.
+The install also links `sarban` to it in the same folder, so either name
+opens the dashboard.
 
 Usage:
   ./sb agents-install [--bin-dir DIR] [--force]      build, then copy to <bin-dir>/sbagents
+                                                     and link <bin-dir>/sarban to it
   ./sb agents-install --build-only [--output PATH]   build only (default: tmp/sbagents/sbagents)
   ./sb agents-install --status [--bin-dir DIR]       installed? which version? same as this checkout?
   ./sb agents-install --uninstall [--bin-dir DIR]    remove it
@@ -12,9 +14,10 @@ Usage:
 Options:
   --source-root DIR  the checkout to pack and record as source_root
                      (default: the checkout this script is in)
-  --bin-dir DIR      where sbagents goes (default: $SBAGENTS_INSTALL_BIN_DIR, else ~/.local/bin)
-  --force            move a file at the target that is not an sbagents bundle aside
-                     as sbagents.bak-<timestamp>
+  --bin-dir DIR      where sbagents and sarban go
+                     (default: $SBAGENTS_INSTALL_BIN_DIR, else ~/.local/bin)
+  --force            move aside a file at sbagents that is not an sbagents bundle, or
+                     one at sarban that is not our link, as <name>.bak-<timestamp>
   -h, --help         show this help
 
 The bundle is a zip with a `#!/usr/bin/env python3` first line (Python's zipapp
@@ -36,6 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 NAME = "sbagents"
+# Other names for the same command: relative symlinks to NAME, beside it.
 ALIASES = ["sarban"]
 FORMAT = 1
 SHEBANG = b"#!/usr/bin/env python3\n"
@@ -180,6 +184,22 @@ def bundle_manifest(path: Path) -> dict | None:
     return m if isinstance(m, dict) and m.get("name") == NAME else None
 
 
+def alias_is_ours(link: Path) -> bool:
+    """True when `link` is the symlink the install makes (it points at NAME)."""
+    try:
+        return os.path.islink(link) and os.readlink(link) == NAME
+    except OSError:
+        return False
+
+
+def remove_aliases(bin_dir: Path) -> None:
+    for alias in ALIASES:
+        link = bin_dir / alias
+        if alias_is_ours(link):
+            os.remove(link)
+            print(f"  removed  {link} (alias)")
+
+
 def path_note(bin_dir: Path) -> None:
     dirs = [os.path.realpath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d]
     if os.path.realpath(bin_dir) not in dirs:
@@ -215,12 +235,12 @@ def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
         link = bin_dir / alias
         try:
             if os.path.lexists(link):
-                if os.path.islink(link) and os.readlink(link) == NAME:
+                if alias_is_ours(link):
                     print(f"  alias    {link} -> {NAME} (already exists)")
                     continue
                 if not force:
                     print(f"  skipped  {link} exists and is not our symlink; "
-                          "pass --force to move it aside")
+                          "pass --force to move it aside", file=sys.stderr)
                     continue
                 backup = link.with_name(f"{alias}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
                 os.rename(link, backup)
@@ -251,35 +271,40 @@ def do_status(source_root: Path, bin_dir: Path) -> int:
     print(f"  version  {m.get('version')} (built {m.get('built_at', '-')}, "
           f"commit {m.get('commit') or '-'}{' dirty' if m.get('dirty') else ''})")
     print(f"  source   {m.get('source_root') or '-'}")
+    missing = []
     for alias in ALIASES:
         link = bin_dir / alias
-        if os.path.islink(link) and os.readlink(link) == NAME:
+        if alias_is_ours(link):
             print(f"  alias    {link} -> {NAME}")
         elif os.path.lexists(link):
-            print(f"  alias    {link} exists but is not our symlink")
+            # Someone else's file: a note, not a failure. Only --force replaces it.
+            print(f"  alias    {link} exists but is not our symlink "
+                  "(./sb agents-install --force moves it aside)")
         else:
-            print(f"  alias    {link} missing (run ./sb agents-install to create)")
+            missing.append(alias)
+            print(f"  alias    {link} missing")
     path_note(bin_dir)
-    if m.get("version") == now:
-        print("  up to date with this checkout")
-        return 0
-    print(f"  out of date: this checkout would build {now}; run ./sb agents-install")
-    return 1
+    if m.get("version") != now:
+        print(f"  out of date: this checkout would build {now}; run ./sb agents-install")
+        return 1
+    if missing:
+        print(f"  up to date with this checkout, but the {', '.join(missing)} alias is "
+              "missing; run ./sb agents-install")
+        return 1
+    print("  up to date with this checkout")
+    return 0
 
 
 def do_uninstall(bin_dir: Path) -> int:
     target = bin_dir / NAME
     if not os.path.lexists(target):
+        remove_aliases(bin_dir)  # a link left behind points at nothing
         print(f"  missing  {target} (nothing to remove)")
         return 0
     if bundle_manifest(target) is None:
         print(f"  skipped  {target} is not an sbagents bundle", file=sys.stderr)
         return 1
-    for alias in ALIASES:
-        link = bin_dir / alias
-        if os.path.islink(link) and os.readlink(link) == NAME:
-            os.remove(link)
-            print(f"  removed  {link} (alias)")
+    remove_aliases(bin_dir)
     os.remove(target)
     print(f"  removed  {target}")
     return 0
