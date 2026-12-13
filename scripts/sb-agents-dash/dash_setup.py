@@ -1,4 +1,5 @@
-# Part of scripts/sb-agents-dash.py: Sarban setup in this folder (the Setup button, its menu entry, _choice_dialog).
+# Part of scripts/sb-agents-dash.py: Sarban setup in this folder (the Setup buttons,
+# the menu entry, _choice_dialog and the setup flow).
 # Not a module. sb-agents-dash.py runs this file in its own namespace (see
 # PARTS there), so imports and names from earlier parts are in scope.
 #
@@ -10,6 +11,44 @@ CHOICE_DIALOG_TEXT_CELLS = 70
 
 SETUP_MENU_ENTRY = ("Set up Sarban in this folder…", "", "_action_setup", ())
 RERUN_MENU_ENTRY = ("Rerun setup…", "", "_action_setup", ())
+
+# The block in the empty job area of a folder that is not set up.
+SETUP_CTA_HEAD = "Sarban is not set up in this folder."
+SETUP_CTA_HINT = "Enter or click"
+SETUP_CTA_TEXT = (
+    "Setup adds Sarban's tools for Claude Code here: for one repo, or for a",
+    "workspace of several repos. It is optional: n starts a job without it.",
+)
+# Filters that can empty the job list; with one on, the block is not shown.
+SETUP_CTA_FILTERS = ("only_chains", "only_groups", "only_queues")
+
+SETUP_TYPE_NAMES = {"single": "single-repo", "polyrepo": "polyrepo workspace"}
+SETUP_CODEBASE_TEXT = (
+    "A polyrepo workspace clones other repos into repos/ here and writes",
+    "CLAUDE.md and .claude/ files beside your code.",
+)
+
+
+def _run_setup_program(argv, cwd):
+    """Run `argv` in `cwd` on the terminal and return its exit status.
+    Ctrl-C goes to the whole foreground group: the program handles it (the
+    setup scripts clean up and exit 130) while the dashboard only waits, so
+    it is never killed half way. A Python handler, not SIG_IGN, so the child
+    starts with the default (an ignored signal would stay ignored in it).
+    127 when the program cannot be started."""
+    stopped = []
+    try:
+        old = signal.signal(signal.SIGINT, lambda *_: stopped.append(1))
+    except ValueError:  # not the main thread
+        old = None
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd)
+        return proc.wait()
+    except OSError:
+        return 127
+    finally:
+        if old is not None:
+            signal.signal(signal.SIGINT, old)
 
 
 def setup_is_done(state):
@@ -37,6 +76,7 @@ class DashSetupMixin:
     RERUN_LABEL = " Rerun setup "
     _setup_state = None  # sb-agents-setup.state() for the project folder
     _setup_span = None  # Setup / Rerun setup button, left of ⛓ Chains
+    _setup_cta_span = None  # (y, x0, x1) of the empty job area's button
 
     # ── State ──────────────────────────────────────────────────────────
 
@@ -91,12 +131,221 @@ class DashSetupMixin:
     def _with_setup_entry(self, entries):
         return with_setup_entry(entries, self._setup_state)
 
+    # ── Empty job area ─────────────────────────────────────────────────
+
+    def _setup_cta_visible(self):
+        """True when the Jobs tab shows the setup block in its empty job
+        area: the folder is not set up, there are no rows, no search or
+        filter narrows the list, and the zombie view is off."""
+        state = self._setup_state
+        if not state or setup_is_done(state):
+            return False
+        if getattr(self, "tab", TAB_JOBS) != TAB_JOBS:
+            return False
+        if getattr(self, "zombie_mode", False) or self.rows:
+            return False
+        if getattr(self, "search", "") or getattr(self, "searching", False):
+            return False
+        return not any(getattr(self, flag, False) for flag in SETUP_CTA_FILTERS)
+
+    def _setup_cta_focused(self):
+        """The block's button holds the focus while nothing else does."""
+        if (getattr(self, "_tab_focus", None) is not None
+                or getattr(self, "_topbar_focus", None) is not None
+                or getattr(self, "_view_focus", None) is not None):
+            return False
+        return not any(getattr(self, flag, False)
+                       for flag, *_ in Dashboard.TABS_ROW_BUTTONS)
+
+    def _draw_setup_cta(self, top, bottom):
+        """Draw the setup block in rows top..bottom-1 of the empty job area.
+        Sets `_setup_cta_span` to (y, x0, x1) of the button. With fewer than
+        three free rows only the button line is drawn."""
+        self._setup_cta_span = None
+        free = bottom - top
+        if free <= 0:
+            return
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        if free < 3:
+            button_y, lines = top, ()
+        else:
+            button_y = top + 3
+            lines = ((top + 1, SETUP_CTA_HEAD, 0),) + tuple(
+                (button_y + 2 + i, text, dim) for i, text in enumerate(SETUP_CTA_TEXT))
+        for y, text, attr in lines:
+            if y < bottom:
+                self._safe_addstr(y, 2, text, attr)
+        x0 = 3
+        x1 = x0 + display_width(self.SETUP_LABEL)
+        attr = setup_button_attr()
+        if self._setup_cta_focused():
+            focus = curses.color_pair(C_CYAN) | curses.A_BOLD
+            self._safe_addstr(button_y, x0 - 1, BUTTON_FOCUS_MARKS[0], focus)
+            self._safe_addstr(button_y, x1, BUTTON_FOCUS_MARKS[1], focus)
+        self._safe_addstr(button_y, x0, self.SETUP_LABEL, attr)
+        self._safe_addstr(button_y, x1 + 3, SETUP_CTA_HINT, dim)
+        self._setup_cta_span = (button_y, x0, x1)
+
+    def _setup_cta_key(self, ch):
+        """Enter on the Jobs tab runs setup when the block shows and nothing
+        else has the focus. True when the key was used."""
+        if ch not in (10, 13, curses.KEY_ENTER):
+            return False
+        if not (self._setup_cta_visible() and self._setup_cta_focused()):
+            return False
+        self._action_setup()
+        return True
+
+    def _setup_cta_click(self, mx, my):
+        """A left click on the block's button runs setup. True when used."""
+        span = getattr(self, "_setup_cta_span", None)
+        if not span or my != span[0] or not span[1] <= mx < span[2]:
+            return False
+        if not self._setup_cta_visible():
+            return False
+        self._action_setup()
+        return True
+
     # ── The action ─────────────────────────────────────────────────────
 
     def _action_setup(self):
-        """Set Sarban up in this folder, or run its setup again. A stub until
-        step 9 of the plan writes the flow."""
-        self.flash_msg = "Setup: coming in the next step"
+        """Set Sarban up in this folder, or run its setup again: ask what to
+        do (_setup_plan), run the setup program on the terminal (_setup_run),
+        then read the state again (_setup_after). Every box's Cancel, Back,
+        Esc and q leave the folder untouched."""
+        state = self._setup_refresh()
+        if not state:
+            self.flash_msg = "Setup: could not read this folder's setup state"
+            return
+        plan = self._setup_plan(state)
+        if plan is None:
+            self.flash_msg = "Setup not run"
+            return
+        run_state, setup_type, confirmed = plan
+        refused = _helper._setup_module().root_refused(run_state["root"], Path.home())
+        if refused and run_state["kind"] != "checkout":
+            self.flash_msg = f"Setup not run: {run_state['root']} cannot be set up ({refused})"
+            return
+        argv = _helper._setup_module().setup_argv(
+            _helper.WORKSPACE, run_state, setup_type, confirmed_codebase=confirmed)
+        rc = self._setup_run(argv, run_state["root"])
+        self._setup_after(rc, setup_type)
+
+    def _setup_plan(self, state):
+        """Ask what to run. Returns (state to run with, type, confirmed
+        codebase), or None when the user cancelled."""
+        setup = _helper._setup_module()
+        if state["kind"] == "checkout":
+            pick = self._choice_dialog(
+                "Run ./sb setup in this Sarban checkout?",
+                setup.rerun_lines(state, Path.home()),
+                [("cancel", "Cancel", "leave everything as it is"),
+                 ("run", "Run ./sb setup", "settings, repos and context files")],
+                default=0)
+            return (state, None, False) if pick == "run" else None
+        if setup_is_done(state):
+            setup_type = state.get("type")
+            pick = self._choice_dialog(
+                f"Rerun the {SETUP_TYPE_NAMES.get(setup_type, setup_type)} setup?",
+                setup.rerun_lines(state, Path.home()),
+                [("cancel", "Cancel", "leave everything as it is"),
+                 ("run", "Rerun setup", "go through the steps again")],
+                default=0)
+            return (state, setup_type, False) if pick == "run" else None
+        cwd = os.getcwd()
+        last = 0
+        while True:
+            setup_type = self._setup_pick_type(state, default=last)
+            if setup_type is None:
+                return None
+            if setup_type == "single":
+                return (state, "single", False)
+            last = 1
+            root = str(setup.new_root(cwd, "polyrepo"))
+            run_state = dict(state, root=root)
+            signs = setup.codebase_signs(cwd)
+            if not signs:
+                return (run_state, "polyrepo", False)
+            if self._setup_codebase_box(signs) == "go":
+                return (run_state, "polyrepo", True)
+
+    def _setup_pick_type(self, state, default=0):
+        """The type picker: 'single' or 'polyrepo', None on Esc / q."""
+        name = Path(state["root"]).name or state["root"]
+        return self._choice_dialog(
+            f"Set up Sarban in {name}",
+            ["Setup is optional. The dashboard works without it."],
+            [("single", "Single repo",
+              "this folder is one codebase; adds the tools on top of it"),
+             ("polyrepo", "Polyrepo workspace",
+              "this folder will hold several repos under repos/, with a map "
+              "of how they connect")],
+            default=default)
+
+    def _setup_codebase_box(self, signs):
+        """The warning before a polyrepo setup in a folder that looks like
+        one codebase: 'go', or 'back' / None to return to the picker."""
+        lines = [f"  {sign}" for sign in signs] + ["", *SETUP_CODEBASE_TEXT]
+        return self._choice_dialog(
+            "This folder looks like one codebase", lines,
+            [("back", "Back", "choose again"),
+             ("go", "Make it a polyrepo workspace anyway", "")],
+            default=0)
+
+    def _setup_run(self, argv, root):
+        """Run the setup program on the terminal and wait for it. In the side
+        panel host with a job open, the dashboard's pane is zoomed for the
+        run (the selectors need the width) and put back after. Ctrl-C goes to
+        the setup program, which stops; the dashboard waits for it to end.
+        Returns its exit status (130 when stopped, 127 when it could not run)."""
+        zoomed = self._setup_zoom_in()
+        rc = None
+        try:
+            with self._terminal_released():
+                print(f"\nSarban setup in {root}\n  {shlex.join(argv)}\n"
+                      "Ctrl-C stops it.\n", flush=True)
+                rc = _run_setup_program(argv, root)
+                if rc == 127:
+                    print("\nCould not start the setup program.", flush=True)
+                elif rc:
+                    print(f"\nSetup ended with exit status {rc}.", flush=True)
+                print("\nPress Enter to return to the dashboard", flush=True)
+                with contextlib.suppress(EOFError, KeyboardInterrupt, OSError):
+                    input()
+        finally:
+            if zoomed:
+                self._setup_zoom_out()
+        with contextlib.suppress(curses.error):
+            curses.flushinp()
+        return rc
+
+    def _setup_zoom_in(self):
+        """Zoom the dashboard's own pane while a job is open beside it.
+        True when it zoomed (so _setup_zoom_out puts it back)."""
+        if not (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)):
+            return False
+        st = _panel.state()
+        if st is None or not st.panel_pane or st.zoomed:
+            return False
+        _panel.focus("dash")
+        return bool(_panel.zoom_active())
+
+    def _setup_zoom_out(self):
+        _panel.zoom("off")
+        self._panel_dirty = True
+
+    def _setup_after(self, rc, setup_type):
+        """After a run: drop the settings cache, read the state again,
+        reload the jobs and say how it went."""
+        with contextlib.suppress(AttributeError):
+            _helper.drop_settings_cache()
+        state = self._setup_refresh()
+        self.reload()
+        if rc == 0 and setup_is_done(state):
+            done_type = (state or {}).get("type") or setup_type or "./sb setup"
+            self.flash_msg = f"Setup finished: {done_type}"
+        else:
+            self.flash_msg = f"Setup did not finish (exit {rc})"
 
     # ── Choice dialog ──────────────────────────────────────────────────
 
