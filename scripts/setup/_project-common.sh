@@ -203,10 +203,18 @@ project_init() {
   SB_SETUP_CMD="sarban setup"
   export SB_ENV_FILE SB_TMP_DIR SB_SETUP_CMD
 
+  project_set_traps
+  cd "$WORKSPACE"
+}
+
+# project_set_traps — the clean-up on EXIT, and INT / TERM exiting with 130 /
+# 143 so the EXIT trap runs for them too. The repo selector and the clone
+# browser clear every trap when they close, so a type script calls this
+# again after them.
+project_set_traps() {
   trap _project_cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  cd "$WORKSPACE"
 }
 
 # The temp files the generators write in the root (and in each repo, for
