@@ -1,6 +1,15 @@
 {
   "ready": "a1000012",
   "steps": [
-    {"name": "01-landing", "keys": []}
+    {"name": "01-landing", "keys": []},
+    {"name": "02-chain-open", "keys": ["<End>", "e"], "wait": "a1000006"},
+    {"name": "03-help", "keys": ["?"], "wait": "Keyboard shortcuts"},
+    {"name": "04-settings", "keys": ["<Esc>", "S"]},
+    {"name": "05-actions-menu", "keys": ["<Esc>", "."]},
+    {"name": "06-load-view", "keys": ["<Esc>", "<C-l>"], "wait": "Load view"},
+    {"name": "07-group-chain", "keys": ["<Esc>", "g"], "wait": "group: chain"},
+    {"name": "08-sort-category", "keys": ["s"], "wait": "sort: category"},
+    {"name": "09-search", "keys": ["/", "proj", "<CR>"], "wait": "filter: proj"},
+    {"name": "10-zombies", "keys": ["z"], "wait": "zombies"}
   ]
 }
