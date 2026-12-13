@@ -341,6 +341,7 @@ class DashDrawMixin:
         self._menu_span = None
         self._flat_span = None
         self._chains_span = None
+        self._setup_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -433,6 +434,11 @@ class DashDrawMixin:
                         curses.color_pair(C_DIM) | curses.A_REVERSE
                     )
                     self._chains_span = (cx0, cx0 + display_width(chains_label))
+                    # Setup / Rerun setup, left of Chains: the first to go
+                    # on a narrow row.
+                    setup_item = self._draw_setup_button(cx0, rx)
+                    if setup_item is not None:
+                        topbar.append(setup_item)
                     topbar.append(
                         (cx0, self._chains_span[1], "_action_chain_launcher")
                     )
@@ -450,6 +456,7 @@ class DashDrawMixin:
                 button_label = {
                     "_action_chain_launcher": self.CHAINS_LABEL,
                     "_global_menu": self.MENU_LABEL,
+                    "_action_setup": self._setup_label(),
                 }.get(action)
                 if button_label is not None:
                     self._safe_addstr(

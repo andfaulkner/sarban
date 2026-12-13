@@ -29,6 +29,7 @@ class Dashboard(
     DashUndoMixin,
     DashRenameStopMixin,
     DashStuckMixin,
+    DashSetupMixin,
     DashHelpPromptsMixin,
     DashHelpMemoryMixin,
     DashSettingsModelsMixin,

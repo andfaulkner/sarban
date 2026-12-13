@@ -262,6 +262,7 @@ class DashInitMixin:
         self.docker_pins = frozenset(_docker.load_docker_pins())
         self._docker_dev_ports = {}
         self._docker_prev_serving = {}
+        self._setup_refresh()  # read once here and after a setup run, never in draw
         self._ts_cache = _helper.load_live_cache()
         self._live_cache_path = _helper.live_cache_path()
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))

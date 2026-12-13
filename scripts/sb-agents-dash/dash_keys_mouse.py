@@ -810,15 +810,16 @@ class DashKeysMouseMixin:
         self._action_menu(modal=True)
 
     def _global_menu(self):
-        """Right-click on empty space: a modal over the live dashboard with
-        the actions that are not tied to any row (same look as `.`)."""
-        entries = global_action_entries(
+        """Right-click on empty space (and ≡): a modal over the live dashboard
+        with the actions that are not tied to any row (same look as `.`),
+        the setup entry included."""
+        entries = self._with_setup_entry(global_action_entries(
             getattr(self, "tab", TAB_JOBS), self._all_projects(),
             panel=(
                 {"shift_tab": getattr(self, "panel_shift_tab", False)}
                 if getattr(self, "panel_job", None) else None
             ),
-        )
+        ))
         lw = max(display_width(e[0]) for e in entries)
 
         def label(e):

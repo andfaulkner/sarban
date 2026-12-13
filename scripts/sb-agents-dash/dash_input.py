@@ -406,6 +406,9 @@ class DashInputMixin:
         if getattr(self, "_awake_focus", False):
             return "Stay Awake: keep this machine awake for a set time — Enter to choose"
         if self._topbar_focus is not None and self._topbar_items:
+            if (0 <= self._topbar_focus < len(self._topbar_items)
+                    and self._topbar_items[self._topbar_focus][2] == "_action_setup"):
+                return self._setup_tooltip()
             return button(self._topbar_items, self._topbar_focus)
         if self._view_focus is not None and self._view_items:
             return button(self._view_items, self._view_focus)
@@ -540,8 +543,8 @@ class DashInputMixin:
             return KEY_MOVE_DOWN
         return ch
 
-    # Models-row buttons drawn against the right edge (⛓ Chains, ≡).
-    TOPBAR_RIGHT_ACTIONS = ("_action_chain_launcher", "_global_menu")
+    # Models-row buttons drawn against the right edge (Setup, ⛓ Chains, ≡).
+    TOPBAR_RIGHT_ACTIONS = ("_action_setup", "_action_chain_launcher", "_global_menu")
 
     @staticmethod
     def _match_stop(src, idx, dst):

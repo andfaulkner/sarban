@@ -179,6 +179,7 @@ PARTS = (
     "dash_undo.py",
     "dash_rename_stop.py",
     "dash_stuck.py",
+    "dash_setup.py",
     "dash_help_prompts.py",
     "dash_help_memory.py",
     "dash_settings_models.py",
@@ -201,7 +202,8 @@ PART_FILES = tuple((PARTS_DIR / name).resolve() for name in PARTS)
 CODE_FILES = (Path(__file__).resolve(),) + PART_FILES + tuple(
     Path(m.__file__).resolve()
     for m in (_helper, _jira, _docker, _chains, _views, _awake, _panel,
-              _helper._turns_module(), _helper._sidekick_module())
+              _helper._turns_module(), _helper._sidekick_module(),
+              _helper._setup_module())
 )
 CODE_CHECK_SECS = 5.0
 RESTART_LABEL = " ⟳ new code: restart "
