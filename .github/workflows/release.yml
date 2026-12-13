@@ -1,0 +1,104 @@
+name: release
+
+# A pushed tag vX.Y.Z builds the sarban file, install.sh and SHA256SUMS,
+# smoke-tests them and publishes them as a GitHub release.
+# Plan: docs/todos/todo-sarban-project-setup.md, Part 7.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: The tag matches package.json
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json ($want)"
+            exit 1
+          fi
+
+      - name: Setup tests
+        run: npx vitest run --project setup-project --reporter=default
+
+      - name: Build the release files
+        run: scripts/package-release.sh --tag "$GITHUB_REF_NAME"
+
+      - name: Smoke test the release files
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          export HOME="$work/home"
+          export SBAGENTS_CACHE_DIR="$work/cache"
+          export SBAGENTS_CONFIG_DIR="$work/config"
+          export SB_AGENTS_CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+          export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+          export NO_COLOR=1
+          mkdir -p "$HOME" "$work/stubs"
+          printf '[user]\n\tname = Smoke Test\n\temail = smoke@example.com\n[init]\n\tdefaultBranch = main\n' \
+            > "$GIT_CONFIG_GLOBAL"
+          # Setup must not call the real claude, gh or npm here.
+          for tool in claude gh npm; do
+            printf '#!/usr/bin/env bash\nexit 1\n' > "$work/stubs/$tool"
+            chmod +x "$work/stubs/$tool"
+          done
+          printf '#!/usr/bin/env bash\necho "pinchtab 1.0.0"\n' > "$work/stubs/pinchtab"
+          chmod +x "$work/stubs/pinchtab"
+          export PATH="$work/stubs:$work/bin:$PATH"
+
+          bash dist/install.sh --from dist --bin-dir "$work/bin"
+          sarban --version | tee "$work/version.txt"
+          grep -F "release: $GITHUB_REF_NAME" "$work/version.txt"
+
+          # A single repo.
+          single="$work/single"
+          mkdir -p "$single"
+          git -C "$single" init -q
+          (cd "$single" && sarban setup --type single --defaults --no-ai < /dev/null)
+          test -f "$single/.sarban/setup.json"
+
+          # A polyrepo workspace that clones a local bare repo.
+          seed="$work/seed"
+          git init -q "$seed"
+          echo "# alpha" > "$seed/README.md"
+          git -C "$seed" add README.md
+          git -C "$seed" commit -q -m "first"
+          git clone -q --bare "$seed" "$work/alpha.git"
+          poly="$work/poly"
+          mkdir -p "$poly"
+          (cd "$poly" && sarban setup --type polyrepo --defaults --no-ai \
+            --clone-url "file://$work/alpha.git" --select all < /dev/null)
+          grep -qx alpha "$poly/.claude/selected-repos.txt"
+          test -f "$poly/.sarban/setup.json"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/sarban dist/install.sh dist/SHA256SUMS \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --notes "Install: curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash"
