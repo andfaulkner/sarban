@@ -378,3 +378,35 @@ Each step first reads this doc and checks what is already done (`git log --oneli
 - Do not edit `scripts/claude-chain` or `scripts/chain-watch.py`: they run this chain.
 
 ## Status
+
+## Status — 2026-12-13 — step 1: move `setup.sh`'s functions into library files
+
+Done (Part 1a, a pure move). Branch `sarban-setup`, nothing pushed.
+
+New files under `scripts/setup/`, each with a short header comment, then the moved text with its section comment lines:
+- `_ui.sh`: colours, `info` / `warn` / `error` / `ok`, `prompt_env_value`
+- `_settings.sh`: `setup_env` (with the "Phase 0: Environment setup" comment)
+- `_deps.sh`: `check_dependencies`, `install_pinchtab`, `parse_remote`
+- `_discovery.sh`: the `DIR_*` arrays and the others, `_record_repo`, `discover_*`, `verify_github_repos`, `detect_backups`, `extract_description`
+- `_selection.sh`: the `SELECTED_REPOS` / `PREVIOUS_SELECTED` declarations, `load_previous_selections`, the selectors, `prompt_custom_repos`, `integrate_cloned_repos`
+- `_context.sh`: the six `generate_*` functions up to `generate_additional_directories`
+- `_statusline.sh`: `setup_statusline`
+
+`setup.sh` (149 lines now) keeps the bash 4 guard, its variables, `setup_coworkers`, `maybe_migrate_repos`, `main`, and the `source` lines. It sources `_ui`, `_settings`, `_deps`, then `_env-utils`, `_github-utils`, `_repo-utils`, then `_discovery`, `_selection`, `_context`, `_statusline`, then `setup-clone-repos`, `setup-git-credentials`, `setup-plugins` and the three generators, all at top level. Order of top-level effects is the same as before.
+
+Tests pointed at the new files:
+- `tests/setup-env/unit.test.ts`: `prompt_env_value` cut from `_ui.sh`, `_settings.sh` sourced.
+- `tests/discover-repos/unit.test.ts`: cuts from `_discovery.sh`; the scaffold now sources `_repo-utils.sh` itself, because that `source` line stays in `setup.sh`.
+- `tests/install-pinchtab/docker/run-install.sh`, its `Dockerfile` and `integration.test.ts` now stage and cut `_deps.sh`; `.gitignore` ignores the staged `tests/install-pinchtab/docker/_deps.sh` instead of `setup.sh`. Docker was not run.
+
+Checks:
+- `bash -n` on every `scripts/setup/*.sh` and on `run-install.sh`: no FAIL.
+- `declare -f` comparison (throwaway script in `$TMPDIR`): the 29 moved functions (`prompt_env_value info warn error ok setup_env check_dependencies install_pinchtab parse_remote _record_repo discover_from_repos_dir discover_from_external discover_repos verify_github_repos detect_backups extract_description load_previous_selections interactive_select select_with_gum select_with_bash prompt_custom_repos integrate_cloned_repos generate_context_file generate_repo_list generate_base_branches generate_skills generate_repo_details generate_additional_directories setup_statusline`) printed the same text from the new files as from `git archive 0c745195` (the version before step 1): `29 same`, `0 DIFF`.
+- Line check: every non-blank line of the old `setup.sh` is in the new set; the only added lines are the file headers and the `source` lines.
+- `npx vitest run --project setup-env --project discover-repos --project clone-repos --project sb-menu`: 87 passed.
+- `bash scripts/setup/setup.sh --help`: prints the usage, exit 0.
+
+Notes for the next step:
+- The `DIR_*` and `SELECTED_REPOS` arrays are declared at top level of their library files, so each library must be sourced at top level, not inside a function.
+- Commits 3164271f, 52d43ecf and af9bcd08 were made for this step. The first two test edits were committed with an escaping bug in `tests/setup-env/unit.test.ts` (an awk pattern inside a template literal needs `\\(`); the fix is in the commit that carries this status section.
+- `.claude/rules/setup-script.md` still describes `main`'s order correctly. It does not yet say where the functions live; that is listed under step 2.
