@@ -67,6 +67,8 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 
 `sbagents` (`scripts/sbagents.py`, packed by `scripts/sbagents-install.py` into one zipapp file) runs `./sb agents` from any folder; the project is the folder it starts in. `sarban` is the same command: the install puts a `sarban` symlink to `sbagents` beside it (`ALIASES` in the installer). It runs the live code of the checkout it was built from while that exists, else its own copy unpacked under `~/.cache/sarban/sbagents/`. `sbagents --where` (or `./sb agents-cli where`) prints which code and settings a run uses. Outside a Sarban workspace the dashboard's temp files go in `./.sarban/` (self-ignored). Never run the real install in a test or job: pass `--bin-dir <temp>` or `--build-only`. Details: `docs/reference/sb-agents-code-map.md`.
 
+The sidekick agent and its rule (`.claude/agents/sidekick.md`, `.claude/rules/sidekick.md`) are project files, so by default only sessions in this workspace have them. `./sb agents-cli sidekick install` copies both to `~/.claude/agents` and `~/.claude/rules`, where Claude Code reads them for every project (`sidekick` shows the state, `sidekick uninstall` removes them; the dashboard updates the copies at start). Keep both files free of Sarban-only assumptions. In a test, set `SB_AGENTS_CLAUDE_HOME` and `SBAGENTS_CONFIG_DIR` to temp folders.
+
 ### Setup in other folders
 
 `sarban setup` (or the dashboard's **Setup** button) sets up a folder that is not a Sarban checkout, as a `single` repo or a `polyrepo` workspace. Inside a checkout, also in a repo under its `repos/`, both run that checkout's `./sb setup` instead.
@@ -79,8 +81,6 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 - Tests must never touch the real `~`: set `HOME`, `SB_SETUP_BASE_ENV`, `SB_AGENTS_CLAUDE_SETTINGS`, `SBAGENTS_CONFIG_DIR`, `SBAGENTS_CACHE_DIR` and `XDG_CONFIG_HOME` to temp paths, put stub `claude` / `gh` / `npm` first on `PATH`, and use `--defaults`, `--select`, `--clone-url` (the selectors read `/dev/tty`). `SB_AGENTS_SETUP_BIN` replaces the script the dashboard runs. Tests: `npx vitest run --project setup-project`, `tests/sb-agents/setup-state.test.ts`, `dash-setup.test.ts`.
 
 Details, the record's fields and the settings rule: `docs/reference/sb-agents-code-map.md`.
-
-The sidekick agent and its rule (`.claude/agents/sidekick.md`, `.claude/rules/sidekick.md`) are project files, so by default only sessions in this workspace have them. `./sb agents-cli sidekick install` copies both to `~/.claude/agents` and `~/.claude/rules`, where Claude Code reads them for every project (`sidekick` shows the state, `sidekick uninstall` removes them; the dashboard updates the copies at start). Keep both files free of Sarban-only assumptions. In a test, set `SB_AGENTS_CLAUDE_HOME` and `SBAGENTS_CONFIG_DIR` to temp folders.
 
 ## Dynamic Repository Context
 
