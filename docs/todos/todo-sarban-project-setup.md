@@ -536,3 +536,49 @@ Checks:
 For the next steps:
 - Step 7 must pack every `src` of `kit.json` into the bundle. The helper uses `WORKSPACE` (the code root) as the kit's root.
 - The README's skills and subagents sections still describe the checkout only. Step 11 should say which of them a set-up folder gets.
+
+## Status — 2026-12-13 — step 5: dispatcher, shared pieces and the single-repo script
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 4, my edits were committed by something else in the session as I made them (`327f7cc4` to `8c762e7d`). This section and the last doc edits are in the commit that carries it.
+
+What was added:
+- `scripts/setup/_settings.sh`: `reuse_settings BASE FOLDER TYPE [KNOWN]`, `settings_get KEY`, `settings_lists BASE FOLDER TYPE` (sets `SB_SETTINGS_REUSED` / `_DECLINED` / `_OWN`), and the small helpers `_env_has`, `_env_keys`, `_env_unset`. It now sources `_env-utils.sh` itself, so it can be sourced alone.
+- `scripts/setup/_project-common.sh`:
+  - `project_parse_args`, `project_init TYPE` (the root, its checks, the variables, the clean-up trap, `cd`), `project_read_state` (the `STATE_*` variables from `setup state --json`), `project_refused`.
+  - `project_banner`, `project_settings`, `project_kit`, `project_machine_tools`, `project_git_exclude`, `project_record`, `project_summary`.
+  - It sources no library: the libraries fill `WORKSPACE` when sourced, so a type script calls `project_parse_args` and `project_init` first and sources the libraries after.
+- `scripts/setup/setup-single.sh`: banner → settings → `check_dependencies` → base branch → kit → CLAUDE.md (asks; `generate_claude_md_for`) → git exclude → machine tools → record → summary.
+- `scripts/setup/setup-project.sh`: Part 4 steps 1 to 5. When `setup-<type>.sh` is missing it prints `The polyrepo setup is not available yet: … does not exist` and exits 1.
+- `vitest.config.ts`: project `setup-project` (`tests/setup-project/*.test.ts`, 120 s).
+- `tests/setup-project/`:
+  - `harness.ts`: temp folders, temp `HOME`, stub `gh` / `npm` / `pinchtab` / `claude` first on `PATH`, a base file with a token, answers on stdin.
+  - `settings.test.ts` (20 tests), `dispatcher.test.ts` (21), `single.test.ts` (24).
+  - The scripts run from the real `scripts/` against roots in temp folders. The dispatcher tests that need `setup-polyrepo.sh` absent, or a stand-in for it, use a code root made of links to the real files (`linkedCodeRoot`). So they keep passing once step 6 adds the real script.
+- `.claude/rules/setup-script.md`: the new functions and scripts.
+
+Assumptions:
+- **Identity keys.** `full_name`, `email`, `username` and `github_username` are asked only when neither file has a value. A key declined here whose base value is set counts as answered. When the base file lacks the key, the answer goes there; if that file does not exist yet, it is created (0600). With `SB_SETUP_BASE_ENV=none`, answers go to the folder file.
+- **Settings on a rerun:**
+  - "Go through the settings again?" no: the keys in the record's `reused` / `declined` / `own` lists are skipped, so only base keys that are new since are asked.
+  - For a key the folder file already has, the prompt shows the earlier answer. Enter, `a` and `--defaults` keep it, so a rerun never undoes a typed value by accident. An explicit `y` removes the folder entry, so the base value is read live again.
+- **The record's lists** come from the two files after the questions (`settings_lists`): a folder key with no value is declined, a folder key with a value is own, and an offered base key the folder lacks is reused.
+- **Kit groups on a rerun.** The default for each optional group is whether the last run installed it. A group skipped last time is offered again, with no as the default.
+- **Flags.** The type scripts accept every option of the dispatcher. The dispatcher passes the user's arguments on, plus `--type T --root R` (the last one wins). `setup-single.sh` warns that `--select`, `--clone` and `--clone-url` do not apply and ignores them.
+- **Exit codes.** The dispatcher's rerun question is yes under `--defaults`. A no there prints `Nothing changed.` and exits 0. A no to the codebase warning exits 1.
+- **Refused roots.** `project_refused` repeats `root_refused` in bash ($HOME, /). The helper has no subcommand for it, and the record write refuses those roots too.
+- **The trap.** The EXIT trap removes `.repo-details-tmp.md`, `.repo-oneliners-tmp.txt` and `.CLAUDE.md.tmp` from the root, and `.CLAUDE.md.tmp` from `repos/*/`. INT and TERM exit with 130 / 143, so the EXIT trap runs for them too.
+- **Plugins.** Skipped with a note when `claude` is not on `PATH`. The single type's `local` scope check reads `claude plugin install --help` into a variable, not through a pipe, so `pipefail` cannot turn a match into a failure.
+- **The turn hook** defaults to yes, so `--defaults` installs it into the user's own Claude settings, as the plan says. The tests point it at the temp `HOME` (`SB_AGENTS_CLAUDE_SETTINGS`).
+
+Checks:
+- `for f in scripts/setup/*.sh; do bash -n "$f" || echo "FAIL $f"; done`: no FAIL.
+- `npx vitest run --project setup-project --project setup-env`: 5 files, 123 passed.
+- `npx vitest run --project discover-repos --project clone-repos --project sb-menu`: 88 passed (`_settings.sh` now sources `_env-utils.sh`).
+- A test checks that the base file's token and Jira domain are nowhere under the root after a run, `.git` included.
+- `--defaults` with "n" answers on stdin still gives the default result, and runs with stdin closed.
+- No generator temp file is left after a run that finished, after a run whose record write failed, or after SIGTERM.
+
+For step 6:
+- `setup-polyrepo.sh` follows `setup-single.sh`: guard, `SB_CODE_ROOT`, `source _project-common.sh`, `project_parse_args "$@"`, `project_init polyrepo`, then the libraries at top level. `PROJECT_MODE`, `PROJECT_SELECT`, `PROJECT_CLONE`, `PROJECT_CLONE_URLS` and `PROJECT_NO_AI` are set. Pass the repos with `project_record polyrepo --repos a,b`. Export `GITHUB_ORG` from `settings_get GITHUB_ORG` before `resolve_github_org`.
+- A loop that reads a list must not read it from stdin when its body asks a question (`ask_yes_no` reads stdin): use another fd (`read -u 3 … done 3<<<"$list"`), as `project_kit` does.
+- `dispatcher.test.ts` already covers the hand-over to `setup-polyrepo.sh` (with a stand-in) and the codebase warning. Step 6 adds the end-to-end polyrepo cases.
