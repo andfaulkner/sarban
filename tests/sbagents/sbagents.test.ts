@@ -125,10 +125,11 @@ async function run(
   args: string[],
   cwd: string,
   env: Record<string, string>,
-  input = "",
+  input?: string,
 ) {
   const { execa } = await import("execa");
-  return execa(cmd, args, { cwd, env, extendEnv: false, reject: false, timeout: 60_000, input });
+  const opts = { cwd, env, extendEnv: false, reject: false, timeout: 60_000 };
+  return execa(cmd, args, input === undefined ? opts : { ...opts, input });
 }
 
 async function build(b: Box, src: string, out = join(b.base, "out", "sbagents")) {
