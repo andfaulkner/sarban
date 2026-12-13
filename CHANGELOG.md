@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 — 2026-12-13
 
 ### Features
+- **setup**: set up Sarban in any folder, as a single repo or a polyrepo workspace: a Setup button in the dashboard (empty job area, Models row, `≡` and right-click menus) or `sarban setup`. Settings are reused live from the Sarban dir, one prompt per value; a rerun keeps the type and never deletes a repo or an edited file.
+- **setup**: `sarban git …`, `status`, `branches`, `changes`, `pull` and `regenerate-context` work in a polyrepo workspace set up this way.
+- **package**: install `sarban` from a GitHub release with no checkout: `curl -fsSL https://github.com/andfaulkner/sarban/releases/latest/download/install.sh | bash`. `./sb package` builds the release files, and a pushed `v*` tag publishes them.
 - **sb-agents**: `sarban` is a second name for `sbagents`: `./sb agents-install` links it beside `sbagents` in `~/.local/bin`, `--status` reports it and `--uninstall` removes it.
 - **sb-agents**: `./sb agents-cli sidekick install` makes the sidekick (the cheaper helper agent and its rule) work in every project, by copying both files to `~/.claude/agents` and `~/.claude/rules`. The dashboard keeps the copies current; `sidekick` shows the state and `sidekick uninstall` removes them.
 - **sb**: `./sb scrape-site <url>` runs the whole scrape with no choices to make: fixed scope rule and recoveries, a `result.json` with status and next commands, matching exit codes; `/scrape-site` now uses it.
