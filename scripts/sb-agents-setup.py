@@ -376,16 +376,17 @@ def write_record(root, setup_type, now=None, **fields):
     root = _real(root)
     stamp = now or _now()
     old = read_record(root) or {}
-    record = dict(old)
-    record.update(fields)
-    record.update({
+    record = {
         "version": RECORD_VERSION,
         "type": setup_type,
         "root": str(root),
         "created_at": old.get("created_at") or stamp,
         "updated_at": stamp,
         "runs": int(old.get("runs") or 0) + 1,
-    })
+    }
+    for key, value in list(old.items()) + list(fields.items()):
+        if key not in ("version", "type", "root", "created_at", "updated_at", "runs"):
+            record[key] = value
     folder = sarban_dir(root, create=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".setup-", suffix=".json")
     try:
