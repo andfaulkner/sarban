@@ -280,7 +280,6 @@ describe('setup-polyrepo.sh: the Sarban dir', () => {
     const ws = sb.dir('ws');
     const sarban = path.join(ws, 'my-sarban');
     sb.repoAt(sarban, sb.bareRepo('my-sarban'));
-    writeFileSync(sb.base.replace(path.dirname(sb.base), sarban), readFileSync(sb.base));
     fakeSarbanDir(sarban);
     sb.repoAt(path.join(ws, 'other'), sb.bareRepo('other'));
     const r = defaults(ws, ['--select', 'all'], { SB_SETUP_BASE_ENV: path.join(sarban, '.env') });
