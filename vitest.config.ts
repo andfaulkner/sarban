@@ -64,6 +64,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "setup-project",
+          include: ["tests/setup-project/*.test.ts"],
+          testTimeout: 120_000,
+        },
+      },
+      {
+        test: {
           name: "standup",
           include: [".claude/skills/write-standup-info/tests/unit.test.ts"],
         },
