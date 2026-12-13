@@ -5,17 +5,22 @@ at start and never in draw, the C_SETUP colour and setup_button_attr(), the
 Setup / Rerun setup button on the Models row (place left of ⛓ Chains, label,
 attribute, narrow rows, focus, Enter, click, tooltip), the entry in the ≡ and
 empty-space menus (not in a job row's menu), the ? help line,
-_choice_dialog, and the _action_setup stub.
+_choice_dialog, and (step 9) the block in the empty job area and the setup
+flow of _action_setup: its boxes, the argv, the run and what comes after.
 
 Run directly:  python3 tests/sb-agents/test_dash_setup.py
 """
 
+import contextlib
 import curses
+import io
 import os
+import signal
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -361,12 +366,467 @@ class MenuTests(unittest.TestCase):
         self.assertIn("≡", lines[0])
 
 
-class StubTests(unittest.TestCase):
-    def test_action_setup_flashes(self):
+def draw_empty(h=40, w=120, state=NONE_STATE, **attrs):
+    """The Jobs tab with no rows, drawn with `attrs` set on the dashboard."""
+    d = tj.make_dash(tab=dash.TAB_JOBS)
+    d._setup_state = state
+    for k, v in attrs.items():
+        setattr(d, k, v)
+    d.scr.getmaxyx.return_value = (h, w)
+    with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+            mock.patch.object(dash, "_get_effort", return_value=[]), \
+            mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+        d.draw()
+    return d
+
+
+def texts_at(d, y):
+    return [t for (yy, _x, t, _a) in drawn(d) if yy == y]
+
+
+class CtaTests(unittest.TestCase):
+    """The block in the empty job area of a folder that is not set up."""
+
+    def test_drawn_when_not_set_up_and_empty(self):
+        d = draw_empty()
+        top = d._layout().rows_y
+        self.assertTrue(d._setup_cta_visible())
+        self.assertIn("Sarban is not set up in this folder.", texts_at(d, top + 1))
+        self.assertEqual(d._setup_cta_span, (top + 3, 3, 3 + len(" Setup ")))
+        self.assertIn(" Setup ", texts_at(d, top + 3))
+        self.assertIn("Enter or click", texts_at(d, top + 3))
+        body = texts_at(d, top + 5) + texts_at(d, top + 6)
+        self.assertTrue(any("for one repo, or for a" in t for t in body))
+        self.assertTrue(any("n starts a job without it" in t for t in body))
+
+    def test_lines_fit_80_columns(self):
+        for text in (dash.SETUP_CTA_HEAD, *dash.SETUP_CTA_TEXT):
+            self.assertLessEqual(2 + dash.display_width(text), 78, text)
+
+    def test_button_attr_and_focus_marks(self):
+        d = draw_empty()
+        y, x0, x1 = d._setup_cta_span
+        cells = [(x, t) for (yy, x, t, _a) in drawn(d) if yy == y]
+        self.assertIn((x0 - 1, dash.BUTTON_FOCUS_MARKS[0]), cells)
+        self.assertIn((x1, dash.BUTTON_FOCUS_MARKS[1]), cells)
+        attr = next(a for (yy, x, t, a) in drawn(d) if yy == y and t == " Setup ")
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            self.assertEqual(attr, dash.setup_button_attr())
+
+    def test_no_focus_marks_when_another_button_has_focus(self):
+        for attr, value in (("_topbar_focus", 0), ("_view_focus", 0),
+                            ("_tab_focus", 0)):
+            with self.subTest(focus=attr):
+                d = draw_empty(**{attr: value})
+                y, _x0, _x1 = d._setup_cta_span
+                self.assertNotIn(dash.BUTTON_FOCUS_MARKS[0], texts_at(d, y))
+
+    def test_short_screen_draws_only_the_button(self):
+        top = dash.JOBS_LAYOUT.rows_y
+        d = draw_empty(h=top + 3)  # two free rows above the footer
+        self.assertEqual(d._setup_cta_span[0], top)
+        self.assertNotIn("Sarban is not set up in this folder.",
+                         [t for (_y, _x, t, _a) in drawn(d)])
+
+    def test_not_shown(self):
+        row = {"kind": dash.ROW_JOB, "id": "j1", "name": "My job", "state": "idle"}
+        cases = {
+            "set up": dict(state=DONE_STATE),
+            "no state": dict(state=None),
+            "a search": dict(search="abc"),
+            "search open": dict(searching=True),
+            "zombie view": dict(zombie_mode=True),
+            "only chains": dict(only_chains=True),
+            "only queues": dict(only_queues=True),
+            "only groups": dict(only_groups=True),
+        }
+        for label, attrs in cases.items():
+            with self.subTest(label):
+                d = tj.make_dash(tab=dash.TAB_JOBS)
+                d._setup_state = attrs.pop("state", NONE_STATE)
+                for k, v in attrs.items():
+                    setattr(d, k, v)
+                self.assertFalse(d._setup_cta_visible())
         d = tj.make_dash(tab=dash.TAB_JOBS)
         d._setup_state = NONE_STATE
+        d.rows = [row]
+        self.assertFalse(d._setup_cta_visible())
+        for tab in (dash.TAB_PRS, dash.TAB_JIRA, dash.TAB_DOCKER):
+            d = tj.make_dash(tab=tab)
+            d._setup_state = NONE_STATE
+            self.assertFalse(d._setup_cta_visible(), tab)
+
+    def test_not_drawn_when_set_up(self):
+        d = draw_empty(state=DONE_STATE)
+        self.assertIsNone(d._setup_cta_span)
+        self.assertNotIn("Sarban is not set up in this folder.",
+                         [t for (_y, _x, t, _a) in drawn(d)])
+
+    def test_enter_runs_setup(self):
+        d = draw_empty()
+        d._action_setup = mock.Mock()
+        d._enter_job = mock.Mock()
+        d._handle_key(10)
+        d._action_setup.assert_called_once_with()
+        d._enter_job.assert_not_called()
+
+    def test_enter_does_nothing_new_otherwise(self):
+        cases = {
+            "set up": dict(state=DONE_STATE),
+            "a search": dict(search="abc"),
+        }
+        for label, attrs in cases.items():
+            with self.subTest(label):
+                d = draw_empty(**attrs)
+                d._action_setup = mock.Mock()
+                d._enter_job = mock.Mock()
+                d._handle_key(10)
+                d._action_setup.assert_not_called()
+                d._enter_job.assert_called_once_with()
+
+    def test_enter_with_another_button_focused_runs_that_button(self):
+        d = draw_empty()
+        d._action_setup = mock.Mock()
+        d._action_chain_launcher = mock.Mock()
+        d._topbar_focus = actions(d).index("_action_chain_launcher")
+        d._handle_key(10)
+        d._action_chain_launcher.assert_called_once_with()
+        d._action_setup.assert_not_called()
+
+    def test_click_runs_setup(self):
+        d = draw_empty()
+        y, x0, x1 = d._setup_cta_span
+        d._action_setup = mock.Mock()
+        d._on_mouse(x0, y, curses.BUTTON1_CLICKED)
+        d._action_setup.assert_called_once_with()
+        d._action_setup.reset_mock()
+        d._on_mouse(x1 - 1, y, curses.BUTTON1_PRESSED)
+        d._action_setup.assert_called_once_with()
+
+    def test_click_beside_it_does_not(self):
+        d = draw_empty()
+        y, x0, x1 = d._setup_cta_span
+        d._action_setup = mock.Mock()
+        d._on_mouse(x1 + 4, y, curses.BUTTON1_CLICKED)
+        d._on_mouse(x0, y + 1, curses.BUTTON1_CLICKED)
+        d._action_setup.assert_not_called()
+
+    def test_up_moves_to_the_buttons_above(self):
+        d = draw_empty()
+        d._handle_key(curses.KEY_UP)
+        self.assertTrue(d._view_focus is not None or d._topbar_focus is not None)
+        d2 = draw_empty(_view_focus=0)
+        self.assertIsNone(d2._setup_cta_span is None and None)
+
+
+ROOT = "/work/repo"
+
+
+def flow(state, picks, signs=(), rc=0, after=None, cwd=ROOT, home="/home/me"):
+    """Run _action_setup with the dialogs answered by `picks` (one per box).
+    Returns the dashboard; d._setup_run is the mock that would run setup."""
+    d = tj.make_dash(tab=dash.TAB_JOBS)
+    states = iter([state, after if after is not None else state])
+    d._setup_refresh = mock.Mock(side_effect=lambda: next(states))
+    d._choice_dialog = mock.Mock(side_effect=list(picks))
+    d._setup_run = mock.Mock(return_value=rc)
+    d.reload = mock.Mock()
+    with mock.patch.object(SETUP, "codebase_signs", return_value=list(signs)), \
+            mock.patch.object(SETUP, "new_root", side_effect=lambda c, t: Path(cwd)), \
+            mock.patch.object(dash.os, "getcwd", return_value=cwd), \
+            mock.patch.object(dash.Path, "home", return_value=Path(home)), \
+            mock.patch.object(dash._helper, "drop_settings_cache") as drop:
         d._action_setup()
-        self.assertEqual(d.flash_msg, "Setup: coming in the next step")
+    d._drop = drop
+    return d
+
+
+def dialog_ids(call):
+    return [c[0] for c in call.args[2]]
+
+
+def argv_of(d):
+    d._setup_run.assert_called_once()
+    return d._setup_run.call_args.args[0]
+
+
+SCRIPT = str(dash._helper.WORKSPACE / "scripts" / "setup" / "setup-project.sh")
+NEW = dict(NONE_STATE, root=ROOT)
+DONE_AFTER = dict(DONE_STATE, root=ROOT)
+
+
+class FlowTests(unittest.TestCase):
+    """_action_setup: the boxes, the argv, and what happens after a run."""
+
+    def test_picker_opens_on_single_repo(self):
+        d = flow(NEW, [None])
+        call = d._choice_dialog.call_args_list[0]
+        self.assertEqual(call.args[0], "Set up Sarban in repo")
+        self.assertEqual(dialog_ids(call), ["single", "polyrepo"])
+        self.assertEqual(call.kwargs.get("default"), 0)
+        self.assertIn("Setup is optional. The dashboard works without it.", call.args[1])
+
+    def test_picker_esc_runs_nothing(self):
+        d = flow(NEW, [None])
+        d._setup_run.assert_not_called()
+        self.assertEqual(d.flash_msg, "Setup not run")
+
+    def test_single_runs_the_dispatcher(self):
+        d = flow(NEW, ["single"], after=DONE_AFTER)
+        self.assertEqual(argv_of(d), ["bash", SCRIPT, "--type", "single", "--root", ROOT])
+        self.assertEqual(d._setup_run.call_args.args[1], ROOT)
+        self.assertEqual(d.flash_msg, "Setup finished: single")
+
+    def test_polyrepo_in_a_plain_folder_needs_no_warning(self):
+        d = flow(NEW, ["polyrepo"], signs=(),
+                 after=dict(DONE_AFTER, type="polyrepo"))
+        self.assertEqual(d._choice_dialog.call_count, 1)
+        self.assertEqual(argv_of(d), ["bash", SCRIPT, "--type", "polyrepo", "--root", ROOT])
+        self.assertEqual(d.flash_msg, "Setup finished: polyrepo")
+
+    def test_polyrepo_in_a_codebase_asks_first(self):
+        d = flow(NEW, ["polyrepo", "go"], signs=["it is a git repository", "it has package.json"])
+        box = d._choice_dialog.call_args_list[1]
+        self.assertEqual(box.args[0], "This folder looks like one codebase")
+        self.assertIn("  it is a git repository", box.args[1])
+        self.assertIn("  it has package.json", box.args[1])
+        self.assertEqual(dialog_ids(box), ["back", "go"])
+        self.assertEqual(box.kwargs.get("default"), 0)
+        self.assertEqual(argv_of(d)[-1], "--confirmed-codebase")
+        self.assertIn("polyrepo", argv_of(d))
+
+    def test_polyrepo_root_is_the_current_folder(self):
+        d = flow(dict(NEW, root="/work"), ["polyrepo"], cwd="/work/sub")
+        argv = argv_of(d)
+        self.assertEqual(argv[argv.index("--root") + 1], "/work/sub")
+        self.assertEqual(d._setup_run.call_args.args[1], "/work/sub")
+
+    def test_back_returns_to_the_picker(self):
+        d = flow(NEW, ["polyrepo", "back", "single"], signs=["it is a git repository"])
+        titles = [c.args[0] for c in d._choice_dialog.call_args_list]
+        self.assertEqual(titles, ["Set up Sarban in repo", "This folder looks like one codebase",
+                                  "Set up Sarban in repo"])
+        # Back to the picker with the cursor on the type picked last.
+        self.assertEqual(d._choice_dialog.call_args_list[2].kwargs.get("default"), 1)
+        self.assertEqual(argv_of(d)[2:4], ["--type", "single"])
+
+    def test_codebase_esc_then_picker_esc_runs_nothing(self):
+        d = flow(NEW, ["polyrepo", None, None], signs=["it is a git repository"])
+        d._setup_run.assert_not_called()
+        self.assertEqual(d.flash_msg, "Setup not run")
+
+    def test_rerun_box(self):
+        state = dict(DONE_AFTER, record={"type": "single", "runs": 2,
+                                         "created_at": "2026-12-01T00:00:00Z"})
+        d = flow(state, ["cancel"])
+        call = d._choice_dialog.call_args_list[0]
+        self.assertEqual(call.args[0], "Rerun the single-repo setup?")
+        self.assertEqual(call.args[1], SETUP.rerun_lines(state, Path("/home/me")))
+        self.assertEqual(dialog_ids(call), ["cancel", "run"])
+        self.assertEqual(call.kwargs.get("default"), 0)
+        self.assertEqual(d._choice_dialog.call_count, 1)  # no type picker
+        d._setup_run.assert_not_called()
+        self.assertEqual(d.flash_msg, "Setup not run")
+
+    def test_rerun_esc_runs_nothing(self):
+        d = flow(DONE_AFTER, [None])
+        d._setup_run.assert_not_called()
+
+    def test_rerun_keeps_the_type(self):
+        state = dict(DONE_AFTER, type="polyrepo", record={"type": "polyrepo"})
+        d = flow(state, ["run"], after=state)
+        self.assertEqual(d._choice_dialog.call_args_list[0].args[0],
+                         "Rerun the polyrepo workspace setup?")
+        self.assertEqual(argv_of(d), ["bash", SCRIPT, "--type", "polyrepo",
+                                      "--root", ROOT, "--rerun"])
+        self.assertEqual(d.flash_msg, "Setup finished: polyrepo")
+
+    def test_checkout(self):
+        state = dict(NONE_STATE, kind="checkout", root="/src/sarban")
+        d = flow(state, ["run"], after=dict(state, status="done"))
+        call = d._choice_dialog.call_args_list[0]
+        self.assertEqual(call.args[0], "Run ./sb setup in this Sarban checkout?")
+        self.assertEqual(dialog_ids(call), ["cancel", "run"])
+        self.assertEqual(call.kwargs.get("default"), 0)
+        self.assertEqual(argv_of(d), ["bash", "/src/sarban/sb", "setup"])
+
+    def test_checkout_cancel(self):
+        state = dict(NONE_STATE, kind="checkout", root="/src/sarban")
+        d = flow(state, ["cancel"])
+        d._setup_run.assert_not_called()
+
+    def test_home_is_refused(self):
+        d = flow(dict(NEW, root="/home/me"), ["single"], cwd="/home/me")
+        d._setup_run.assert_not_called()
+        self.assertIn("your home folder", d.flash_msg)
+
+    def test_setup_bin_override(self):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_SETUP_BIN": "/stub/setup"}):
+            d = flow(NEW, ["single"])
+        self.assertEqual(argv_of(d)[:2], ["bash", "/stub/setup"])
+
+    def test_state_read_again_after_a_run(self):
+        d = flow(NEW, ["single"], after=DONE_AFTER)
+        self.assertEqual(d._setup_refresh.call_count, 2)
+        d._drop.assert_called_once_with()
+        d.reload.assert_called_once_with()
+
+    def test_failed_run(self):
+        d = flow(NEW, ["single"], rc=3)
+        self.assertEqual(d.flash_msg, "Setup did not finish (exit 3)")
+
+    def test_no_state(self):
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d._setup_refresh = mock.Mock(return_value=None)
+        d._choice_dialog = mock.Mock()
+        d._action_setup()
+        d._choice_dialog.assert_not_called()
+        self.assertIn("could not read", d.flash_msg)
+
+    def test_cancel_leaves_the_folder_untouched(self):
+        tmp = Path(tempfile.mkdtemp(dir=tj.TMP)).resolve()
+        (tmp / "home").mkdir()
+        repo = tmp / "repo"
+        (repo / ".git").mkdir(parents=True)
+        before = sorted(p.name for p in repo.rglob("*"))
+        cwd = os.getcwd()
+        os.chdir(repo)
+        self.addCleanup(os.chdir, cwd)
+        for picks in ([None], ["polyrepo", "back", None], ["polyrepo", None, None]):
+            with self.subTest(picks=picks):
+                d = tj.make_dash(tab=dash.TAB_JOBS)
+                d._choice_dialog = mock.Mock(side_effect=list(picks))
+                d._setup_run = mock.Mock()
+                with mock.patch.object(dash.Path, "home", return_value=tmp / "home"):
+                    d._action_setup()
+                d._setup_run.assert_not_called()
+                self.assertEqual(sorted(p.name for p in repo.rglob("*")), before)
+
+
+class FakeReleased:
+    def __init__(self):
+        self.entered = self.exited = 0
+
+    def __call__(self):
+        return self
+
+    def __enter__(self):
+        self.entered += 1
+
+    def __exit__(self, *exc):
+        self.exited += 1
+        return False
+
+
+def run_dash(hosted=False, panel_job=None, st=None, zoom_ok=True):
+    d = tj.make_dash(tab=dash.TAB_JOBS)
+    d._terminal_released = FakeReleased()
+    d.panel_hosted = hosted
+    d.panel_job = panel_job
+    panel = mock.Mock()
+    panel.state.return_value = st
+    panel.zoom_active.return_value = zoom_ok
+    return d, panel
+
+
+class RunTests(unittest.TestCase):
+    """_setup_run: the terminal hand-off, Ctrl-C, the wait for Enter, the pane zoom."""
+
+    def run_setup(self, d, panel, argv, cwd, answers=("",)):
+        out = io.StringIO()
+        it = iter(answers)
+
+        def fake_input(*_a):
+            ans = next(it)
+            if isinstance(ans, BaseException):
+                raise ans
+            return ans
+        with mock.patch.object(dash, "_panel", panel), \
+                mock.patch("builtins.input", side_effect=fake_input) as inp, \
+                contextlib.redirect_stdout(out), \
+                mock.patch.object(dash.curses, "flushinp"):
+            rc = d._setup_run(argv, cwd)
+        return rc, out.getvalue(), inp
+
+    def test_runs_in_the_root_and_waits_for_enter(self):
+        tmp = Path(tempfile.mkdtemp(dir=tj.TMP)).resolve()
+        d, panel = run_dash()
+        rc, out, inp = self.run_setup(d, panel, ["sh", "-c", "pwd > where; exit 3"], str(tmp))
+        self.assertEqual(rc, 3)
+        self.assertEqual((tmp / "where").read_text().strip(), str(tmp))
+        self.assertIn("Sarban setup in " + str(tmp), out)
+        self.assertIn("Press Enter to return to the dashboard", out)
+        inp.assert_called_once()
+        self.assertEqual((d._terminal_released.entered, d._terminal_released.exited), (1, 1))
+
+    def test_program_missing(self):
+        d, panel = run_dash()
+        rc, out, _ = self.run_setup(d, panel, ["/no/such/setup-program"], "/")
+        self.assertEqual(rc, 127)
+        self.assertIn("Could not start", out)
+        self.assertIn("Press Enter", out)
+
+    def test_ctrl_c_goes_to_the_program_and_the_dashboard_waits(self):
+        tmp = Path(tempfile.mkdtemp(dir=tj.TMP)).resolve()
+        d, panel = run_dash()
+        # The program sends SIGINT to the dashboard (as the terminal would to
+        # the whole group), then keeps going and exits 130 on its own.
+        script = "kill -INT $PPID; sleep 0.3; echo done > end; exit 130"
+        rc, _out, _ = self.run_setup(d, panel, ["sh", "-c", script], str(tmp))
+        self.assertEqual(rc, 130)
+        self.assertTrue((tmp / "end").exists())
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+    def test_ctrl_c_or_eof_at_the_enter_prompt(self):
+        for ans in (KeyboardInterrupt(), EOFError()):
+            with self.subTest(ans=type(ans).__name__):
+                d, panel = run_dash()
+                rc, _out, _ = self.run_setup(d, panel, ["true"], "/", answers=(ans,))
+                self.assertEqual(rc, 0)
+                self.assertEqual(d._terminal_released.exited, 1)
+
+    def test_no_zoom_outside_the_host(self):
+        d, panel = run_dash(hosted=False)
+        self.run_setup(d, panel, ["true"], "/")
+        panel.state.assert_not_called()
+        panel.zoom_active.assert_not_called()
+
+    def test_no_zoom_without_an_open_job(self):
+        d, panel = run_dash(hosted=True, panel_job=None)
+        self.run_setup(d, panel, ["true"], "/")
+        panel.zoom_active.assert_not_called()
+
+    def test_zooms_the_dashboard_pane_and_puts_it_back(self):
+        st = SimpleNamespace(panel_pane="%2", zoomed=False)
+        d, panel = run_dash(hosted=True, panel_job="j1", st=st)
+        order = []
+        panel.focus.side_effect = lambda which: order.append(("focus", which))
+        panel.zoom_active.side_effect = lambda: order.append("zoom_active") or True
+        panel.zoom.side_effect = lambda mode: order.append(("zoom", mode))
+        d._terminal_released = FakeReleased()
+        orig_enter = d._terminal_released.__enter__
+        d._terminal_released.__enter__ = None  # not used: patched on the class below
+        with mock.patch.object(FakeReleased, "__enter__",
+                               lambda self_: order.append("run")):
+            self.run_setup(d, panel, ["true"], "/")
+        self.assertEqual(order, [("focus", "dash"), "zoom_active", "run", ("zoom", "off")])
+        self.assertTrue(d._panel_dirty)
+        del orig_enter
+
+    def test_already_zoomed_is_left_alone(self):
+        st = SimpleNamespace(panel_pane="%2", zoomed=True)
+        d, panel = run_dash(hosted=True, panel_job="j1", st=st)
+        self.run_setup(d, panel, ["true"], "/")
+        panel.zoom_active.assert_not_called()
+        panel.zoom.assert_not_called()
+
+    def test_zoom_put_back_when_the_run_fails(self):
+        st = SimpleNamespace(panel_pane="%2", zoomed=False)
+        d, panel = run_dash(hosted=True, panel_job="j1", st=st)
+        with mock.patch.object(dash, "_run_setup_program", side_effect=RuntimeError("boom")), \
+                self.assertRaises(RuntimeError):
+            self.run_setup(d, panel, ["true"], "/")
+        panel.zoom.assert_called_once_with("off")
 
 
 CHOICES = [("a", "Single repo", "one codebase"),
