@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const UTILS = path.join(REPO_ROOT, 'scripts', 'setup', '_repo-utils.sh');
-const SETUP = path.join(REPO_ROOT, 'scripts', 'setup', 'setup.sh');
+const DISCOVERY = path.join(REPO_ROOT, 'scripts', 'setup', '_discovery.sh');
 
 /**
  * Run a bash snippet that has _repo-utils.sh sourced. Returns stdout.
@@ -32,7 +32,7 @@ function runDiscovery(snippet: string, env: NodeJS.ProcessEnv = {}): string {
   // block expects to inherit from the main setup.sh body.
   const scaffold = `
 set -uo pipefail
-SCRIPT_DIR="${path.dirname(SETUP)}"
+SCRIPT_DIR="${path.dirname(DISCOVERY)}"
 WORKSPACE="${REPO_ROOT}"
 ORG_NAME="my-org"
 GITHUB_HOST="github.com"
@@ -56,9 +56,10 @@ awk '
   /^# ─── Phase 1: Discovery/{capture=1; next}
   /^# ─── Phase 2:/{capture=0}
   capture {print}
-' "${SETUP}"
+' "${DISCOVERY}"
 `;
   const wrapped = `${scaffold}
+source "\${SCRIPT_DIR}/_repo-utils.sh"
 eval "$(${extract.trim()})"
 ${snippet}`;
   return execFileSync('bash', ['-c', wrapped], {

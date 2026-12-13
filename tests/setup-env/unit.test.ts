@@ -15,7 +15,8 @@ import path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const UTILS = path.join(REPO_ROOT, 'scripts', 'setup', '_env-utils.sh');
-const SETUP = path.join(REPO_ROOT, 'scripts', 'setup', 'setup.sh');
+const SETUP_UI = path.join(REPO_ROOT, 'scripts', 'setup', '_ui.sh');
+const SETUP_SETTINGS = path.join(REPO_ROOT, 'scripts', 'setup', '_settings.sh');
 
 let tmp: string;
 
@@ -136,7 +137,8 @@ WORKSPACE="${workspace}"
 BOLD="" DIM="" RESET="" CYAN="" YELLOW="" RED="" GREEN=""
 info() { :; }; warn() { :; }; error() { :; }; ok() { :; }
 source "${UTILS}"
-eval "$(awk '/^# ─── Phase 0: Environment setup/{f=1;next} /^# ─── Coworkers setup/{f=0} f' "${SETUP}")"
+eval "$(awk '/^prompt_env_value\(\) \{$/,/^\}$/' "${SETUP_UI}")"
+source "${SETUP_SETTINGS}"
 setup_env
 `;
     execFileSync('bash', ['-c', script], {

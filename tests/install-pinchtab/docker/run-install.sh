@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Test harness: extracts the `install_pinchtab` function from setup.sh and
+# Test harness: extracts the `install_pinchtab` function from _deps.sh and
 # invokes it with stub helpers. Runs inside a clean container so the host's
 # pinchtab install state doesn't affect results.
 
 set -euo pipefail
 
-# Stub out setup.sh's colored-output helpers so we can read plain text from logs.
+# Stub out the setup scripts' colored-output helpers so we can read plain text from logs.
 info()  { echo "INFO: $*"; }
 warn()  { echo "WARN: $*"; }
 error() { echo "ERROR: $*" >&2; }
 ok()    { echo "OK: $*"; }
 export -f info warn error ok
 
-# Extract just the install_pinchtab function from setup.sh — sourcing the whole
-# file would trigger main() at the bottom, which runs the full setup flow.
-FUNC_SRC=$(awk '/^install_pinchtab\(\) \{$/,/^\}$/' /test/setup.sh)
+# Extract just the install_pinchtab function from _deps.sh — sourcing the whole
+# file is avoided so the other functions in it stay out of the test.
+FUNC_SRC=$(awk '/^install_pinchtab\(\) \{$/,/^\}$/' /test/_deps.sh)
 if [[ -z "$FUNC_SRC" ]]; then
-  echo "ERROR: install_pinchtab function not found in setup.sh" >&2
+  echo "ERROR: install_pinchtab function not found in _deps.sh" >&2
   exit 2
 fi
 
