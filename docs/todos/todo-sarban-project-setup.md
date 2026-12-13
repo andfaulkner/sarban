@@ -448,3 +448,33 @@ Checks:
 - `bash scripts/setup/setup.sh --help` prints the usage.
 
 Note for the next steps: my edits were committed by something else in the session as I made them (the commits above). The work tree was clean before this section.
+
+## Status — 2026-12-13 — step 3: data layer (Part 2, without the kit)
+
+Done. Branch `sarban-setup`, nothing pushed. My edits were again committed by something else in the session as I made them (13 commits after `7a1ed151`); this section is committed with the commit that carries it.
+
+What was added:
+- `scripts/sb-agents-setup.py`: `find_checkout`, `git_top`, `find_record`, `new_root`, `root_refused`, `state`, `codebase_signs`, `rerun_lines`, `setup_argv`, `read_record`, `write_record`, `project_env`, plus `sarban_dir(root, create)` (makes `.sarban/` with the `*` `.gitignore`; the module cannot use the helper's `project_tmp_dir`). `kit_*` and `git_exclude` are left for step 4.
+- `scripts/sb-agents-helper.py`:
+  - `_setup_module()`; `project_env_path()` (cached 5 s per cwd, `drop_settings_cache()`), `env_values()`, `env_value()` (process env, then `env_values()`), `env_write_path()`, `env_write_paths_text(keys)` for messages.
+  - `save_username`, `save_jira_credentials`, `save_slack_user_token` write each key to `env_write_path(key)` when no `path` is passed; with `path` they behave as before. `save_username` checks `github_username` in `env_values()`.
+  - `setup state [--json] [--dir D]`, `signs [--json] [--dir D]`, `rerun-text [--dir D]`, `base-env`, `record --root R --type T [...]`. `record` refuses `$HOME` and `/`, a missing folder, and a type that differs from the recorded one (`a rerun keeps the type`).
+  - `where` gains `setup` (`<status> <type or -> <root>`) and `project_env_file`.
+- Readers and writers routed: `prs_fetch.slack_token_source` reads `env_values()`. The three "Saved … to <path>" messages in `dash_settings_more.py` and `dash_settings_tags_slack.py` name `env_write_path`. Every other reader already went through `env_value` (the Jira module takes it as an argument). `scripts/what-next.py` reads `<root>/.env` itself; it is a checkout-only tool, so it was left alone.
+- `docs/reference/sb-agents-code-map.md`: a row for `sb-agents-setup.py` and the settings rule.
+- Tests: `tests/sb-agents/test_setup_state.py` (39 tests) + `setup-state.test.ts`. `test_anywhere.py`'s hand-made bundle now copies `sb-agents-setup.py` and expects the two new `where` keys. The real bundle already packs it (`scripts/sb-agents-*.py`).
+
+Assumptions:
+- `find_record`: the walk stops at `$HOME` (never looks in it or above it) and at `/`. A record whose root sits inside a git work tree above it (a polyrepo folder inside some repo) still covers its root and plain folders under it. A record with an unknown type is ignored.
+- `project_env()` is also None in a Sarban checkout, so the helper and `where` agree.
+- `setup_argv` for a checkout is `bash <checkout>/sb setup` (that checkout's own `./sb setup`); `SB_AGENTS_SETUP_BIN` replaces the script path there too, with `setup` as its argument.
+- `rerun_lines` for polyrepo is the first six single lines (line 2 says "as a polyrepo workspace") plus the five polyrepo lines: 11 lines. "Run 1 time" / "Run N times". It returns `[]` for a folder that is not set up. It takes an optional `home` for the `~`.
+- The record's `settings.base` is `$SB_SETUP_BASE_ENV` when set (`none` → `null`), else `workspace_env_path()`. `sarban.version` is the bundle version or `checkout`; `sarban.release` is the manifest's `release` or `null`. An option not given to `setup record` keeps the old value; `--groups` sets `kit.groups` and keeps `kit.files`.
+- `sb-agents-setup.py` is not yet in the dashboard's `CODE_FILES`: Part 6 (step 8) adds it.
+
+Checks:
+- `python3 -m py_compile scripts/sb-agents-setup.py scripts/sb-agents-helper.py`: OK.
+- `npx vitest run --project sb-agents tests/sb-agents/setup-state.test.ts tests/sb-agents/anywhere.test.ts`: 4 passed.
+- `npx vitest run --project sb-agents` (outside the sandbox): 262 passed, 2 failed. Both fail the same way on `HEAD` before this step's code (checked from a `git archive` copy), so they are not from this step:
+  - `test_dash_auto_refresh.py`: expects 30 s, but `7bd28c20` set `AUTO_REFRESH_SECS = 15` without updating the test.
+  - `integration_panel.py`: the four `narrow:` scenarios (tmux zoom state).
