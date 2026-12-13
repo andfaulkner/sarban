@@ -59,6 +59,8 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 | `scripts/setup/setup-single.sh` | `single_base_branch`, `single_claude_md`, `main` |
 | `scripts/setup/setup-polyrepo.sh` | `polyrepo_exclude_roots`, `polyrepo_in_place`, `polyrepo_discover`, `polyrepo_clone`, `polyrepo_clone_protocol`, `polyrepo_generate`, `polyrepo_oneliners_plain`, `main` |
 
+Tests cut functions out of these files by name or by section comment (`tests/setup-env`, `tests/discover-repos`, `tests/install-pinchtab`), so keep the `# ─── Phase N` comments when you move code.
+
 ## Setup in other folders
 
 `scripts/setup/setup-project.sh` is the entry point for a folder that is not a Sarban checkout (`sarban setup`, the dashboard's Setup button). In a checkout it execs that checkout's `setup.sh`; otherwise it picks the type (a rerun keeps it) and execs `setup-single.sh` or `setup-polyrepo.sh` with `--type T --root R`. Those two source `_project-common.sh` first, call `project_parse_args` and `project_init` (which sets `WORKSPACE` to the root, `SB_ENV_FILE` and `SB_TMP_DIR` under `<root>/.sarban/`, `SB_SETUP_CMD="sarban setup"`, the clean-up traps, and `cd`s there), and only then source the libraries above. They never call `setup_coworkers`, `maybe_migrate_repos`, `setup_git_credentials`, `generate_skills` or `setup_statusline`. Their `main` runs, in order:
@@ -67,8 +69,6 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 - `setup-polyrepo.sh`: `project_banner` → `mkdir` `repos/ .claude/ .sarban/` → `project_settings` → `check_dependencies` → `GITHUB_ORG` from `settings_get`, `resolve_github_org` → `project_kit` → `polyrepo_discover` (`discover_repos` with `REPO_SOURCES=repos`, repos in place, `verify_github_repos`, `detect_backups`, `load_previous_selections`, `interactive_select`) → `polyrepo_clone` (`clone_repo_urls`, `clone_additional_repos`, `integrate_cloned_repos`) → `polyrepo_generate` (`generate_repo_list`, `generate_missing_claude_md`, `generate_context_file`, `generate_base_branches`, repo details, one-liners, integration map, `generate_additional_directories`; each Claude step asks first) → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
 
 If you change either `main`, update this list and the README's "Set Up Any Folder" steps. Tests: `npx vitest run --project setup-project`.
-
-Tests cut functions out of these files by name or by section comment (`tests/setup-env`, `tests/discover-repos`, `tests/install-pinchtab`), so keep the `# ─── Phase N` comments when you move code.
 
 ## Variables a caller can set
 
