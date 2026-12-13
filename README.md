@@ -458,7 +458,7 @@ An existing `CLAUDE.md` is never edited. Claude Code loads `.claude/rules/*.md` 
 ### Polyrepo workspace, step by step
 
 1. **Start.** Makes `repos/`, `.claude/` and `.sarban/`. Settings, checks, the GitHub org (`GITHUB_ORG`, when set or typed), then the Claude Code tools, which here also include the polyrepo group and the specialist agents.
-2. **Find repos.** Scans `repos/`. Git repos that sit directly in the folder can be used where they are (one question for all; a repo with no `origin` is skipped and listed). Then the repo selector, or `--select`.
+2. **Find repos.** Scans `repos/`. Git repos that sit directly in the folder can be used where they are (one question for all; a repo with no `origin` is skipped and listed). Then the repo selector, or `--select`. With no repos found yet, the selector is skipped.
 3. **Clone.** Asks for git URLs to clone into `repos/`. In an interactive run with an org and a signed-in `gh`, the clone browser opens; it asks ssh or https once first.
 4. **Context files.** Writes the repo lists and base branches. It asks before each Claude step: a `CLAUDE.md` for repos that lack one, `repo-details.md`, `repo-oneliners.txt` and the integration map (that one can take minutes). Without Claude the one-liners are written from each repo's files.
 5. **Finish.** The git-status offer (only when the folder is inside a git repo), machine tools (plugins on by default here), the record and a summary.
