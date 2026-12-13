@@ -47,16 +47,26 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 | `scripts/setup/_env-utils.sh` | `env_get`, `env_set` |
 | `scripts/setup/_github-utils.sh` | `resolve_github_org`, the org repo list and its cache |
 | `scripts/setup/_repo-utils.sh` | `is_git_repo`, `parse_external_row`, `derive_worktree_id`, `display_path` |
-| `scripts/setup/_discovery.sh` | the `DIR_*` arrays, `_record_repo`, `discover_*`, `verify_github_repos`, `detect_backups`, `extract_description` |
-| `scripts/setup/_selection.sh` | `SELECTED_REPOS`, `load_previous_selections`, `interactive_select` and the selectors, `prompt_custom_repos`, `integrate_cloned_repos` |
+| `scripts/setup/_discovery.sh` | the `DIR_*` arrays, `_sb_path_excluded`, `_record_repo`, `discover_*`, `verify_github_repos`, `detect_backups`, `extract_description` |
+| `scripts/setup/_selection.sh` | `SELECTED_REPOS`, `load_previous_selections`, `interactive_select` (`_select_from_list` for `SB_SETUP_SELECT`) and the selectors, `prompt_custom_repos`, `integrate_cloned_repos` |
 | `scripts/setup/_context.sh` | `generate_context_file`, `generate_repo_list`, `generate_base_branches`, `generate_skills`, `generate_repo_details`, `generate_additional_directories` |
 | `scripts/setup/_statusline.sh` | `setup_statusline` |
-| `scripts/setup/setup-clone-repos.sh` | `clone_additional_repos` (the browser), `clone_url_for`, `clone_repo_urls` |
+| `scripts/setup/setup-clone-repos.sh` | `clone_additional_repos` (the browser), `clone_url_for`, `_clone_one`, `_clone_named_repos` (`SB_SETUP_CLONE`), `clone_repo_urls` |
 | `scripts/setup/setup-plugins.sh`, `setup-git-credentials.sh` | `setup_plugins`, `setup_git_credentials` |
 | `scripts/generate-missing-claude-md.sh` | `generate_missing_claude_md`, `generate_claude_md_for DIR NAME` |
 | `scripts/generate-repo-oneliners.sh`, `generate-integration-map.sh` | `generate_repo_oneliners`, `generate_integration_map` |
+| `scripts/setup/_project-common.sh` | only for the two project scripts: `project_parse_args`, `project_init` (root, checks, variables, traps, `cd`), `project_read_state`, `project_refused`, `project_banner`, `project_base_env`, `project_settings`, `project_kit`, `project_git_exclude`, `project_machine_tools`, `project_record`, `project_summary`; `sb_helper` calls `$SB_HELPER` |
+| `scripts/setup/setup-single.sh` | `single_base_branch`, `single_claude_md`, `main` |
+| `scripts/setup/setup-polyrepo.sh` | `polyrepo_exclude_roots`, `polyrepo_in_place`, `polyrepo_discover`, `polyrepo_clone`, `polyrepo_clone_protocol`, `polyrepo_generate`, `polyrepo_oneliners_plain`, `main` |
 
-`scripts/setup/setup-project.sh` is the entry point for a folder that is not a Sarban checkout (`sarban setup`, the dashboard's Setup button): it picks the type and hands over to `setup-single.sh` or `setup-polyrepo.sh`. Those two source `_project-common.sh` first (argument parsing, the root, settings, kit, machine tools, git exclude, record, summary), set `WORKSPACE` to the root, and only then source the libraries above. Tests: `npx vitest run --project setup-project`.
+## Setup in other folders
+
+`scripts/setup/setup-project.sh` is the entry point for a folder that is not a Sarban checkout (`sarban setup`, the dashboard's Setup button). In a checkout it execs that checkout's `setup.sh`; otherwise it picks the type (a rerun keeps it) and execs `setup-single.sh` or `setup-polyrepo.sh` with `--type T --root R`. Those two source `_project-common.sh` first, call `project_parse_args` and `project_init` (which sets `WORKSPACE` to the root, `SB_ENV_FILE` and `SB_TMP_DIR` under `<root>/.sarban/`, `SB_SETUP_CMD="sarban setup"`, the clean-up traps, and `cd`s there), and only then source the libraries above. They never call `setup_coworkers`, `maybe_migrate_repos`, `setup_git_credentials`, `generate_skills` or `setup_statusline`. Their `main` runs, in order:
+
+- `setup-single.sh`: `project_banner` → `project_settings` → `check_dependencies` → `single_base_branch` → `project_kit` → `single_claude_md` → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
+- `setup-polyrepo.sh`: `project_banner` → `mkdir` `repos/ .claude/ .sarban/` → `project_settings` → `check_dependencies` → `GITHUB_ORG` from `settings_get`, `resolve_github_org` → `project_kit` → `polyrepo_discover` (`discover_repos` with `REPO_SOURCES=repos`, repos in place, `verify_github_repos`, `detect_backups`, `load_previous_selections`, `interactive_select`) → `polyrepo_clone` (`clone_repo_urls`, `clone_additional_repos`, `integrate_cloned_repos`) → `polyrepo_generate` (`generate_repo_list`, `generate_missing_claude_md`, `generate_context_file`, `generate_base_branches`, repo details, one-liners, integration map, `generate_additional_directories`; each Claude step asks first) → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
+
+If you change either `main`, update this list and the README's "Set Up Any Folder" steps. Tests: `npx vitest run --project setup-project`.
 
 Tests cut functions out of these files by name or by section comment (`tests/setup-env`, `tests/discover-repos`, `tests/install-pinchtab`), so keep the `# ─── Phase N` comments when you move code.
 
