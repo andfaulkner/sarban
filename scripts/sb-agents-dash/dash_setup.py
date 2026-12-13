@@ -29,6 +29,13 @@ SETUP_CODEBASE_TEXT = (
 )
 
 
+def _isatty(fd):
+    try:
+        return os.isatty(fd)
+    except OSError:
+        return False
+
+
 def _run_setup_program(argv, cwd):
     """Run `argv` in `cwd` on the terminal and return its exit status.
     Ctrl-C goes to the whole foreground group: the program handles it (the
@@ -40,8 +47,11 @@ def _run_setup_program(argv, cwd):
         old = signal.signal(signal.SIGINT, lambda *_: None)
     except ValueError:  # not the main thread
         old = None
+    # The setup scripts ask their questions on stderr: when the dashboard's
+    # stderr goes to a file, send the program's to the terminal instead.
+    stderr = 1 if not _isatty(2) and _isatty(1) else None
     try:
-        proc = subprocess.Popen(argv, cwd=cwd)
+        proc = subprocess.Popen(argv, cwd=cwd, stderr=stderr)
         return proc.wait()
     except OSError:
         return 127
