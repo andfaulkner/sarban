@@ -33,3 +33,52 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 24. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
 25. **generate_additional_directories** — Add repos that live outside `repos/` to `permissions.additionalDirectories` in `.claude/settings.local.json`
 26. **setup_statusline** — Configure Claude Code status line
+
+## Where the functions live
+
+`setup.sh` keeps only the bash 4 guard, its variables, `setup_coworkers`, `maybe_migrate_repos` and `main`. It sources the rest at top level (the `DIR_*` and `SELECTED_REPOS` arrays are declared there, and a `declare -A` inside a function is local):
+
+| File | Holds |
+|---|---|
+| `scripts/setup/_defaults.sh` | the default of every variable below; each library sources it at its top |
+| `scripts/setup/_ui.sh` | colours, `info` / `warn` / `error` / `ok`, `prompt_env_value`, `ask_yes_no`, `ask_line` |
+| `scripts/setup/_settings.sh` | `setup_env` |
+| `scripts/setup/_deps.sh` | `check_dependencies`, `install_pinchtab`, `parse_remote` |
+| `scripts/setup/_env-utils.sh` | `env_get`, `env_set` |
+| `scripts/setup/_github-utils.sh` | `resolve_github_org`, the org repo list and its cache |
+| `scripts/setup/_repo-utils.sh` | `is_git_repo`, `parse_external_row`, `derive_worktree_id`, `display_path` |
+| `scripts/setup/_discovery.sh` | the `DIR_*` arrays, `_record_repo`, `discover_*`, `verify_github_repos`, `detect_backups`, `extract_description` |
+| `scripts/setup/_selection.sh` | `SELECTED_REPOS`, `load_previous_selections`, `interactive_select` and the selectors, `prompt_custom_repos`, `integrate_cloned_repos` |
+| `scripts/setup/_context.sh` | `generate_context_file`, `generate_repo_list`, `generate_base_branches`, `generate_skills`, `generate_repo_details`, `generate_additional_directories` |
+| `scripts/setup/_statusline.sh` | `setup_statusline` |
+| `scripts/setup/setup-clone-repos.sh` | `clone_additional_repos` (the browser), `clone_url_for`, `clone_repo_urls` |
+| `scripts/setup/setup-plugins.sh`, `setup-git-credentials.sh` | `setup_plugins`, `setup_git_credentials` |
+| `scripts/generate-missing-claude-md.sh` | `generate_missing_claude_md`, `generate_claude_md_for DIR NAME` |
+| `scripts/generate-repo-oneliners.sh`, `generate-integration-map.sh` | `generate_repo_oneliners`, `generate_integration_map` |
+
+Tests cut functions out of these files by name or by section comment (`tests/setup-env`, `tests/discover-repos`, `tests/install-pinchtab`), so keep the `# ─── Phase N` comments when you move code.
+
+## Variables a caller can set
+
+Each has the old behaviour as its default (`_defaults.sh`), so `./sb setup` sets none of them. A caller sets them before sourcing the libraries.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SB_CODE_ROOT` | the folder above `scripts/` | where Sarban's own files are |
+| `WORKSPACE` | `$SB_CODE_ROOT` | the root being set up |
+| `CLAUDE_DIR`, `OUTPUT_FILE` | `$WORKSPACE/.claude`, `$CLAUDE_DIR/local-repos.md` | |
+| `SB_ENV_FILE` | `$WORKSPACE/.env` | the settings file the functions read and write |
+| `SB_ENV_EXAMPLE` | `$SB_CODE_ROOT/.env.example` | |
+| `SB_TMP_DIR` | `$WORKSPACE/tmp` | caches (the org repo list, the gh token cache) |
+| `SB_SETUP_CMD` | `./sb setup` | the command named in generated text and messages |
+| `SB_EXCLUDE_ROOTS` | empty | newline-separated folders; `_record_repo` skips a repo at or under one |
+| `SB_SETUP_DEFAULTS` | unset | `1`: `ask_yes_no` and `ask_line` take their default without reading |
+| `SB_SETUP_SELECT` | unset | `all` or a comma list: `interactive_select` takes exactly these, no selector |
+| `SB_SETUP_CLONE` | unset | comma list: `clone_additional_repos` clones exactly these, in any mode, no browser, no `gh` checks |
+| `SB_CLONE_URL_TEMPLATE` | unset, read as `git@{host}:{org}/{repo}.git` | the clone URL (`clone_url_for`) |
+| `SB_PLUGIN_SETTINGS` | `$WORKSPACE/.claude/settings.json` | where `setup_plugins` reads `enabledPlugins` |
+| `SB_PLUGIN_SCOPE` | `project` | the `--scope` of every `claude plugin` call |
+
+`scripts/sb-git` and `scripts/regenerate-context.sh` take their root from `$SB_WORKSPACE` when it is set (`regenerate-context.sh` also changes to it, because its Claude prompt names files relative to the root).
+
+The selectors (`select_with_bash`, the clone browser) read keys from `/dev/tty`, so stdin cannot answer them. A test must never reach them: use the `defaults` / `all` modes, `SB_SETUP_SELECT` and `SB_SETUP_CLONE`, with stdin closed.
