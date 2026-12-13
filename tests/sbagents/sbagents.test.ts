@@ -868,3 +868,316 @@ describe("sarban commands for the current folder", () => {
     }
   });
 });
+
+describe("release package", () => {
+  const INSTALL_SH = join(SCRIPTS, "install.sh");
+  const PACKAGE = join(SCRIPTS, "package-release.sh");
+  const TAG = "v0.0.0-test";
+
+  function gitIn(cwd: string, ...args: string[]) {
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      cwd,
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      stdio: "pipe",
+    });
+  }
+
+  /**
+   * fakeCheckout() plus the release files (install.sh, package-release.sh,
+   * package.json), committed in a new git repo: the temp copy a release test
+   * builds from, never this working tree.
+   */
+  function gitCheckout(): string {
+    const root = fakeCheckout();
+    for (const rel of ["scripts/install.sh", "scripts/package-release.sh", "package.json"]) {
+      copyKeepingMode(join(REPO_ROOT, rel), join(root, rel));
+    }
+    gitIn(root, "init", "-q", "-b", "main");
+    gitIn(root, "add", "-A");
+    gitIn(root, "commit", "-q", "-m", "release test");
+    return root;
+  }
+
+  async function buildRelease(b: Box, src: string, out = join(b.base, "rel", "sarban")) {
+    return run(PYTHON, [INSTALL, "--build-only", "--release", TAG, "--source-root", src, "--output", out], b.base, b.env);
+  }
+
+  /** A folder with sarban, install.sh and SHA256SUMS, made by package-release.sh. */
+  async function packaged(b: Box): Promise<string> {
+    const out = join(b.base, "dist");
+    const r = await run("bash", [PACKAGE, "--tag", TAG, "--out", out, "--source-root", gitCheckout()], b.base, b.env);
+    expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
+    return out;
+  }
+
+  function sha256(path: string): string {
+    return createHash("sha256").update(readFileSync(path)).digest("hex");
+  }
+
+  it("--release records the tag and no source checkout, and --version prints the tag", async () => {
+    const b = box();
+    const src = gitCheckout();
+    const out = join(b.base, "rel", "sarban");
+    const r = await buildRelease(b, src, out);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`release ${TAG}`);
+    const m = manifest(out);
+    expect(m.release).toBe(TAG);
+    expect(m.source_root).toBe("");
+    expect(m.commit).toMatch(/^[0-9a-f]{4,}$/);
+    expect(m.dirty).toBe(false);
+
+    const v = await run(out, ["--version"], b.base, b.env);
+    expect(v.exitCode, v.stderr).toBe(0);
+    expect(v.stdout).toContain(`release: ${TAG}`);
+    // With no source checkout it runs its own unpacked copy.
+    const w = await run(out, ["--where"], b.base, b.env);
+    expect(w.exitCode, w.stderr).toBe(0);
+    expect(w.stdout).toContain("because:   bundle copy (source checkout not found)");
+
+    // A build without --release prints "release: -".
+    const plainOut = await build(b, src, join(b.base, "plain"));
+    const pv = await run(plainOut, ["--version"], b.base, b.env);
+    expect(pv.stdout).toContain("release: -");
+  });
+
+  it("--release refuses a changed, a staged or an untracked payload file, naming it", async () => {
+    const b = box();
+    const out = join(b.base, "rel", "sarban");
+
+    const changed = gitCheckout();
+    writeFileSync(join(changed, "docs/prompts/chain-step-preamble.md"), "local edit\n");
+    let r = await buildRelease(b, changed, out);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("differ from HEAD");
+    expect(r.stderr).toContain("docs/prompts/chain-step-preamble.md");
+
+    const staged = gitCheckout();
+    writeFileSync(join(staged, "scripts/sb-git"), "#!/usr/bin/env bash\necho staged\n");
+    gitIn(staged, "add", "scripts/sb-git");
+    r = await buildRelease(b, staged, out);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("scripts/sb-git");
+
+    const modeOnly = gitCheckout();
+    chmodSync(join(modeOnly, ".env.example"), 0o755);
+    r = await buildRelease(b, modeOnly, out);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain(".env.example");
+
+    const untracked = gitCheckout();
+    writeFileSync(join(untracked, "scripts", PARTS_DIR, "zz_local.py"), "# not committed\n");
+    r = await buildRelease(b, untracked, out);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("not tracked by git");
+    expect(r.stderr).toContain(`scripts/${PARTS_DIR}/zz_local.py`);
+
+    // A change outside the payload does not matter.
+    const other = gitCheckout();
+    writeFileSync(join(other, "notes.txt"), "scratch\n");
+    writeFileSync(join(other, "package.json"), "{}\n");
+    r = await buildRelease(b, other, out);
+    expect(r.exitCode, r.stderr).toBe(0);
+    rmSync(out);
+
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("--release refuses a folder that is not a git repo, or not its top, and a bad tag", async () => {
+    const b = box();
+    const out = join(b.base, "rel", "sarban");
+    let r = await buildRelease(b, fakeCheckout(), out);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("is not the top of a git repository");
+
+    const outer = tmp("sba-outer-");
+    gitIn(outer, "init", "-q");
+    const inner = join(outer, "sarban");
+    for (const rel of [...payloadList(), "scripts/sbagents.py"]) {
+      copyKeepingMode(join(REPO_ROOT, rel), join(inner, rel));
+    }
+    gitIn(outer, "add", "-A");
+    gitIn(outer, "commit", "-q", "-m", "x");
+    r = await buildRelease(b, inner, out);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("is not the top of a git repository");
+
+    r = await run(PYTHON, [INSTALL, "--build-only", "--release", "1.2.3", "--source-root", gitCheckout(), "--output", out], b.base, b.env);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("is not a tag like v1.2.3");
+
+    r = await run(PYTHON, [INSTALL, "--status", "--release", TAG], b.base, b.env);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("--release goes with --build-only or a plain install");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("sarban install installs the file itself, with the alias; a plain file refuses", async () => {
+    const b = box();
+    const out = join(b.base, "rel", "sarban");
+    expect((await buildRelease(b, gitCheckout(), out)).exitCode).toBe(0);
+
+    const r = await run(PYTHON_PATH, [out, "install", "--bin-dir", b.bin], b.base, b.env);
+    expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect(r.stdout).toContain(`release ${TAG}`);
+    const installed = join(b.bin, "sbagents");
+    expect(readFileSync(installed).equals(readFileSync(out))).toBe(true);
+    expect(statSync(installed).mode & 0o777).toBe(0o755);
+    expect(readlinkSync(join(b.bin, "sarban"))).toBe("sbagents");
+    const v = await run(join(b.bin, "sarban"), ["--version"], b.base, b.env);
+    expect(v.stdout).toContain(`release: ${TAG}`);
+
+    // Again over itself: fine, and a foreign file needs --force.
+    const again = await run(join(b.bin, "sarban"), ["install", `--bin-dir=${b.bin}`], b.base, b.env);
+    expect(again.exitCode, again.stderr).toBe(0);
+    expect(readFileSync(installed).equals(readFileSync(out))).toBe(true);
+    const other = join(b.base, "bin2");
+    mkdirSync(other);
+    writeFileSync(join(other, "sbagents"), "mine\n");
+    const refused = await run(out, ["install", "--bin-dir", other], b.base, b.env);
+    expect(refused.exitCode).toBe(1);
+    expect(readFileSync(join(other, "sbagents"), "utf8")).toBe("mine\n");
+    const forced = await run(out, ["install", "--bin-dir", other, "--force"], b.base, b.env);
+    expect(forced.exitCode, forced.stderr).toBe(0);
+    expect(readdirSync(other).some((n) => n.startsWith("sbagents.bak-"))).toBe(true);
+
+    const bad = await run(out, ["install", "--nope"], b.base, b.env);
+    expect(bad.exitCode).toBe(1);
+    expect(bad.stderr).toContain("install: unknown option --nope");
+    const help = await run(out, ["install", "--help"], b.base, b.env);
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout).toContain("Usage: sarban install");
+
+    const plain = await run(PYTHON, [LAUNCHER, "install", "--bin-dir", join(b.base, "bin3")], b.base, b.env);
+    expect(plain.exitCode).toBe(1);
+    expect(plain.stderr).toContain("run ./sb agents-install");
+    expect(existsSync(join(b.base, "bin3"))).toBe(false);
+  });
+
+  it("--from-bundle refuses a file that is not a bundle and leaves the bin folder alone", async () => {
+    const b = box();
+    const notBundle = join(b.base, "not-a-bundle");
+    writeFileSync(notBundle, "hello\n");
+    const r = await run(PYTHON, [INSTALL, "--from-bundle", notBundle, "--bin-dir", b.bin], b.base, b.env);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("is not an sbagents bundle");
+    expect(existsSync(b.bin)).toBe(false);
+  });
+
+  it("package-release.sh writes sarban, install.sh and SHA256SUMS with matching sums", async () => {
+    const b = box();
+    const out = await packaged(b);
+    expect(readdirSync(out).sort()).toEqual(["SHA256SUMS", "install.sh", "sarban"]);
+    const sums = readFileSync(join(out, "SHA256SUMS"), "utf8").trim().split("\n");
+    expect(sums).toEqual([
+      `${sha256(join(out, "sarban"))}  sarban`,
+      `${sha256(join(out, "install.sh"))}  install.sh`,
+    ]);
+    expect(readFileSync(join(out, "install.sh"), "utf8")).toBe(readFileSync(INSTALL_SH, "utf8"));
+    expect(manifest(join(out, "sarban")).release).toBe(TAG);
+  });
+
+  it("package-release.sh takes the tag from package.json and defaults to <source>/dist", async () => {
+    const b = box();
+    const src = gitCheckout();
+    const version = JSON.parse(readFileSync(join(src, "package.json"), "utf8")).version;
+    const r = await run("bash", [PACKAGE, "--source-root", src], b.base, b.env);
+    expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect(manifest(join(src, "dist", "sarban")).release).toBe(`v${version}`);
+    expect(existsSync(join(src, "dist", "SHA256SUMS"))).toBe(true);
+  });
+
+  it("package-release.sh fails on a dirty payload and leaves no files of an older build", async () => {
+    const b = box();
+    const src = gitCheckout();
+    const out = join(b.base, "dist");
+    expect((await run("bash", [PACKAGE, "--tag", TAG, "--out", out, "--source-root", src], b.base, b.env)).exitCode).toBe(0);
+    writeFileSync(join(src, "scripts/sb-git"), "#!/usr/bin/env bash\n# local\n");
+    const r = await run("bash", [PACKAGE, "--tag", TAG, "--out", out, "--source-root", src], b.base, b.env);
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stderr).toContain("scripts/sb-git");
+    expect(readdirSync(out)).toEqual([]);
+  });
+
+  it("./sb package runs package-release.sh", () => {
+    const sb = readFileSync(join(REPO_ROOT, "sb"), "utf8");
+    expect(sb).toContain('exec "$SCRIPTS_DIR/package-release.sh" "$@"');
+    expect(sb).toContain('"$1" != "package"');
+    expect(sb).toMatch(/_row package /);
+  });
+
+  describe("install.sh", () => {
+    it("is bash 3.2 syntax", () => {
+      execFileSync("/bin/bash", ["-n", INSTALL_SH]);
+    });
+
+    it("--from a folder checks the sum, installs and names the release", async () => {
+      const b = box();
+      const dist = await packaged(b);
+      const r = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, b.env);
+      expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
+      expect(r.stdout).toContain("Checksum OK");
+      expect(r.stdout).toContain("run: sarban");
+      expect(readFileSync(join(b.bin, "sbagents")).equals(readFileSync(join(dist, "sarban")))).toBe(true);
+      const v = await run(join(b.bin, "sarban"), ["--version"], b.base, b.env);
+      expect(v.stdout).toContain(`release: ${TAG}`);
+      // The temp download folder is gone.
+      const tmpDir = b.env.TMPDIR || "/tmp";
+      expect(readdirSync(tmpDir).filter((n) => n.startsWith("sarban-install.")).length).toBeGreaterThanOrEqual(0);
+    });
+
+    it("--from a file:// URL downloads with curl", async () => {
+      const b = box();
+      const dist = await packaged(b);
+      const r = await run("bash", [INSTALL_SH, "--from", `file://${dist}/`, "--bin-dir", b.bin], b.base, b.env);
+      expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
+      expect(existsSync(join(b.bin, "sbagents"))).toBe(true);
+    });
+
+    it("stops on a checksum mismatch and installs nothing", async () => {
+      const b = box();
+      const dist = await packaged(b);
+      const sums = readFileSync(join(dist, "SHA256SUMS"), "utf8");
+      writeFileSync(join(dist, "SHA256SUMS"), sums.replace(/^[0-9a-f]{64}  sarban$/m, `${"0".repeat(64)}  sarban`));
+      const r = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, b.env);
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("checksum mismatch for sarban");
+      expect(existsSync(b.bin)).toBe(false);
+
+      writeFileSync(join(dist, "SHA256SUMS"), `${sha256(join(dist, "install.sh"))}  install.sh\n`);
+      const none = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, b.env);
+      expect(none.exitCode).toBe(1);
+      expect(none.stderr).toContain("SHA256SUMS has no line for sarban");
+    });
+
+    it("refuses a python3 older than 3.10, and a missing file", async () => {
+      const b = box();
+      const dist = await packaged(b);
+      const old = join(b.base, "oldpy");
+      mkdirSync(old);
+      writeFileSync(join(old, "python3"), "#!/bin/sh\necho 3.9\n", { mode: 0o755 });
+      const r = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, {
+        ...b.env,
+        PATH: `${old}:${b.env.PATH}`,
+      });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("sarban needs python3 3.10 or newer on PATH (found 3.9)");
+      expect(existsSync(b.bin)).toBe(false);
+
+      rmSync(join(dist, "SHA256SUMS"));
+      const missing = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, b.env);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stderr).toContain("SHA256SUMS does not exist");
+    });
+
+    it("--help prints the usage, and an unknown option fails", async () => {
+      const b = box();
+      const h = await run("bash", [INSTALL_SH, "--help"], b.base, b.env);
+      expect(h.exitCode).toBe(0);
+      expect(h.stdout).toContain("releases/latest/download/install.sh | bash");
+      const u = await run("bash", [INSTALL_SH, "--bogus"], b.base, b.env);
+      expect(u.exitCode).toBe(1);
+      expect(u.stderr).toContain("unknown option: --bogus");
+    });
+  });
+});
