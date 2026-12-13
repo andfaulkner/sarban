@@ -34,8 +34,7 @@ const MARKER = ".sbagents-bundle.json";
 // The dashboard's code, one folder below scripts/.
 const PARTS_DIR = "sb-agents-dash";
 
-// The bundle's input files, as the installer's PAYLOAD_GLOBS lists them.
-const PAYLOAD_RE = /^(sb-agents|sb-agents-.*\.(py|conf|sh)|claude-chain|chain-watch\.py)$/;
+/** Paths the bundle always packs besides scripts/: the dashboard's extras. */
 const PAYLOAD_EXTRA = [
   "docs/prompts/chain-step-preamble.md",
   ".claude/agent-categories.txt",
@@ -57,21 +56,21 @@ function copyKeepingMode(src: string, dest: string) {
   chmodSync(dest, statSync(src).mode & 0o777);
 }
 
+/**
+ * The bundle's input files, relative to this checkout, as the installer's own
+ * `--list-payload` prints them (PAYLOAD_GLOBS plus every kit.json `src`).
+ */
+function payloadList(): string[] {
+  const out = execFileSync(PYTHON, [INSTALL, "--list-payload"], { encoding: "utf8" });
+  return out.split("\n").filter(Boolean);
+}
+
 /** A copy of the bundle's inputs plus scripts/sbagents.py and an empty sb. */
 function fakeCheckout(): string {
   const root = join(tmp("sba-src-"), "sarban");
-  mkdirSync(join(root, "scripts"), { recursive: true });
-  for (const name of readdirSync(SCRIPTS)) {
-    if (PAYLOAD_RE.test(name) || name === "sbagents.py") {
-      copyKeepingMode(join(SCRIPTS, name), join(root, "scripts", name));
-    }
+  for (const rel of [...payloadList(), "scripts/sbagents.py"]) {
+    copyKeepingMode(join(REPO_ROOT, rel), join(root, rel));
   }
-  for (const name of readdirSync(join(SCRIPTS, PARTS_DIR))) {
-    if (name.endsWith(".py")) {
-      copyKeepingMode(join(SCRIPTS, PARTS_DIR, name), join(root, "scripts", PARTS_DIR, name));
-    }
-  }
-  for (const rel of PAYLOAD_EXTRA) copyKeepingMode(join(REPO_ROOT, rel), join(root, rel));
   writeFileSync(join(root, "sb"), "");
   return root;
 }
@@ -126,9 +125,10 @@ async function run(
   args: string[],
   cwd: string,
   env: Record<string, string>,
+  input = "",
 ) {
   const { execa } = await import("execa");
-  return execa(cmd, args, { cwd, env, extendEnv: false, reject: false, timeout: 60_000 });
+  return execa(cmd, args, { cwd, env, extendEnv: false, reject: false, timeout: 60_000, input });
 }
 
 async function build(b: Box, src: string, out = join(b.base, "out", "sbagents")) {
