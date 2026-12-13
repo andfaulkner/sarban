@@ -368,6 +368,169 @@ The Jobs tab lists the jobs started in the folder you run it from (and below it)
 
 - Needs `python3` 3.10 or newer and `bash` on `PATH`. macOS and Linux only.
 
+## Install From a Release
+
+You do not need a Sarban checkout to use the dashboard or setup. Install the `sarban` command from a GitHub release:
+
+```bash
+curl -fsSL https://github.com/andfaulkner/sarban/releases/latest/download/install.sh | bash
+```
+
+It needs `python3` 3.10 or newer, `curl` or `wget`, and `shasum` or `sha256sum`. It downloads the release's `sarban` file and `SHA256SUMS` into a temp folder, checks the sum (and stops on a mismatch), then runs `sarban install`. That puts the file at `~/.local/bin/sbagents` with a `sarban` link beside it. The temp folder is removed. Make sure `~/.local/bin` is on your `PATH`.
+
+Options (pass them after `bash -s --`, or run a downloaded `install.sh`):
+
+| Option | What it does |
+|--------|--------------|
+| `--version vX.Y.Z` | Install that release instead of the latest |
+| `--bin-dir DIR` | Install into `DIR` instead of `~/.local/bin` |
+| `--from DIR_OR_URL` | Take `sarban` and `SHA256SUMS` from a local folder or another base URL |
+| `--force` | Move aside a `sbagents` or `sarban` in the bin folder that is not Sarban's |
+
+`SARBAN_REPO` changes the GitHub repo it downloads from.
+
+On its first run `sarban` unpacks its code into `~/.cache/sarban/sbagents/v-<version>/`. Its settings file is `~/.config/sarban/.env`. `sarban --version` names the release. To update, run the install line again. To remove it, delete `~/.local/bin/sbagents`, the `sarban` link and `~/.cache/sarban/`.
+
+Setup needs `bash` 4 or newer. The installer says so when it finds none (`brew install bash` on macOS). The dashboard itself does not need it.
+
+To build a release yourself from a checkout: `./sb package` (or `scripts/package-release.sh [--tag vX.Y.Z] [--out DIR]`) writes `sarban`, `install.sh` and `SHA256SUMS` into `dist/`. It refuses when a file that goes into the bundle is untracked or differs from `HEAD`. Pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, builds, smoke-tests and publishes the release.
+
+## Set Up Any Folder
+
+Setup is optional. The dashboard, new jobs, queues and chains work in a folder that was never set up. Setup adds Sarban's settings and Claude Code tools to a folder, in one of two shapes:
+
+- **Single repo** (the default): the folder is one codebase. Sarban's rule file, skills and agents go on top of it.
+- **Polyrepo workspace**: the folder holds several repos under `repos/`, plus generated files that say what each repo does and how they connect, like a Sarban checkout.
+
+### Starting setup
+
+From the dashboard (`sarban` in that folder), on the Jobs tab:
+
+- **The empty job area.** In a folder that is not set up and has no jobs, the area shows `Sarban is not set up in this folder.` and a blue **Setup** button. Press Enter or click it.
+- **The Models row.** A **Setup** button sits just left of `⛓ Chains`. Once the folder is set up it reads **Rerun setup**. On a narrow terminal it is the first item to go.
+- **The menus.** `≡` and a right-click on empty space have `Set up Sarban in this folder…`, or `Rerun setup…` once it is set up.
+
+The dashboard asks for the type: **Single repo** or **Polyrepo workspace**, with the cursor on Single repo. If you pick polyrepo in a folder that looks like one codebase (it is a git repo, has a build file such as `package.json`, a `src/`, `lib/` or `app/` folder with files, or five or more source files), it lists why and asks again, with the cursor on Back. Then it leaves the screen, runs setup in the terminal, and waits for Enter. Back in the dashboard it flashes `Setup finished: <type>` or `Setup did not finish (exit N)`.
+
+From the command line, run `sarban setup` in the folder. It asks the same questions. Its options (`sarban setup -h`):
+
+| Option | What it does |
+|--------|--------------|
+| `--type single\|polyrepo` | The type (asked when not given) |
+| `--root DIR` | The folder to set up |
+| `--rerun` | Run again without asking first |
+| `--confirmed-codebase` | Skip the "looks like one codebase" question |
+| `--defaults` | Ask nothing: every question takes its default and no selector opens |
+| `--no-ai` | Skip every step that runs `claude -p` |
+| `--select all\|a,b` | Polyrepo: the repos to select, with no selector |
+| `--clone a,b` | Polyrepo: repos of your GitHub org to clone |
+| `--clone-url URL` | Polyrepo: a git URL to clone into `repos/` (repeatable) |
+
+**Which folder.** A single repo is the top of the git repo you are in (the current folder outside git). A polyrepo workspace is the current folder. Once set up, the folder's record decides. `$HOME` and `/` are refused.
+
+**Inside a Sarban checkout**, also in a repo under its `repos/`, the button and `sarban setup` run that checkout's own `./sb setup`. No type is asked. The checkout counts as set up once `.claude/selected-repos.txt` exists.
+
+### Single repo, step by step
+
+1. **Settings.** Which of Sarban's settings to use here (see [Settings in a set-up folder](#settings-in-a-set-up-folder)).
+2. **Checks** for `git` and `gh`.
+3. **Base branch.** `dev` if the repo has `origin/dev`, else `main`, or `master` when only that exists. You confirm or type another.
+4. **Claude Code tools.** It asks about each optional group, then copies the files (the kit).
+5. **CLAUDE.md.** When the repo has none and `claude` is on `PATH`, it offers to have Claude write one.
+6. **git status.** Offers to list Sarban's files in the repo's `.git/info/exclude`, so they stay out of `git status`. That file is local; nothing is committed.
+7. **Machine tools.** The turn hook (exact working / idle states in the dashboard), PinchTab, and the Claude Code plugins (off by default for a single repo).
+8. **The record** and a summary of what was written.
+
+It writes into the folder:
+
+| Path | What it is |
+|------|------------|
+| `.sarban/setup.json` | The record: type, root, dates, run count, settings choices, base branch, kit files and their sums |
+| `.sarban/.env` | The folder's own settings (mode 0600) |
+| `.sarban/.gitignore` | `*`, so `.sarban/` never shows in `git status` |
+| `.claude/rules/sarban.md` | Tells Claude what Sarban added, the base branch, and how background jobs commit their work |
+| `.claude/agents/sidekick.md`, `.claude/rules/sidekick.md` | Sidekick group: a cheaper model for mechanical work |
+| `.claude/skills/commit`, `create-pr`, `fix-pr-checks`, `fix-pr-loop`, and `.devin/skills/fix-pr-loop` | Commits and PRs group |
+| `CLAUDE.md` | Only if you said yes and the repo had none |
+
+An existing `CLAUDE.md` is never edited. Claude Code loads `.claude/rules/*.md` by itself.
+
+### Polyrepo workspace, step by step
+
+1. **Start.** Makes `repos/`, `.claude/` and `.sarban/`. Settings, checks, the GitHub org (`GITHUB_ORG`, when set or typed), then the Claude Code tools, which here also include the polyrepo group and the specialist agents.
+2. **Find repos.** Scans `repos/`. Git repos that sit directly in the folder can be used where they are (one question for all; a repo with no `origin` is skipped and listed). Then the repo selector, or `--select`.
+3. **Clone.** Asks for git URLs to clone into `repos/`. With an org and a signed-in `gh`, the clone browser opens; it asks ssh or https once.
+4. **Context files.** Writes the repo lists and base branches. It asks before each Claude step: a `CLAUDE.md` for repos that lack one, `repo-details.md`, `repo-oneliners.txt` and the integration map (that one can take minutes). Without Claude the one-liners are written from each repo's files.
+5. **Finish.** The git-status offer (only when the folder is inside a git repo), machine tools (plugins on by default here), the record and a summary.
+
+With no repos selected it still finishes and says how to add some. It never deletes a repo. It never reads the repos or repo lists of the Sarban checkout, and never offers `REPO_SOURCES` or `REPO_EXTERNAL_*`.
+
+It writes, besides the `.sarban/` files and `.claude/rules/sarban.md`:
+
+| Path | What it is |
+|------|------------|
+| `repos/<name>/` | The repos you cloned |
+| `.claude/selected-repos.txt`, `selected-repo-paths.txt` | The repos you selected, and where each one is |
+| `.claude/local-repos.md`, `base-branches.txt`, `repo-oneliners.txt` | What is there, base branch per repo, one line per repo |
+| `.claude/repo-details.md`, `.claude/integration-map/` | Written by Claude, if you said yes |
+| `.claude/settings.local.json` | `permissions.additionalDirectories` for repos that live outside `repos/` |
+| `CLAUDE.md` | A short workspace `CLAUDE.md`, only when the folder had none |
+| `.claude/agents/integration-finder.md`, `.claude/skills/integration-finder`, `repo-expert` | Polyrepo group |
+| `.claude/agents/<specialist>.md` | Specialists group: `code-reviewer`, `debugger`, `docker-expert`, `frontend-developer`, `performance-engineer`, `php-pro`, `react-specialist`, `refactoring-specialist`, `security-auditor`, `sql-pro`, `test-automator`, `typescript-pro` |
+| the sidekick and Commits and PRs files | As for a single repo |
+
+The workspace has no `./sb`. Use [the `sarban` commands](#the-sarban-commands).
+
+### Settings in a set-up folder
+
+Setup reuses Sarban's own settings file (the **base file**) and copies nothing out of it. The base file is the `.env` of the Sarban checkout `sarban` runs from (or was built from, while that still exists), else `~/.config/sarban/.env`.
+
+Setup shows each base value that is not empty, one at a time, as `KEY = value`. Values whose name contains `TOKEN`, `SECRET`, `PASSWORD`, `WEBHOOK` or `KEY` show only their first 4 characters and their length. For each it asks `use it in this folder? [Y/n/e=type another value/a=yes to all the rest]`:
+
+- **Yes** writes nothing. The folder reads the base value live.
+- **n** writes `KEY=` (no value) to the folder file: the setting is not used here.
+- **e** writes the value you type to the folder file.
+- **a** says yes to the rest.
+
+`REPO_SOURCES` and `REPO_EXTERNAL_*` are never offered. `GITHUB_ORG` is offered only for a polyrepo workspace. Your name, email, username and GitHub username are asked only when neither file has them; the answer goes to the base file when it lacks the key (as your default everywhere), else to the folder file.
+
+So the folder's own file, `.sarban/.env`, holds only what differs from the base file. The dashboard reads it first and the base file for every other key. A setting you save in the dashboard goes to the folder file only when that file already has the key; else it goes to the base file. Tokens stay in the base file. A Sarban checkout ignores folder files.
+
+### What a rerun does
+
+Press **Rerun setup** or run `sarban setup` again. The dashboard shows what a rerun does, with the cursor on Cancel; the command line asks `Run setup again? [y/N]` (`--rerun` skips that). The type is kept: a different `--type` is an error. A rerun:
+
+- asks about Sarban's settings that are new since, and offers to go through all of them again
+- updates Sarban's skills, agents and rules that you have not edited, and leaves the ones you edited alone and lists them
+- offers the tool groups you skipped last time
+- checks the turn hook and the optional tools again
+- for a polyrepo workspace: scans `repos/` again with your selection kept and can clone more, rewrites the repo lists and base branches, and rebuilds repo details and the integration map only when the repo list changed or they are missing
+
+It does not touch your code, commits, jobs, chains or queues, and it never deletes a repo or a file.
+
+## The `sarban` Commands
+
+`sarban` (or `sbagents`) with no arguments opens the dashboard. These work in the current folder:
+
+| Command | What it does |
+|---------|--------------|
+| `sarban setup [options]` | Set up Sarban here, or run setup again |
+| `sarban git <cmd> [args]` | Git across the workspace's repos (`status`, `branches`, `changes`, `diff`, `pull`, `checkout`, `log`, `pr`) |
+| `sarban status`, `branches`, `changes`, `pull` | Short for `sarban git <cmd>` |
+| `sarban regenerate-context [--all \| --repo-details \| --integration-map]` | Rebuild `repo-details.md` and `integration-map/` |
+| `sarban install [--bin-dir DIR] [--force]` | Install this file as `sbagents` and `sarban` (only the built file does this) |
+
+The git commands and `regenerate-context` work in a polyrepo workspace that `sarban setup` made, from its root or any folder in it. Elsewhere they exit with `not in a Sarban polyrepo workspace (run: sarban setup)`. In a Sarban checkout they tell you to use `./sb`.
+
+## Limits Outside a Checkout
+
+- Setup needs `bash` 4 or newer. macOS and Linux only.
+- Sarban's hooks (auto-commit check, guardrails, typecheck, session export) stay tied to the Sarban checkout. A set-up folder gets the commit rules as text in `.claude/rules/sarban.md`, with no hook behind them.
+- Setup outside a checkout does not set up the status line, coworkers, repo migration or git credentials.
+- `./sb ticket`, `worktree`, `standup`, `post-pr`, `what-next` and `docker-monitor` work only in a Sarban checkout.
+- The chain skills are not copied. Run `./sb chain-install` from a checkout to get `claude-chain` and the chain skills everywhere. `/review-pr` is not copied either. The specialist agents go only into a polyrepo workspace, because they read its generated files.
+- An installed `sarban` does not update itself. Run the install line again.
+
 ## Daily-Work Helpers
 
 | Command | What you get |
