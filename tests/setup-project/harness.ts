@@ -23,6 +23,7 @@ export const REPO_ROOT = path.resolve(__dirname, '..', '..');
 export const SETUP_DIR = path.join(REPO_ROOT, 'scripts', 'setup');
 export const DISPATCHER = path.join(SETUP_DIR, 'setup-project.sh');
 export const SINGLE = path.join(SETUP_DIR, 'setup-single.sh');
+export const POLYREPO = path.join(SETUP_DIR, 'setup-polyrepo.sh');
 
 /** Variables of the caller's shell that must not leak into a run. */
 const CLEARED = [
@@ -161,6 +162,32 @@ export class Sandbox {
     this.git(d, 'init', '-q', '-b', branch);
     this.git(d, 'commit', '-q', '--allow-empty', '-m', 'init');
     return d;
+  }
+
+  /**
+   * A bare repo `<name>.git` under `bare/`, with one commit on main, for
+   * `--clone-url`. Returns its `file://` URL.
+   */
+  bareRepo(name: string): string {
+    const seed = this.gitRepo(path.join('seeds', name));
+    writeFileSync(path.join(seed, 'README.md'), `# ${name}\n\nThe ${name} service.\n`);
+    this.git(seed, 'add', 'README.md');
+    this.git(seed, 'commit', '-q', '-m', 'readme');
+    const bare = path.join(this.dir('bare'), `${name}.git`);
+    this.git(this.tmp, 'clone', '-q', '--bare', seed, bare);
+    return `file://${bare}`;
+  }
+
+  /**
+   * A git repo at `dir` (made if missing) with one commit; with `origin`, that
+   * URL as its origin remote.
+   */
+  repoAt(dir: string, origin?: string): string {
+    mkdirSync(dir, { recursive: true });
+    this.git(dir, 'init', '-q', '-b', 'main');
+    this.git(dir, 'commit', '-q', '--allow-empty', '-m', 'init');
+    if (origin) this.git(dir, 'remote', 'add', 'origin', origin);
+    return dir;
   }
 
   /** Run git in `cwd` with the sandbox environment; throws when it fails. */
