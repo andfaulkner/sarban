@@ -117,8 +117,9 @@ describe('setup-project.sh', () => {
       sb.run(DISPATCHER, ['--type', 'single', '--defaults', '--no-ai'], { cwd: repo });
       const r = sb.run(DISPATCHER, [], { cwd: repo, input: 'n\n' });
       expect(r.status).toBe(0);
-      expect(r.stdout).toContain('Rerun the single setup?');
-      expect(r.stdout).toContain(`Folder: ${repo}`);
+      expect(r.stdout).toContain('Rerun the single-repo setup?');
+      // A long temp path is cut in the middle, so match the line's ends only.
+      expect(r.stdout).toMatch(/^ {2}Folder: \/.*\/repo$/m);
       expect(r.stdout).toContain('A rerun goes through the same steps again.');
       expect(r.stderr).toContain('Run setup again? [y/N]');
       expect(r.stdout).toContain('Nothing changed.');

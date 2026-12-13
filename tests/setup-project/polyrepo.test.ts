@@ -304,7 +304,7 @@ describe('setup-polyrepo.sh: a rerun', () => {
 
     const r = sb.run(DISPATCHER, ['--defaults', '--no-ai'], { cwd: ws });
     expect(r.status, r.out).toBe(0);
-    expect(r.stdout).toContain('Rerun the polyrepo setup?');
+    expect(r.stdout).toContain('Rerun the polyrepo workspace setup?');
     expect(selected(ws)).toEqual(['alpha']);
     const rec = record(ws);
     expect(rec.runs).toBe(2);

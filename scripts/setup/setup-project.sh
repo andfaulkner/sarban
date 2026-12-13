@@ -79,8 +79,10 @@ main() {
       error "this folder was set up as $type; a rerun keeps the type"
       exit 1
     fi
+    local type_name="$type"
+    case "$type" in single) type_name="single-repo" ;; polyrepo) type_name="polyrepo workspace" ;; esac
     echo ""
-    echo -e "${BOLD}Rerun the $type setup?${RESET}"
+    echo -e "${BOLD}Rerun the $type_name setup?${RESET}"
     sb_helper setup rerun-text --dir "$root" | sed 's/^/  /'
     echo ""
     if [[ "$PROJECT_RERUN_FLAG" != 1 ]]; then
