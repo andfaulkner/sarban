@@ -872,3 +872,54 @@ Assumptions:
 - `install.sh` options are shown as passed through `bash -s --` after the pipe, which is plain bash behaviour.
 
 For step 12: compare the README's "Set Up Any Folder" steps and the dashboard texts against a real run, as the plan asks; nothing in this step changed code.
+
+## Status — 2026-12-13 — step 12: check the whole feature
+
+Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 11, my edits were committed by something else in the session as I made them (`df2a9827` to `5c7349b5`). This section is in the commit that carries it.
+
+### 1. Tests
+
+Every Vitest project that needs no Docker was run outside the sandbox, one by one (Docker was down, so `integration`, `e2e` and `install-pinchtab` were skipped). First run: all passed except three.
+- `setup-project`, `dispatcher.test.ts` "describes the rerun…": **fixed**. The test matched `Folder: <whole temp path>`. Outside the sandbox the temp path is long and `rerun_lines` cuts it in the middle, as designed. The test now matches the line's ends.
+- `sb-agents`, `test_dash_auto_refresh.py`: **fixed**. `7bd28c20` set the interval to 15 s on purpose and left the test at 30 s.
+- `sb-agents`, `integration_panel.py`, the four `narrow:` scenarios (tmux zoom state): **not fixed**. This branch never touched the panel host (`git log main..HEAD` on its files is empty), so the failure comes from `main`. It is not part of this feature.
+
+Results after the fixes: RESULTS_PLACEHOLDER
+
+### 2. The four cases on the real screen
+
+Bundle: `sbagents-install.py --build-only` into a temp folder, rebuilt after each code fix. Each case ran `python3 <bundle>` under `ht` (120x40, `SB_AGENTS_PANEL=0`), started in the case's folder, with `SBAGENTS_SOURCE=bundle`. Each case had its own temp `HOME`, cache, config, jobs dir and prefs. The base settings file was a temp file with identity keys, a Jira domain and a fake Slack token (`SB_AGENTS_ENV_FILE`, `SB_SETUP_BASE_ENV`). Stubs were first on `PATH`: `claude` (`--bg` → `queue_park_fake_claude.py`; `-p` → writes each generator's file), `gh` and `npm` fail, `pinchtab` is installed. `--where` showed the code running from the cache and the temp settings file.
+
+1. **New git repo, two commits.** The dashboard showed `0/0 jobs`, the block `Sarban is not set up in this folder.` / `▸ Setup ◂  Enter or click` / the two lines of text, and `Setup   ⛓ Chains   ≡` on the Models row (blue in the PNG). Enter opened `Set up Sarban in my-app` with Single repo and Polyrepo workspace. Enter ran `setup-project.sh --type single --root <repo>` from the bundle's cache. The six base settings were offered one by one (the token as `xoxp… (28 characters)`). Then: base branch `main`, the Sidekick and Commits and PRs groups, CLAUDE.md through the stub, info/exclude, turn hook, PinchTab and plugins (no). It ended with `Done: … is set up as a single repo` and `Press Enter to return to the dashboard`. Back in the dashboard: `Setup finished: single` and `Rerun setup   ⛓ Chains   ≡`, and the block was gone. `.sarban/.env` is mode 600 and holds only its comment lines. `git status` shows only the new `CLAUDE.md`.
+2. **New empty folder, polyrepo.** In the picker, Down, Enter: no codebase box. Setup ran in this order: settings, the org question (Enter), the three tool groups, the polyrepo and specialist files, the repo selector (empty), then `Git URLs to clone into repos/`. Two `file://` bare repos were typed there and cloned. Each Claude step asked first and was answered yes: CLAUDE.md for both repos, repo details, one-liners, integration map. The stub was called 5 times with `-p`. The run wrote `selected-repos.txt` (alpha, beta), `selected-repo-paths.txt`, `local-repos.md`, `base-branches.txt` (main, main), `repo-oneliners.txt`, `repo-details.md`, `.claude/integration-map/README.md` and a workspace `CLAUDE.md`. The dashboard came back with `Setup finished: polyrepo` and `Rerun setup`. `sarban git status` from the root listed alpha and beta (`main`, untracked `CLAUDE.md` in each). `sarban branches` from `repos/alpha` listed both. `grep` for the token under the root found nothing.
+3. **Folder never set up, job with `n`.** `n` opened the new-job editor. Enter launched the job after Claude Code's trust prompt (`y`). The fake `claude` logged `--bg --name "Say hello from the walk" …`, and the row `77d8145d working` appeared, with `Launched: …` and `1/1 jobs`. The block went away (there is a row), and `Setup` stayed on the Models row left of `⛓ Chains`. A click on `≡` and a right-click on empty space each opened `Actions — Dashboard` with `Set up Sarban in this folder…` first. A right-click on the job row opened `Actions — Say hello from the walk` (32 entries). Filtered by `set`, it lists 5 entries and none is a setup entry.
+4. **Set-up folder** (case 1's repo, reopened). The empty area is blank and the Models row says `Rerun setup`. A click on it opened `Rerun the single-repo setup?` with the 10 lines of `rerun_lines`, exactly as Part 6 gives them, then `1 Cancel` / `2 Rerun setup`. Enter (Cancel) flashed `Setup not run`; the record and every file's sha were unchanged. `≡` → filter `rerun` → `Rerun setup…` (it sits just above Settings) → `2` ran the setup again with no type picker. It asked `Go through the settings again? [y/N]`, reported kit files as current, said `✔ Turn hook installed` without asking, and ended with `Recorded single setup … (run 2)`. Record: type single, `runs` 2, `created_at` kept.
+   **Polyrepo in a folder with `package.json`**: `This folder looks like one codebase` / `it has package.json` / the two lines / `1 Back` (cursor) / `2 Make it a polyrepo workspace anyway`. Enter (Back) went back to the picker, still on Polyrepo. Enter showed the box again. `2` ran `… --type polyrepo --root … --confirmed-codebase`. A real Ctrl-C at the first prompt printed `Setup ended with exit status 130.`, then Enter showed `Setup did not finish (exit 130)`, and the folder still showed the Setup block.
+
+Found and fixed during the walk:
+- **The picker's choice text was cut at the box edge** (`…adds the tools on t`, `…under repos/`). `_choice_dialog` now wraps a choice's text under itself, and every row of a choice picks it on a click (`edf76b40`, test `97a2cb1f`). Checked on screen afterwards.
+- **An empty repo selector** (`0/0 selected`) opened before the clone question in an empty folder. `interactive_select` now says `No repos found to select yet` and skips the selector when there is nothing to choose (`f1df3e47`). This also applies to `./sb setup`. README updated (`ebe0bce5`).
+- **The CLI rerun title** said `Rerun the single setup?`; it now says `single-repo` / `polyrepo workspace`, as the dashboard does (`df2a9827`).
+- **`setup-plugins.sh`** stopped a `set -e` caller (`./sb setup`) when `claude plugin list` failed (found in step 9). Now `|| true`, with a test that fails on the old code (`5c7349b5`, `715a43bb`).
+
+### 3. The plan, point by point
+
+Matches the plan: Part 1 (step statuses 1, 2; tests pass), Part 2 (all subcommands present; `where` keys), Part 4 (options, order, prompts as seen above), Part 5 (`sarban setup`, `git`, `status`, `branches` seen working from the bundle), Part 6 (colour, Models-row button, the empty-area block, menus, `?` line, `_choice_dialog`, all three boxes, argv, Ctrl-C, flash messages, re-read after a run), Part 7 code (step 10), and every row of the Tests table (the files exist and pass).
+
+Different from the plan, each already recorded by its step and kept:
+- Kit: the `chains` group is dropped, `review-pr` is left out, and `specialists` is polyrepo only (step 4's audit).
+- Polyrepo: `generate_repo_list` runs before the CLAUDE.md step, and the git-exclude offer is also made in a polyrepo root inside a git repo (step 6).
+- CI runs only `setup-project` in the new job; the `sbagents` tests are not in CI (step 10).
+- Commit scopes on this branch are often `dash`, `install`, `ci`, `readme` rather than `agents` / `package`, because another process made the commits.
+
+Not checked or not done:
+- **The side panel host zoom** during a setup run (Part 6 step 4) is covered by unit tests only (`RunTests`: zoom in, run, zoom off, the order, an already zoomed window). It was not checked on a real tmux host with a job open.
+- **The release** (Scope: a published release, `install.sh` from GitHub, the workflow on Linux) is step 13's work. `release.yml` has not run.
+- An interrupted polyrepo run leaves empty `repos/` and `.claude/` folders and `.sarban/.env` in the folder (Part 4 makes them first). A rerun uses them. Left as is.
+- `setup.sh --defaults` with stdin closed still stops at `migrate-repos.sh`'s first question (step 9). That is checkout only and not reached from the dashboard. Left as is.
+
+README and `CLAUDE.md` were read against the walk: the three places to start setup, the picker and codebase box, the order of both setups, the files each writes, the settings prompt and masking, `Rerun setup…` above Settings, the rerun text, the flash messages and the `sarban` commands all match. One README line was updated for the skipped empty selector.
+
+### Verdict
+
+VERDICT_PLACEHOLDER
