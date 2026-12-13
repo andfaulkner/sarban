@@ -793,3 +793,57 @@ Checks:
 - `npx vitest run --project sb-agents tests/sb-agents/setup-integration.test.ts tests/sb-agents/dash-setup.test.ts tests/sb-agents/setup-state.test.ts tests/sb-agents/anywhere.test.ts`: 7 passed.
 - No script under `scripts/setup/` changed, so the `setup-project` project was not run.
 - Every part is at most 1000 lines (`dash_keys_mouse.py` 875, `dash_draw.py` 600).
+
+## Status — 2026-12-13 — step 10: the package (Part 7)
+
+Done. Branch `sarban-setup`, nothing pushed, no tag. As in steps 2 to 9, my edits were committed by something else in the session as I made them (`8d9d4b4a` to `598f4cea`, scope `install` or `ci`, not `package`). This section is in the commit that carries it.
+
+What was added:
+- `scripts/sbagents-install.py`:
+  - `--release TAG` (with `--build-only` or a plain install). The manifest gets `"release": TAG` and `source_root: ""`.
+  - `release_check` refuses, naming the files:
+    - a source root that is not the top of a git repo, or has no commit;
+    - a payload file whose real path is outside the checkout;
+    - a payload file that is untracked (`git ls-files`);
+    - a payload file that differs from `HEAD` (`git diff --name-only HEAD`), which also catches staged edits and mode changes.
+  - The launcher is checked too. A tag must look like `v1.2.3` (a suffix such as `-test` is fine).
+  - `--from-bundle FILE` installs that file, with the alias and `--force` as before. It reads the file before touching the bin folder, so a file that is not a bundle changes nothing.
+  - The install and build lines print `release TAG` when there is one.
+- `scripts/sbagents.py`:
+  - `sarban install [--bin-dir DIR] [--force]` works only from the built file. It unpacks its own copy (never a source checkout's installer) and execs that copy's `sbagents-install.py --from-bundle <own archive>`.
+  - From `scripts/sbagents.py` it says to run `./sb agents-install`.
+  - `install --help` prints its usage. An unknown option fails.
+  - `--version` prints `release: <tag or ->` on its second line.
+  - The file still parses under Python 3.9.
+- `scripts/install.sh` (bash 3.2): the options from Part 7, `SARBAN_REPO`, and the python3 3.10 check. It gets `sarban` and `SHA256SUMS` from a local folder, or downloads them with curl (else wget) from a URL. It checks the sum and stops on a mismatch or a missing line. Then it runs `python3 <temp>/sarban install`, removes the temp folder (EXIT trap), prints the next steps, and notes when no bash 4 or newer is found.
+- `scripts/package-release.sh` and `./sb package` (case, `./sb help` row, no setup check).
+  - The defaults are the tag from `package.json` and `<source root>/dist`. It runs the source root's own installer with `--release` and copies `install.sh`. It writes `SHA256SUMS` through a temp file.
+  - It removes the three files of an older build first, so a refused build leaves none behind.
+- `.github/workflows/release.yml`, as Part 7 lists. The two smoke runs put stub `claude` / `gh` / `npm` / `pinchtab` first on `PATH` and use a temp `HOME`, cache, config and Claude settings file. `gh release create` also passes `--title`.
+- `.github/workflows/sb-agents-tests.yml`: `scripts/setup/**` and `tests/setup-project/**` in both path lists, and a second job, `setup-project`.
+- `tests/sbagents/sbagents.test.ts`: a `release package` block with 15 tests. Every build is a temp git copy of the payload plus `install.sh`, `package-release.sh` and `package.json`. The tests cover:
+  - the release manifest, `--version`, and `--where` running its own copy;
+  - refusals for a changed, staged, mode-only or untracked file, and no refusal for a non-payload change;
+  - refusals for not a git repo, not the top of one, a bad tag, and `--release` with `--status`;
+  - `sarban install`: the alias, over itself, a foreign file and `--force`, a bad option, `--help`, and the plain file refusing;
+  - `--from-bundle` with a file that is not a bundle;
+  - `package-release.sh`: three files with matching sums, the default tag and out folder, a dirty payload leaving nothing;
+  - `./sb package` being wired;
+  - `install.sh`: `/bin/bash -n`, a folder, a `file://` URL through curl, a bad sum, a missing `sarban` line, an old python, a missing file, `--help`, an unknown option, and the temp folder removed.
+
+Assumptions:
+- `--release` is allowed with a plain install as well as `--build-only`. It is refused with `--status`, `--uninstall`, `--list-payload` and `--from-bundle`.
+- `install.sh` adds a missing `v` to `--version`. With no `--bin-dir` it lets the installer choose (`$SBAGENTS_INSTALL_BIN_DIR`, else `~/.local/bin`).
+- The release `install.sh` is copied as is, so it installs the latest release unless `--version` is given.
+- The new CI job runs only `setup-project`, as Part 7 says. The `sbagents` tests are not in CI.
+
+Checks (after the commits):
+- `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py`, `/bin/bash -n scripts/install.sh`, `bash -n scripts/package-release.sh`: OK.
+- `npx vitest run --project sbagents --project sb-menu`: 2 files, 62 passed.
+- `scripts/package-release.sh --tag v0.0.0-test --out "$TMPDIR/sarban-dist"` on this working tree: built (142 files), sums written. Then, with a temp `HOME`, `bash scripts/install.sh --from "$TMPDIR/sarban-dist" --bin-dir "$TMPDIR/sarban-bin"`: checksum OK, installed with the `sarban` link. `"$TMPDIR/sarban-bin/sarban" --version` prints `release: v0.0.0-test`, `source: -`.
+- I also ran the smoke step of `release.yml` locally, taken from the YAML with `GITHUB_REF_NAME=v0.0.0-test`, against that dist. It exited 0: the install, the version check, the single-repo setup, and the polyrepo setup that cloned a local bare repo and listed it in `selected-repos.txt`.
+- I read `release.yml` against Part 7 again. It has `permissions: contents: write`, `GH_TOKEN: ${{ github.token }}` on the publish step, the tag-vs-`package.json` check, `npm ci`, Python 3.12, the `setup-project` tests, the build, both smoke runs, and `gh release create` with the three files, `--generate-notes` and the install line.
+
+For step 13:
+- `package.json` is still `0.1.0`. The release workflow fails unless the tag is `v` + that version, so set `0.2.0` before tagging.
+- The workflow has not run on GitHub, and the `setup-project` tests have not run on Linux yet.
