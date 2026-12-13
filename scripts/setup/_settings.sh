@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # =============================================================================
-# _settings.sh — setup_env: the .env questions (moved out of setup.sh)
+# _settings.sh — setup_env: the .env questions (moved out of setup.sh); and,
+#   for a folder that is not a Sarban checkout, reuse_settings, settings_get
+#   and settings_lists (the base file is read live, never copied).
 #   Source-able only (setup.sh sources it at top level); not directly executable.
 # =============================================================================
 

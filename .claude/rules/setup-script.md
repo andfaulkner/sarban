@@ -42,7 +42,7 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 |---|---|
 | `scripts/setup/_defaults.sh` | the default of every variable below; each library sources it at its top |
 | `scripts/setup/_ui.sh` | colours, `info` / `warn` / `error` / `ok`, `prompt_env_value`, `ask_yes_no`, `ask_line` |
-| `scripts/setup/_settings.sh` | `setup_env` |
+| `scripts/setup/_settings.sh` | `setup_env`; for a set-up folder `reuse_settings`, `settings_get`, `settings_lists` |
 | `scripts/setup/_deps.sh` | `check_dependencies`, `install_pinchtab`, `parse_remote` |
 | `scripts/setup/_env-utils.sh` | `env_get`, `env_set` |
 | `scripts/setup/_github-utils.sh` | `resolve_github_org`, the org repo list and its cache |
@@ -55,6 +55,8 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 | `scripts/setup/setup-plugins.sh`, `setup-git-credentials.sh` | `setup_plugins`, `setup_git_credentials` |
 | `scripts/generate-missing-claude-md.sh` | `generate_missing_claude_md`, `generate_claude_md_for DIR NAME` |
 | `scripts/generate-repo-oneliners.sh`, `generate-integration-map.sh` | `generate_repo_oneliners`, `generate_integration_map` |
+
+`scripts/setup/setup-project.sh` is the entry point for a folder that is not a Sarban checkout (`sarban setup`, the dashboard's Setup button): it picks the type and hands over to `setup-single.sh` or `setup-polyrepo.sh`. Those two source `_project-common.sh` first (argument parsing, the root, settings, kit, machine tools, git exclude, record, summary), set `WORKSPACE` to the root, and only then source the libraries above. Tests: `npx vitest run --project setup-project`.
 
 Tests cut functions out of these files by name or by section comment (`tests/setup-env`, `tests/discover-repos`, `tests/install-pinchtab`), so keep the `# ─── Phase N` comments when you move code.
 
