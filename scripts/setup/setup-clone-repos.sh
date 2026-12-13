@@ -47,6 +47,9 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   _CLONE_REPOS_STANDALONE="${_CLONE_REPOS_STANDALONE-true}"
 fi
 
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+
 # ─── Tracking array for newly cloned repos ──────────────────────────────────
 
 declare -a NEWLY_CLONED_REPOS=()
@@ -61,6 +64,15 @@ clone_additional_repos() {
   local _prev_opts; _prev_opts=$(set +o); set +e
 
   local mode="${1:-interactive}"
+
+  # SB_SETUP_CLONE: clone exactly the listed repos of the org, in any mode,
+  # with no browser and without the gh checks (scripted runs and tests)
+  if [[ -n "${SB_SETUP_CLONE:-}" ]]; then
+    _clone_named_repos "$SB_SETUP_CLONE"
+    eval "$_prev_opts"
+    return
+  fi
+
   if [[ "$mode" != "interactive" ]]; then
     eval "$_prev_opts"
     return
@@ -81,7 +93,7 @@ clone_additional_repos() {
   fi
 
   if [[ -z "${ORG_NAME:-}" ]]; then
-    warn "GITHUB_ORG is not set — skipping repo browser (set it in .env or re-run ./sb setup)"
+    warn "GITHUB_ORG is not set — skipping repo browser (set it in .env or re-run ${SB_SETUP_CMD})"
     eval "$_prev_opts"
     return
   fi
@@ -157,15 +169,9 @@ clone_additional_repos() {
   info "Cloning ${#CLONE_SELECTIONS[@]} repos from ${ORG_NAME}..."
   local cloned=0 failed=0
   for repo in "${CLONE_SELECTIONS[@]}"; do
-    printf "  ${DIM}Cloning %s...${RESET}" "$repo"
-    local clone_err=""
-    if clone_err=$(git clone --quiet "git@${GITHUB_HOST:-github.com}:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
-      printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
+    if _clone_one "$repo" "$(clone_url_for "$repo")"; then
       cloned=$((cloned + 1))
-      NEWLY_CLONED_REPOS+=("$repo")
     else
-      printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
-      if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
       failed=$((failed + 1))
     fi
   done
@@ -177,6 +183,102 @@ clone_additional_repos() {
   fi
 
   eval "$_prev_opts"
+}
+
+# ─── Cloning ────────────────────────────────────────────────────────────────
+
+# clone_url_for REPO — the clone URL of REPO in ORG_NAME: SB_CLONE_URL_TEMPLATE
+# (default git@{host}:{org}/{repo}.git) with {host}, {org} and {repo} replaced.
+clone_url_for() {
+  local repo="$1" url="${SB_CLONE_URL_TEMPLATE:-$SB_CLONE_URL_TEMPLATE_DEFAULT}"
+  url="${url//"{host}"/"${GITHUB_HOST:-github.com}"}"
+  url="${url//"{org}"/"${ORG_NAME:-}"}"
+  url="${url//"{repo}"/"$repo"}"
+  printf '%s\n' "$url"
+}
+
+# _clone_one NAME URL — clone URL into $WORKSPACE/repos/NAME, print one status
+# line, and add NAME to NEWLY_CLONED_REPOS on success. Returns 1 on failure.
+_clone_one() {
+  local repo="$1" url="$2" clone_err=""
+  printf "  ${DIM}Cloning %s...${RESET}" "$repo"
+  mkdir -p "$WORKSPACE/repos"
+  if clone_err=$(git clone --quiet "$url" "$WORKSPACE/repos/$repo" 2>&1); then
+    printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
+    NEWLY_CLONED_REPOS+=("$repo")
+    return 0
+  fi
+  printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
+  if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
+  return 1
+}
+
+# _clone_named_repos LIST — clone each repo of the comma list LIST from ORG_NAME
+# (URL from clone_url_for). Skips excluded names and repos already in repos/.
+_clone_named_repos() {
+  local -a names=()
+  local name ex skip url_tmpl="${SB_CLONE_URL_TEMPLATE:-$SB_CLONE_URL_TEMPLATE_DEFAULT}"
+  local cloned=0 failed=0
+  if [[ "$url_tmpl" == *"{org}"* && -z "${ORG_NAME:-}" ]]; then
+    warn "GITHUB_ORG is not set — cannot clone ${1} (set it in .env or re-run ${SB_SETUP_CMD})"
+    return 0
+  fi
+  IFS=',' read -ra names <<< "$1"
+  for name in "${names[@]}"; do
+    name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+    [[ -z "$name" ]] && continue
+    skip=false
+    for ex in "${EXCLUDED_REPOS[@]:-}"; do [[ "$name" == "$ex" ]] && skip=true; done
+    if [[ "$skip" == true ]]; then
+      warn "Not cloning $name (excluded)"
+      continue
+    fi
+    if [[ -e "$WORKSPACE/repos/$name" ]]; then
+      info "$name is already in repos/ (not cloning)"
+      continue
+    fi
+    if _clone_one "$name" "$(clone_url_for "$name")"; then
+      cloned=$((cloned + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  if [[ $failed -gt 0 ]]; then
+    ok "Cloned ${cloned} repos (${failed} failed)"
+  elif [[ $cloned -gt 0 ]]; then
+    ok "Cloned ${cloned} repos"
+  fi
+}
+
+# clone_repo_urls URL… — clone each git URL into $WORKSPACE/repos/<name>, the
+# name being the URL's last part without .git. A name already in repos/ is
+# skipped. Each clone is added to NEWLY_CLONED_REPOS. Returns 0 even when a
+# clone fails (the failure is printed).
+clone_repo_urls() {
+  local url name cloned=0 failed=0
+  for url in "$@"; do
+    [[ -z "$url" ]] && continue
+    name="${url%/}"; name="${name##*/}"; name="${name##*:}"; name="${name%.git}"
+    if [[ -z "$name" || "$name" == . || "$name" == .. ]]; then
+      warn "Cannot tell the repo name from $url (skipping)"
+      continue
+    fi
+    if [[ -e "$WORKSPACE/repos/$name" ]]; then
+      info "$name is already in repos/ (not cloning $url)"
+      continue
+    fi
+    if _clone_one "$name" "$url"; then
+      cloned=$((cloned + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  if [[ $failed -gt 0 ]]; then
+    ok "Cloned ${cloned} repos (${failed} failed)"
+  elif [[ $cloned -gt 0 ]]; then
+    ok "Cloned ${cloned} repos"
+  fi
+  return 0
 }
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
