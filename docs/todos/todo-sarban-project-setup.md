@@ -676,7 +676,7 @@ For the next steps:
 Done. Branch `sarban-setup`, nothing pushed. As in steps 2 to 7, my edits were committed by something else in the session as I made them (`41bb0651` to `5842585e`, some with the scope `setup`, `dash` or none instead of `agents`). This section is in the commit that carries it.
 
 What was added:
-- `scripts/sb-agents-dash/dash_setup.py` (`DashSetupMixin`, 167 lines), in `PARTS` after `dash_stuck.py` and in the bases of `dashboard.py` in the same place. It has:
+- `scripts/sb-agents-dash/dash_setup.py` (`DashSetupMixin`, 166 lines), in `PARTS` after `dash_stuck.py` and in the bases of `dashboard.py` in the same place. It has:
   - `_setup_state` (class default `None`) and `_setup_refresh()`, which reads `_helper._setup_module().state(os.getcwd(), Path.home())`. It returns `None` on `OSError` / `ValueError`. It is called in `__init__` before the first `reload()`, and never from `draw`.
   - `_setup_label()`, `_setup_tooltip()`, `_draw_setup_button(chains_x0, rx)` and `_setup_button_attr()`.
   - `with_setup_entry(entries, state)` (module level) and `_with_setup_entry`.
