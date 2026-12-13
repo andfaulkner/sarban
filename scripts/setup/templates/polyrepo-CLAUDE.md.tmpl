@@ -1,0 +1,29 @@
+# CLAUDE.md
+
+This folder, {{ROOT_NAME}}, is a polyrepo workspace set up with Sarban. It holds no application code. It wraps several separate git repos and the generated context Claude needs to work across them. `.claude/rules/sarban.md` has the working rules.
+
+## Dynamic Repository Context
+
+The repos present vary per developer. Do NOT assume any specific set of repos: always read `.claude/selected-repos.txt`.
+
+### Where to Find Repo Information
+
+| File | Contents |
+|------|----------|
+| `.claude/selected-repos.txt` | The repo names in scope |
+| `.claude/selected-repo-paths.txt` | Each repo's name and absolute path |
+| `.claude/repo-oneliners.txt` | One-line description per repo (tab-separated) |
+| `.claude/repo-details.md` | Architecture, commands and conventions per repo |
+| `.claude/local-repos.md` | Which repos are available, with org and remote info |
+| `.claude/base-branches.txt` | Base branch per repo: branch from it and open PRs against it |
+| `.claude/integration-map/` | How the repos depend on and call each other |
+
+To find which repos a task touches, start with `.claude/repo-details.md`. If that does not settle it, read `.claude/integration-map/` (its `README.md` first). For one repo's full picture, read that repo's own `CLAUDE.md` (`/repo-expert <name>` loads it).
+
+### Commands
+
+- `sarban git <cmd>`, `sarban status`, `sarban branches`, `sarban changes`, `sarban pull`: git across every selected repo.
+- `sarban regenerate-context`: rebuild stale generated files. `/integration-finder` rebuilds the integration map.
+- `sarban setup`: add repos, change the selection, run setup again.
+
+Only repos listed in `.claude/selected-repos.txt` are in scope. Ignore everything else in `repos/`.
