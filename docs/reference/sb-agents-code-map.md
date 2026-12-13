@@ -9,7 +9,7 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 | `scripts/sb-agents` | Bash entry point; `dash` → TUI (inside the side panel host when that is on, see below), every other subcommand → the helper |
 | `scripts/sb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`/`pause`/`resume`, Devin session primitives, jobs/sidecar/pins/groups I/O |
 | `scripts/sb-agents-dash.py` | Curses TUI (`./sb agents`, `--open <id>`): the entry file every caller uses. It holds the imports, the helper loads, the `PARTS` list, the "new code" check and the part loader; the rest of the code is in `scripts/sb-agents-dash/` (see [Dashboard parts](#dashboard-parts)). Submenus draw as a box over the live dashboard via `_menu_frame` / `_menu_mouse` / `_fuzzy_pick`; `SB_AGENTS_MODAL_MENUS=0` brings back full-screen menus |
-| `scripts/sb-agents-dash/*.py` | The dashboard's code, 56 parts of at most 1000 lines each. Function and method names elsewhere in this file are found here |
+| `scripts/sb-agents-dash/*.py` | The dashboard's code, 57 parts of at most 1000 lines each. Function and method names elsewhere in this file are found here |
 | `scripts/sb-agents-jira.py` | Curses-free Jira data layer for the Jira tab: REST v2 client, status → column map, board, cache + sync; `./sb jira` renders it |
 | `scripts/sb-agents-awake.py` | Curses-free keep-awake backend for the dash's `☕ Stay Awake` button (left of the clock): picks `caffeinate` (macOS) or `systemd-inhibit` / `elogind-inhibit` / `gnome-session-inhibit` (Linux), runs it detached for a set time, tracks it in a state file, parses custom durations, offers a one-time install on Linux; plan in `docs/todos/todo-agents-awake.md` |
 | `scripts/sb-agents-docker.py` | Curses-free Docker data layer for the Docker tab (`4`): `docker ps`/`stats`/`logs`/`exec` via the CLI, dev-container lifecycle phase detection (prefixes from `SB_DOCKER_DEV_PREFIXES`, falling back to `SB_AGENTS_DOCKER_DEV_PREFIXES`) ported from `scripts/docker-monitor/src/status.js`, sorting/filtering/row layout, start/stop/restart, `inspect` sections; `sb-agents-dash.py --render --tab docker` prints it plain |
@@ -129,6 +129,7 @@ In load order:
 | `dash_undo.py` | undo / redo, sidecar and groups writers |
 | `dash_rename_stop.py` | rename, pause, stop, kill |
 | `dash_stuck.py` | stuck jobs: the W dialog, the stuck chip and the list it opens, the setting that stops a hung command |
+| `dash_setup.py` | Sarban setup in this folder: `_setup_state` (read by `_setup_refresh` at start and after a setup run, never in `draw`), the `Setup` / `Rerun setup` button left of ⛓ Chains on the Models row (`_draw_setup_button`, `_setup_span`; `setup_button_attr()` and `C_SETUP` in `prefs.py`), the entry `with_setup_entry` adds to `_global_menu`, `_choice_dialog`, `_action_setup` |
 | `dash_help_prompts.py` | help tables, prompt view, prompt history, text modal |
 | `dash_help_memory.py` | _show_help, _show_top_memory (memory modal: Processes and Apps lists) |
 | `dash_settings_models.py` | Settings menu, mode pickers, model and effort pickers |
