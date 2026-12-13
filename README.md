@@ -644,12 +644,17 @@ sarban/
     my-frontend/           ...
 
   scripts/               Workspace scripts
-    setup/                 ./sb setup and its helpers
+    setup/                 ./sb setup and its libraries; setup-project.sh, setup-single.sh,
+                           setup-polyrepo.sh (setup in any folder); kit.json and templates/
+                           (the Claude Code files setup copies into a folder)
     hooks/                 Hook scripts wired in .claude/settings.json
     sb-git, sb-ticket, sb-worktree      Multi-repo git, tickets, worktrees
     sb-agents, sb-agents-*.py, sb-bg    The agent dashboard and ./sb bg
     claude-chain, chain-watch.py        Chains
     sbagents.py, sbagents-install.py    The dashboard for any folder
+    sb-agents-setup.py                  Setup state, record and kit (used by the dashboard)
+    sarban-project.sh                   sarban setup / git / regenerate-context
+    install.sh, package-release.sh      Install from a release; build one (./sb package)
     standup.sh, what-next.py, slack-catchup.sh, briefing/, post-pr-to-channel.mjs
     work-tracker/          Scans branches, PRs and Jira for ./sb ticket
     implement-ticket/      Helpers for /implement-ticket
@@ -668,7 +673,7 @@ sarban/
     integration-map/       Generated: how the repos depend on each other
   .devin/                Devin configuration and skills
   plugins/aiw/           Workspace plugin (glossary skills and script)
-  .github/workflows/     CI for the dashboard tests
+  .github/workflows/     CI for the dashboard and setup tests; release.yml publishes a release
 
   docs/
     reference/             Code map and field guide for ./sb agents
@@ -679,6 +684,7 @@ sarban/
     claude-sessions/       Exported session transcripts (local-only)
   tests/                 Workspace tests (Vitest)
   tmp/                   Temp files: chain runs, handoffs, caches (local-only)
+  dist/                  Release files from ./sb package (local-only)
   scratch/               Yours, for experiments (local-only; make it if you want it)
 ```
 
@@ -695,9 +701,19 @@ npm install
 npx vitest run --project claude-chain --project chain-watch
 ```
 
-Each area has its own project in `vitest.config.ts`: `sb-agents`, `sbagents`, `claude-chain`, `chain-watch`, `what-next`, `hooks`, `statusline`, `standup`, `standup-async`, `sb-menu`, `setup-env`, `discover-repos`, `clone-repos`, `install-pinchtab`, `fix-pr-loop`, `dispatch-comment-fix`, `scrape-site`, and `unit` / `integration` / `e2e` for the repo migration tool.
+Each area has its own project in `vitest.config.ts`: `sb-agents`, `sbagents`, `claude-chain`, `chain-watch`, `what-next`, `hooks`, `statusline`, `standup`, `standup-async`, `sb-menu`, `setup-env`, `setup-project`, `discover-repos`, `clone-repos`, `install-pinchtab`, `fix-pr-loop`, `dispatch-comment-fix`, `scrape-site`, and `unit` / `integration` / `e2e` for the repo migration tool.
 
-Run the chain tests outside the Claude Code sandbox, because they use `nohup`. CI (`.github/workflows/sb-agents-tests.yml`) runs the `sb-agents` project on pushes and PRs that touch the dashboard.
+Run the chain tests outside the Claude Code sandbox, because they use `nohup`. CI (`.github/workflows/sb-agents-tests.yml`) runs the `sb-agents` project on pushes and PRs that touch the dashboard, and the `setup-project` project when the setup scripts change.
+
+The setup tests run each setup in temp folders with a temp `HOME` and stub `claude`, `gh` and `npm` first on `PATH`:
+
+```bash
+npx vitest run --project setup-project                 # dispatcher, settings, single and polyrepo setups
+npx vitest run --project sb-agents tests/sb-agents/setup-state.test.ts tests/sb-agents/dash-setup.test.ts
+npx vitest run --project sbagents                      # the bundle, sarban setup / git, release builds, install.sh
+```
+
+`tests/sb-agents/setup-integration.test.ts` drives the real dashboard under `ht`, so run it outside the sandbox.
 
 ## Documentation
 
