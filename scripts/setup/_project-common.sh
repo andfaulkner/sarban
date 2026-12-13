@@ -311,15 +311,23 @@ project_settings() {
   ok "Settings for this folder: $SB_ENV_FILE"
 }
 
+# _project_has_value KEY — true when the folder file or the base file has a
+# value for KEY. A key declined here (KEY= in the folder file) with a base
+# value counts as having one: the user answered for it already.
+_project_has_value() {
+  [[ -n "$(env_get "$1" "$SB_ENV_FILE")" ]] && return 0
+  [[ -n "$SB_BASE_ENV_FILE" && -n "$(env_get "$1" "$SB_BASE_ENV_FILE")" ]]
+}
+
 # _project_identity — full_name, email, username and github_username, when
-# neither file has a value: ask (defaults from git config and gh, as
+# neither file has a value for one (_project_has_value): ask (defaults from git config and gh, as
 # setup_env does) and save to the base file when it lacks the key, else to
 # the folder file.
 _project_identity() {
   local detected_gh="" detected_name detected_email
   local need=0 key
   for key in full_name email username github_username; do
-    [[ -n "$(settings_get "$key")" ]] || need=1
+    _project_has_value "$key" || need=1
   done
   (( need )) || return 0
   if command -v gh &>/dev/null && gh auth status &>/dev/null; then
@@ -330,7 +338,7 @@ _project_identity() {
 
   local value default label
   for key in full_name email username github_username; do
-    [[ -z "$(settings_get "$key")" ]] || continue
+    _project_has_value "$key" && continue
     case "$key" in
       full_name)       label="Full name";       default="$detected_name" ;;
       email)           label="Email";           default="$detected_email" ;;
