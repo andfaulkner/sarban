@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "comment": "The Claude Code files Sarban setup copies into a folder (docs/todos/todo-sarban-project-setup.md, Part 3). src is a real path in the code root, never one through a symlink; a folder src is copied whole; a .tmpl src has {{BASE_BRANCH}}, {{TYPE}}, {{DATE}} and {{ROOT_NAME}} filled in. A file entry with types applies to those types only; if_missing means never replace a file Sarban did not write.",
+  "groups": [
+    {
+      "id": "core",
+      "title": "Sarban's rule file: tells Claude what Sarban added here and how jobs commit",
+      "types": [
+        "single",
+        "polyrepo"
+      ],
+      "default": {
+        "single": true,
+        "polyrepo": true
+      },
+      "required": true,
+      "files": [
+        {
+          "src": "scripts/setup/templates/rule-sarban-single.md.tmpl",
+          "dest": ".claude/rules/sarban.md",
+          "types": [
+            "single"
+          ]
+        },
+        {
+          "src": "scripts/setup/templates/rule-sarban-polyrepo.md.tmpl",
+          "dest": ".claude/rules/sarban.md",
+          "types": [
+            "polyrepo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sidekick",
+      "title": "Sidekick: a cheaper model the main session hands mechanical work to",
+      "types": [
+        "single",
+        "polyrepo"
+      ],
+      "default": {
+        "single": true,
+        "polyrepo": true
+      },
+      "required": false,
+      "files": [
+        {
+          "src": ".claude/agents/sidekick.md",
+          "dest": ".claude/agents/sidekick.md"
+        },
+        {
+          "src": ".claude/rules/sidekick.md",
+          "dest": ".claude/rules/sidekick.md"
+        }
+      ]
+    },
+    {
+      "id": "pr",
+      "title": "Commits and PRs: /commit, /create-pr, /fix-pr-checks, /fix-pr-loop",
+      "types": [
+        "single",
+        "polyrepo"
+      ],
+      "default": {
+        "single": true,
+        "polyrepo": true
+      },
+      "required": false,
+      "files": [
+        {
+          "src": ".claude/skills/commit",
+          "dest": ".claude/skills/commit"
+        },
+        {
+          "src": ".claude/skills/create-pr",
+          "dest": ".claude/skills/create-pr"
+        },
+        {
+          "src": ".claude/skills/fix-pr-checks",
+          "dest": ".claude/skills/fix-pr-checks"
+        },
+        {
+          "src": ".devin/skills/fix-pr-loop",
+          "dest": ".claude/skills/fix-pr-loop"
+        },
+        {
+          "src": ".devin/skills/fix-pr-loop",
+          "dest": ".devin/skills/fix-pr-loop"
+        }
+      ]
+    },
+    {
+      "id": "polyrepo",
+      "title": "Polyrepo tools: /repo-expert, /integration-finder and a CLAUDE.md for the workspace",
+      "types": [
+        "polyrepo"
+      ],
+      "default": {
+        "polyrepo": true
+      },
+      "required": true,
+      "files": [
+        {
+          "src": ".claude/agents/integration-finder.md",
+          "dest": ".claude/agents/integration-finder.md"
+        },
+        {
+          "src": ".claude/skills/integration-finder",
+          "dest": ".claude/skills/integration-finder"
+        },
+        {
+          "src": ".claude/skills/repo-expert",
+          "dest": ".claude/skills/repo-expert"
+        },
+        {
+          "src": "scripts/setup/templates/polyrepo-CLAUDE.md.tmpl",
+          "dest": "CLAUDE.md",
+          "if_missing": true
+        }
+      ]
+    },
+    {
+      "id": "specialists",
+      "title": "Specialist agents: code review, debugging, security, performance, tests, React, TypeScript, PHP, SQL, Docker",
+      "types": [
+        "polyrepo"
+      ],
+      "default": {
+        "polyrepo": true
+      },
+      "required": false,
+      "files": [
+        {
+          "src": ".claude/agents/code-reviewer.md",
+          "dest": ".claude/agents/code-reviewer.md"
+        },
+        {
+          "src": ".claude/agents/debugger.md",
+          "dest": ".claude/agents/debugger.md"
+        },
+        {
+          "src": ".claude/agents/docker-expert.md",
+          "dest": ".claude/agents/docker-expert.md"
+        },
+        {
+          "src": ".claude/agents/frontend-developer.md",
+          "dest": ".claude/agents/frontend-developer.md"
+        },
+        {
+          "src": ".claude/agents/performance-engineer.md",
+          "dest": ".claude/agents/performance-engineer.md"
+        },
+        {
+          "src": ".claude/agents/php-pro.md",
+          "dest": ".claude/agents/php-pro.md"
+        },
+        {
+          "src": ".claude/agents/react-specialist.md",
+          "dest": ".claude/agents/react-specialist.md"
+        },
+        {
+          "src": ".claude/agents/refactoring-specialist.md",
+          "dest": ".claude/agents/refactoring-specialist.md"
+        },
+        {
+          "src": ".claude/agents/security-auditor.md",
+          "dest": ".claude/agents/security-auditor.md"
+        },
+        {
+          "src": ".claude/agents/sql-pro.md",
+          "dest": ".claude/agents/sql-pro.md"
+        },
+        {
+          "src": ".claude/agents/test-automator.md",
+          "dest": ".claude/agents/test-automator.md"
+        },
+        {
+          "src": ".claude/agents/typescript-pro.md",
+          "dest": ".claude/agents/typescript-pro.md"
+        }
+      ]
+    }
+  ]
+}
