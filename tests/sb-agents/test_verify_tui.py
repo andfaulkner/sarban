@@ -169,7 +169,7 @@ class DiffTests(unittest.TestCase):
     def test_columns_are_cells_not_characters(self):
         runs = self.diff("✅ ab\n", "✅ aX\n")
         self.assertEqual([(r.col, r.end) for r in runs], [(4, 4)])
-        runs = self.diff("x ab\n", "✅ ab\n")
+        runs = self.diff("x  ab\n", "✅ ab\n")
         self.assertEqual([(r.col, r.end, r.old, r.new) for r in runs], [(0, 1, "x ", "✅")])
 
     def test_a_run_is_split_where_the_expected_region_ends(self):

@@ -370,7 +370,7 @@ def parse_region(spec: str) -> Region:
     for part in scope:
         if SIZE_RE.match(part) and not size:
             size = part
-        elif part and step == "*":
+        elif part and step == "*" and not SIZE_RE.match(part):
             step = part
         else:
             raise ValueError("bad region %r: expected [SIZE:][STEP:]RECT" % spec)
