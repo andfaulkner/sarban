@@ -10,6 +10,7 @@ Usage:
   ./sb agents-install --build-only [--output PATH]   build only (default: tmp/sbagents/sbagents)
   ./sb agents-install --status [--bin-dir DIR]       installed? which version? same as this checkout?
   ./sb agents-install --uninstall [--bin-dir DIR]    remove it
+  ./sb agents-install --list-payload                 print the files the bundle packs, one per line
 
 Options:
   --source-root DIR  the checkout to pack and record as source_root
@@ -27,6 +28,7 @@ files under payload/. Plan: docs/todos/todo-sbagents-global-executable.md.
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -60,7 +62,24 @@ PAYLOAD_GLOBS = [
     ".claude/agent-categories.txt",
     ".claude/agents/sidekick.md",
     ".claude/rules/sidekick.md",
+    # Setup in any folder (sarban setup, sarban git, sarban regenerate-context).
+    "scripts/setup/*.sh",
+    "scripts/setup/kit.json",
+    "scripts/setup/templates/*",
+    "scripts/generate-missing-claude-md.sh",
+    "scripts/generate-repo-oneliners.sh",
+    "scripts/generate-integration-map.sh",
+    "scripts/regenerate-context.sh",
+    "scripts/_load-repo-paths.sh",
+    "scripts/sb-git",
+    "scripts/sarban-project.sh",
+    "scripts/sbagents-install.py",
+    ".env.example",
+    ".claude/settings.json",
 ]
+# The data layer that reads kit.json. Every `src` there is packed too: a file
+# as is, a folder whole with the kit's own skip rules.
+SETUP_MODULE = "scripts/sb-agents-setup.py"
 
 
 class InstallError(Exception):
@@ -75,16 +94,58 @@ def file_mode(path: Path) -> int:
     return 0o755 if os.stat(path).st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH) else 0o644
 
 
+def setup_module(source_root: Path):
+    """sb-agents-setup.py of `source_root`, loaded as a module."""
+    path = source_root / SETUP_MODULE
+    spec = importlib.util.spec_from_file_location("sbagents_install_setup", path)
+    if spec is None or spec.loader is None or not path.is_file():
+        raise InstallError(f"{source_root}: {SETUP_MODULE} is missing")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def kit_paths(source_root: Path) -> list[Path]:
+    """Every file the kit copies from `source_root`: each `src` of kit.json, a
+    folder walked with the kit's skip rules. A missing `src` is an error."""
+    setup = setup_module(source_root)
+    try:
+        kit = setup.load_kit(source_root)
+    except setup.KitError as exc:
+        raise InstallError(str(exc)) from exc
+    paths: list[Path] = []
+    for group in kit["groups"]:
+        for entry in group["files"]:
+            src = source_root / entry["src"]
+            if src.is_dir() and not src.is_symlink():
+                walked = [src / rel for rel in setup._walk_files(src)]
+                if not walked:
+                    raise InstallError(f"{source_root}: kit folder {entry['src']} has no files")
+                paths.extend(walked)
+            elif src.is_file():
+                paths.append(src)
+            else:
+                raise InstallError(f"{source_root}: kit file {entry['src']} is missing")
+    return paths
+
+
 def collect(source_root: Path) -> list[dict]:
-    """Sorted [{path, mode, data}] for the payload. Every glob must match."""
+    """Sorted [{path, mode, data}] for the payload: PAYLOAD_GLOBS (every glob
+    must match) and the kit's files."""
     found: dict[str, dict] = {}
+
+    def add(p: Path) -> None:
+        rel = p.relative_to(source_root).as_posix()
+        found[rel] = {"path": rel, "mode": file_mode(p), "data": p.read_bytes()}
+
     for pattern in PAYLOAD_GLOBS:
         hits = [p for p in sorted(source_root.glob(pattern)) if p.is_file()]
         if not hits:
             raise InstallError(f"{source_root}: nothing matches {pattern}")
         for p in hits:
-            rel = p.relative_to(source_root).as_posix()
-            found[rel] = {"path": rel, "mode": file_mode(p), "data": p.read_bytes()}
+            add(p)
+    for p in kit_paths(source_root):
+        add(p)
     return [found[k] for k in sorted(found)]
 
 
@@ -218,6 +279,12 @@ def do_build_only(source_root: Path, output: Path) -> int:
     return 0
 
 
+def do_list_payload(source_root: Path) -> int:
+    for f in collect(source_root):
+        print(f["path"])
+    return 0
+
+
 def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
     target = bin_dir / NAME
     if os.path.lexists(target) and bundle_manifest(target) is None:
@@ -319,6 +386,7 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--build-only", action="store_true")
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--uninstall", action="store_true")
+    mode.add_argument("--list-payload", action="store_true")
     p.add_argument("--output", default="")
     p.add_argument("--bin-dir", default="")
     p.add_argument("--source-root", default="")
@@ -345,6 +413,8 @@ def main(argv: list[str]) -> int:
             return do_status(source_root, bin_dir)
         if args.uninstall:
             return do_uninstall(bin_dir)
+        if args.list_payload:
+            return do_list_payload(source_root)
         return do_install(source_root, bin_dir, args.force)
     except InstallError as exc:
         print(f"sbagents-install: {exc}", file=sys.stderr)
