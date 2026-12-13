@@ -6888,7 +6888,7 @@ def setup_sarban_info():
     """The record's `sarban` part: which Sarban wrote it."""
     info = bundle_info() or {}
     return {
-        "version": info.get("version") or "checkout" if info else "checkout",
+        "version": info.get("version") or "checkout",
         "release": info.get("release") or None,
         "code_root": WORKSPACE_STR,
     }
@@ -7407,6 +7407,22 @@ def build_parser():
     p_where = sub.add_parser("where")
     p_where.add_argument("--json", dest="json_output", action="store_true")
 
+    # setup: Sarban setup in any folder (state, signs, rerun text, record)
+    p_setup = sub.add_parser("setup")
+    p_setup.add_argument("action",
+                         choices=["state", "signs", "rerun-text", "base-env", "record"])
+    p_setup.add_argument("--json", dest="json_output", action="store_true")
+    p_setup.add_argument("--dir", help="folder to look at (default: the current one)")
+    p_setup.add_argument("--root")
+    p_setup.add_argument("--type", choices=["single", "polyrepo"])
+    p_setup.add_argument("--base-branch")
+    p_setup.add_argument("--groups")
+    p_setup.add_argument("--git-exclude", choices=["0", "1"])
+    p_setup.add_argument("--repos")
+    p_setup.add_argument("--reused")
+    p_setup.add_argument("--declined")
+    p_setup.add_argument("--own")
+
     return parser
 
 
@@ -7443,6 +7459,7 @@ def main():
         "where": cmd_where,
         "turn-hooks": cmd_turn_hooks,
         "sidekick": cmd_sidekick,
+        "setup": cmd_setup,
         "why": cmd_why,
         "stuck": cmd_stuck,
     }
