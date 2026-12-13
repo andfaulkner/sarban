@@ -36,6 +36,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
 | `./sb chain-install` | Link `claude-chain` and `chain-watch` onto `PATH`, and `/create-chain`, `/feature-chain`, `/scrape-site` into `~/.claude/skills`, so chains and global skills work from any repo (`--status`, `--uninstall`, `--force`) |
 | `./sb agents-install` | Build `sbagents`, one executable file that opens the dashboard from any folder, copy it to `~/.local/bin` and link `sarban` to it there (`--status`, `--uninstall`, `--build-only`, `--bin-dir`) |
+| `./sb package` | Build a release into `dist/`: the `sarban` bundle, `install.sh` and `SHA256SUMS` (`--tag`, `--out`); refuses an untracked or changed payload file |
 | `./sb chain-watch` | Launch a chain detached and watch it (`start`, `status`, `wait <chain-file>`); `wait` exits when the chain finishes, fails, or a step blocks or goes quiet. The `/feature-chain` skill drives it (tests: `npx vitest run --project chain-watch`) |
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
@@ -65,6 +66,19 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 ### The dashboard from any folder
 
 `sbagents` (`scripts/sbagents.py`, packed by `scripts/sbagents-install.py` into one zipapp file) runs `./sb agents` from any folder; the project is the folder it starts in. `sarban` is the same command: the install puts a `sarban` symlink to `sbagents` beside it (`ALIASES` in the installer). It runs the live code of the checkout it was built from while that exists, else its own copy unpacked under `~/.cache/sarban/sbagents/`. `sbagents --where` (or `./sb agents-cli where`) prints which code and settings a run uses. Outside a Sarban workspace the dashboard's temp files go in `./.sarban/` (self-ignored). Never run the real install in a test or job: pass `--bin-dir <temp>` or `--build-only`. Details: `docs/reference/sb-agents-code-map.md`.
+
+### Setup in other folders
+
+`sarban setup` (or the dashboard's **Setup** button) sets up a folder that is not a Sarban checkout, as a `single` repo or a `polyrepo` workspace. Inside a checkout, also in a repo under its `repos/`, both run that checkout's `./sb setup` instead.
+
+- Scripts: `scripts/setup/setup-project.sh` (the dispatcher: type, rerun, codebase warning) hands over to `setup-single.sh` or `setup-polyrepo.sh`. Both source `_project-common.sh`, then the same libraries `setup.sh` uses (`_ui.sh`, `_settings.sh`, `_discovery.sh`, …; the table is in `.claude/rules/setup-script.md`).
+- `scripts/sb-agents-setup.py` is the data layer (state, record, kit), loaded by the helper (`./sb agents-cli setup …`). The dashboard part is `scripts/sb-agents-dash/dash_setup.py`.
+- A set-up folder has `.sarban/setup.json` (the record) and `.sarban/.env` (only the settings that differ from Sarban's own `.env`; `KEY=` means "not here"). Settings are never copied: readers go through `env_values()` in the helper.
+- The kit is the Claude Code files setup copies into a folder, listed in `scripts/setup/kit.json` with templates in `scripts/setup/templates/`. A kit file must work outside the checkout: no `./sb`, no Sarban hooks. Keep kit skills correct in both places.
+- `scripts/sarban-project.sh` runs `sarban setup`, `sarban git …` / `status` / `branches` / `changes` / `pull` and `sarban regenerate-context` (polyrepo roots only). `scripts/install.sh` installs from a release; `scripts/package-release.sh` builds one.
+- Tests must never touch the real `~`: set `HOME`, `SB_SETUP_BASE_ENV`, `SB_AGENTS_CLAUDE_SETTINGS`, `SBAGENTS_CONFIG_DIR`, `SBAGENTS_CACHE_DIR` and `XDG_CONFIG_HOME` to temp paths, put stub `claude` / `gh` / `npm` first on `PATH`, and use `--defaults`, `--select`, `--clone-url` (the selectors read `/dev/tty`). `SB_AGENTS_SETUP_BIN` replaces the script the dashboard runs. Tests: `npx vitest run --project setup-project`, `tests/sb-agents/setup-state.test.ts`, `dash-setup.test.ts`.
+
+Details, the record's fields and the settings rule: `docs/reference/sb-agents-code-map.md`.
 
 The sidekick agent and its rule (`.claude/agents/sidekick.md`, `.claude/rules/sidekick.md`) are project files, so by default only sessions in this workspace have them. `./sb agents-cli sidekick install` copies both to `~/.claude/agents` and `~/.claude/rules`, where Claude Code reads them for every project (`sidekick` shows the state, `sidekick uninstall` removes them; the dashboard updates the copies at start). Keep both files free of Sarban-only assumptions. In a test, set `SB_AGENTS_CLAUDE_HOME` and `SBAGENTS_CONFIG_DIR` to temp folders.
 
@@ -138,6 +152,7 @@ sarban/
 ├── repos/                      # Child git repositories (dynamic, per developer)
 ├── scripts/
 │   ├── setup/                  # setup.sh and its helpers (clone repos, git credentials, coworkers, plugins; setup-squad.sh is the old name of setup-coworkers.sh)
+│   │                           #   plus setup-project.sh, setup-single.sh, setup-polyrepo.sh, _project-common.sh, kit.json, templates/
 │   ├── hooks/                  # Hook scripts wired in .claude/settings.json (guardrails, typecheck, notifications, the background-job commit check)
 │   ├── automation/             # agents-sessionend-hook.sh: optional SessionEnd hook (register it yourself) that logs session ends
 │   ├── briefing/               # Morning briefing, its prompt.txt and its launchd install scripts
@@ -156,7 +171,10 @@ sarban/
 │   ├── chain-install.sh        # Links claude-chain, chain-watch and the chain skills for use from any repo (./sb chain-install)
 │   ├── chain-watch.py          # Detached chain launch + status / wait (./sb chain-watch)
 │   ├── sbagents.py             # sbagents launcher: the dashboard from any folder
-│   ├── sbagents-install.py     # Builds / installs the sbagents bundle (./sb agents-install)
+│   ├── sbagents-install.py     # Builds / installs the sbagents bundle (./sb agents-install; --release, --from-bundle)
+│   ├── sb-agents-setup.py      # Setup state, record and kit for setup in other folders
+│   ├── sarban-project.sh       # sarban setup / git / regenerate-context
+│   ├── install.sh, package-release.sh  # Install from a GitHub release; build one (./sb package)
 │   ├── sb-agents*, sb-agents-*.py   # ./sb agents dashboard (see the code map)
 │   ├── sb-agents-dash/         # The dashboard's code, loaded by sb-agents-dash.py
 │   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs (and the older .sh version)
@@ -174,7 +192,7 @@ sarban/
 │   ├── local-repos.md          # Generated: repo availability context
 │   └── integration-map/        # Generated: cross-repo dependency map
 ├── .devin/                     # Devin config and skills (some .claude/skills entries link here)
-├── .github/workflows/          # CI for the workspace tests
+├── .github/workflows/          # CI for the workspace tests; release.yml publishes a release on a v* tag
 ├── docs/
 │   ├── GLOSSARY.md             # Your domain terms + acronyms (optional; created by /aiw:glossary-add)
 │   ├── reference/              # Reference docs (e.g. sb-agents-code-map.md)
@@ -185,6 +203,7 @@ sarban/
 ├── plugins/
 │   └── aiw/                    # Workspace plugin: /aiw:glossary-search, /aiw:glossary-add (+ scripts/glossary.py)
 ├── tests/                      # Workspace tests (Vitest)
+├── dist/                       # Release files from ./sb package (local-only)
 └── tmp/                        # Temp files, all local-only and gitignored
     ├── handoffs/               # Ephemeral agent-to-agent handoff docs
     ├── implement-ticket/       # Audit trails from implement-ticket runs
