@@ -5,6 +5,9 @@
 #   Source-able only (setup.sh sources it at top level); not directly executable.
 # =============================================================================
 
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+
 # ─── Phase 1: Discovery ──────────────────────────────────────────────────────
 
 # Initialized empty (`=()`) so that `${#NAME[@]}` is safely 0 under
@@ -22,6 +25,26 @@ declare -a BACKUP_DIRS=()
 declare -a NON_GIT_DIRS=()
 declare -a NON_GITHUB_DIRS=()
 
+# _sb_path_excluded PATH — true when PATH is one of the folders in
+# SB_EXCLUDE_ROOTS (newline-separated) or inside one. Compares both the path
+# as given and its physical path, so a symlinked spelling matches too.
+_sb_path_excluded() {
+  local path="${1%/}" phys root root_phys
+  [[ -n "${SB_EXCLUDE_ROOTS:-}" ]] || return 1
+  phys="$(cd "$path" 2>/dev/null && pwd -P || echo "$path")"
+  while IFS= read -r root; do
+    [[ -z "$root" ]] && continue
+    root="${root%/}"
+    [[ -z "$root" ]] && root="/"
+    root_phys="$(cd "$root" 2>/dev/null && pwd -P || echo "$root")"
+    local r
+    for r in "$root" "$root_phys"; do
+      [[ "$path" == "$r" || "$path" == "$r/"* || "$phys" == "$r" || "$phys" == "$r/"* ]] && return 0
+    done
+  done <<< "$SB_EXCLUDE_ROOTS"
+  return 1
+}
+
 # _record_repo DIRNAME ABS_PATH
 #
 # Shared inner loop for every discovery source. Given a basename (used as
@@ -29,7 +52,7 @@ declare -a NON_GITHUB_DIRS=()
 # the DIR_* dictionaries.
 #
 # Returns 0 if the entry was recorded, 1 if it was skipped (already-seen
-# dirname collision, excluded, or non-git). Callers increment their own
+# dirname collision, excluded by name or by SB_EXCLUDE_ROOTS, or non-git). Callers increment their own
 # per-source counter on a 0 return.
 _record_repo() {
   local dirname="$1"
@@ -43,6 +66,9 @@ _record_repo() {
   for ex in "${EXCLUDED_REPOS[@]}"; do
     [[ "$dirname" == "$ex" ]] && return 1
   done
+
+  # Skip repos at or under a folder the caller excludes (the Sarban dir)
+  _sb_path_excluded "$abs_path" && return 1
 
   # Collision: keep first-seen, warn about the dropped one
   if [[ -n "${DIR_PATH[$dirname]:-}" ]]; then

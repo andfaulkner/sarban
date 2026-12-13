@@ -5,6 +5,9 @@
 #   Source-able only (setup.sh sources it at top level); not directly executable.
 # =============================================================================
 
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+
 # ─── Phase 7: Generate output ────────────────────────────────────────────────
 
 generate_context_file() {
