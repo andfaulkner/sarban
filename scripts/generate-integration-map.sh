@@ -30,6 +30,9 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   warn()  { echo -e "${YELLOW}▸${RESET} $*"; }
 fi
 
+# shellcheck source=setup/_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/setup/_defaults.sh"
+
 # ─── Generate ───────────────────────────────────────────────────────────────
 
 generate_integration_map() {

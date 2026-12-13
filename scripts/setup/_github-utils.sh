@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # _github-utils.sh — GitHub org/user resolution and repo-list cache.
 # Sourced by setup.sh and setup-clone-repos.sh. Expects these from the caller:
-#   WORKSPACE (or SB_ENV_FILE / SB_TMP_DIR, see _defaults.sh), GH_AVAILABLE, info/warn/ok helpers, env_get/env_set (_env-utils.sh)
+#   WORKSPACE (SB_ENV_FILE and SB_TMP_DIR default from it, see _defaults.sh),
+#   GH_AVAILABLE, info/warn/ok helpers, env_get/env_set (_env-utils.sh)
 # Defines: resolve_github_org, github_repos_endpoint, load_org_repo_list
 # and the shared cache variables (REPO_CACHE_*, ORG_REPO_SET).
 

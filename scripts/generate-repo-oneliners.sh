@@ -35,6 +35,9 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   warn()  { echo -e "${YELLOW}▸${RESET} $*"; }
 fi
 
+# shellcheck source=setup/_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/setup/_defaults.sh"
+
 # ─── Fallback: mechanical extraction ────────────────────────────────────────
 
 extract_oneliner() {
@@ -68,7 +71,7 @@ generate_repo_oneliners() {
   local output_file="$claude_dir/repo-oneliners.txt"
 
   if [[ ! -f "$repos_file" ]]; then
-    warn "No selected-repos.txt found — run ./sb setup first"
+    warn "No selected-repos.txt found — run ${SB_SETUP_CMD} first"
     return 1
   fi
 

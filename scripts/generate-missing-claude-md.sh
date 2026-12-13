@@ -34,48 +34,22 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   warn()  { echo -e "${YELLOW}▸${RESET} $*"; }
 fi
 
+# shellcheck source=setup/_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/setup/_defaults.sh"
+
 # ─── Generate ───────────────────────────────────────────────────────────────
 
-generate_missing_claude_md() {
-  local force="${1:-}"
-  local repos_file="$WORKSPACE/.claude/selected-repos.txt"
+# generate_claude_md_for DIR NAME — have Claude write DIR/CLAUDE.md (through
+# DIR/.CLAUDE.md.tmp, moved into place) and print one status line for NAME.
+# Returns 0 when CLAUDE.md was written, 1 when Claude failed or wrote nothing.
+# The caller checks that claude is on PATH and that DIR needs a CLAUDE.md.
+generate_claude_md_for() {
+  local dir="$1" repo="$2"
+  local tmp_out="$dir/.CLAUDE.md.tmp"
+  rm -f "$tmp_out"
 
-  if ! command -v claude &>/dev/null; then
-    warn "claude CLI not found — skipping CLAUDE.md generation for repos"
-    return
-  fi
-
-  if [[ ! -f "$repos_file" ]]; then
-    warn "No selected-repos.txt found — run ./sb setup first"
-    return
-  fi
-
-  # Find repos missing CLAUDE.md
-  local -a missing=()
-  while IFS= read -r repo; do
-    [[ -z "$repo" ]] && continue
-    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
-    [[ ! -d "$dir" ]] && continue
-    if [[ "$force" == "--force" ]] || [[ ! -f "$dir/CLAUDE.md" ]]; then
-      missing+=("$repo")
-    fi
-  done < "$repos_file"
-
-  if [[ ${#missing[@]} -eq 0 ]]; then
-    ok "All selected repos have CLAUDE.md"
-    return
-  fi
-
-  info "Generating CLAUDE.md for ${#missing[@]} repo(s) missing one..."
-
-  local generated=0 failed=0
-  for repo in "${missing[@]}"; do
-    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
-    local tmp_out="$dir/.CLAUDE.md.tmp"
-    rm -f "$tmp_out"
-
-    local prompt
-    prompt="$(cat <<PROMPT_EOF
+  local prompt
+  prompt="$(cat <<PROMPT_EOF
 You are generating a CLAUDE.md file for the repository at ${dir}/.
 
 Read these files in ${dir}/ (skip any that don't exist):
@@ -121,19 +95,59 @@ Rules:
 PROMPT_EOF
 )"
 
-    printf "  ${DIM}Generating for %s...${RESET}" "$repo"
-    if claude -p "$prompt" --model haiku --dangerously-skip-permissions 2>/dev/null; then
-      if [[ -f "$tmp_out" ]]; then
-        mv "$tmp_out" "$dir/CLAUDE.md"
-        printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
-        generated=$((generated + 1))
-      else
-        printf "\r\033[K  ${YELLOW}▸${RESET} %s (no output)\n" "$repo"
-        failed=$((failed + 1))
-      fi
+  printf "  ${DIM}Generating for %s...${RESET}" "$repo"
+  if claude -p "$prompt" --model haiku --dangerously-skip-permissions 2>/dev/null; then
+    if [[ -f "$tmp_out" ]]; then
+      mv "$tmp_out" "$dir/CLAUDE.md"
+      printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
+      return 0
+    fi
+    printf "\r\033[K  ${YELLOW}▸${RESET} %s (no output)\n" "$repo"
+    return 1
+  fi
+  rm -f "$tmp_out"
+  printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
+  return 1
+}
+
+generate_missing_claude_md() {
+  local force="${1:-}"
+  local repos_file="$WORKSPACE/.claude/selected-repos.txt"
+
+  if ! command -v claude &>/dev/null; then
+    warn "claude CLI not found — skipping CLAUDE.md generation for repos"
+    return
+  fi
+
+  if [[ ! -f "$repos_file" ]]; then
+    warn "No selected-repos.txt found — run ${SB_SETUP_CMD} first"
+    return
+  fi
+
+  # Find repos missing CLAUDE.md
+  local -a missing=()
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
+    [[ ! -d "$dir" ]] && continue
+    if [[ "$force" == "--force" ]] || [[ ! -f "$dir/CLAUDE.md" ]]; then
+      missing+=("$repo")
+    fi
+  done < "$repos_file"
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    ok "All selected repos have CLAUDE.md"
+    return
+  fi
+
+  info "Generating CLAUDE.md for ${#missing[@]} repo(s) missing one..."
+
+  local generated=0 failed=0
+  for repo in "${missing[@]}"; do
+    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
+    if generate_claude_md_for "$dir" "$repo"; then
+      generated=$((generated + 1))
     else
-      rm -f "$tmp_out"
-      printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
       failed=$((failed + 1))
     fi
   done
