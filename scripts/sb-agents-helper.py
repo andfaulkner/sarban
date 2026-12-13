@@ -230,6 +230,17 @@ def env_write_path(key):
     return workspace_env_path()
 
 
+def env_write_paths_text(keys):
+    """Where `keys` are saved, for a message: the env_write_path of each,
+    each path once, joined with ` and `."""
+    paths = []
+    for key in keys:
+        path = str(env_write_path(key))
+        if path not in paths:
+            paths.append(path)
+    return " and ".join(paths)
+
+
 def _write_env_by_key(updates):
     """Write each KEY=VALUE to env_write_path(KEY). Returns the paths written."""
     by_path = {}
