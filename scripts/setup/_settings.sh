@@ -5,11 +5,14 @@
 #   Source-able only (setup.sh sources it at top level); not directly executable.
 # =============================================================================
 
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+
 # ─── Phase 0: Environment setup ──────────────────────────────────────────────
 
 setup_env() {
-  local env_file="$WORKSPACE/.env"
-  local env_example="$WORKSPACE/.env.example"
+  local env_file="$SB_ENV_FILE"
+  local env_example="$SB_ENV_EXAMPLE"
 
   [[ ! -f "$env_example" ]] && return
 
