@@ -151,8 +151,8 @@ class ColourTests(unittest.TestCase):
         self.init(no_color=False, has_colors=False)
         with mock.patch.object(dash.curses, "color_pair", side_effect=fake_pair):
             attr = dash.setup_button_attr()
-        self.assertTrue(attr & curses.A_REVERSE)
-        self.assertNotEqual(attr & ~0xFF & fake_pair(0xFF), fake_pair(dash.C_SETUP))
+        self.assertEqual(
+            attr, fake_pair(dash.C_DIM) | curses.A_REVERSE | curses.A_BOLD)
 
     def test_pair_number_is_new(self):
         used = {dash.C_DEFAULT, dash.C_GREEN, dash.C_RED, dash.C_YELLOW,
