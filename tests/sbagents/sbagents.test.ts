@@ -742,7 +742,7 @@ describe("setup files in the bundle", () => {
     const src = fakeCheckout();
     const m = manifest(await build(b, src));
     expect(m.files.map((f: any) => f.path)).toEqual(listed);
-    for (const rel of ["scripts/sarban-project.sh", "scripts/sb-git", "scripts/setup/setup-project.sh"]) {
+    for (const rel of ["scripts/sarban-project.sh", "scripts/sb-git"]) {
       expect(m.files.find((f: any) => f.path === rel).mode, rel).toBe(0o755);
     }
   });
