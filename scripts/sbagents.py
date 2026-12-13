@@ -42,7 +42,10 @@ Usage:
   sbagents status | branches | changes | pull
                                   short for sbagents git <cmd>
   sbagents regenerate-context     rebuild a polyrepo workspace's repo details and map
-  sbagents --version              bundle version, build time, source checkout, commit
+  sbagents install [--bin-dir DIR] [--force]
+                                  install this file as <bin-dir>/sbagents and sarban
+                                  (default ~/.local/bin); only the built file does this
+  sbagents --version              bundle version, release, build time, source checkout, commit
   sbagents --where                the launcher file and which code it runs
   sbagents --help | -h            this text
 
@@ -262,10 +265,50 @@ def cmd_version():
     if m.get("dirty"):
         commit += " (dirty)"
     print("sbagents %s" % m.get("version", "?"))
+    print("release: %s" % (m.get("release") or "-"))
     print("built:  %s" % m.get("built_at", "-"))
     print("source: %s" % (m.get("source_root") or "-"))
     print("commit: %s" % commit)
     return 0
+
+
+INSTALL_USAGE = """\
+Usage: sarban install [--bin-dir DIR] [--force]
+
+Installs this file as <bin-dir>/sbagents, with sarban linked to it.
+  --bin-dir DIR  where they go (default: $SBAGENTS_INSTALL_BIN_DIR, else ~/.local/bin)
+  --force        move aside a file there that is not ours, as <name>.bak-<time>
+"""
+
+
+def install_command(args):
+    """The command that installs this bundle: the installer of its own unpacked
+    copy, run with --from-bundle <this file>. Raises LaunchError on bad use."""
+    archive = own_archive()
+    if not archive:
+        raise LaunchError("install works on the built sarban file; in a Sarban checkout "
+                          "run ./sb agents-install")
+    passed = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--force":
+            passed.append(arg)
+        elif arg == "--bin-dir":
+            if i + 1 >= len(args) or not args[i + 1]:
+                raise LaunchError("install: --bin-dir needs a folder")
+            passed += [arg, args[i + 1]]
+            i += 1
+        elif arg.startswith("--bin-dir="):
+            passed.append(arg)
+        else:
+            raise LaunchError("install: unknown option %s\n\n%s" % (arg, INSTALL_USAGE))
+        i += 1
+    root = unpack(archive, read_manifest(archive))
+    installer = os.path.join(root, "scripts", "sbagents-install.py")
+    if not os.path.isfile(installer):
+        raise LaunchError("this bundle has no scripts/sbagents-install.py")
+    return ["python3", installer, "--from-bundle", os.path.realpath(archive)] + passed
 
 
 def command_for(root, args):
@@ -292,15 +335,25 @@ def main(argv):
         return 0
     if first == "--version":
         return cmd_version()
-    known = ("cli", "prs", "jira") + PROJECT_COMMANDS
+    known = ("cli", "prs", "jira", "install") + PROJECT_COMMANDS
     if first and not first.startswith("-") and first not in known:
         sys.stderr.write("sbagents: unknown command: %s\n\n%s" % (first, USAGE))
         return 2
+    if first == "install" and len(args) > 1 and args[1] in ("-h", "--help"):
+        sys.stdout.write(INSTALL_USAGE)
+        return 0
 
     try:
         check_tools()
+        if first == "install":
+            # Always this file's own copy: never a source checkout's installer.
+            cmd = install_command(args[1:])
+            os.execvp(cmd[0], cmd)
         root, how = choose_root()
     except LaunchError as exc:
+        sys.stderr.write("sbagents: %s\n" % exc)
+        return 1
+    except OSError as exc:
         sys.stderr.write("sbagents: %s\n" % exc)
         return 1
 
