@@ -35,6 +35,9 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   fi
 fi
 
+# shellcheck source=_defaults.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+
 # ─── Main ────────────────────────────────────────────────────────────────────
 
 setup_git_credentials() {
