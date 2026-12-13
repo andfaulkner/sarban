@@ -549,6 +549,8 @@ Standup, Slack catch-up and the briefing call `claude` to write the result, so t
 
 Everything in this section is committed, so everyone who uses the workspace gets the same behaviour.
 
+A folder set up with `sarban setup` gets only part of this: the rule file `.claude/rules/sarban.md`, the sidekick, `/commit`, `/create-pr`, `/fix-pr-checks`, `/fix-pr-loop` and, in a polyrepo workspace, `/repo-expert`, `/integration-finder` and the specialist agents. No hooks and no status line. See [Set Up Any Folder](#set-up-any-folder).
+
 ### Skills
 
 Skills live in `.claude/skills/`. Four of them are kept in `.devin/skills/` and linked from there so Devin sessions get them too, and the two glossary skills are kept in `plugins/aiw/skills/`.
@@ -737,4 +739,5 @@ npx vitest run --project sbagents                      # the bundle, sarban setu
 - **Git auth failures inside the Claude Code sandbox** — `./sb fix-git`
 - **A setup or standup script complains about bash** — Install bash 4 or newer (`brew install bash` on macOS)
 - **The dashboard's job data looks wrong** — `./sb agents-cli doctor` checks it; `./sb agents-cli zombies` lists jobs that have stopped producing output
+- **Setup in another folder went wrong** — `sarban setup` again is safe: it keeps the type and your edits. `sarban cli setup state` shows what the dashboard sees, and `sarban --where` shows the settings files in use
 - **`sbagents` runs old code** — `sbagents --where` shows which copy it uses; `./sb agents-install` rebuilds it
