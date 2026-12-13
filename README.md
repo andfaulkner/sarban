@@ -60,6 +60,16 @@ claude
 
 Re-run `./sb setup` any time you clone new repos, want to change your selection, or need to regenerate context.
 
+### Quick Start without a checkout
+
+```bash
+curl -fsSL https://github.com/andfaulkner/sarban/releases/latest/download/install.sh | bash
+cd ~/projects/my-repo     # a repo, or an empty folder for a workspace of several repos
+sarban                    # the dashboard; press Setup, or run: sarban setup
+```
+
+See [Install From a Release](#install-from-a-release) and [Set Up Any Folder](#set-up-any-folder).
+
 ### Prerequisites
 
 | Tool | Needed for |
@@ -109,6 +119,7 @@ Sarban runs on macOS and Linux. The morning-briefing schedule (launchd) and the 
 | `./sb prs`, `./sb jira` | Print the dashboard's PRs or Jira tab as text, from the cache |
 | `./sb agents-install` | Install `sbagents` (also as `sarban`), the dashboard for any folder |
 | `./sb chain-install` | Install `claude-chain`, `chain-watch` and the chain skills for any repo |
+| `./sb package` | Build a release into `dist/`: the `sarban` file, `install.sh` and `SHA256SUMS` (`--tag`, `--out`) |
 | **Daily work** | |
 | `./sb standup` | Write the daily standup from your git, GitHub, Jira and Slack activity |
 | `./sb what-next` | Gather in-flight work, PRs, tickets and finished jobs for `/what-next` |
