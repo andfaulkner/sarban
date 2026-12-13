@@ -26,6 +26,7 @@ HELPERS = (
     "sb-agents-helper.py", "sb-agents-jira.py", "sb-agents-docker.py",
     "sb-agents-chains.py", "sb-agents-views.py", "sb-agents-awake.py",
     "sb-agents-panel.py", "sb-agents-turns.py", "sb-agents-sidekick.py",
+    "sb-agents-setup.py",
 )
 
 
