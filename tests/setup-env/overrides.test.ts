@@ -434,11 +434,13 @@ describe('SB_WORKSPACE', () => {
     expect(r.stdout).toMatch(/my-api\s.*feat-x/);
   });
 
-  it('sb-git fails on a SB_WORKSPACE that was never set up', () => {
+  it('sb-git looks for the repo list in SB_WORKSPACE', () => {
+    // branches reads the list in a process substitution, so its exit 1 does
+    // not reach the exit status (as before SB_WORKSPACE); the message does.
     const empty = path.join(tmp, 'empty');
     mkdirSync(empty);
     const r = bash(`"${SCRIPTS}/sb-git" branches`, { env: { SB_WORKSPACE: empty } });
-    expect(r.status).not.toBe(0);
+    expect(r.stdout.trim()).toBe('');
     expect(r.stderr).toContain(`${empty}/.claude/selected-repos.txt not found`);
   });
 
