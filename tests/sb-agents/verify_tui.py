@@ -66,7 +66,8 @@ EXIT_OK, EXIT_CHANGED, EXIT_ERROR = 0, 1, 2
 OFFSET_RE = re.compile(r"^[-+](?:\d+[dhms])+$")
 OFFSET_PART_RE = re.compile(r"(\d+)([dhms])")
 OFFSET_SECS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
-REPO_TOKEN = "{REPO}"
+PROJECT_TOKEN = "{PROJECT}"
+PROJECT_DIR = "project"
 
 # The seed's times are offsets from now, so a date cell differs every day:
 # its digits are masked and its place is kept.
@@ -87,40 +88,43 @@ def offset_time(spec: str, now: float) -> str:
     return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def resolve_seed(value, now: float):
-    """A copy of a seed value with time offsets and `{REPO}` filled in."""
+def resolve_seed(value, now: float, project: str):
+    """A copy of a seed value with time offsets and `{PROJECT}` filled in."""
     if isinstance(value, dict):
-        return {k: resolve_seed(v, now) for k, v in value.items()}
+        return {k: resolve_seed(v, now, project) for k, v in value.items()}
     if isinstance(value, list):
-        return [resolve_seed(v, now) for v in value]
+        return [resolve_seed(v, now, project) for v in value]
     if isinstance(value, str):
         if OFFSET_RE.match(value):
             return offset_time(value, now)
-        return value.replace(REPO_TOKEN, str(REPO))
+        return value.replace(PROJECT_TOKEN, project)
     return value
 
 
-def job_state(jid: str, job: dict) -> dict:
+def job_state(jid: str, job: dict, project: str) -> dict:
     """A seed job as a `state.json` shaped like Claude Code's."""
     state = {
         "state": "done", "tempo": "idle", "detail": "", "nameSource": "user",
         "template": "bg", "sessionId": jid + "-sess", "daemonShort": jid,
-        "cwd": str(REPO), "backend": "daemon", "intent": "",
+        "cwd": project, "backend": "daemon", "intent": "",
     }
     state.update(job)
     return state
 
 
 def build_root(seed: dict, root: Path, now: float | None = None) -> None:
-    """Write the seed into `root` as the files the dashboard reads."""
-    data = resolve_seed(seed, time.time() if now is None else now)
-    for d in ("home/.claude", "home/.config", "jobs", "state", "logs", "turns"):
+    """Write the seed into `root` as the files the dashboard reads. The
+    dashboard runs in `root/project`, a folder that is not a Sarban checkout,
+    so nothing of the checkout's own setup shows in a frame."""
+    project = str(root / PROJECT_DIR)
+    data = resolve_seed(seed, time.time() if now is None else now, project)
+    for d in ("home/.claude", "home/.config", "jobs", "state", "logs", "turns", PROJECT_DIR):
         (root / d).mkdir(parents=True, exist_ok=True)
     (root / "state/env").write_text("")
     for jid, job in data.get("jobs", {}).items():
         folder = root / "jobs" / jid
         folder.mkdir()
-        (folder / "state.json").write_text(json.dumps(job_state(jid, job), indent=2))
+        (folder / "state.json").write_text(json.dumps(job_state(jid, job, project), indent=2))
     files = {
         "state/sidecar.json": data.get("sidecar", {}),
         "state/prefs.json": data.get("prefs", {}),
@@ -165,7 +169,7 @@ class Session:
         for key, value in dash_env(root).items():
             envargs += ["--env", "%s=%s" % (key, value)]
         cmd = "cd %s && env %s %s %s --jobs-dir %s --sidecar %s --archive-dir %s --archive-log %s 2>%s" % (
-            shlex.quote(str(REPO)), " ".join("-u " + name for name in UNSET),
+            shlex.quote(str(root / PROJECT_DIR)), " ".join("-u " + name for name in UNSET),
             shlex.quote(sys.executable), shlex.quote(str(hf.DASH)),
             shlex.quote(str(root / "jobs")), shlex.quote(str(root / "state/sidecar.json")),
             shlex.quote(str(root / "state/archive")), shlex.quote(str(root / "state/archive.log")),
