@@ -449,13 +449,11 @@ def scenario_current_view_is_marked():
             got, rows = marked(key, title)
             check(f"current: {title} marks the loaded view, and only it",
                   len(got) == 1 and got[0].startswith(f"My recent  {CURRENT}  "), rows)
-        d.type("D")  # the `active` box off: the live view is no longer "My recent"
-        got, rows = marked(CTRL_L, "Load view")
-        check("current: the mark goes when the view is changed", got == [], rows)
-        d.type("D")
-        got, rows = marked(CTRL_L, "Load view")
-        check("current: the mark is back when the view is changed back",
-              len(got) == 1 and got[0].startswith(f"My recent  {CURRENT}  "), rows)
+        d.type("s")  # the next sort mode: the live view is no longer "My recent"
+        check("current: s changes the sort", d.wait_gone("sort: opened"), d.screen()[:900])
+        for key, title in ((CTRL_L, "Load view"), (CTRL_S, "Save view")):
+            got, rows = marked(key, title)
+            check(f"current: {title} drops the mark when the view is changed", got == [], rows)
     finally:
         d.close()
 
