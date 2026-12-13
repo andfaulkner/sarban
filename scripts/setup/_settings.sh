@@ -7,6 +7,8 @@
 
 # shellcheck source=_defaults.sh
 source "$(dirname "${BASH_SOURCE[0]}")/_defaults.sh"
+# shellcheck source=_env-utils.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_env-utils.sh"
 
 # ─── Phase 0: Environment setup ──────────────────────────────────────────────
 
