@@ -132,6 +132,19 @@ echo "SELECTED=\${SELECTED_REPOS[*]}"`);
     expect(select('beta', 'defaults')).toContain('SELECTED=beta');
   });
 
+  it('opens no selector in interactive mode when nothing was found', () => {
+    const empty = path.join(tmp, 'empty-ws');
+    mkdirSync(path.join(empty, 'repos'), { recursive: true });
+    const out = run(empty, stubBin, `
+unset SB_SETUP_SELECT
+discover_repos >/dev/null 2>&1
+interactive_select interactive 2>&1
+echo "SELECTED=\${SELECTED_REPOS[*]}"`);
+    expect(out).toContain('No repos found to select yet');
+    expect(out).toContain('SELECTED=');
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it('leaves the defaults mode as it was when unset', () => {
     const out = run(workspace, stubBin, `
 unset SB_SETUP_SELECT

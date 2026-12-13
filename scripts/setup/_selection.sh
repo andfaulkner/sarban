@@ -76,6 +76,12 @@ interactive_select() {
     return
   fi
 
+  # Nothing to choose from: an empty checkbox list would only wait for Enter.
+  if [[ ${#candidates[@]} -eq 0 ]]; then
+    info "No repos found to select yet"
+    return
+  fi
+
   # Extract descriptions for all candidates up front
   for c in "${candidates[@]}"; do
     DIR_DESCRIPTION["$c"]="$(extract_description "$c")"
