@@ -936,6 +936,124 @@ class NamePromptKeyTests(unittest.TestCase):
         self.assertEqual(d._prompt_stash, ("abc", 3))
 
 
+class LabelStub(PickerStub):
+    """A PickerStub that keeps the label of every row, by view name."""
+
+    def __call__(self, title, items, label, haystack, **kw):
+        self.labels = {item["name"]: label(item) for item in items}
+        return super().__call__(title, items, label, haystack, **kw)
+
+
+LIVE_A = dict(  # the live state that SETTINGS_A describes
+    hidden_columns={"mem", "id"}, sort_idx=dash.SORT_MODES.index("name"),
+    group_idx=dash.GROUP_MODES.index("category"), hide_done=True,
+    flat_view=True, group_clustering=False,
+)
+TAG = dash.VIEW_CURRENT_TAG
+
+
+class CurrentViewTests(TempFiles):
+    """The Save and Load boxes mark the view whose settings are the live
+    view: a green, bold name with VIEW_CURRENT_TAG after it."""
+
+    def setUp(self):
+        super().setUp()
+        dash._views.save_view("Mine", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 1))
+        dash._views.save_view(
+            "Other", dict(SETTINGS_A, sort_mode="age"), now=dash.datetime.datetime(2026, 1, 2)
+        )
+
+    def labels(self, d, action="_action_load_view"):
+        d._fuzzy_pick = LabelStub(lambda items: None)
+        getattr(d, action)()
+        return d._fuzzy_pick.labels
+
+    def marked(self, d, action="_action_load_view"):
+        return [
+            name for name, label in self.labels(d, action).items()
+            if any(TAG in text for text, _ in label)
+        ]
+
+    def test_both_boxes_draw_the_tag_after_the_name_of_the_live_view(self):
+        for action in ("_action_save_view", "_action_load_view"):
+            shown = picker_text(make(**LIVE_A), action)
+            self.assertIn(f"Mine\n  {TAG}\n", shown, action)
+            self.assertEqual(shown.count(TAG), 1, action)
+
+    def test_only_the_matching_view_is_marked(self):
+        for action in ("_action_save_view", "_action_load_view"):
+            self.assertEqual(self.marked(make(**LIVE_A), action), ["Mine"], action)
+
+    def test_no_view_is_marked_when_none_is_the_live_view(self):
+        for action in ("_action_save_view", "_action_load_view"):
+            shown = picker_text(make(), action)
+            self.assertNotIn(TAG, shown, action)
+            self.assertIn("Mine", shown, action)
+
+    def test_a_loaded_view_is_marked_until_the_view_changes_and_again_after(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[1])
+        d._action_load_view()
+        self.assertEqual(d.flash_msg, 'Loaded view "Mine"')
+        self.assertEqual(self.marked(d), ["Mine"])
+        d.hide_done = False  # the `active` box clicked off
+        self.assertEqual(self.marked(d), [])
+        d.hide_done = True
+        self.assertEqual(self.marked(d), ["Mine"])
+
+    def test_a_view_just_saved_is_marked(self):
+        d = typing(make(), "Fresh", ENTER)
+        d._action_save_view()
+        self.assertEqual(self.marked(d, "_action_save_view"), ["Fresh"])
+
+    def test_a_stale_view_is_marked_when_it_loads_as_the_live_view(self):
+        dash._views.save_view("Stale", {"sort_mode": "gone", "hidden_columns": ["nope"]})
+        self.assertEqual(self.marked(make()), ["Stale"])
+
+    def test_views_with_the_same_settings_are_both_marked(self):
+        dash._views.save_view("Twin", SETTINGS_A, now=dash.datetime.datetime(2026, 1, 3))
+        self.assertEqual(self.marked(make(**LIVE_A)), ["Twin", "Mine"])
+
+    def test_the_name_is_green_and_bold_and_the_other_rows_are_as_before(self):
+        with mock.patch.object(curses, "color_pair", side_effect=lambda n: n << 8):
+            labels = self.labels(make(**LIVE_A))
+        green = dash.C_GREEN << 8
+        dim = (dash.C_DIM << 8) | curses.A_DIM
+        tail = "  2026-01-01 00:00  " + dash.view_settings_summary(SETTINGS_A)
+        self.assertEqual(labels["Mine"][0], ("  Mine", green | curses.A_BOLD))
+        self.assertEqual(labels["Mine"][1], (f"  {TAG}", green))
+        self.assertEqual(labels["Mine"][2][1], dim)
+        self.assertTrue(labels["Mine"][2][0].endswith(dash.view_settings_summary(SETTINGS_A)), tail)
+        self.assertEqual(labels["Other"][0], ("  Other", 0))
+        self.assertEqual(len(labels["Other"]), 2)
+
+    def test_the_pin_star_stays_ahead_of_the_name(self):
+        dash._save_pinned_views(["Mine"])
+        shown = picker_text(make(**LIVE_A), "_action_load_view")
+        self.assertIn(f"★ Mine\n  {TAG}\n", shown)
+
+    def test_rows_that_are_not_views_are_never_marked(self):
+        is_current = make()._view_is_current()
+        self.assertFalse(is_current(dash.VIEW_NEW_ENTRY))
+        self.assertFalse(is_current({"name": "x", "typed": True}))
+        self.assertFalse(is_current({"name": "x", "typed": True, "locked": True}))
+
+
+class CurrentDefaultViewTests(TempFiles):
+    DEFAULTS = True
+
+    def test_a_loaded_default_is_marked_in_the_load_box_only(self):
+        d = make()
+        d._fuzzy_pick = PickerStub(lambda items: items[2])
+        d._action_load_view()
+        self.assertEqual(d.flash_msg, 'Loaded view "Job state"')
+        shown = picker_text(d, "_action_load_view")
+        self.assertIn(f"Job state\n  {TAG}\n", shown)
+        self.assertEqual(shown.count(TAG), 1)
+        # The Save box does not list the defaults, so it has nothing to mark.
+        self.assertNotIn(TAG, picker_text(d, "_action_save_view"))
+
+
 class HotkeyTests(TempFiles):
     def test_ctrl_s_and_ctrl_l_on_jobs_tab(self):
         d = make()
