@@ -421,6 +421,45 @@ def scenario_default_views_on_a_first_run():
         d.close()
 
 
+# Beside the name of the view that is the live view (VIEW_CURRENT_TAG).
+CURRENT = "✓ current"
+
+
+def scenario_current_view_is_marked():
+    """The view whose settings are the live view is marked in both boxes,
+    and only while it still is the live view."""
+    d = Dash(views=[SEED_VIEW])
+
+    def marked(key, title):
+        open_box(d, key, title)
+        rows = picker_rows(d, title)
+        d.show(title)
+        close_box(d, title)
+        return [r for r in rows if CURRENT in r], rows
+
+    try:
+        check("current: dashboard is up in the panel host", d.up, d.screen()[-400:])
+        got, rows = marked(CTRL_L, "Load view")
+        check("current: no view is marked while none is the live view", got == [], rows)
+        open_box(d, CTRL_L, "Load view")
+        d.type("my recent")
+        d.type(ENTER)
+        check("current: the view loads", d.wait_for('Loaded view "My recent"'), d.screen()[:900])
+        for key, title in ((CTRL_L, "Load view"), (CTRL_S, "Save view")):
+            got, rows = marked(key, title)
+            check(f"current: {title} marks the loaded view, and only it",
+                  len(got) == 1 and got[0].startswith(f"My recent  {CURRENT}  "), rows)
+        d.type("D")  # the `active` box off: the live view is no longer "My recent"
+        got, rows = marked(CTRL_L, "Load view")
+        check("current: the mark goes when the view is changed", got == [], rows)
+        d.type("D")
+        got, rows = marked(CTRL_L, "Load view")
+        check("current: the mark is back when the view is changed back",
+              len(got) == 1 and got[0].startswith(f"My recent  {CURRENT}  "), rows)
+    finally:
+        d.close()
+
+
 def scenario_nothing_saved_says_so():
     """Every way out of Save that writes nothing leaves a message saying so."""
     d = Dash(views=[SEED_VIEW])
