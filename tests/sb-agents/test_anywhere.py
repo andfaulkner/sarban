@@ -93,10 +93,11 @@ def make_workspace(root):
 
 
 def make_bundle(root, manifest):
-    """An unpacked bundle: the helper (and the jira module it loads) under
-    scripts/, the shipped categories file and the marker."""
+    """An unpacked bundle: the helper (and the jira and setup modules it
+    loads) under scripts/, the shipped categories file and the marker."""
     (root / "scripts").mkdir(parents=True)
-    for name in ("sb-agents-helper.py", "sb-agents-jira.py", "sb-agents-attach.py"):
+    for name in ("sb-agents-helper.py", "sb-agents-jira.py", "sb-agents-attach.py",
+                 "sb-agents-setup.py"):
         shutil.copy2(SCRIPTS_DIR / name, root / "scripts" / name)
     (root / ".claude").mkdir()
     (root / ".claude" / "agent-categories.txt").write_text("SHIPPED\n")
@@ -295,6 +296,7 @@ class ProjectTmpDirTests(unittest.TestCase):
         self.assertEqual(set(info), {
             "code_root", "mode", "bundle_version", "source_root", "env_file",
             "categories_file", "project", "project_tmp_dir", "config_dir",
+            "setup", "project_env_file",
         })
 
 
