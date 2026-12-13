@@ -478,3 +478,61 @@ Checks:
 - `npx vitest run --project sb-agents` (outside the sandbox): 262 passed, 2 failed. Both fail the same way on `HEAD` before this step's code (checked from a `git archive` copy), so they are not from this step:
   - `test_dash_auto_refresh.py`: expects 30 s, but `7bd28c20` set `AUTO_REFRESH_SECS = 15` without updating the test.
   - `integration_panel.py`: the four `narrow:` scenarios (tmux zoom state).
+
+## Status — 2026-12-13 — step 4: the kit (Part 3)
+
+Done. Branch `sarban-setup`, nothing pushed. My edits were again committed by something else in the session as I made them (`82c50367` to `f14de02b`). This section is committed with the commit that carries it.
+
+What was added:
+- `scripts/setup/kit.json`: groups `core` (required), `sidekick`, `pr`, `polyrepo` (polyrepo, required) and `specialists`. A file entry can carry `types` (applies to those types only) and `if_missing`. Every `src` is a real path: `fix-pr-loop` comes from `.devin/skills/fix-pr-loop` and goes to both `.claude/skills/` and `.devin/skills/`.
+- `scripts/setup/templates/`: `rule-sarban-single.md.tmpl`, `rule-sarban-polyrepo.md.tmpl` and `polyrepo-CLAUDE.md.tmpl`. Both rule files carry the "Background Jobs Commit Their Own Work" rules without the Sarban-only parts (no Stop hook, no `SB_AUTO_COMMIT`, no `./sb bg`).
+- `scripts/sb-agents-setup.py`:
+  - `load_kit`, `kit_groups`, `kit_values`, `kit_files`, `kit_install`, `kit_status`, `kit_exclude_paths`, `exclude_block`, `git_exclude`.
+  - `update_record`, which writes fields without counting a run.
+  - `KitError`.
+  - Atomic writes are shared by the record and the kit (`_write_atomic`).
+- `scripts/sb-agents-helper.py`: `setup kit-groups --type T [--json]`, `kit-install --root R --type T --groups a,b [--set KEY=VALUE]… [--json]`, `kit-status --root R [--json]` and `exclude --root R`. Text output is `<state><TAB><dest>`. `kit-groups` prints `<id><TAB>required|yes|no<TAB><title>`. Errors exit 1, usage errors exit 2.
+- `tests/sb-agents/test_setup_kit.py` (26 tests), run as a third `it` in `setup-state.test.ts`.
+
+The audit, file by file:
+
+| File | Decision | Why |
+|---|---|---|
+| `.claude/agents/sidekick.md` | ship as is | nothing Sarban-only |
+| `.claude/rules/sidekick.md` | ship as is | written to work in every project already (`sidekick install` copies it to `~/.claude`). The status-bar and `SB_SIDEKICK` lines stay true or harmless |
+| `commit` skill | ship as is | git only |
+| `create-pr` skill | reworded (2 lines) | it read `.claude/base-branches.txt`, which a single repo does not have. Now: that file when the project has one, else the base branch the project's rules or `CLAUDE.md` name (the single rule names it), else `main` |
+| `fix-pr-checks` skill + scripts | ship as is | its scripts are called by `<skill-dir>`. `navigate-to-repo.sh` checks `repos/` only when it exists, then the current repo, then a child folder |
+| `fix-pr-loop` skill (`.devin/skills`) | reworded (1 line) | `WS` was "the directory holding `./sb`". Now it is the project root whose `.claude/skills/` holds `fix-pr-checks`, which is the same folder in a Sarban workspace. The `./sb bg` in its list of non-interactive runs is only an example, not a command to run |
+| `review-pr` skill | **left out** | written in one person's voice, reads `SLACK_REACTIONS_ENABLED` from a `.env` a project folder does not have, and uses Slack MCP tools |
+| `create-chain`, `feature-chain` skills | **left out (whole `chains` group dropped)** | both need `claude-chain` / `chain-watch` on `PATH`. Only `./sb chain-install` from a checkout puts them there, and that same install already links both skills into `~/.claude/skills` for every project. A copy in the root would shadow that live link with a stale copy. With a release install, the skills would tell the user to run `./sb chain-install` from a checkout they do not have |
+| `integration-finder` agent + skill | ship as is | they read `.claude/selected-repos.txt` and `selected-repo-paths.txt`, which a polyrepo root has |
+| `repo-expert` skill | reworded (4 lines) | it read `repos/<repo>/…`. Now it takes the folder from `.claude/selected-repo-paths.txt`, else `repos/<repo>/`, so repos kept in place in a polyrepo root work |
+| `debugger` agent | reworded (1 line) | `./sb branches` → "`./sb branches` in a Sarban checkout, `sarban branches` in another workspace" (Part 5 adds `sarban branches`) |
+| `react-specialist` agent | reworded (1 line) | `repos/<name>/CLAUDE.md`, or the folder `selected-repo-paths.txt` gives |
+| other specialists (`code-reviewer`, `docker-expert`, `frontend-developer`, `performance-engineer`, `php-pro`, `refactoring-specialist`, `security-auditor`, `sql-pro`, `test-automator`, `typescript-pro`) | ship as is, **polyrepo only** | each one reads `.claude/repo-details.md` and `.claude/integration-map/`, which only a polyrepo root has. In a single repo they would point at missing files |
+
+Assumptions:
+- The `specialists` group is polyrepo only, not "both, default no for single" as the plan's table said. Same reason as in the audit table.
+- `kit_install` writes the record through `update_record`. With no record yet, it makes one with `runs: 0`, and `write_record` at the end of the run makes it 1. So `state()` says `done` once the kit is in, even if the run stops after that. A rerun then picks it up with its type kept. Step 5 can check `runs` if it needs "finished at least once".
+- Template values are layered:
+  1. Defaults: `TYPE`; `ROOT_NAME`; `DATE` (the record's `created_at` day, so reruns render the same text); `BASE_BRANCH` (the record's `base_branch`, else `main`).
+  2. The values the last `kit_install` used (`kit.values` in the record).
+  3. `--set`.
+  So a rerun without `--set` keeps the earlier base branch.
+- The record's `kit.groups` is the groups installed this run, required ones included. `kit.files` keeps entries from earlier runs: nothing is deleted, and an edited file keeps Sarban's old sha, so it counts as edited.
+- A dest that is a symlink, or sits under one in the root, is `kept` and never written through. Inside a folder `src`, symlinks are skipped too, like `__pycache__`, `node_modules`, `tests` and dot folders.
+- `if_missing` (the polyrepo `CLAUDE.md`) behaves like the general rule: a `CLAUDE.md` Sarban did not write is never replaced.
+- `kit_status` states: `current`, `stale` (Sarban's copy, unedited, older than the code), `edited`, `kept` (the user's own file, never recorded) and `missing`.
+- `exclude` lists only files Sarban wrote (in `kit.files`). A kit folder goes in as `/dest/`, and paths are anchored with a leading `/` (prefixed when the root is below the work-tree top). An empty list removes the block. The caller records `git_exclude: true` itself (`setup record --git-exclude 1`).
+
+Checks:
+- `python3 -m py_compile scripts/sb-agents-setup.py scripts/sb-agents-helper.py`: OK.
+- `python3 -c "import json,sys; json.load(open('scripts/setup/kit.json'))"`: OK.
+- `npx vitest run --project sb-agents tests/sb-agents/setup-state.test.ts`: 3 passed (`py_compile`, the 39 state tests, the 26 kit tests).
+- `npx vitest run --project fix-pr-loop`: 2 passed, after the `fix-pr-loop` rewording.
+- No chain skill changed, so the `claude-chain` / `chain-watch` tests were not needed.
+
+For the next steps:
+- Step 7 must pack every `src` of `kit.json` into the bundle. The helper uses `WORKSPACE` (the code root) as the kit's root.
+- The README's skills and subagents sections still describe the checkout only. Step 11 should say which of them a set-up folder gets.
