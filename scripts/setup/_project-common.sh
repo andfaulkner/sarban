@@ -489,8 +489,10 @@ project_record() {
 # each), then how to open the dashboard and rerun.
 project_summary() {
   local type="$1"; shift
+  local what="single repo"
+  [[ "$type" == polyrepo ]] && what="polyrepo workspace"
   echo ""
-  echo -e "${BOLD}═══ Done: $WORKSPACE is set up as a ${type/single/single repo} ═══${RESET}"
+  echo -e "${BOLD}═══ Done: $WORKSPACE is set up as a $what ═══${RESET}"
   echo ""
   echo "  Written:"
   echo "    .sarban/setup.json   the record of this setup"
