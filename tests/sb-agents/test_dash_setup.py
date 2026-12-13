@@ -414,7 +414,8 @@ class CtaTests(unittest.TestCase):
             self.assertEqual(attr, dash.setup_button_attr())
 
     def test_no_focus_marks_when_another_button_has_focus(self):
-        for attr, value in (("_topbar_focus", 0), ("_view_focus", 0),
+        setup_at = actions(draw_empty()).index("_action_setup")
+        for attr, value in (("_topbar_focus", setup_at), ("_view_focus", 0),
                             ("_tab_focus", 0)):
             with self.subTest(focus=attr):
                 d = draw_empty(**{attr: value})
@@ -515,8 +516,7 @@ class CtaTests(unittest.TestCase):
         d = draw_empty()
         d._handle_key(curses.KEY_UP)
         self.assertTrue(d._view_focus is not None or d._topbar_focus is not None)
-        d2 = draw_empty(_view_focus=0)
-        self.assertIsNone(d2._setup_cta_span is None and None)
+        self.assertFalse(d._setup_cta_focused())
 
 
 ROOT = "/work/repo"
@@ -803,15 +803,11 @@ class RunTests(unittest.TestCase):
         panel.focus.side_effect = lambda which: order.append(("focus", which))
         panel.zoom_active.side_effect = lambda: order.append("zoom_active") or True
         panel.zoom.side_effect = lambda mode: order.append(("zoom", mode))
-        d._terminal_released = FakeReleased()
-        orig_enter = d._terminal_released.__enter__
-        d._terminal_released.__enter__ = None  # not used: patched on the class below
         with mock.patch.object(FakeReleased, "__enter__",
                                lambda self_: order.append("run")):
             self.run_setup(d, panel, ["true"], "/")
         self.assertEqual(order, [("focus", "dash"), "zoom_active", "run", ("zoom", "off")])
         self.assertTrue(d._panel_dirty)
-        del orig_enter
 
     def test_already_zoomed_is_left_alone(self):
         st = SimpleNamespace(panel_pane="%2", zoomed=True)
