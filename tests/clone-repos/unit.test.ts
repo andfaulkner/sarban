@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execaSync } from 'execa';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
@@ -227,5 +227,138 @@ describe('standalone bootstrap', () => {
     expect(result.stdout).toContain('TYPE_WARN=function');
     expect(result.stdout).toContain('TYPE_OK=function');
     expect(result.stdout).toContain('TYPE_ERROR=function');
+  });
+});
+
+// ─── Clone URL template, SB_SETUP_CLONE, clone_repo_urls ────────────────────
+
+describe('scripted cloning', () => {
+  let tmp: string;
+  let ws: string;
+  let remotes: string;
+
+  /** Make a bare repo NAME.git under remotes/acme with one commit. */
+  function bareRepo(name: string): string {
+    const work = join(tmp, 'work', name);
+    mkdirSync(work, { recursive: true });
+    execaSync('git', ['init', '-q', work]);
+    writeFileSync(join(work, 'README.md'), `# ${name}\n`);
+    execaSync('git', ['-C', work, 'add', 'README.md']);
+    execaSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@t',
+      'commit', '-qm', 'init']);
+    const bare = join(remotes, 'acme', `${name}.git`);
+    execaSync('git', ['clone', '-q', '--bare', work, bare]);
+    return bare;
+  }
+
+  /** Source the clone script into WS (stdin closed, no gh) and run BASH. */
+  function run(bash: string, env: Record<string, string> = {}): string {
+    const script = `
+      WORKSPACE="${ws}"; ORG_NAME=acme; GH_AVAILABLE=false
+      BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+      info()  { echo "INFO: $*"; }
+      warn()  { echo "WARN: $*"; }
+      ok()    { echo "OK: $*"; }
+      error() { echo "ERR: $*" >&2; }
+      source "${SCRIPT_PATH}"
+      ${bash}
+    `;
+    return execaSync('bash', ['-c', script], {
+      timeout: 30_000,
+      stdin: 'ignore',
+      env: { SB_CLONE_URL_TEMPLATE: '', SB_SETUP_CLONE: '', ...env },
+    }).stdout;
+  }
+
+  beforeEach(() => {
+    tmp = join(tmpdir(), `clone-scripted-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    ws = join(tmp, 'ws');
+    remotes = join(tmp, 'remotes');
+    mkdirSync(ws, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('clone_url_for uses git@host:org/repo.git when no template is set', () => {
+    expect(run('clone_url_for widget').trim()).toBe('git@github.com:acme/widget.git');
+    expect(run('GITHUB_HOST=ghe.example.com; clone_url_for widget').trim())
+      .toBe('git@ghe.example.com:acme/widget.git');
+  });
+
+  it('clone_url_for fills {host}, {org} and {repo} in SB_CLONE_URL_TEMPLATE', () => {
+    const out = run('clone_url_for widget', {
+      SB_CLONE_URL_TEMPLATE: 'https://{host}/{org}/{repo}.git?r={repo}&x',
+    });
+    expect(out.trim()).toBe('https://github.com/acme/widget.git?r=widget&x');
+  });
+
+  it('SB_SETUP_CLONE clones exactly the listed repos in any mode, without gh', () => {
+    bareRepo('one');
+    bareRepo('two');
+    bareRepo('three');
+    const out = run(`
+      clone_additional_repos defaults
+      echo "NEW=\${NEWLY_CLONED_REPOS[*]}"
+    `, {
+      SB_SETUP_CLONE: 'two, one',
+      SB_CLONE_URL_TEMPLATE: `file://${remotes}/{org}/{repo}.git`,
+    });
+    expect(out).toContain('NEW=two one');
+    expect(out).not.toContain('gh CLI not available');
+    expect(existsSync(join(ws, 'repos', 'one', 'README.md'))).toBe(true);
+    expect(existsSync(join(ws, 'repos', 'two', 'README.md'))).toBe(true);
+    expect(existsSync(join(ws, 'repos', 'three'))).toBe(false);
+  });
+
+  it('SB_SETUP_CLONE skips a repo already in repos/, an excluded name and reports a failure', () => {
+    bareRepo('one');
+    mkdirSync(join(ws, 'repos', 'one'), { recursive: true });
+    const out = run(`
+      clone_additional_repos interactive
+      echo "NEW=[\${NEWLY_CLONED_REPOS[*]}]"
+    `, {
+      SB_SETUP_CLONE: 'one,sarban,missing',
+      SB_CLONE_URL_TEMPLATE: `file://${remotes}/{org}/{repo}.git`,
+    });
+    expect(out).toContain('one is already in repos/');
+    expect(out).toContain('Not cloning sarban (excluded)');
+    expect(out).toContain('missing (failed)');
+    expect(out).toContain('NEW=[]');
+  });
+
+  it('SB_SETUP_CLONE needs an org when the template names {org}', () => {
+    const out = run(`ORG_NAME=''; clone_additional_repos defaults; echo "NEW=[\${NEWLY_CLONED_REPOS[*]}]"`, {
+      SB_SETUP_CLONE: 'one',
+    });
+    expect(out).toContain('GITHUB_ORG is not set');
+    expect(out).toContain('NEW=[]');
+  });
+
+  it('clone_repo_urls clones each URL under its last part without .git', () => {
+    bareRepo('lib-a');
+    bareRepo('lib-b');
+    const out = run(`
+      clone_repo_urls "file://${remotes}/acme/lib-a.git" "file://${remotes}/acme/lib-b.git/" ""
+      echo "NEW=\${NEWLY_CLONED_REPOS[*]}"
+    `);
+    expect(out).toContain('NEW=lib-a lib-b');
+    expect(existsSync(join(ws, 'repos', 'lib-a', 'README.md'))).toBe(true);
+    expect(existsSync(join(ws, 'repos', 'lib-b', 'README.md'))).toBe(true);
+  });
+
+  it('clone_repo_urls skips a name already in repos/ and keeps going after a failure', () => {
+    bareRepo('lib-a');
+    bareRepo('lib-c');
+    mkdirSync(join(ws, 'repos', 'lib-a'), { recursive: true });
+    const out = run(`
+      clone_repo_urls "file://${remotes}/acme/lib-a.git" "file://${remotes}/acme/nope.git" \\
+        "file://${remotes}/acme/lib-c.git"
+      echo "RC=$? NEW=\${NEWLY_CLONED_REPOS[*]}"
+    `);
+    expect(out).toContain('lib-a is already in repos/');
+    expect(out).toContain('nope (failed)');
+    expect(out).toContain('RC=0 NEW=lib-c');
   });
 });
