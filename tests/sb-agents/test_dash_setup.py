@@ -759,6 +759,19 @@ class RunTests(unittest.TestCase):
         inp.assert_called_once()
         self.assertEqual((d._terminal_released.entered, d._terminal_released.exited), (1, 1))
 
+    def test_stderr_to_the_terminal_when_redirected(self):
+        tty = {1: True, 2: False}
+        with mock.patch.object(dash, "_isatty", side_effect=lambda fd: tty[fd]), \
+                mock.patch.object(dash.subprocess, "Popen") as popen:
+            popen.return_value.wait.return_value = 0
+            self.assertEqual(dash._run_setup_program(["true"], "/"), 0)
+        self.assertEqual(popen.call_args.kwargs["stderr"], 1)
+        with mock.patch.object(dash, "_isatty", return_value=True), \
+                mock.patch.object(dash.subprocess, "Popen") as popen:
+            popen.return_value.wait.return_value = 0
+            dash._run_setup_program(["true"], "/")
+        self.assertIsNone(popen.call_args.kwargs["stderr"])
+
     def test_program_missing(self):
         d, panel = run_dash()
         rc, out, _ = self.run_setup(d, panel, ["/no/such/setup-program"], "/")

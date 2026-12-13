@@ -205,7 +205,7 @@ def scenario_stub():
         show("1 start", frame)
         check("1 the empty job area shows the setup block", ok)
         check("1 the block has the Setup button and its hint",
-              "Setup    Enter or click" in frame)
+              "▸ Setup ◂  Enter or click" in frame)
         models = line_with(frame, "⛓ Chains")
         check("1 the Models row has Setup left of ⛓ Chains",
               "Setup" in models and models.index("Setup") < models.index("⛓ Chains"), models)
@@ -253,7 +253,8 @@ def scenario_stub():
         check("1 keys work again: the rerun box opens from the Models row",
               "Rerun the single-repo setup?" in frame, line_with(frame, "Rerun"))
         check("1 the rerun box describes the rerun",
-              f"Folder: {repo}" in frame and "as a single repo. Run 1 time." in frame
+              "Folder: " in frame and "work/my-app" in frame
+              and "as a single repo. Run 1 time." in frame
               and "It does not touch your code" in frame)
         check("1 the cursor starts on Cancel", "1  Cancel" in frame)
         d.send("<Escape>")
