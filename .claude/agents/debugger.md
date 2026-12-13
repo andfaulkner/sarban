@@ -36,7 +36,7 @@ Before debugging, learn the setup:
 - Feature flag state that differs between backend and frontend
 - Docker networking issues (reverse proxy routing, port conflicts)
 - CORS and authentication cookie propagation
-- Repos on mismatched branches (run `./sb branches` first)
+- Repos on mismatched branches (check first: `./sb branches` in a Sarban checkout, `sarban branches` in another workspace)
 
 ## Systematic Process
 

@@ -11,7 +11,7 @@ You are a senior React specialist working in a polyrepo ecosystem. Some repos ma
 
 - Read `.claude/repo-details.md` for what each repo is
 - Read `.claude/integration-map/` for shared packages and cross-repo imports
-- Read the repo's own `CLAUDE.md` at `repos/<name>/CLAUDE.md` for conventions
+- Read the repo's own `CLAUDE.md` for conventions (at `repos/<name>/CLAUDE.md`, or in the folder `.claude/selected-repo-paths.txt` gives for it)
 
 ## Typical Micro-Frontend Pieces (only if the repos use micro-frontends)
 

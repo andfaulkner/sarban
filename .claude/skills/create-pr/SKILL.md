@@ -26,7 +26,7 @@ Create a pull request from the current branch.
    - `git diff <base>...HEAD --stat` — changed files summary
    - `git diff <base>...HEAD` — detailed changes (read selectively if large)
 
-   `<base>` is the repo's base branch from `.claude/base-branches.txt` (`main` if it has no entry).
+   `<base>` is the repo's base branch: its entry in `.claude/base-branches.txt` when the project has that file, else the base branch the project's rules or `CLAUDE.md` name, else `main`.
 
 2. **Push if needed**
    - Run `git push origin <current_branch_name>` (safe; no-ops if already up to date)
@@ -106,4 +106,4 @@ Update an existing PR's title and/or body.
 - Keep descriptions professional and concise — focus on what changed and why.
 - NEVER mention a TODO list file change unless it's the only change in the PR.
 - Ensure ticket links are present if any were found.
-- Use the correct base branch per repo (check `.claude/base-branches.txt`).
+- Use the correct base branch per repo (see `<base>` in step 1).
