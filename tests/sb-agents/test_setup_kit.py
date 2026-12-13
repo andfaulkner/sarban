@@ -394,6 +394,10 @@ class GitExcludeTests(unittest.TestCase):
         code = fake_code_root(tmpdir(self) / "code")
         repo = git_init(tmpdir(self) / "repo")
         setup.kit_install(code, repo, "single", ["helper"])
+        exclude = repo / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text(exclude.read_text() + "*.log\n" if exclude.exists() else "*.log\n")
+        before = exclude.read_text()
         paths = setup.kit_exclude_paths(code, repo)
         self.assertEqual(paths, [".claude/agents/helper.md", ".claude/rules/sarban.md",
                                  ".claude/skills/tool/"])
@@ -416,10 +420,10 @@ class GitExcludeTests(unittest.TestCase):
         text = self.exclude_text(repo)
         self.assertEqual(text.count(setup.EXCLUDE_BEGIN), 1)
         self.assertNotIn("helper.md", text)
-        self.assertIn("# git ls-files", first)      # git's own comment lines
-        self.assertIn("# git ls-files", text)
+        self.assertTrue(first.startswith(before))    # the lines already there stay
+        self.assertTrue(text.startswith(before))
         setup.git_exclude(repo, [])
-        self.assertNotIn(setup.EXCLUDE_BEGIN, self.exclude_text(repo))
+        self.assertEqual(self.exclude_text(repo), before)
 
     def test_user_file_not_listed(self):
         code = fake_code_root(tmpdir(self) / "code")
