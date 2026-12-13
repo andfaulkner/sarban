@@ -932,3 +932,22 @@ What works: all four cases the user named, start to end, from a built bundle wit
 What does not: nothing in this feature that I found. Outside it, the `narrow:` panel-host scenarios fail on `main` too. The panel-host zoom during setup and the release workflow on GitHub have not been seen running (step 13 runs the workflow).
 
 Ready to release
+
+## Status — 2026-12-13 — step 13: release
+
+Done. Release `v0.2.0` is published: https://github.com/andfaulkner/sarban/releases/tag/v0.2.0 (not a draft, not a prerelease).
+
+What was done:
+- Checked first: step 12's status ends with `Ready to release`; `gh repo view andfaulkner/sarban --json visibility` gave `PUBLIC`.
+- `package.json` and the root entries of `package-lock.json` set to `0.2.0` by hand (no `npm version`). In `CHANGELOG.md`, `## Unreleased` became `## v0.2.0 — 2026-12-13`, with three new lines for setup, the `sarban` commands and the release install. As in earlier steps, another process committed the edits as I made them: `7b85b84c` (version) and `fe0ac5de` (changelog).
+- Payload check: `python3 scripts/sbagents-install.py --list-payload` lists 142 files, all tracked (by real path); the only `.env` file is `.env.example`.
+- `git push -u origin sarban-setup` (the remote already had `fe0ac5de`), then `git tag v0.2.0` on `fe0ac5de` and `git push origin v0.2.0`. No other tag was pushed.
+- Workflow run `49088274627` (`release.yml`) passed on the first try in 1m0s: tag check, `setup-project` tests on Linux, build, both smoke runs, publish. Its one note: GitHub forces the v4/v5 actions from Node 20 onto Node 24 (a deprecation warning, not an error).
+- `gh release view v0.2.0` lists `install.sh`, `sarban` and `SHA256SUMS`.
+
+The real install (temp `HOME`, cache, config, XDG dir and bin dir, stub `claude` / `gh` / `npm` / `pinchtab` first on `PATH`):
+- `curl -fsSL https://github.com/andfaulkner/sarban/releases/latest/download/install.sh | bash -s -- --bin-dir <temp>/bin`: `Checksum OK (e063fe35…665d)`, installed `sbagents (version 8e0f2b746d5a8590, release v0.2.0)` and the `sarban -> sbagents` link, exit 0.
+- `<temp>/bin/sarban --version`: `sbagents 8e0f2b746d5a8590`, `release: v0.2.0`, `source: -`, `commit: fe0ac5d`.
+- In a new temp git repo, `sarban setup --type single --defaults --no-ai < /dev/null`: exit 0. It wrote `.sarban/setup.json` (type `single`, runs 1, release `v0.2.0`, code root in the temp cache), `.sarban/.env` (mode 600) and 16 kit files under `.claude/`.
+
+Did not work / not done: nothing failed. The side panel zoom during a setup run is still checked by unit tests only (see step 12). No PR, no merge, as planned.
