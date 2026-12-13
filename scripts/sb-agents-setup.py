@@ -569,7 +569,7 @@ def _file_mode(path):
 def kit_values(root, setup_type, record=None, given=None):
     """The template values: TYPE, ROOT_NAME, DATE (the day the folder was first
     set up, so a rerun renders the same text), BASE_BRANCH (the record's, else
-    main), with `given` laid over them."""
+    main); then the values the last kit_install used; then `given`."""
     record = record or {}
     values = {
         "TYPE": setup_type,
@@ -577,7 +577,9 @@ def kit_values(root, setup_type, record=None, given=None):
         "DATE": str(record.get("created_at") or _now())[:10],
         "BASE_BRANCH": record.get("base_branch") or "main",
     }
+    values.update((record.get("kit") or {}).get("values") or {})
     values.update({k: str(v) for k, v in (given or {}).items()})
+    values["TYPE"] = setup_type
     return values
 
 
@@ -697,7 +699,7 @@ def kit_status(code_root, root):
         return []
     setup_type = record["type"]
     kit = record.get("kit") or {}
-    values = kit_values(root, setup_type, record, kit.get("values"))
+    values = kit_values(root, setup_type, record)
     recorded = kit.get("files") or {}
     out = []
     for item in kit_files(code_root, setup_type, kit.get("groups") or [], values, strict=False):
