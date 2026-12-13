@@ -322,11 +322,13 @@ and `/create-chain` writes a chain file for that repository. `/feature-chain` pl
 
 ## The Dashboard From Any Folder
 
-`sbagents` opens the same dashboard as `./sb agents` from any folder, with no Sarban checkout there. It is one executable file that carries its own copy of the dashboard code. The install also links `sarban` to it, so either name works. Install it once:
+`sbagents` opens the same dashboard as `./sb agents` from any folder, with no Sarban checkout there. It is one executable file that carries its own copy of the dashboard code and of the setup scripts. The install also links `sarban` to it, so either name works. Install it from this checkout once:
 
 ```bash
 ./sb agents-install       # builds the file, copies it to ~/.local/bin/sbagents, links ~/.local/bin/sarban to it
 ```
+
+or, with no checkout at all, from a GitHub release (see [Install From a Release](#install-from-a-release)).
 
 Then, in any folder:
 
@@ -336,17 +338,19 @@ sarban                    # the same command under another name; takes everythin
 sbagents cli <cmd> ...    # = ./sb agents-cli <cmd> ... (global options go first: cli --jobs-dir J list)
 sbagents prs              # = ./sb prs
 sbagents jira             # = ./sb jira
-sbagents --version        # bundle version, build time, source checkout, commit
+sbagents --version        # bundle version, release, build time, source checkout, commit
 sbagents --where          # which code this run uses, and where its settings come from
+sarban setup              # set up Sarban in this folder (see Set Up Any Folder)
+sarban git status         # in a polyrepo workspace: see The sarban Commands
 ```
 
 The Jobs tab lists the jobs started in the folder you run it from (and below it). `*` shows every project. New jobs, Devin sessions, the queue and the chain launcher (`H`) all work in that folder. `H` lists its `docs/prompts/*-prompt.md` and runs a chain with the `claude-chain` that ships inside `sbagents`.
 
 **Live code or the bundled copy.** While the checkout `sbagents` was built from still exists, it runs the live code from that checkout. So it is always current and reads the checkout's `.env` and `.claude/agent-categories.txt`, exactly as `./sb agents` does. If the checkout is moved or deleted, `sbagents` unpacks its own copy into `~/.cache/sarban/sbagents/v-<version>/` (once per version, the three newest are kept) and runs that. `SBAGENTS_SOURCE=bundle` forces the bundled copy, `checkout` forces the checkout, and a path picks another checkout. `sbagents --where` shows which one ran and why.
 
-**Settings without a checkout.** The bundled copy reads `.env` from the source checkout if it is still there, else `~/.config/sarban/.env`. Categories come from `~/.config/sarban/agent-categories.txt` if you make one, else the copy shipped in the bundle. `SBAGENTS_CONFIG_DIR` and `SBAGENTS_CACHE_DIR` move those two folders. Jobs, the sidecar, prefs and caches stay in `~/.claude/` as always.
+**Settings without a checkout.** The bundled copy reads `.env` from the source checkout if it is still there, else `~/.config/sarban/.env`. A folder that was set up can lay its own values over that file (see [Settings in a set-up folder](#settings-in-a-set-up-folder)). Categories come from `~/.config/sarban/agent-categories.txt` if you make one, else the copy shipped in the bundle. `SBAGENTS_CONFIG_DIR` and `SBAGENTS_CACHE_DIR` move those two folders. Jobs, the sidecar, prefs and caches stay in `~/.claude/` as always.
 
-**`.sarban/`.** In a folder that is not a Sarban workspace, the dashboard keeps its own temp files (today: images pasted into the new-job prompt) in `./.sarban/`. It is made only when something is first written there, never by just opening the dashboard, and it holds a `.gitignore` of `*` so it never shows in `git status`. Chain logs and state go in the project's `tmp/chain-runs/`, which also gets a `*` `.gitignore`. Inside this workspace nothing moves: temp files stay in `tmp/`.
+**`.sarban/`.** In a folder that is not a Sarban workspace, the dashboard keeps its own temp files (images pasted into the new-job prompt) in `./.sarban/`, and setup keeps its record and the folder's settings there. It is made only when something is first written there, never by just opening the dashboard, and it holds a `.gitignore` of `*` so it never shows in `git status`. Chain logs and state go in the project's `tmp/chain-runs/`, which also gets a `*` `.gitignore`. Inside this workspace nothing moves: temp files stay in `tmp/`.
 
 **Updating.** The copy inside the file is as new as your last install. Run `./sb agents-install` again after pulling. `./sb agents-install --status` says whether the installed file matches what this checkout would build (exit 1 when missing or out of date, or when the `sarban` link is missing). If a `sarban` that is not this link is already in the folder, the install leaves it alone and says so; `--force` moves it aside as `sarban.bak-<timestamp>`. `--bin-dir DIR` installs somewhere else, `--build-only` only builds (to `tmp/sbagents/sbagents`).
 
