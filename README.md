@@ -563,7 +563,7 @@ Skills live in `.claude/skills/`. Four of them are kept in `.devin/skills/` and 
 | Chains and jobs | `/create-chain`, `/feature-chain`, `/rename-job` |
 | Daily work | `/write-standup-info`, `/write-standup-info-async`, `/what-next`, `/slack-catchup` |
 | Repos and terms | `/repo-expert <name>` (load one repo's context on demand), `/integration-finder` (rebuild the integration map), `/glossary-search`, `/glossary-add` |
-| Tooling | `/claude-expertise` (Claude Code reference; used when writing skills and agents), `/curses-tui` (rules for the dashboard's curses code), `/pinchtab` (browser automation), `/scrape-site` (save all the text of a website as markdown, with a script and no model in the loop) |
+| Tooling | `/claude-expertise` (Claude Code reference; used when writing skills and agents), `/curses-tui` (rules for the dashboard's curses code), `/verify-tui` (run the dashboard headless, diff its frames against golden frames cell by cell, and fail on a change outside the region you expected), `/pinchtab` (browser automation), `/scrape-site` (save all the text of a website as markdown, with a script and no model in the loop) |
 
 ### Subagents
 

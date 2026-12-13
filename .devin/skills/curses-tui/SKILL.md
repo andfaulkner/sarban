@@ -136,6 +136,10 @@ The dashboard's code is in `scripts/sb-agents-dash/`; the entry file only loads 
   `ht send d --wait-idle 300ms --view "j"`, `ht view d --format png --output /tmp/d.png`,
   then `ht stop d && ht remove d`. Redirecting stdout does not work: curses
   needs a real PTY.
+- After a change to what the Jobs tab or its menus draw, run the `/verify-tui`
+  check (`python3 tests/sb-agents/verify_tui.py --expect <region>`): it replays a
+  screen tour at 80, 120 and 200 columns and prints the cells that differ from
+  the golden frames, failing on any outside the region you expected.
 - `SB_AGENTS_KEYLOG=/tmp/keys.log` records raw key codes from `_getch` for
   key-encoding bugs.
 
