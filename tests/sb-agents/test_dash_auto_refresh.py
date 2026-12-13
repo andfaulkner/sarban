@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the 30s auto-refresh in scripts/sb-agents-dash.py.
+"""Unit tests for the 15s auto-refresh in scripts/sb-agents-dash.py.
 
 The dashboard polls the jobs dir on its idle tick so a job that starts,
 changes state or finishes shows up without pressing r. Covers
@@ -63,10 +63,10 @@ def jobs(n, prefix="j"):
 
 
 class AutoRefreshSecs(unittest.TestCase):
-    def test_defaults_to_thirty_seconds(self):
+    def test_defaults_to_fifteen_seconds(self):
         with env():
-            self.assertEqual(dash.auto_refresh_secs(), 30)
-        self.assertEqual(dash.AUTO_REFRESH_SECS, 30)
+            self.assertEqual(dash.auto_refresh_secs(), 15)
+        self.assertEqual(dash.AUTO_REFRESH_SECS, 15)
 
     def test_env_override_sets_the_interval(self):
         with env(SB_AGENTS_REFRESH_SECS="5"):
@@ -82,16 +82,16 @@ class AutoRefreshSecs(unittest.TestCase):
 
     def test_unparseable_value_falls_back_to_the_default(self):
         with env(SB_AGENTS_REFRESH_SECS="soon"):
-            self.assertEqual(dash.auto_refresh_secs(), 30)
+            self.assertEqual(dash.auto_refresh_secs(), 15)
 
     def test_blank_value_falls_back_to_the_default(self):
         with env(SB_AGENTS_REFRESH_SECS="   "):
-            self.assertEqual(dash.auto_refresh_secs(), 30)
+            self.assertEqual(dash.auto_refresh_secs(), 15)
 
 
 class MaybeAutoRefresh(unittest.TestCase):
     def test_does_not_reload_before_the_interval_elapses(self):
-        d = FakeDash(elapsed=29)
+        d = FakeDash(elapsed=14)
         with env():
             self.assertFalse(d._maybe_auto_refresh())
         self.assertEqual(d.reloads, 0)
