@@ -410,3 +410,41 @@ Notes for the next step:
 - The `DIR_*` and `SELECTED_REPOS` arrays are declared at top level of their library files, so each library must be sourced at top level, not inside a function.
 - Commits 3164271f, 52d43ecf and af9bcd08 were made for this step. The first two test edits were committed with an escaping bug in `tests/setup-env/unit.test.ts` (an awk pattern inside a template literal needs `\\(`); the fix is in the commit that carries this status section.
 - `.claude/rules/setup-script.md` still describes `main`'s order correctly. It does not yet say where the functions live; that is listed under step 2.
+
+## Status — 2026-12-13 — step 2: new library behaviour (Part 1b)
+
+Done. Branch `sarban-setup`, nothing pushed. Commits `ff67b656` to `9db4d938`, plus the one that carries this section.
+
+What was added:
+- `scripts/setup/_defaults.sh` holds the whole table. Each library sources it at its top: `_ui`, `_settings`, `_deps`, `_github-utils`, `_discovery`, `_selection`, `_context`, `_statusline`, and also `setup-clone-repos.sh`, `setup-plugins.sh`, `setup-git-credentials.sh` and the three `scripts/generate-*.sh`. In the scripts that can run on their own, it is sourced after their standalone bootstrap, because that bootstrap checks for an unset `WORKSPACE`. It also defaults `ORG_NAME`, `GITHUB_HOST`, `GH_AVAILABLE` and `EXCLUDED_REPOS`, so each file can be sourced alone under `set -u`. `_env-utils.sh` and `_repo-utils.sh` read none of these variables and do not source it.
+- `_ui.sh`: `ask_yes_no PROMPT y|n` adds the `[Y/n]` / `[y/N]` hint itself, asks again after an answer that is not y or n, and takes the default on Enter or end of input. `ask_line PROMPT DEFAULT` prints the answer. Both write the prompt to stderr. With `SB_SETUP_DEFAULTS=1`, both print `… (default)` to stderr and do not read stdin.
+- `$SB_ENV_FILE` replaces `$WORKSPACE/.env` in `setup_env` and `resolve_github_org`, and `setup_env` reads `$SB_ENV_EXAMPLE`. `$SB_TMP_DIR` replaces `$WORKSPACE/tmp` in `REPO_CACHE_DIR` and `setup_git_credentials`. `setup-coworkers.sh` runs as its own process and ignores the caller's `WORKSPACE`, so it uses `${SB_ENV_FILE:-…}` and `${SB_TMP_DIR:-…}`. Those apply only when exported.
+- `stat -c %Y` is tried before `stat -f %m` in `_github-utils.sh` and `regenerate-context.sh`.
+- `_discovery.sh`: `_sb_path_excluded`, which `_record_repo` calls after the name check. It compares both the path as given and the physical path, so a symlinked spelling matches. A sibling with the same prefix does not match.
+- `_selection.sh`: `SB_SETUP_SELECT` is checked in `interactive_select` before the mode, by `_select_from_list`. `all` takes every candidate. A list takes the discovered names in list order, each once, and warns about unknown ones.
+- `setup-clone-repos.sh`:
+  - `clone_url_for` fills the template.
+  - `_clone_one` does the clone and prints the status line. The browser loop uses it too, so with the default template it prints and clones exactly what it did before.
+  - `_clone_named_repos` handles `SB_SETUP_CLONE`. It runs before the mode, `REPO_SOURCES` and `gh` checks. It skips excluded names and repos already in `repos/`, and needs `ORG_NAME` only when the template has `{org}`.
+  - `clone_repo_urls URL…` takes the name from the URL's last part after the last `/` or `:`, without `.git`.
+- `setup-plugins.sh` reads `$SB_PLUGIN_SETTINGS` and passes `--scope "$SB_PLUGIN_SCOPE"` on both `claude plugin` calls.
+- `$SB_SETUP_CMD` now appears in the `local-repos.md` header, the `repo-details.md` prompt, the clone and generator "run … first" messages, and `regenerate-context.sh` (`${SB_SETUP_CMD:-./sb setup}`). The repo-details prompt is a quoted heredoc, so the command is put in after the heredoc with `${prompt//"./sb setup"/…}`.
+- `generate_claude_md_for DIR NAME` in `generate-missing-claude-md.sh`. It returns 0 when `CLAUDE.md` was written and 1 otherwise, and removes the temp file when Claude fails. `generate_missing_claude_md` calls it for each repo.
+- `scripts/sb-git` and `scripts/regenerate-context.sh` take `WORKSPACE` from `$SB_WORKSPACE` when it is set. `regenerate-context.sh` then `cd`s there. It does not `cd` when `SB_WORKSPACE` is unset, as before.
+- `.claude/rules/setup-script.md` now has a table of which file holds which function, the variable table, and the `/dev/tty` warning for tests.
+
+Assumptions:
+- `SB_CLONE_URL_TEMPLATE` stays unset in `_defaults.sh`. The default is `SB_CLONE_URL_TEMPLATE_DEFAULT='git@{host}:{org}/{repo}.git'`, which `clone_url_for` uses when the variable is unset or empty. This lets step 6 tell whether the user chose a template before it asks ssh or https.
+- The defaults are set when a file is sourced, so a caller sets `WORKSPACE`, `SB_ENV_FILE` and the rest before sourcing the libraries.
+- `sb-git`'s own "Run 'sb setup' first" text was left as it was. Its exit 1 for a missing repo list happens inside a process substitution, so `branches` still exits 0, as before. The test checks the message only.
+
+Checks:
+- `bash -n` on `scripts/setup/*.sh`, `scripts/sb-git`, `scripts/regenerate-context.sh` and `scripts/generate-*.sh`: no FAIL.
+- I compared `declare -f` for every function of the sourced files against `git archive 87e41214`, the commit before this step. 35 functions are the same. Nine are new. Twelve changed, and each is one of the intended changes above.
+- `npx vitest run --project setup-env --project discover-repos --project clone-repos --project sb-menu`: 146 passed, up from 87. New tests:
+  - `tests/setup-env/overrides.test.ts`: the defaults (each library alone under `set -u`), `ask_yes_no`, `ask_line`, `SB_ENV_FILE`, `SB_TMP_DIR` with the cache age, `SB_SETUP_CMD`, the plugin variables (stub `claude`), `generate_claude_md_for`, and `SB_WORKSPACE` for `sb-git` and `regenerate-context.sh`.
+  - `tests/discover-repos/overrides.test.ts`: `SB_EXCLUDE_ROOTS` and `SB_SETUP_SELECT`. A stub `gum` shows that no selector ran.
+  - `tests/clone-repos/unit.test.ts`: `clone_url_for`, `SB_SETUP_CLONE` and `clone_repo_urls`, using local bare repos over `file://`.
+- `bash scripts/setup/setup.sh --help` prints the usage.
+
+Note for the next steps: my edits were committed by something else in the session as I made them (the commits above). The work tree was clean before this section.
