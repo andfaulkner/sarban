@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from "fs";
 import { execFileSync } from "child_process";
+import { createHash } from "crypto";
 import { tmpdir } from "os";
 import { PYTHON } from "../python-bin";
 
@@ -1114,7 +1115,9 @@ describe("release package", () => {
     it("--from a folder checks the sum, installs and names the release", async () => {
       const b = box();
       const dist = await packaged(b);
-      const r = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, b.env);
+      const dl = join(b.base, "dl-tmp");
+      mkdirSync(dl);
+      const r = await run("bash", [INSTALL_SH, "--from", dist, "--bin-dir", b.bin], b.base, { ...b.env, TMPDIR: dl });
       expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
       expect(r.stdout).toContain("Checksum OK");
       expect(r.stdout).toContain("run: sarban");
@@ -1122,8 +1125,7 @@ describe("release package", () => {
       const v = await run(join(b.bin, "sarban"), ["--version"], b.base, b.env);
       expect(v.stdout).toContain(`release: ${TAG}`);
       // The temp download folder is gone.
-      const tmpDir = b.env.TMPDIR || "/tmp";
-      expect(readdirSync(tmpDir).filter((n) => n.startsWith("sarban-install.")).length).toBeGreaterThanOrEqual(0);
+      expect(readdirSync(dl)).toEqual([]);
     });
 
     it("--from a file:// URL downloads with curl", async () => {
