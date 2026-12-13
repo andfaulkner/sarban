@@ -231,12 +231,14 @@ def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
     data, m = build_bytes(source_root)
     write_atomic(target, data)
     print(f"  installed {target} (version {m['version']})")
+    linked = []
     for alias in ALIASES:
         link = bin_dir / alias
         try:
             if os.path.lexists(link):
                 if alias_is_ours(link):
                     print(f"  alias    {link} -> {NAME} (already exists)")
+                    linked.append(alias)
                     continue
                 if not force:
                     print(f"  skipped  {link} exists and is not our symlink; "
@@ -247,12 +249,13 @@ def do_install(source_root: Path, bin_dir: Path, force: bool) -> int:
                 print(f"  moved    {link} -> {backup}")
             os.symlink(NAME, link)
             print(f"  alias    {link} -> {NAME}")
+            linked.append(alias)
         except OSError as exc:
             print(f"  warning  could not create alias {link}: {exc}", file=sys.stderr)
     path_note(bin_dir)
     print("")
-    aliases = ", ".join(ALIASES)
-    print(f"Done. From any folder: {NAME} (or {aliases}), {NAME} cli <cmd>, {NAME} --where.")
+    names = f"{NAME} (or {', '.join(linked)})" if linked else NAME
+    print(f"Done. From any folder: {names}, {NAME} cli <cmd>, {NAME} --where.")
     return 0
 
 
