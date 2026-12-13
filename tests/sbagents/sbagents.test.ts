@@ -698,3 +698,168 @@ describe("installer", () => {
     expect(h.stdout).toContain("--build-only");
   });
 });
+
+describe("setup files in the bundle", () => {
+  /** Every `src` of kit.json, relative to the checkout. */
+  function kitSources(): string[] {
+    const kit = JSON.parse(readFileSync(join(SCRIPTS, "setup", "kit.json"), "utf8"));
+    return kit.groups.flatMap((g: any) => g.files.map((f: any) => f.src));
+  }
+
+  it("--list-payload names the setup scripts and every kit source, and the build packs them", async () => {
+    const listed = payloadList();
+    for (const rel of [
+      "scripts/setup/setup-project.sh",
+      "scripts/setup/setup-single.sh",
+      "scripts/setup/setup-polyrepo.sh",
+      "scripts/setup/_project-common.sh",
+      "scripts/setup/_defaults.sh",
+      "scripts/setup/kit.json",
+      "scripts/setup/templates/rule-sarban-single.md.tmpl",
+      "scripts/generate-missing-claude-md.sh",
+      "scripts/generate-repo-oneliners.sh",
+      "scripts/generate-integration-map.sh",
+      "scripts/regenerate-context.sh",
+      "scripts/_load-repo-paths.sh",
+      "scripts/sb-git",
+      "scripts/sarban-project.sh",
+      "scripts/sbagents-install.py",
+      "scripts/sb-agents-setup.py",
+      ".env.example",
+      ".claude/settings.json",
+    ]) {
+      expect(listed, rel).toContain(rel);
+    }
+    for (const src of kitSources()) {
+      // A file is listed itself; a folder by the files in it.
+      expect(listed.some((p) => p === src || p.startsWith(`${src}/`)), src).toBe(true);
+    }
+    expect(listed).toContain(".devin/skills/fix-pr-loop/SKILL.md");
+    expect(listed.filter((p) => p.includes("__pycache__") || p.includes("/tests/"))).toEqual([]);
+
+    // The bundle packs exactly what --list-payload names.
+    const b = box();
+    const src = fakeCheckout();
+    const m = manifest(await build(b, src));
+    expect(m.files.map((f: any) => f.path)).toEqual(listed);
+    for (const rel of ["scripts/sarban-project.sh", "scripts/sb-git", "scripts/setup/setup-project.sh"]) {
+      expect(m.files.find((f: any) => f.path === rel).mode, rel).toBe(0o755);
+    }
+  });
+
+  it("the build fails when a kit source is missing", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    rmSync(join(src, ".claude", "skills", "repo-expert"), { recursive: true });
+    const r = await run(PYTHON, [INSTALL, "--build-only", "--source-root", src, "--output", join(b.base, "x")], b.base, b.env);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain(".claude/skills/repo-expert is missing");
+  });
+});
+
+describe("sarban commands for the current folder", () => {
+  /** box() plus the setup tests' stubs (claude, gh, npm, pinchtab) first on
+   * PATH, git config in the temp HOME, and the turn hook's settings file there. */
+  function setupBox(): Box {
+    const b = box();
+    const stubs = join(b.base, "stubs");
+    mkdirSync(stubs);
+    const stub = (name: string, body: string) =>
+      writeFileSync(join(stubs, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+    stub("claude", "exit 1");
+    stub("gh", "exit 1");
+    stub("npm", "exit 1");
+    stub("pinchtab", 'echo "pinchtab 1.0.0"');
+    writeFileSync(
+      join(b.home, ".gitconfig"),
+      "[user]\n\tname = Test Name\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n",
+    );
+    b.env = {
+      ...b.env,
+      PATH: `${stubs}:${b.env.PATH}`,
+      GIT_CONFIG_GLOBAL: join(b.home, ".gitconfig"),
+      GIT_CONFIG_NOSYSTEM: "1",
+      SB_AGENTS_CLAUDE_SETTINGS: join(b.home, ".claude", "settings.json"),
+      NO_COLOR: "1",
+    };
+    for (const k of ["SB_WORKSPACE", "SB_ENV_FILE", "SB_TMP_DIR", "SB_SETUP_CMD", "SB_HELPER", "GITHUB_ORG"]) {
+      delete b.env[k];
+    }
+    return b;
+  }
+
+  function git(cwd: string, ...args: string[]) {
+    execFileSync("git", args, { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, stdio: "pipe" });
+  }
+
+  it("sarban setup --type single --defaults --no-ai from the bundle copy writes the record", async () => {
+    const b = setupBox();
+    const out = await build(b, fakeCheckout());
+    const env = { ...b.env, SBAGENTS_SOURCE: "bundle" };
+    const repo = tmp("sba-setup-");
+    git(repo, "init", "-q", "-b", "main");
+
+    const r = await run(out, ["setup", "--type", "single", "--defaults", "--no-ai"], repo, env, "");
+    expect(r.exitCode, `${r.stdout}\n${r.stderr}`).toBe(0);
+    const rec = JSON.parse(readFileSync(join(repo, ".sarban", "setup.json"), "utf8"));
+    expect(rec.type).toBe("single");
+    expect(rec.root).toBe(repo);
+    expect(rec.runs).toBe(1);
+    // The code ran from the unpacked copy, not the source checkout.
+    expect(rec.sarban.code_root.startsWith(b.cache + "/")).toBe(true);
+    expect(existsSync(join(repo, ".claude", "rules", "sarban.md"))).toBe(true);
+  });
+
+  it("sarban git status runs sb-git on the polyrepo root, and fails elsewhere", async () => {
+    const b = setupBox();
+    const src = fakeCheckout();
+    const out = await build(b, src);
+    const root = tmp("sba-poly-");
+    const alpha = join(root, "repos", "alpha");
+    mkdirSync(alpha, { recursive: true });
+    git(alpha, "init", "-q", "-b", "feature-x");
+    writeFileSync(join(alpha, "only-in-alpha.txt"), "x\n");
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, ".claude", "selected-repos.txt"), "alpha\n");
+    const rec = await run(out, ["cli", "setup", "record", "--root", root, "--type", "polyrepo", "--repos", "alpha"], root, b.env);
+    expect(rec.exitCode, rec.stderr).toBe(0);
+
+    for (const cwd of [root, alpha]) {
+      const r = await run(out, ["git", "status"], cwd, b.env, "");
+      expect(r.exitCode, r.stderr).toBe(0);
+      expect(r.stdout).toContain("alpha (feature-x)");
+      expect(r.stdout).toContain("untracked only-in-alpha.txt");
+    }
+    const short = await run(out, ["branches"], root, b.env, "");
+    expect(short.exitCode, short.stderr).toBe(0);
+    expect(short.stdout).toMatch(/alpha\s+feature-x/);
+
+    // An empty folder, and a folder set up as a single repo.
+    const empty = tmp("sba-none-");
+    const single = tmp("sba-single-");
+    git(single, "init", "-q");
+    const srec = await run(out, ["cli", "setup", "record", "--root", single, "--type", "single"], single, b.env);
+    expect(srec.exitCode, srec.stderr).toBe(0);
+    for (const cwd of [empty, single]) {
+      for (const args of [["git", "status"], ["status"], ["regenerate-context"]]) {
+        const r = await run(out, args, cwd, b.env, "");
+        expect(r.exitCode, args.join(" ")).toBe(1);
+        expect(r.stderr).toContain("not in a Sarban polyrepo workspace (run: sarban setup)");
+      }
+    }
+    expect(readdirSync(empty)).toEqual([]);
+
+    // In a Sarban checkout: use ./sb.
+    const inCheckout = await run(out, ["status"], src, b.env, "");
+    expect(inCheckout.exitCode).toBe(1);
+    expect(inCheckout.stderr).toContain("use ./sb status");
+  });
+
+  it("--help lists the project commands", async () => {
+    const r = await run(PYTHON, [LAUNCHER, "--help"], REPO_ROOT, box().env);
+    expect(r.exitCode).toBe(0);
+    for (const word of ["setup", "git <cmd>", "status | branches | changes | pull", "regenerate-context"]) {
+      expect(r.stdout).toContain(`sbagents ${word}`);
+    }
+  });
+});
