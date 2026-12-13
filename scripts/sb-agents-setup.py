@@ -15,8 +15,10 @@ Words:
 - type: `single` or `polyrepo` (a project only).
 """
 
+import hashlib
 import json
 import os
+import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -387,19 +389,60 @@ def write_record(root, setup_type, now=None, **fields):
     for key, value in list(old.items()) + list(fields.items()):
         if key not in ("version", "type", "root", "created_at", "updated_at", "runs"):
             record[key] = value
+    _write_record_file(root, record)
+    return record
+
+
+def _write_record_file(root, record):
     folder = sarban_dir(root, create=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".setup-", suffix=".json")
+    text = json.dumps(record, indent=2) + "\n"
+    _write_atomic(Path(root) / RECORD_REL, text.encode(), folder=folder)
+
+
+def _write_atomic(path, data, mode=None, folder=None):
+    """Write `data` to `path` through a temp file in the same folder and
+    os.replace, so a reader never sees half a file."""
+    path = Path(path)
+    folder = Path(folder) if folder else path.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".sarban-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as fh:
-            json.dump(record, fh, indent=2)
-            fh.write("\n")
-        os.replace(tmp, root / RECORD_REL)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        if mode is not None:
+            os.chmod(tmp, mode)
+        os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
         raise
+
+
+def update_record(root, setup_type, now=None, **fields):
+    """Lay `fields` over the record for `root` without counting a run.
+
+    With no record yet, one is made with `runs` 0: write_record, at the end of
+    a setup run, makes it 1. A record of another type is an error."""
+    if setup_type not in TYPES:
+        raise ValueError(f"unknown setup type: {setup_type}")
+    root = _real(root)
+    old = read_record(root)
+    if old is not None and old.get("type") not in (None, setup_type):
+        raise ValueError(f"this folder was set up as {old['type']}; "
+                         "a rerun keeps the type")
+    stamp = now or _now()
+    record = dict(old or {
+        "version": RECORD_VERSION,
+        "type": setup_type,
+        "root": str(root),
+        "created_at": stamp,
+        "updated_at": stamp,
+        "runs": 0,
+    })
+    record.update(fields)
+    _write_record_file(root, record)
     return record
 
 
