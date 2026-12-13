@@ -1019,13 +1019,14 @@ class CurrentViewTests(TempFiles):
             labels = self.labels(make(**LIVE_A))
         green = dash.C_GREEN << 8
         dim = (dash.C_DIM << 8) | curses.A_DIM
-        tail = "  2026-01-01 00:00  " + dash.view_settings_summary(SETTINGS_A)
-        self.assertEqual(labels["Mine"][0], ("  Mine", green | curses.A_BOLD))
-        self.assertEqual(labels["Mine"][1], (f"  {TAG}", green))
-        self.assertEqual(labels["Mine"][2][1], dim)
-        self.assertTrue(labels["Mine"][2][0].endswith(dash.view_settings_summary(SETTINGS_A)), tail)
-        self.assertEqual(labels["Other"][0], ("  Other", 0))
-        self.assertEqual(len(labels["Other"]), 2)
+        name, tag, tail = labels["Mine"]
+        self.assertEqual(name, ("  Mine", green | curses.A_BOLD))
+        self.assertEqual(tag, (f"  {TAG}", green))
+        self.assertEqual(tail[1], dim)
+        self.assertTrue(tail[0].endswith(dash.view_settings_summary(SETTINGS_A)))
+        name, tail = labels["Other"]  # no tag
+        self.assertEqual(name, ("  Other", 0))
+        self.assertEqual(tail[1], dim)
 
     def test_the_pin_star_stays_ahead_of_the_name(self):
         dash._save_pinned_views(["Mine"])
@@ -1047,6 +1048,7 @@ class CurrentDefaultViewTests(TempFiles):
         d._fuzzy_pick = PickerStub(lambda items: items[2])
         d._action_load_view()
         self.assertEqual(d.flash_msg, 'Loaded view "Job state"')
+        del d._fuzzy_pick  # back to the real picker
         shown = picker_text(d, "_action_load_view")
         self.assertIn(f"Job state\n  {TAG}\n", shown)
         self.assertEqual(shown.count(TAG), 1)
