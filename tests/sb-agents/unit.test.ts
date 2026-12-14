@@ -2189,6 +2189,7 @@ import curses, importlib.util, types
 spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+mod._devin_available_cache = True
 
 def make(escape_seq=""):
     calls = []
