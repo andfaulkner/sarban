@@ -77,7 +77,7 @@ See [Install From a Release](#install-from-a-release) and [Set Up Any Folder](#s
 | `git`, Claude Code (`claude`) | Everything |
 | `bash` 4 or newer | `./sb setup`, `./sb standup` and the multi-repo git commands. macOS ships 3.2, so run `brew install bash` |
 | `python3` 3.10 or newer | `./sb agents`, `agents-cli`, `prs`, `jira`, `what-next`, `agents-install` |
-| `jq` | The hooks, the status line, `./sb chain`, `./sb slack-catchup` |
+| `jq` | The hooks, the status line, `./sb chain`, `./sb slack-catchup`, and the plugin step of setup (without it that step says no plugins are declared) |
 | `gh` CLI | GitHub checks in setup, PR commands, standup. Setup runs without it but skips the GitHub check |
 | Node.js 20 or newer | The tests (Vitest), `./sb docker-monitor`, `./sb post-pr`, the session-export hook |
 
@@ -117,7 +117,7 @@ Sarban runs on macOS and Linux. The morning-briefing schedule (launchd) and the 
 | `./sb chain` | Run a file of prompts as a sequence of jobs |
 | `./sb chain-watch` | Start a chain detached and watch it (`start`, `status`, `wait`) |
 | `./sb prs`, `./sb jira` | Print the dashboard's PRs or Jira tab as text, from the cache |
-| `./sb agents-install` | Install `sbagents` (also as `sarban`), the dashboard for any folder |
+| `./sb agents-install` | Install `sbagents` (also as `sarban`), the dashboard for any folder, with `claude-chain` and `chain-watch` beside it |
 | `./sb chain-install` | Install `claude-chain`, `chain-watch` and the chain skills for any repo |
 | `./sb package` | Build a release into `dist/`: the `sarban` file, `install.sh` and `SHA256SUMS` (`--tag`, `--out`) |
 | **Daily work** | |
@@ -304,7 +304,7 @@ Jobs commit their own work. A job started with `./sb bg`, `./sb chain` or the da
 
 ## Chains From Any Repo
 
-`./sb chain` runs a markdown file of prompts as a sequence of background agents. To use it outside this workspace, run this once:
+`./sb chain` runs a markdown file of prompts as a sequence of background agents. To use it outside this workspace, run this once from a checkout:
 
 ```bash
 ./sb chain-install        # --status to check, --uninstall to remove
@@ -320,12 +320,17 @@ claude-chain --where      # show the project root and state dir it resolved
 
 and `/create-chain` writes a chain file for that repository. `/feature-chain` plans a feature there, runs it as a chain and watches it to the end (it drives `chain-watch start | status | wait`). The project is the git repository you run the command from. Step state and logs go in its `tmp/chain-runs/`, which the runner keeps out of `git status`. Every step is told to commit its own work, naming its files, the way background jobs do here. All four links point into this checkout, so `git pull` here updates them.
 
+**Without a checkout.** An install from a release (or `./sb agents-install`) puts two small files beside `sarban`: `claude-chain` and `chain-watch`. Each runs `sarban chain` or `sarban chain-watch`, which run the copies of the runner that ship inside `sarban`, so the commands above work the same. `sarban setup` copies `/create-chain` and `/feature-chain` into the folder (the Chains group, see [Set Up Any Folder](#set-up-any-folder)). Outside a git repository, such as a polyrepo workspace, `sarban chain` uses the set-up folder as the project, the same folder the dashboard's Chains button uses.
+
+**Which wins.** The links from `./sb chain-install` and the files from the install share two names. A link, or any file the install did not write, is never replaced by the install, with or without `--force`. `./sb chain-install` replaces the install's files with its links without asking, and `./sb chain-install --uninstall` leaves them alone. Setup does not offer the Chains group when your own skills folder (`${CLAUDE_CONFIG_DIR:-~/.claude}/skills`) already has `create-chain`.
+
 ## The Dashboard From Any Folder
 
 `sbagents` opens the same dashboard as `./sb agents` from any folder, with no Sarban checkout there. It is one executable file that carries its own copy of the dashboard code and of the setup scripts. The install also links `sarban` to it, so either name works. Install it from this checkout once:
 
 ```bash
-./sb agents-install       # builds the file, copies it to ~/.local/bin/sbagents, links ~/.local/bin/sarban to it
+./sb agents-install       # builds the file, copies it to ~/.local/bin/sbagents, links ~/.local/bin/sarban to it,
+                          # and writes the claude-chain and chain-watch shims beside them
 ```
 
 or, with no checkout at all, from a GitHub release (see [Install From a Release](#install-from-a-release)).
@@ -342,6 +347,8 @@ sbagents --version        # bundle version, release, build time, source checkout
 sbagents --where          # which code this run uses, and where its settings come from
 sarban setup              # set up Sarban in this folder (see Set Up Any Folder)
 sarban git status         # in a polyrepo workspace: see The sarban Commands
+sarban chain <file>       # = claude-chain <file> (see Chains From Any Repo)
+sarban chain-watch <cmd>  # = chain-watch <cmd>
 ```
 
 The Jobs tab lists the jobs started in the folder you run it from (and below it). `*` shows every project. New jobs, Devin sessions, the queue and the chain launcher (`H`) all work in that folder. `H` lists its `docs/prompts/*-prompt.md` and runs a chain with the `claude-chain` that ships inside `sbagents`.
@@ -352,9 +359,9 @@ The Jobs tab lists the jobs started in the folder you run it from (and below it)
 
 **`.sarban/`.** In a folder that is not a Sarban workspace, the dashboard keeps its own temp files (images pasted into the new-job prompt) in `./.sarban/`, and setup keeps its record and the folder's settings there. It is made only when something is first written there, never by just opening the dashboard, and it holds a `.gitignore` of `*` so it never shows in `git status`. Chain logs and state go in the project's `tmp/chain-runs/`, which also gets a `*` `.gitignore`. Inside this workspace nothing moves: temp files stay in `tmp/`.
 
-**Updating.** The copy inside the file is as new as your last install. Run `./sb agents-install` again after pulling. `./sb agents-install --status` says whether the installed file matches what this checkout would build (exit 1 when missing or out of date, or when the `sarban` link is missing). If a `sarban` that is not this link is already in the folder, the install leaves it alone and says so; `--force` moves it aside as `sarban.bak-<timestamp>`. `--bin-dir DIR` installs somewhere else, `--build-only` only builds (to `tmp/sbagents/sbagents`).
+**Updating.** The copy inside the file is as new as your last install. Run `./sb agents-install` again after pulling. `./sb agents-install --status` says whether the installed file matches what this checkout would build (exit 1 when missing or out of date, or when the `sarban` link or a chain shim is missing). For `claude-chain` and `chain-watch` it prints `shim`, `link to <target>`, `missing` or `other file`. If a `sarban` that is not this link is already in the folder, the install leaves it alone and says so; `--force` moves it aside as `sarban.bak-<timestamp>`. `--bin-dir DIR` installs somewhere else, `--build-only` only builds (to `tmp/sbagents/sbagents`).
 
-**Uninstall.** `./sb agents-install --uninstall` removes `~/.local/bin/sbagents` and the `sarban` link. It only removes a file that is an `sbagents` bundle, and a `sarban` that is its link. Delete `~/.cache/sarban/sbagents/` too if you want the unpacked copies gone.
+**Uninstall.** `./sb agents-install --uninstall` removes `~/.local/bin/sbagents`, the `sarban` link and the two chain shims. It only removes a file that is an `sbagents` bundle, a `sarban` that is its link, and a `claude-chain` or `chain-watch` that is its shim. Delete `~/.cache/sarban/sbagents/` too if you want the unpacked copies gone.
 
 **Limits.**
 
@@ -376,7 +383,7 @@ You do not need a Sarban checkout to use the dashboard or setup. Install the `sa
 curl -fsSL https://github.com/andfaulkner/sarban/releases/latest/download/install.sh | bash
 ```
 
-It needs `python3` 3.10 or newer, `curl` or `wget`, and `shasum` or `sha256sum`. It downloads the release's `sarban` file and `SHA256SUMS` into a temp folder, checks the sum (and stops on a mismatch), then runs `sarban install`. That puts the file at `~/.local/bin/sbagents` with a `sarban` link beside it. The temp folder is removed. Make sure `~/.local/bin` is on your `PATH`.
+It needs `python3` 3.10 or newer, `curl` or `wget`, and `shasum` or `sha256sum`. It downloads the release's `sarban` file and `SHA256SUMS` into a temp folder, checks the sum (and stops on a mismatch), then runs `sarban install`. That puts the file at `~/.local/bin/sbagents` with a `sarban` link beside it, and two shims, `claude-chain` and `chain-watch`, that run `sarban chain` and `sarban chain-watch`. A `claude-chain` or `chain-watch` already there (such as a link from `./sb chain-install`) is kept. The temp folder is removed. Make sure `~/.local/bin` is on your `PATH`.
 
 Options (pass them after `bash -s --`, or run a downloaded `install.sh`):
 
@@ -385,11 +392,11 @@ Options (pass them after `bash -s --`, or run a downloaded `install.sh`):
 | `--version vX.Y.Z` | Install that release instead of the latest |
 | `--bin-dir DIR` | Install into `DIR` instead of `~/.local/bin` |
 | `--from DIR_OR_URL` | Take `sarban` and `SHA256SUMS` from a local folder or another base URL |
-| `--force` | Move aside a `sbagents` or `sarban` in the bin folder that is not Sarban's |
+| `--force` | Move aside a `sbagents` or `sarban` in the bin folder that is not Sarban's (never a `claude-chain` or `chain-watch`) |
 
 `SARBAN_REPO` changes the GitHub repo it downloads from.
 
-On its first run `sarban` unpacks its code into `~/.cache/sarban/sbagents/v-<version>/`. Its settings file is `~/.config/sarban/.env`. `sarban --version` names the release. To update, run the install line again. To remove it, delete `~/.local/bin/sbagents`, the `sarban` link and `~/.cache/sarban/`.
+On its first run `sarban` unpacks its code into `~/.cache/sarban/sbagents/v-<version>/`. Its settings file is `~/.config/sarban/.env`. `sarban --version` names the release. To update, run the install line again. To remove it, delete `~/.local/bin/sbagents`, the `sarban` link, the `claude-chain` and `chain-watch` shims and `~/.cache/sarban/`.
 
 Setup needs `bash` 4 or newer. The installer says so when it finds none (`brew install bash` on macOS). The dashboard itself does not need it.
 
@@ -450,7 +457,8 @@ It writes into the folder:
 | `.sarban/.gitignore` | `*`, so `.sarban/` never shows in `git status` |
 | `.claude/rules/sarban.md` | Tells Claude what Sarban added, the base branch, and how background jobs commit their work |
 | `.claude/agents/sidekick.md`, `.claude/rules/sidekick.md` | Sidekick group: a cheaper model for mechanical work |
-| `.claude/skills/commit`, `create-pr`, `fix-pr-checks`, `fix-pr-loop`, and `.devin/skills/fix-pr-loop` | Commits and PRs group |
+| `.claude/skills/create-chain`, `feature-chain` | Chains group: write a chain file and run it (`claude-chain <file>` or `sarban chain <file>`). Skipped when your own skills folder already has `create-chain` |
+| `.claude/skills/commit`, `create-pr`, `review-pr`, `fix-pr-checks`, `fix-pr-loop`, and `.devin/skills/fix-pr-loop` | Commits and PRs group |
 | `CLAUDE.md` | Only if you said yes and the repo had none |
 
 An existing `CLAUDE.md` is never edited. Claude Code loads `.claude/rules/*.md` by itself.
@@ -477,9 +485,13 @@ It writes, besides the `.sarban/` files and `.claude/rules/sarban.md`:
 | `CLAUDE.md` | A short workspace `CLAUDE.md`, only when the folder had none |
 | `.claude/agents/integration-finder.md`, `.claude/skills/integration-finder`, `repo-expert` | Polyrepo group |
 | `.claude/agents/<specialist>.md` | Specialists group: `code-reviewer`, `debugger`, `docker-expert`, `frontend-developer`, `performance-engineer`, `php-pro`, `react-specialist`, `refactoring-specialist`, `security-auditor`, `sql-pro`, `test-automator`, `typescript-pro` |
-| the sidekick and Commits and PRs files | As for a single repo |
+| the sidekick, Chains, and Commits and PRs files | As for a single repo |
 
 The workspace has no `./sb`. Use [the `sarban` commands](#the-sarban-commands).
+
+### If you stop a run
+
+Ctrl-C (or any end before the record is written) on a **first** run takes back what that run made: the folders it created (`repos/`, `.claude/`, `.sarban/`) while they are still empty, and `.sarban/.env` and `.sarban/.gitignore` while they hold nothing of yours (only comment lines, or only `*`). It removes nothing else: a folder or file that was there before the run, or that you put there during it, stays. A stopped **rerun** removes nothing.
 
 ### Settings in a set-up folder
 
@@ -518,7 +530,9 @@ It does not touch your code, commits, jobs, chains or queues, and it never delet
 | `sarban git <cmd> [args]` | Git across the workspace's repos (`status`, `branches`, `changes`, `diff`, `pull`, `checkout`, `log`, `pr`) |
 | `sarban status`, `branches`, `changes`, `pull` | Short for `sarban git <cmd>` |
 | `sarban regenerate-context [--all \| --repo-details \| --integration-map]` | Rebuild `repo-details.md` and `integration-map/` |
-| `sarban install [--bin-dir DIR] [--force]` | Install this file as `sbagents` and `sarban` (only the built file does this) |
+| `sarban chain <file> [options]` | Run a chain file, as `claude-chain` does (`sarban chain --help`) |
+| `sarban chain-watch start \| status \| wait ...` | Start a chain detached and watch it, as `chain-watch` does |
+| `sarban install [--bin-dir DIR] [--force]` | Install this file as `sbagents` and `sarban`, with the `claude-chain` and `chain-watch` shims (only the built file does this) |
 
 The git commands and `regenerate-context` work in a polyrepo workspace that `sarban setup` made, from its root or any folder in it. Elsewhere they exit with `not in a Sarban polyrepo workspace (run: sarban setup)`. In a Sarban checkout they tell you to use `./sb`.
 
@@ -528,7 +542,7 @@ The git commands and `regenerate-context` work in a polyrepo workspace that `sar
 - Sarban's hooks (auto-commit check, guardrails, typecheck, session export) stay tied to the Sarban checkout. A set-up folder gets the commit rules as text in `.claude/rules/sarban.md`, with no hook behind them.
 - Setup outside a checkout does not set up the status line, coworkers, repo migration or git credentials.
 - `./sb ticket`, `worktree`, `standup`, `post-pr`, `what-next` and `docker-monitor` work only in a Sarban checkout.
-- The chain skills are not copied. Run `./sb chain-install` from a checkout to get `claude-chain` and the chain skills everywhere. `/review-pr` is not copied either. The specialist agents go only into a polyrepo workspace, because they read its generated files.
+- The chain skills are copied into the folder, not into your own skills folder. To get `/create-chain` and `/feature-chain` in every repo, run `./sb chain-install` from a checkout. The specialist agents go only into a polyrepo workspace, because they read its generated files.
 - An installed `sarban` does not update itself. Run the install line again.
 
 ## Daily-Work Helpers
@@ -549,7 +563,7 @@ Standup, Slack catch-up and the briefing call `claude` to write the result, so t
 
 Everything in this section is committed, so everyone who uses the workspace gets the same behaviour.
 
-A folder set up with `sarban setup` gets only part of this: the rule file `.claude/rules/sarban.md`, the sidekick, `/commit`, `/create-pr`, `/fix-pr-checks`, `/fix-pr-loop` and, in a polyrepo workspace, `/repo-expert`, `/integration-finder` and the specialist agents. No hooks and no status line. See [Set Up Any Folder](#set-up-any-folder).
+A folder set up with `sarban setup` gets only part of this: the rule file `.claude/rules/sarban.md`, the sidekick, `/create-chain`, `/feature-chain`, `/commit`, `/create-pr`, `/review-pr`, `/fix-pr-checks`, `/fix-pr-loop` and, in a polyrepo workspace, `/repo-expert`, `/integration-finder` and the specialist agents. No hooks and no status line. See [Set Up Any Folder](#set-up-any-folder).
 
 ### Skills
 
