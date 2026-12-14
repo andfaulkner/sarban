@@ -304,6 +304,45 @@ describe("chain-install", () => {
   });
 });
 
+describe("chain-install and the shims sarban install writes", () => {
+  // The shim scripts/sbagents-install.py writes: a marked plain file.
+  const SHIM = '#!/bin/sh\n# sarban-shim: runs `sbagents chain`.\nexec "$(dirname "$0")/sbagents" chain "$@"\n';
+  function dirs() {
+    const home = tmp("chain-home-");
+    return { bin: join(home, "bin"), skills: join(home, "skills") };
+  }
+  const run = (d: { bin: string; skills: string }, args: string[] = []) =>
+    sh("bash", [INSTALL, "--bin-dir", d.bin, "--skills-dir", d.skills, ...args], REPO_ROOT);
+
+  it("replaces our shim with the link without --force, and keeps a foreign file", async () => {
+    const d = dirs();
+    mkdirSync(d.bin, { recursive: true });
+    writeFileSync(join(d.bin, "claude-chain"), SHIM, { mode: 0o755 });
+    writeFileSync(join(d.bin, "chain-watch"), "#!/bin/sh\necho mine\n", { mode: 0o755 });
+
+    const status = await run(d, ["--status"]);
+    expect(status.stdout).toMatch(/shim\s+\S+\/claude-chain runs sarban/);
+
+    const r = await run(d);
+    expect(r.exitCode).toBe(1); // the foreign chain-watch is refused
+    expect(r.stdout).toMatch(/replaced \S+\/claude-chain \(a sarban shim\)/);
+    expect(readlinkSync(join(d.bin, "claude-chain"))).toBe(CHAIN);
+    expect(r.stderr).toContain("chain-watch exists and is not a link");
+    expect(lstatSync(join(d.bin, "chain-watch")).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(d.bin, "chain-watch"), "utf8")).toBe("#!/bin/sh\necho mine\n");
+  });
+
+  it("--uninstall leaves a shim alone", async () => {
+    const d = dirs();
+    mkdirSync(d.bin, { recursive: true });
+    writeFileSync(join(d.bin, "chain-watch"), SHIM, { mode: 0o755 });
+    const r = await run(d, ["--uninstall"]);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toMatch(/skipped\s+\S+\/chain-watch \(a sarban shim/);
+    expect(readFileSync(join(d.bin, "chain-watch"), "utf8")).toBe(SHIM);
+  });
+});
+
 describe("chain-watch in another repo", () => {
   it("launches in that repo's root and keeps the run record there", async () => {
     const proj = await gitRepo();
@@ -339,6 +378,8 @@ describe("feature-chain skill", () => {
     expect(skill).toContain("chain-watch start <chain-file>");
     expect(skill).toContain("command -v chain-watch claude-chain");
     expect(skill).toContain("./sb chain-install");
+    expect(skill).toContain("`sarban chain-watch`");
+    expect(skill).toContain("install.sh");
   });
 });
 
