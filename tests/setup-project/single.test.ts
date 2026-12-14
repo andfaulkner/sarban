@@ -194,6 +194,46 @@ describe('setup-single.sh: --defaults', () => {
     expect(r.stderr).not.toMatch(/\[[Yy]\/[Nn]\] $/m);
   });
 
+  it('installs the chain skills and /review-pr', () => {
+    const repo = sb.gitRepo('repo');
+    const r = defaults(repo);
+    expect(r.status, r.out).toBe(0);
+    for (const skill of ['create-chain', 'feature-chain', 'review-pr']) {
+      const file = path.join(repo, '.claude', 'skills', skill, 'SKILL.md');
+      expect(readFileSync(file, 'utf-8'), skill).toBe(
+        readFileSync(path.join(REPO_ROOT, '.claude', 'skills', skill, 'SKILL.md'), 'utf-8'),
+      );
+    }
+    const rule = readFileSync(path.join(repo, '.claude', 'rules', 'sarban.md'), 'utf-8');
+    expect(rule).toContain('sarban chain <file>');
+  });
+
+  it('skips the chains group, saying why, when the user has create-chain', () => {
+    // As ./sb chain-install leaves it: a link in the user's skills folder.
+    const userSkills = path.join(sb.home, '.claude', 'skills');
+    mkdirSync(userSkills, { recursive: true });
+    symlinkSync(path.join(REPO_ROOT, '.claude', 'skills', 'create-chain'), path.join(userSkills, 'create-chain'));
+    const repo = sb.gitRepo('repo');
+    const r = defaults(repo);
+    expect(r.status, r.out).toBe(0);
+    expect(r.stdout).toContain(`Chains skipped: ${path.join(userSkills, 'create-chain')} already gives`);
+    expect(record(repo).kit.groups).toEqual(['core', 'sidekick', 'pr']);
+    expect(existsSync(path.join(repo, '.claude', 'skills', 'create-chain'))).toBe(false);
+    expect(existsSync(path.join(repo, '.claude', 'skills', 'review-pr', 'SKILL.md'))).toBe(true);
+
+    // CLAUDE_CONFIG_DIR moves the user's folder: a plain folder counts too.
+    const other = sb.dir('claude-config');
+    mkdirSync(path.join(other, 'skills', 'create-chain'), { recursive: true });
+    const repo2 = sb.gitRepo('repo2');
+    const r2 = sb.run(SINGLE, ['--defaults', '--no-ai'], {
+      cwd: repo2,
+      env: { CLAUDE_CONFIG_DIR: other },
+    });
+    expect(r2.status, r2.out).toBe(0);
+    expect(r2.stdout).toContain('Chains skipped');
+    expect(record(repo2).kit.groups).toEqual(['core', 'sidekick', 'pr']);
+  });
+
   it('runs with stdin closed', () => {
     const repo = sb.gitRepo('repo');
     const r = defaults(repo);
