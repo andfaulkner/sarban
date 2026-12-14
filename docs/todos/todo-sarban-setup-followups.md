@@ -239,3 +239,18 @@ For step 4 (docs): the README "what an interrupted run leaves" text and the `set
 Commits: as in the earlier steps, the shared tree's auto-committer committed each file a few seconds after it was saved (`d8f0b1f8` to `42a8bdb1`). Each commit holds only this step's files. Some use the scope `readme`. They were left as they are. The temp folders of the hand checks are under the sandbox temp folder and were not committed.
 
 Ready to release
+
+## Status — 2026-12-13 — step 5: release `v0.2.1`
+
+Released: https://github.com/andfaulkner/sarban/releases/tag/v0.2.1 (tag `v0.2.1` on `0678f8d1`).
+
+- Checks before the release: step 4 ends `Ready to release`; `gh repo view` says `PUBLIC`; `--list-payload` lists 145 files, all tracked, and no `.env` but `.env.example`.
+- Version: `package.json` and the two root entries of `package-lock.json` set to `0.2.1` by hand. The shared tree's auto-committer committed that as `156a928b` (`chore: bump version to 0.2.1`) a moment after the edit. The `CHANGELOG.md` entry is `0678f8d1`.
+- Pushed `sarban-setup` (`156a928b..0678f8d1`) and only the tag `v0.2.1`.
+- Release workflow run `49215291978` passed on the first try. Every step was green: tag check, setup and sbagents tests, build, smoke test, publish. The only annotation is GitHub's Node 20 deprecation notice for `actions/*@v4`/`v5`. The release has `sarban`, `install.sh` and `SHA256SUMS`.
+- Real install from `releases/latest/download/install.sh`, into temp `HOME`, cache, config, Claude folders and `XDG_CONFIG_HOME`, with stub `claude`, `gh`, `npm` and `pinchtab` first on `PATH`, using `--bin-dir <temp>/bin`:
+  - The checksum matched. The install wrote `sbagents`, the `sarban` link and the `claude-chain` and `chain-watch` shims.
+  - `sarban --version` printed `release: v0.2.1` and `commit: 0678f8d`.
+  - In a new temp git repo, `claude-chain --where` named that repo as the project and the runner in the unpacked cache copy. `chain-watch --help` printed its usage. Both exited 0.
+  - `sarban setup --type single --defaults --no-ai < /dev/null` exited 0 and wrote `.sarban/setup.json` (`type: single`). It installed `create-chain`, `feature-chain` and `review-pr`, with `commit`, `create-pr`, `fix-pr-checks` and `fix-pr-loop`.
+- Nothing failed. No `v0.2.2` was needed.
