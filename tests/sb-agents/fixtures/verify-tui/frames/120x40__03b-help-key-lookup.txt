@@ -37,4 +37,4 @@
 
 
 
- / search · K find a key · Esc/q close · Shift+drag to copy
+ / search · K find a key · Esc clear filter · q close · Shift+drag to copy
