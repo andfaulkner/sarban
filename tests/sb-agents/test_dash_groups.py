@@ -1211,6 +1211,7 @@ class TempJobsBase(unittest.TestCase):
 
     def tearDown(self):
         dash.DASH_PREFS_FILE = self._orig
+        dash._devin_available_cache = self._orig_devin_cache
 
     @property
     def groups_file(self):
