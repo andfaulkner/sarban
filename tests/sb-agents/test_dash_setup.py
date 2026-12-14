@@ -2,11 +2,12 @@
 """Unit tests for Sarban setup in the dashboard (plan
 docs/todos/todo-sarban-project-setup.md, Part 6, step 8): the setup state read
 at start and never in draw, the C_SETUP colour and setup_button_attr(), the
-Setup / Rerun setup button on the Models row (place left of ⛓ Chains, label,
-attribute, narrow rows, focus, Enter, click, tooltip), the entry in the ≡ and
-empty-space menus (not in a job row's menu), the ? help line,
-_choice_dialog, and (step 9) the block in the empty job area and the setup
-flow of _action_setup: its boxes, the argv, the run and what comes after.
+Setup button on the Models row (shown only when the folder is not yet set up;
+place left of ⛓ Chains, label, attribute, narrow rows, focus, Enter, click,
+tooltip), the Rerun setup entry in the ≡ and empty-space menus (not on the
+Models row or in a job row's menu), the ? help line, _choice_dialog, and
+(step 9) the block in the empty job area and the setup flow of _action_setup:
+its boxes, the argv, the run and what comes after.
 
 Run directly:  python3 tests/sb-agents/test_dash_setup.py
 """
