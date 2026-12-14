@@ -310,7 +310,8 @@ def pr_action_entries(row, targets):
         entries.append(("Dispatch AI review…", "R", "_action_pr_review", ()))
         entries.append(("New fix job…", "n", "_action_pr_fix", ()))
         entries.append(("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()))
-        entries.append(("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)))
+        if devin_available():
+            entries.append(("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)))
         entries.append(("Link a job…", "L", "_action_pr_link_job", ()))
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
