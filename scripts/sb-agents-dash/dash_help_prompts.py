@@ -479,6 +479,42 @@ class DashHelpPromptsMixin:
         return sections
 
     @staticmethod
+    def _is_click_only_key(key):
+        k = key.strip().lower()
+        return (k.startswith("click ") or k.startswith("double-click ")
+                or k.startswith("drag "))
+
+    @classmethod
+    def _split_help_click(cls, sections, move_sections=()):
+        hotkeys = []
+        buttons = []
+        for title, entries in sections:
+            if title in move_sections:
+                buttons.append((title, entries))
+                continue
+            hk_entries = []
+            btn_entries = []
+            for key, desc in entries:
+                if key and cls._is_click_only_key(key):
+                    btn_entries.append((key, desc))
+                else:
+                    hk_entries.append((key, desc))
+            if hk_entries:
+                hotkeys.append((title, hk_entries))
+            if btn_entries:
+                buttons.append((title, btn_entries))
+        return hotkeys, buttons
+
+    def _help_views(self):
+        sections = self._help_sections()
+        move = (
+            frozenset({"State column"})
+            if getattr(self, "tab", TAB_JOBS) == TAB_JOBS
+            else frozenset()
+        )
+        return self._split_help_click(sections, move)
+
+    @staticmethod
     def _prompt_view_lines(sections, width):
         """Display lines for the prompt modal: (kind, text) with kind in
         "head" / "body" / "dim" / "blank"; bodies wrap to the width."""
