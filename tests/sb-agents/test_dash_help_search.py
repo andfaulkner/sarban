@@ -376,19 +376,41 @@ class HelpWheelTests(unittest.TestCase):
         d = run([ord("q")])
         self.assertEqual(d.calls, [])
 
-    def test_mouse_wheel_down_scrolls_three_lines(self):
-        d = FakeDash(8, [])
-        d._mouse_queue = [curses.BUTTON4_PRESSED]  # wheel-up first
-        d.keys = [
-            curses.KEY_MOUSE,  # wheel-up (no effect at top)
-            curses.KEY_MOUSE,  # wheel-down
-            ord("q"),
-        ]
-        d._mouse_queue = [curses.BUTTON4_PRESSED, _wheel_down_bstate()]
-        d._show_help()
+    def test_mouse_wheel_down_scrolls(self):
+        bstates = [_wheel_down_bstate()]
+        call_idx = [0]
+
+        def fake_getmouse():
+            bs = bstates[call_idx[0]]
+            call_idx[0] += 1
+            return (0, 0, 0, 0, bs)
+
+        d = FakeDash(8, [curses.KEY_MOUSE, ord("q")])
+        with mock.patch("curses.getmouse", side_effect=fake_getmouse):
+            d._show_help()
         frame0 = texts(d.frames[0], 3, 3)
-        frame2 = texts(d.frames[2], 3, 3)
-        self.assertNotEqual(frame0, frame2)
+        frame1 = texts(d.frames[1], 3, 3)
+        self.assertNotEqual(frame0, frame1)
+
+    def test_mouse_wheel_up_scrolls_back(self):
+        bstates = [_wheel_down_bstate(), _wheel_down_bstate(),
+                    curses.BUTTON4_PRESSED]
+        call_idx = [0]
+
+        def fake_getmouse():
+            bs = bstates[call_idx[0]]
+            call_idx[0] += 1
+            return (0, 0, 0, 0, bs)
+
+        d = FakeDash(8, [
+            curses.KEY_MOUSE, curses.KEY_MOUSE,
+            curses.KEY_MOUSE, ord("q"),
+        ])
+        with mock.patch("curses.getmouse", side_effect=fake_getmouse):
+            d._show_help()
+        frame_after_down2 = texts(d.frames[2], 3, 3)
+        frame_after_up = texts(d.frames[3], 3, 3)
+        self.assertNotEqual(frame_after_down2, frame_after_up)
 
     def test_a_notch_of_three_arrows_scrolls_three_lines(self):
         up, down = curses.KEY_UP, curses.KEY_DOWN
