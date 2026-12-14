@@ -657,7 +657,7 @@ class DashHost:
     """`scripts/sb-agents dash` with SB_AGENTS_PANEL=1 on a private socket,
     driven through a PTY client like a real terminal."""
 
-    def __init__(self, root, cols=COLS, rows=ROWS, args=()):
+    def __init__(self, root, cols=COLS, rows=ROWS, args=(), extra_env=None):
         _n[0] += 1
         self.root = root
         self.cols = cols
@@ -683,6 +683,7 @@ class DashHost:
             "SB_AGENTS_USAGE_POLL_SECS": "0", "SB_AGENTS_DOCKER_REFRESH_SECS": "0",
             "SB_AGENTS_ATTACH_CAPTURE_DIR": str(st / "captures"),
         }
+        self.env.update(extra_env or {})
         # Started in the fixture root: the default job scope lists only the
         # jobs whose cwd is the dashboard's directory.
         self.client = SizedPty([str(REPO / "scripts" / "sb-agents"), "dash", *args],
@@ -709,6 +710,23 @@ class DashHost:
         self.client.send(data)
         time.sleep(pause)
         self.client._drain()
+
+    def click_text(self, text, pause=0.6):
+        """Left click on the first cell of `text` in the dashboard's pane.
+        The line must be plain text up to `text` (one cell per character)."""
+        line_no = next((i for i, ln in enumerate(self.screen().splitlines()) if text in ln), None)
+        if line_no is None:
+            return False
+        pos = self.tmux("display", "-p", "-t", self.dash_pane, "#{pane_left} #{pane_top}").stdout.split()
+        left, top = int(pos[0]), int(pos[1])
+        x = left + self.screen().splitlines()[line_no].index(text) + 2
+        y = top + line_no + 1
+        self.client.send(f"\x1b[<0;{x};{y}M".encode())
+        time.sleep(0.03)
+        self.client.send(f"\x1b[<0;{x};{y}m".encode())
+        time.sleep(pause)
+        self.client._drain()
+        return True
 
     def opened(self):
         """Job ids the dashboard opened, in order (from its key log)."""
