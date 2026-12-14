@@ -491,7 +491,7 @@ The workspace has no `./sb`. Use [the `sarban` commands](#the-sarban-commands).
 
 ### If you stop a run
 
-Ctrl-C (or any end before the record is written) on a **first** run takes back what that run made: the folders it created (`repos/`, `.claude/`, `.sarban/`) while they are still empty, and `.sarban/.env` and `.sarban/.gitignore` while they hold nothing of yours (only comment lines, or only `*`). It removes nothing else: a folder or file that was there before the run, or that you put there during it, stays. A stopped **rerun** removes nothing.
+Ctrl-C (or any end before the record is written) on a **first** run takes back what that run made: the folders it created (`repos/`, `.claude/`, `.sarban/`) while they are still empty, and `.sarban/.env` and `.sarban/.gitignore` while they hold nothing of yours (only comment lines, or only `*`). It removes nothing else: a folder or file that was there before the run, or that you put there during it, stays, and so do the Claude Code tools the run had already copied (with the folders that hold them). A stopped **rerun** removes nothing.
 
 ### Settings in a set-up folder
 
