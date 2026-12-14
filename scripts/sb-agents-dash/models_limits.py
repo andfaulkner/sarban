@@ -329,6 +329,9 @@ def _get_effort() -> list:
 # The picker shows these; the user can also type a custom model name.
 
 CLAUDE_MODELS = [
+    ("sonnet", "Sonnet"),
+    ("opus", "Opus"),
+    ("fable", "Fable"),
     ("claude-opus-4-6", "Opus 4.6"),
     ("claude-opus-4-6[1m]", "Opus 4.6 [1m]"),
     ("claude-opus-5-5", "Opus 5.5"),
