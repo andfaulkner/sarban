@@ -92,6 +92,155 @@ class HelpLinesTests(unittest.TestCase):
         self.assertEqual(dash.help_lines(SECTIONS, "nonexistent"), [])
 
 
+class HelpKeyLookupTests(unittest.TestCase):
+    """`key:x` in the help search matches the key column only, one whole
+    key at a time."""
+
+    SECTIONS = [
+        ("List", [("x", "Delete"), ("X", "Take it out"),
+                  ("", "A note that names x and Enter"),
+                  ("Enter / → / e", "Expand the box"),
+                  ("Ctrl-R", "Rename"), ("p / Ctrl-P", "Pause"),
+                  ("↑ (at top row)", "Enter the boxes")]),
+        ("Panel", [("Ctrl-Shift-← / →", "Switch panes"),
+                   ("← / →", "Move"),
+                   ("b / click group box", "Group-by picker"),
+                   ("click [+] / [-]", "Expand a name"),
+                   ("Enter / l / double-click", "Follow logs"),
+                   ("+/-", "Promote / demote")]),
+    ]
+
+    def found(self, query):
+        return keys_of(dash.help_lines(self.SECTIONS, query))
+
+    def tokens(self, label):
+        return [(sorted(mods), base, label[a:b])
+                for (mods, base), a, b in dash.help_key_tokens(label)]
+
+    def test_a_letter_matches_its_key_not_the_text(self):
+        self.assertEqual(self.found("key:x"), ["x"])
+        self.assertEqual(self.found("x"), [
+            "x", "", "Enter / → / e", "↑ (at top row)", "click [+] / [-]",
+        ])
+
+    def test_a_letter_keeps_its_case(self):
+        self.assertEqual(self.found("key:X"), ["X"])
+        self.assertEqual(self.found("key:e"), ["Enter / → / e"])
+        self.assertEqual(self.found("key:E"), [])
+
+    def test_a_name_or_chord_ignores_case_and_spelling(self):
+        for query in ("key:ctrl-r", "key:CTRL-R", "key:Ctrl+R", "key:^r", "key:control-r"):
+            self.assertEqual(self.found(query), ["Ctrl-R"], query)
+        for query in ("key:enter", "key:Enter", "key:return"):
+            self.assertEqual(
+                self.found(query), ["Enter / → / e", "Enter / l / double-click"], query,
+            )
+        self.assertEqual(self.found("key:shift-ctrl-left"), ["Ctrl-Shift-← / →"])
+
+    def test_a_chord_is_not_its_letter(self):
+        self.assertEqual(self.found("key:r"), [])
+        self.assertEqual(self.found("key:p"), ["p / Ctrl-P"])
+        self.assertEqual(self.found("key:ctrl-p"), ["p / Ctrl-P"])
+
+    def test_second_arrow_takes_the_modifiers_of_the_first(self):
+        self.assertEqual(self.tokens("Ctrl-Shift-← / →"), [
+            (["ctrl", "shift"], "←", "Ctrl-Shift-←"), (["ctrl", "shift"], "→", "→"),
+        ])
+        self.assertEqual(self.found("key:→"), ["Enter / → / e", "← / →"])
+        self.assertEqual(self.found("key:right"), ["Enter / → / e", "← / →"])
+
+    def test_words_after_a_key_are_not_part_of_it(self):
+        self.assertEqual(self.tokens("↑ (at top row)"), [([], "↑", "↑")])
+        self.assertEqual(self.tokens("← on the open row"), [([], "←", "←")])
+        self.assertEqual(self.found("key:up"), ["↑ (at top row)"])
+
+    def test_separators(self):
+        self.assertEqual([t[1] for t in self.tokens("/ or f")], ["/", "f"])
+        self.assertEqual([t[1] for t in self.tokens("c, + / -")], ["c", "+", "-"])
+        self.assertEqual([t[1] for t in self.tokens("+/-")], ["+", "-"])
+        self.assertEqual([t[1] for t in self.tokens("/")], ["/"])
+        self.assertEqual(self.tokens(""), [])
+
+    def test_click_matches_every_click_and_runs_to_the_end(self):
+        self.assertEqual(self.found("key:click"), [
+            "b / click group box", "click [+] / [-]", "Enter / l / double-click",
+        ])
+        self.assertEqual(self.found("key:double-click"), ["Enter / l / double-click"])
+        self.assertEqual(self.tokens("click [+] / [-]"), [([], "click", "click [+] / [-]")])
+
+    def test_modifier_alone_matches_every_key_that_uses_it(self):
+        self.assertEqual(self.found("key:ctrl"), ["Ctrl-R", "p / Ctrl-P", "Ctrl-Shift-← / →"])
+        self.assertEqual(self.found("key:shift"), ["Ctrl-Shift-← / →"])
+
+    def test_rows_without_a_key_are_left_out(self):
+        self.assertNotIn("", self.found("key:x"))
+
+    def test_bare_prefix_is_ignored_while_typing(self):
+        self.assertEqual(
+            dash.help_lines(self.SECTIONS, "key:"), dash.help_lines(self.SECTIONS, ""),
+        )
+
+    def test_key_and_text_terms_combine(self):
+        self.assertEqual(self.found("key:enter logs"), ["Enter / l / double-click"])
+        self.assertEqual(self.found("key:enter -logs"), ["Enter / → / e"])
+        self.assertEqual(self.found("key:enter key:l"), ["Enter / l / double-click"])
+
+    def test_spans_mark_the_key_inside_a_longer_label(self):
+        lines = dash.help_lines(self.SECTIONS, "key:e")
+        self.assertEqual(lines, [
+            ("section", "List"), ("key", "Enter / → / e", "Expand the box", [(12, 13)]),
+        ])
+        # The key is the whole label: nothing to point at.
+        self.assertEqual(dash.help_lines(self.SECTIONS, "key:x")[1], ("key", "x", "Delete"))
+
+    def test_only_the_first_line_of_a_wrapped_row_has_spans(self):
+        sections = [("S", [("a / b", "word " * 40)])]
+        keyed = [ln for ln in dash.help_lines(sections, "key:b", width=80) if ln[0] == "key"]
+        self.assertGreater(len(keyed), 1)
+        self.assertEqual(keyed[0][3], [(4, 5)])
+        self.assertTrue(all(len(ln) == 3 for ln in keyed[1:]))
+
+    def test_names_of_keys_read_by_curses(self):
+        for ch, name in (
+            (ord("x"), "x"), (ord("K"), "K"), (ord("/"), "/"), (32, "Space"),
+            (18, "Ctrl-R"), (9, "Tab"), (10, "Enter"), (curses.KEY_ENTER, "Enter"),
+            (27, "Esc"), (127, "Backspace"), (curses.KEY_UP, "↑"),
+            (curses.KEY_NPAGE, "PgDn"), (curses.KEY_BTAB, "Shift-Tab"),
+            (curses.KEY_SF, "Shift-↓"), (dash.KEY_MOVE_UP, "Ctrl-↑"),
+            (dash.KEY_NEW_DEVIN, "Ctrl-Alt-N"), (curses.KEY_F0 + 5, "F5"),
+            (200, None), (-1, None),
+        ):
+            self.assertEqual(dash.help_key_name(ch), name, ch)
+
+    def test_every_name_finds_itself(self):
+        # What K writes into the filter must parse back to the same key.
+        for ch in (ord("x"), 18, 32, 10, curses.KEY_UP, curses.KEY_BTAB, dash.KEY_NEW_DEVIN):
+            name = dash.help_key_name(ch)
+            self.assertTrue(dash.help_key_spans(dash.parse_help_key(name), name), name)
+
+    def test_real_help_finds_x_only_where_x_is_a_key(self):
+        lines = dash.help_lines(dash.Dashboard.HELP_JOBS_SECTIONS, "key:x")
+        self.assertEqual(
+            [ln[1] for ln in lines if ln[0] == "section"],
+            ["Manage jobs", "On a queued row", "On a parked row", "On a group header"],
+        )
+        self.assertEqual(keys_of(lines), ["x"] * 4)
+
+    def test_every_real_label_parses_to_named_keys(self):
+        d = dash.Dashboard
+        for _, rows in (d.HELP_TABS + d.HELP_JOBS_SECTIONS + d.HELP_PRS_SECTIONS
+                        + d.HELP_JIRA_SECTIONS + d.HELP_DOCKER_SECTIONS):
+            for label, _ in rows:
+                if not label:
+                    continue
+                tokens = dash.help_key_tokens(label)
+                self.assertTrue(tokens, label)
+                for (_, base), a, b in tokens:
+                    self.assertTrue(base, label)
+                    self.assertNotIn(" ", base, label)
+                    self.assertTrue(0 <= a < b <= len(label), label)
+
+
 class HelpWrapTests(unittest.TestCase):
     def test_wrapped_lines_fit_width_and_continuations_have_no_key(self):
         sections = [("S", [("k", "word " * 40), ("j", "short")])]
@@ -355,11 +504,152 @@ class ShowHelpSearchTests(unittest.TestCase):
         d = run([ord("q")], h=400)  # everything fits: nothing to scroll
         self.assertFalse(any("wheel" in t for t in texts(d.frames[0], 399, 399)))
 
-    def test_every_tab_documents_slash(self):
+    def test_every_tab_documents_slash_and_key_lookup(self):
         for tab in (dash.TAB_JOBS, dash.TAB_PRS, dash.TAB_JIRA):
             d = FakeDash(60, [], tab)
             last = dict(d._help_sections())["Dashboard"]
             self.assertIn("/", [k for k, _ in last], tab)
+            self.assertIn("K", [k for k, _ in last], tab)
+
+    def test_footer_drops_the_least_useful_hints_when_narrow(self):
+        def footer(w, keys, h=12):
+            d = FakeDash(h, keys)
+            d.scr = FakeScr(h, w)
+            d._show_help()
+            return texts(d.frames[0], h - 1, h - 1)[0]
+
+        wide = footer(120, [ord("q")])
+        self.assertEqual(
+            wide,
+            " / search · K find a key · ↑/↓/wheel scroll · ←/→ page · "
+            "Esc/q close · Shift+drag to copy",
+        )
+        at80 = footer(80, [ord("q")])
+        self.assertEqual(
+            at80, " / search · K find a key · ↑/↓/wheel scroll · ←/→ page · Esc/q close",
+        )
+        at60 = footer(60, [ord("q")])
+        self.assertEqual(at60, " / search · K find a key · ↑/↓/wheel scroll · Esc/q close")
+        for w, line in ((80, at80), (60, at60)):
+            self.assertLess(dash.display_width(line), w)
+
+
+class ShowHelpKeyLookupTests(unittest.TestCase):
+    """K in the help: the next keypress is looked up, not acted on."""
+
+    def setUp(self):
+        self._cp = curses.color_pair
+        curses.color_pair = lambda n: 0
+
+    def tearDown(self):
+        curses.color_pair = self._cp
+
+    def sections_of(self, frame):
+        return [t for (y, x, t) in frame if y >= 3 and x == 2]
+
+    def test_k_then_a_key_filters_to_that_key(self):
+        d = run([ord("K"), ord("x"), ord("q")])
+        self.assertEqual(d.keys, [])
+        self.assertIn(" Press the key to look up", texts(d.frames[1], 2, 2))
+        self.assertTrue(any("press the key" in t for t in texts(d.frames[1], 59, 59)))
+        last = d.frames[-1]
+        self.assertEqual(texts(last, 2, 2), [" filter: key:x", "  4 shortcuts"])
+        self.assertEqual(
+            self.sections_of(last),
+            ["Manage jobs", "On a queued row", "On a parked row", "On a group header"],
+        )
+
+    def test_keys_that_close_or_scroll_are_looked_up_too(self):
+        for ch, name in ((ord("q"), "q"), (ord("?"), "?"), (10, "Enter"), (ord("/"), "/"),
+                         (curses.KEY_DOWN, "↓"), (ord("K"), "K"), (18, "Ctrl-R")):
+            d = run([ord("K"), ch, 27, ord("q")])
+            self.assertEqual(d.keys, [], name)
+            self.assertEqual(texts(d.frames[2], 2, 2)[0], f" filter: key:{name}", name)
+
+    def test_esc_cancels_and_keeps_the_filter(self):
+        d = run([ord("/")] + typed("pin") + [10, ord("K"), 27, ord("q")])
+        self.assertEqual(d.keys, [])
+        self.assertIn(" filter: pin", texts(d.frames[-1], 2, 2))
+        d = run([ord("K"), 27, ord("q")])
+        self.assertEqual(d.keys, [])
+        self.assertEqual(texts(d.frames[-1], 2, 2), [])
+
+    def test_esc_clears_a_looked_up_key_then_closes(self):
+        d = run([ord("K"), ord("x"), 27, 27])
+        self.assertEqual(d.keys, [])
+        self.assertEqual(texts(d.frames[-1], 2, 2), [])
+        self.assertEqual(len(d.frames), 4)
+
+    def test_a_second_lookup_replaces_the_first(self):
+        d = run([ord("K"), ord("x"), ord("K"), ord("z"), ord("q")])
+        self.assertEqual(texts(d.frames[-1], 2, 2), [" filter: key:z", "  1 shortcut"])
+
+    def test_k_is_a_typed_char_in_the_search(self):
+        d = run([ord("/"), ord("K"), 10, ord("q")])
+        self.assertIn(" filter: K", texts(d.frames[-1], 2, 2))
+
+    def test_ctrl_alt_chord_is_named_not_taken_for_esc(self):
+        class Chord(FakeDash):
+            def _read_escape_seq(self):
+                return "\x0e"  # Esc + Ctrl-N
+
+        d = Chord(60, [ord("K"), 27, ord("q")])
+        d._show_help()
+        self.assertEqual(texts(d.frames[-1], 2, 2)[0], " filter: key:Ctrl-Alt-N")
+        self.assertIn("Start a job", self.sections_of(d.frames[-1]))
+
+    def test_a_key_with_no_name_keeps_waiting(self):
+        class Leaky(FakeDash):
+            def _read_escape_seq(self):
+                return "[1;3D"
+
+        d = Leaky(60, [ord("K"), 27, 200, ord("z"), ord("q")])
+        d._show_help()
+        self.assertEqual(d.keys, [])
+        for frame in d.frames[2:4]:
+            self.assertEqual(
+                texts(frame, 2, 2),
+                [" Press the key to look up", "  that key has no name here"],
+            )
+        self.assertEqual(texts(d.frames[-1], 2, 2)[0], " filter: key:z")
+
+    def test_a_key_no_shortcut_uses(self):
+        d = run([ord("K"), curses.KEY_F0 + 5, ord("q")])
+        last = d.frames[-1]
+        self.assertEqual(texts(last, 2, 2), [" filter: key:F5"])
+        self.assertIn("  No shortcut on this tab has the key F5", texts(last, 3, 3))
+        self.assertTrue(any("/ searches the descriptions" in t for t in texts(last, 4, 4)))
+
+    def test_the_key_is_marked_inside_a_longer_label(self):
+        d = run([ord("K"), ord("e"), ord("q")])
+        last = d.frames[-1]
+        rows = [y for (y, x, t) in last if x == 4 and t.startswith("Enter / → / e")]
+        self.assertTrue(rows)
+        self.assertIn((rows[0], 4 + len("Enter / → / "), "e"), last)
+        # A label that is only the key gets no second write.
+        d = run([ord("K"), ord("x"), ord("q")])
+        self.assertFalse([t for (y, x, t) in d.frames[-1] if y >= 3 and 4 < x < 26])
+
+    def test_a_click_looks_up_click_and_the_wheel_still_scrolls(self):
+        bstates = [_wheel_down_bstate(), curses.BUTTON1_CLICKED, curses.BUTTON1_CLICKED]
+
+        def fake_getmouse():
+            return (0, 0, 0, 0, bstates.pop(0))
+
+        d = FakeDash(8, [ord("K"), curses.KEY_MOUSE, curses.KEY_MOUSE, curses.KEY_MOUSE, ord("q")])
+        with mock.patch("curses.getmouse", side_effect=fake_getmouse):
+            d._show_help()
+        self.assertEqual(d.keys, [])
+        # The wheel scrolled and K kept waiting.
+        self.assertNotEqual(texts(d.frames[1], 3, 3), texts(d.frames[2], 3, 3))
+        self.assertIn(" Press the key to look up", texts(d.frames[2], 2, 2))
+        self.assertEqual(texts(d.frames[3], 2, 2)[0], " filter: key:click")
+        # A click outside a lookup changes nothing.
+        self.assertEqual(texts(d.frames[4], 2, 2), texts(d.frames[3], 2, 2))
+
+    def test_typed_key_filter_shows_the_hint(self):
+        d = run([ord("/"), 27, ord("q")])
+        self.assertTrue(any("key:x finds a key" in t for t in texts(d.frames[1], 59, 59)))
 
 
 class HelpWheelTests(unittest.TestCase):

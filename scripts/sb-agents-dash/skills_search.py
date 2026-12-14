@@ -304,7 +304,7 @@ def help_key_tokens(label):
     "Ctrl-Shift-← / →" the second arrow takes the modifiers of the first.
     Words after a key say where it works ("↑ (at top row)", "← on the
     open row") and are not part of it. "click a header" is the mouse key
-    "click", whatever is clicked."""
+    "click", whatever is clicked; it runs to the end of the label."""
     bounds = []
     pos = 0
     for m in _HELP_KEY_SEP.finditer(label):
@@ -320,9 +320,10 @@ def help_key_tokens(label):
         word = words[0]
         mouse = next((m for m in _HELP_MOUSE if word.lower() == m), None)
         if mouse:
-            tokens.append(((frozenset(), mouse), start, end))
-            arrow_mods = frozenset()
-            continue
+            # What is clicked comes last and may hold a " / " of its own
+            # ("click [+] / [-]"): the rest of the label belongs to it.
+            tokens.append(((frozenset(), mouse), start, len(label)))
+            break
         pair = re.fullmatch(r"(\S)/(\S)", word)
         if pair:
             tokens.append(((frozenset(), pair.group(1)), start, start + 1))

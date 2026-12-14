@@ -271,6 +271,10 @@ class HintTests(unittest.TestCase):
         self.assertEqual(dash.fit_hint(self.PARTS, 12), " nav  close")
         self.assertEqual(dash.fit_hint(self.PARTS, 2), "")
 
+    def test_separator(self):
+        self.assertEqual(dash.fit_hint(self.PARTS, 40, " · "), " nav · expand · copy · close")
+        self.assertEqual(dash.fit_hint(self.PARTS, 22, " · "), " nav · expand · close")
+
 
 # ── The modal ───────────────────────────────────────────────────────────────
 
