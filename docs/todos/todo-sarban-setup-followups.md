@@ -1,0 +1,127 @@
+# Sarban setup follow-ups: chains from a release install, and the loose ends
+
+## Goal
+
+The setup feature (`docs/todos/todo-sarban-project-setup.md`, release `v0.2.0`) closed with six points listed as "not as asked, or not checked". Each was checked against the code on 2026-12-13. This work fixes the ones that are real, checks the one that was never seen running, and leaves the rest alone with the reason written down. It ends with release `v0.2.1`, because the main fix only reaches people who install from a release.
+
+## The six points, and the verdict on each
+
+| # | Point | Verdict | Why |
+|---|---|---|---|
+| 1 | Chain skills are not in the kit; a release-only install cannot run chains | **Real. Fix.** | The bundle already ships `scripts/claude-chain`, `scripts/chain-watch.py` and `docs/prompts/chain-step-preamble.md`, but `sarban` has no `chain` word, nothing puts `claude-chain` or `chain-watch` on `PATH`, and `/create-chain` and `/feature-chain` tell the user to run `./sb chain-install` from a checkout they do not have. |
+| 2a | `review-pr` is left out of the kit | **Real, small. Fix.** | The reasons given were wrong on a second read. Its Slack step runs "only if `SLACK_REACTIONS_ENABLED` is set", its voice rules are generic defaults the skill says to edit, and it needs nothing from a checkout. |
+| 2b | The specialist agents go only into polyrepo workspaces | **Not an issue. Leave.** | Each one is written for "a polyrepo ecosystem" and reads `.claude/repo-details.md` and `.claude/integration-map/`, which only a polyrepo root has. In a single repo they would point at files that are not there. |
+| 3 | The pane zoom during a setup run was never seen on a real tmux host | **Unknown. Check, fix if broken.** | Only unit tests with a fake backend cover it. Also: four `narrow:` scenarios in `tests/sb-agents/integration_panel.py` fail on this machine (tmux 3.8), and failed the same way before the setup feature (`90c1b95c`). They exercise the same zoom calls, so they are looked at in the same step. |
+| 4 | The repo selector and the clone browser read `/dev/tty`; only the PTY test drives them | **Not an issue. Leave.** | Reading the terminal is what a key-driven selector does. A run with no terminal already takes the defaults (`setup-polyrepo.sh` line 128), and `--defaults`, `--select`, `--clone`, `--clone-url` cover scripted runs. A PTY test is the right kind of test for raw key handling. |
+| 5 | An interrupted polyrepo run leaves empty `repos/` and `.claude/` folders and `.sarban/.env` | **Real, small. Fix.** | Ctrl-C at the first prompt leaves three things in a folder the user backed out of. Worst case: a person confirms polyrepo in their codebase by mistake, cancels, and finds new folders in it. |
+| 6 | CI runs only the `setup-project` tests in the new job, not `sbagents` | **Real, small. Fix.** | No workflow runs `tests/sbagents/`, and `release.yml` publishes the bundle those tests cover. |
+
+## Scope
+
+In: points 1, 2a, 3, 5, 6 above; the docs that describe them; release `v0.2.1`.
+
+Out: points 2b and 4. Chains for Devin from a release install beyond what already works. A PR or a merge to `main`. Any change to how a Sarban checkout runs chains (`./sb chain`, `./sb chain-install` keep working as they do).
+
+## Assumptions
+
+- The user said earlier in this session, on 2026-12-13: "Publish a real release. And allow pushes in this session, and for all subagents". A patch release for these fixes is read as covered by that. Only the release step pushes.
+- The `narrow:` panel failures were not in the user's list. They are in scope only as part of point 3, because the setup zoom uses the same panel calls and the same test harness. If the cause is outside our code (a tmux 3.8 change we cannot work around), the step records what it found and stops there.
+- A kit copy of a skill must not get in the way of the live link a checkout user already has from `./sb chain-install`. So setup does not offer the chains group to a person whose user-level skills folder already has `create-chain`.
+- `v0.2.1` is tagged on the `sarban-setup` branch, as `v0.2.0` was.
+
+## Repos and branches
+
+Only the Sarban workspace repo, `/Users/andfaulkner/projects/ai-tools/sarban`, in place on the current branch `sarban-setup`. No worktree. Steps 1 to 4 do not push. Step 5 pushes the branch and the tag `v0.2.1`. No PR.
+
+## Commit format
+
+`type(scope): description`, lines under 100 characters, no ticket ID, no `Co-Authored-By` or other trailers. Scopes: `setup`, `agents`, `package`, `ci`. Other jobs share this working tree: name your files on both commands (`git add -- <file>…`, then `git commit -m "…" -- <file>…`). Never `git add -A`, `git add .`, `git commit -a`, a bare `git commit` or `git stash`.
+
+Sandboxed Bash cannot write under `.claude/skills`: change files there with the Edit and Write tools.
+
+## Design
+
+Read first: `docs/reference/sb-agents-code-map.md` and the Design section of `docs/todos/todo-sarban-project-setup.md` (the words *code root*, *root*, *kit*, *record* mean the same here).
+
+### Part A: chains from a release install (point 1), and `review-pr` (point 2a)
+
+**`sarban chain` and `sarban chain-watch`** in `scripts/sbagents.py` (keep its syntax valid for Python 3.9):
+- `sarban chain <args>` runs `bash <code root>/scripts/claude-chain <args>`; `sarban chain-watch <args>` runs `python3 <code root>/scripts/chain-watch.py <args>`. Add both to the known words and to `USAGE`.
+- The project is what the runner already works out from the current folder (`claude-chain --where`). Check what that is in a polyrepo root that is not a git repo. If the runner cannot find a project there, `sarban chain` sets `CHAIN_ROOT` to the set-up root (`setup state --json`), the same folder the dashboard's Chains button uses. Do not edit `scripts/claude-chain` or `scripts/chain-watch.py` unless this cannot be done outside them, and then change as little as possible and run their tests.
+
+**`claude-chain` and `chain-watch` on `PATH`** from `scripts/sbagents-install.py`:
+- On install, write two small shim files beside `sbagents` in the bin dir: `claude-chain` and `chain-watch`. Each is `#!/bin/sh`, a marker comment (`# sarban-shim`), and one line that runs the `sarban` beside it: `exec "$(dirname "$0")/sarban" chain "$@"` (and `chain-watch`). A shim does not point into the code root, so it survives a new bundle version.
+- Never replace something that is not our own shim: an existing symlink (from `./sb chain-install`) or any other file stays, and the install says so in one line. `--force` does not change that for a symlink into a live checkout. A shim of ours is rewritten.
+- `--status` lists each of the two names: `shim`, `link to <target>`, `missing` or `other file`. `--uninstall` removes only our own shims.
+- `scripts/chain-install.sh`: when the target name holds one of our shims (the marker), replace it with the symlink without `--force`. `--uninstall` there leaves a shim alone.
+- `scripts/install.sh` prints the two names in its closing lines.
+
+**The two skills**, `.claude/skills/create-chain/SKILL.md` and `.claude/skills/feature-chain/SKILL.md`: the "find the runner" part gains one case and loses its dead end. If `claude-chain` is not on `PATH` and this is not a Sarban workspace: use `sarban chain` and `sarban chain-watch` when `sarban` is on `PATH`; only when that is missing too, tell the user to install Sarban (the release `install.sh`, or `./sb chain-install` from a checkout). Both skills must stay correct inside the checkout and free of Sarban-only assumptions (they are also linked into `~/.claude/skills` for every repo).
+
+**The kit** (`scripts/setup/kit.json`):
+- New group `chains`, both types, default yes, not required: `.claude/skills/create-chain` and `.claude/skills/feature-chain`. `project_kit` in `scripts/setup/_project-common.sh` does not offer it, and says why in one line, when `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/create-chain` exists (a checkout user's live link).
+- `pr` group gains `.claude/skills/review-pr`, and its title names `/review-pr`. In the skill, the one line about `.env` becomes right for both places (a Sarban checkout reads its `.env`; a set-up folder reads the setting the way the kit's other skills do, or skips the step). Keep the change to a few lines.
+- The rule templates (`scripts/setup/templates/rule-sarban-*.md.tmpl`) already say chain files go in `docs/prompts/`; add how to run one (`claude-chain <file>`, or `sarban chain <file>`).
+- The payload follows `kit.json` by itself. Check with `--list-payload`.
+
+Tests:
+- `tests/sbagents/sbagents.test.ts`: `sarban chain --where` and `sarban chain-watch --help` from an unpacked bundle in a temp git repo; `sarban chain <file> --dry-run` on a two-step chain file there; the install writes both shims, a shim runs (`<bin>/claude-chain --where`), an existing symlink is kept, `--status` names each state, `--uninstall` removes shims and keeps a foreign file.
+- `tests/claude-chain` or a new case beside the `chain-install` tests: `chain-install.sh` replaces our shim and keeps a foreign file.
+- `tests/sb-agents/test_setup_kit.py`: the `chains` group and `review-pr` are in the kit, every `src` exists and is a real path.
+- `tests/setup-project/single.test.ts`: a run installs the chain skills; with a user-level `create-chain` present (temp `HOME`) the group is skipped and the reason is printed.
+
+### Part B: the zoom on a real tmux host (point 3)
+
+What the code does today: `_setup_run` in `scripts/sb-agents-dash/dash_setup.py` (near line 306) calls `_setup_zoom_in()`, which calls `zoom_active()` in `scripts/sb-agents-panel.py` when the side panel is open and the window is not zoomed, and `_setup_zoom_out()` (`zoom("off")`) after the run.
+
+1. **See it.** Add a scenario to `tests/sb-agents/integration_panel.py` (it already runs a real dashboard on a private tmux socket through `DashHost`; `panel.test.ts` runs it) or to `integration_setup.py` if that fits better: a wide window, a job open in the side panel (two panes), the dashboard focused, Setup started with `SB_AGENTS_SETUP_BIN` pointing at a stub. The stub writes what it sees to a file: `tmux display -p '#{window_zoomed_flag} #{pane_width} #{window_width}'` for its own pane, then writes a record and exits. Checks: during the run the window is zoomed and the stub's pane is as wide as the window; after Enter the window is not zoomed, both panes are back, the panel still shows the same job, the dashboard has the focus and shows `Rerun setup`. Add a second run that ends with Ctrl-C: the zoom is still put back.
+2. **Two cases the code may get wrong.** Check each on the real host and fix what is broken, with a test:
+   - The window is already zoomed on the job's pane when Setup starts (a narrow window, or the user zoomed). `_setup_zoom_in` returns false then, so the setup program would run in a pane the user cannot see. The dashboard's pane must be the one shown for the run, and the earlier view put back after.
+   - `_setup_zoom_out` runs `zoom("off")` whatever happened in between. If the user un-zoomed by hand during the run, it must not zoom anything.
+3. **The four failing `narrow:` scenarios** (`scenario_dash_narrow`, line 947: after Shift-Tab the dashboard should be the active, zoomed pane, but the state still shows the job's pane). Find the cause with evidence: is it the host (`scripts/sb-agents-panel.py`, the key bindings the host sets), the test's timing, or a tmux 3.8 change? Use the `superpowers:systematic-debugging` skill. Fix it when the bug is ours. Do not weaken a check to make it pass. If it cannot be fixed in our code, write what you found and how to reproduce it.
+
+If a fix changes what the dashboard draws, run the `verify-tui` skill.
+
+### Part C: an interrupted run leaves nothing behind (point 5)
+
+`scripts/setup/_project-common.sh` already has an `EXIT` trap, `_project_cleanup` (line 222), set at line 215. `setup-polyrepo.sh` makes `repos/`, `.claude/` and `.sarban/` at line 291, and `project_settings` makes `.sarban/.env`.
+
+Rule: when a run ends without having written its record in this run, remove what this run created and nothing else:
+- Before making a folder or the folder file, note whether it existed (`_project_made <path>`).
+- In `_project_cleanup`, only when no record was written by this run: `rmdir` each folder this run made if it is still empty (deepest first; never `rm -r`); remove `.sarban/.env` if this run made it and it holds no setting (only comment lines); then `.sarban/.gitignore` and `.sarban/` under the same rule.
+- A rerun that is interrupted removes nothing: everything existed before it.
+- A run that ends normally keeps everything, as now.
+
+Tests in `tests/setup-project/` (no terminal: end the run early by closing stdin at a prompt that has no default, or with a stub that fails, or by sending `INT` to the script): a first polyrepo run interrupted in an empty folder leaves the folder empty; the same in a folder that already had `.claude/settings.json` keeps `.claude/` and that file; an interrupted first single-repo run leaves no `.sarban/`; an interrupted rerun changes nothing; a file the user put in `repos/` during the run keeps `repos/`.
+
+### Part D: CI (point 6)
+
+- `.github/workflows/sb-agents-tests.yml`: add `scripts/sbagents*`, `scripts/install.sh`, `scripts/package-release.sh`, `scripts/claude-chain`, `scripts/chain-watch.py`, `scripts/chain-install.sh`, `scripts/sarban-project.sh` and `tests/sbagents/**` to both path lists, and a job `sbagents` that runs `npx vitest run --project sbagents --reporter=default` (Node 22, `npm ci`, Python 3.12).
+- `.github/workflows/release.yml`: run `--project sbagents` beside `--project setup-project`, before the build, so a failure publishes nothing. Add `sarban chain --where` to the smoke test after the install.
+- The `sbagents` tests have only run on macOS. Read them for things that differ on Linux (`/bin/bash` being 3.2, `stat`, `sed -i`, `shasum`, `/private/var` paths, `mktemp`) and fix what would fail. If Docker is running (`docker info`), run the project once in a `node:22` container with Python and git to be sure; if it is not, say so. The release workflow is then the first Linux run.
+
+### Part E: docs
+
+README (the install section, the `sarban` command list, the kit's groups, "what setup writes", what an interrupted run leaves), `CLAUDE.md` ("Chains from any repo" and "Setup in other folders": the two new words, the shims, the `chains` kit group), `docs/reference/sb-agents-code-map.md` (the launcher's words, the shims, the installer's `--status`), `./sb help` if it lists the installer's behaviour. Check each claim against the code.
+
+## Steps
+
+Each step first reads this doc and checks what is already done (`git log --oneline -30`, the Status sections, the files it is to make). Each step ends by appending a section to Status (what was done, what was assumed, anything left) and committing its work, the status section included.
+
+1. **Chains from a release install, and `review-pr`** (Part A). Checks: `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py`; `bash -n scripts/chain-install.sh`; `/bin/bash -n scripts/install.sh`; `npx vitest run --project sbagents --project setup-project`; `npx vitest run --project sb-agents tests/sb-agents/setup-state.test.ts`; `npx vitest run --project claude-chain --project chain-watch` (sandbox disabled).
+2. **The zoom on a real tmux host** (Part B). Checks: `npx vitest run --project sb-agents tests/sb-agents/panel.test.ts tests/sb-agents/dash-setup.test.ts tests/sb-agents/setup-integration.test.ts` (sandbox disabled); then the whole `sb-agents` project.
+3. **Interrupted runs and CI** (Parts C and D). Checks: `for f in scripts/setup/*.sh; do bash -n "$f" || echo "FAIL $f"; done`; `npx vitest run --project setup-project --project sbagents`; both workflow files parse (`python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" .github/workflows/*.yml`, or `ruby -ryaml` when PyYAML is missing).
+4. **Docs, then check everything** (Part E). Run every Vitest project that needs no Docker, with the sandbox disabled. Build a bundle and, with a temp `HOME`, cache, config and bin dir, install it with `--from-bundle` and check by hand: `claude-chain --where` and `chain-watch --help` work through the shims; in a new temp git repo `sarban setup --type single --defaults --no-ai` installs the chain skills and `review-pr`; `sarban chain <file> --dry-run` lists a chain's steps there; an interrupted first polyrepo run leaves the folder as it was. Compare the result with this doc point by point. Write a status that ends with one clear line: `Ready to release` or `Not ready to release: <why>`.
+5. **Release `v0.2.1`**: stop if step 4's status does not say `Ready to release`. Check `gh repo view andfaulkner/sarban --json visibility` says `PUBLIC`. Set `package.json` (and the root entries of `package-lock.json`) to `0.2.1` by hand, never `npm version`. Add the `v0.2.1` entry to `CHANGELOG.md` in the file's own form. Commit. `git push origin sarban-setup`. Tag `v0.2.1` on that commit and push only that tag. Find the run (`gh run list --workflow release.yml --limit 1 --json databaseId,status,headBranch`) and wait for it (`gh run watch <id> --exit-status`, 30 minutes at most). Check the release has `sarban`, `install.sh` and `SHA256SUMS`. Then install it for real into temp folders (temp `HOME`, `--bin-dir <temp>`): `sarban --version` names `v0.2.1`, `<temp>/claude-chain --where` works, and `sarban setup --type single --defaults --no-ai` in a new temp git repo exits 0. Write the last status section.
+
+## Risks
+
+- **The shims and `./sb chain-install` fight over two file names.** The rule is fixed above: a symlink or a foreign file always wins over a shim; a shim never replaces either. Test both orders (install then chain-install; chain-install then install).
+- **Never the real install.** No test or step writes to the real `~/.local/bin`, `~/.cache`, `~/.config` or `~/.claude`: pass `--bin-dir <temp>` and set `HOME`, `SBAGENTS_CACHE_DIR`, `SBAGENTS_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, `SB_AGENTS_CLAUDE_HOME`, `SB_AGENTS_CLAUDE_SETTINGS` to temp paths. Never call the real `claude`, `gh` or `npm install -g` from a test.
+- **The runner runs this chain.** `scripts/claude-chain` and `scripts/chain-watch.py` are in use while the steps run. Avoid editing them. If Part A truly needs a change in one, keep it small and backward compatible, and run `npx vitest run --project claude-chain --project chain-watch`.
+- **The clean-up deletes.** `_project_cleanup` may only `rmdir` an empty folder it made and remove the one settings file it made when that holds no setting. No `rm -r`, no glob. A test proves a user's file survives.
+- **tmux tests on a private socket only.** Never touch the user's own tmux server (`sb-agents-ui`): use the harness's private socket, as `integration_panel.py` does.
+- **Linux.** If the release workflow fails on a real portability bug, fix it; do not weaken a test. Never move or delete a pushed tag and never push other tags. A failed run publishes nothing: fix the cause and release the next patch version (`v0.2.2`). After two failed tries, stop and say exactly what failed.
+- **A step cannot ask.** If this doc is unclear, choose the most reasonable reading, write the assumption in your status section and carry on.
+
+## Status
