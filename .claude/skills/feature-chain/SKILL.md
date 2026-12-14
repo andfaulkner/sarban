@@ -32,8 +32,13 @@ missing:
 - In a Sarban workspace (the directory has `./sb` and `scripts/chain-watch.py`),
   use `scripts/chain-watch.py` and `scripts/claude-chain` wherever this skill
   says `chain-watch` and `claude-chain`.
-- Anywhere else, stop and tell the user to run `./sb chain-install` once from
-  their Sarban checkout.
+- Anywhere else, when `command -v sarban` finds it, use `sarban chain-watch`
+  and `sarban chain` wherever this skill says `chain-watch` and
+  `claude-chain` (same options, same project).
+- Only when none of these is found, stop and tell the user to install Sarban:
+  the release's `install.sh` (it puts `sarban`, `claude-chain` and
+  `chain-watch` on `PATH`), or `./sb chain-install` once from a Sarban
+  checkout.
 
 **The project** is the git repository you are in (`claude-chain --where`
 prints its root). Paths in this skill are relative to that root. Run

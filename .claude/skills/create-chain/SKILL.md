@@ -28,8 +28,11 @@ This skill works in any repository. The runner is `claude-chain`, a command on
 
 - In a Sarban workspace (the directory has `./sb` and `scripts/claude-chain`),
   use `scripts/claude-chain` wherever this skill says `claude-chain`.
-- Anywhere else, stop and tell the user to run `./sb chain-install` once from
-  their Sarban checkout. It links the command and this skill globally.
+- Anywhere else, when `command -v sarban` finds it, use `sarban chain`
+  wherever this skill says `claude-chain` (same options, same project).
+- Only when neither is found, stop and tell the user to install Sarban: the
+  release's `install.sh` (it puts `sarban` and `claude-chain` on `PATH`), or
+  `./sb chain-install` once from a Sarban checkout.
 
 **The project** is the git repository you are in. `claude-chain --where` prints
 the project root, the prompts dir and the state dir it resolved. Every path in

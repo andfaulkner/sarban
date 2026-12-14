@@ -124,8 +124,11 @@ Post the **rewritten** comments and summary, not the originals.
 3. Labels (only when the PR uses them): if it carries `ai-review-in-progress`,
    swap it for `ai-reviewed`
    (`gh pr edit {number} --repo {owner}/{repo} --remove-label ai-review-in-progress --add-label ai-reviewed`).
-4. Slack reactions (only if `SLACK_REACTIONS_ENABLED` is set in `.env` and the
-   PR was posted to a Slack channel): react to that post.
+4. Slack reactions (only if `SLACK_REACTIONS_ENABLED` is set and the PR was
+   posted to a Slack channel): react to that post. Look for the setting in the
+   environment, then in `.env` in a Sarban checkout, or in `.sarban/.env` and
+   then the `env_file` that `sarban --where` names in a folder Sarban set up.
+   Not found: skip this step.
 5. Print the review URL.
 
 For clean PRs (no findings): still swap labels and add the approval reaction
