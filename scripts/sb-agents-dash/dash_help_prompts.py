@@ -174,6 +174,7 @@ class DashHelpPromptsMixin:
                   "Starts ./sb chain --stop-on-fail, detached; its steps fold into one chain row"),
         ]),
         ("Prompt editor", [
+            ("Ctrl-T", "Insert a saved prompt template (pick from the list, or add a new one on the spot)"),
             ("Ctrl-O", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
             ("Ctrl-V", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y", "Copy the whole prompt to the clipboard"),
