@@ -232,16 +232,14 @@ _project_made() {
 
 # _project_unused_file PATH — true when PATH holds nothing a user put there:
 # .sarban/.gitignore holding only "*", or a settings file holding only
-# comment and blank lines.
+# comment and blank lines. Builtins only: it runs in the EXIT trap after a
+# Ctrl-C, where bash 5.2 (Linux) fails a command substitution.
 _project_unused_file() {
-  local path="$1" line
+  local path="$1" line pattern='^[[:space:]]*(#.*)?$'
   [[ -f "$path" && ! -L "$path" ]] || return 1
-  if [[ "$(basename "$path")" == .gitignore ]]; then
-    [[ "$(cat "$path")" == "*" ]]
-    return
-  fi
+  [[ "${path##*/}" == .gitignore ]] && pattern='^[[:space:]]*(\*[[:space:]]*)?$'
   while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] || return 1
+    [[ "$line" =~ $pattern ]] || return 1
   done <"$path"
   return 0
 }
