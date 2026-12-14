@@ -2919,7 +2919,7 @@ def run(h, keys):
 def rows(frame, lo=3, hi=10):
     return [t for (y, x, t) in frame if lo <= y <= hi]
 
-total = len(mod.help_lines(mod.Dashboard.HELP_SECTIONS, width=100))
+total = len(mod.help_lines(FakeDash(12, [])._help_sections(), width=100))
 
 d = run(12, [ord("q")])
 f = d.frames[0]
