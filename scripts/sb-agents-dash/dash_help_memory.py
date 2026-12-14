@@ -139,14 +139,15 @@ class DashHelpMemoryMixin:
                 ]
             else:
                 hints = [("/ search", 0), ("K find a key", 1)]
+                tab_label = "Buttons" if view == 0 else "Hotkeys"
+                hints.append((f"Tab={tab_label}", 2))
                 if scrollable:
-                    hints += [("↑/↓/wheel scroll", 3), ("←/→ page", 4)]
-                # With a filter on, Esc takes the filter away first.
+                    hints += [("↑/↓/wheel scroll", 4), ("←/→ page", 5)]
                 if query:
-                    hints += [("Esc clear filter", 2), ("q close", 2)]
+                    hints += [("Esc clear filter", 3), ("q close", 3)]
                 else:
-                    hints.append(("Esc/q close", 2))
-                hints.append(("Shift+drag to copy", 5))
+                    hints.append(("Esc/q close", 3))
+                hints.append(("Shift+drag to copy", 6))
             self._safe_addstr(h - 1, 0, fit_hint(hints, w - 1, " · "), dim)
             self.scr.refresh()
             ch = self._getch()
