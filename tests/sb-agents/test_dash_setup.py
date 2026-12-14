@@ -105,7 +105,7 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(dash._helper, "_setup_module", boom):
             d = draw_jobs()
         boom.assert_not_called()
-        self.assertIsNotNone(d._setup_span)
+        self.assertIsNotNone(d._setup_span)  # NONE_STATE shows the button
 
     def test_init_reads_the_state(self):
         src = (Path(dash.__file__).parent / "sb-agents-dash" / "dash_init.py").read_text()
