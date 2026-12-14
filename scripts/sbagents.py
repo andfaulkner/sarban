@@ -27,6 +27,8 @@ KEEP_VERSIONS = 3
 # Words that go to scripts/sarban-project.sh: they work on the current folder.
 PROJECT_COMMANDS = ("setup", "git", "status", "branches", "changes", "pull",
                     "regenerate-context")
+# Words that run the chain runner and its watcher shipped in the code root.
+CHAIN_COMMANDS = ("chain", "chain-watch")
 
 USAGE = """\
 sbagents: the Sarban agent dashboard, from any folder
@@ -42,8 +44,11 @@ Usage:
   sbagents status | branches | changes | pull
                                   short for sbagents git <cmd>
   sbagents regenerate-context     rebuild a polyrepo workspace's repo details and map
+  sbagents chain <file> [options] run a chain file (= claude-chain; sbagents chain --help)
+  sbagents chain-watch <cmd> ...  launch a chain detached and watch it (= chain-watch)
   sbagents install [--bin-dir DIR] [--force]
-                                  install this file as <bin-dir>/sbagents and sarban
+                                  install this file as <bin-dir>/sbagents and sarban,
+                                  with claude-chain and chain-watch beside them
                                   (default ~/.local/bin); only the built file does this
   sbagents --version              bundle version, release, build time, source checkout, commit
   sbagents --where                the launcher file and which code it runs
@@ -319,12 +324,64 @@ def command_for(root, args):
         return ["bash", sb_agents] + args[1:]
     if args and args[0] in PROJECT_COMMANDS:
         return ["bash", os.path.join(scripts, "sarban-project.sh")] + args
+    if args and args[0] == "chain":
+        return ["bash", os.path.join(scripts, "claude-chain")] + args[1:]
+    if args and args[0] == "chain-watch":
+        return ["python3", os.path.join(scripts, "chain-watch.py")] + args[1:]
     if args and args[0] == "prs":
         return ["python3", dash, "--render", "--tab", "prs", "--prs-from-cache",
                 "--expand-prs"] + args[1:]
     if args and args[0] == "jira":
         return ["python3", dash, "--render", "--tab", "jira", "--jira-from-cache"] + args[1:]
     return ["bash", sb_agents, "dash"] + args
+
+
+def in_git_work_tree(cwd):
+    """True when `cwd` is inside a git work tree, asked the way claude-chain
+    asks (git rev-parse --show-toplevel)."""
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd,
+                             capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return top.returncode == 0 and bool(top.stdout.strip())
+
+
+def setup_root(root, cwd):
+    """The root of the folder Sarban set up that covers `cwd` (setup state),
+    or None when there is none or the state cannot be read."""
+    helper = os.path.join(root, "scripts", "sb-agents-helper.py")
+    try:
+        out = subprocess.run(["python3", helper, "setup", "state", "--json", "--dir", cwd],
+                             capture_output=True, text=True, timeout=30)
+        state = json.loads(out.stdout) if out.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not isinstance(state, dict):
+        return None
+    if state.get("kind") != "project" or state.get("status") != "done":
+        return None
+    return state.get("root") or None
+
+
+def chain_env(root, env=None, cwd=None):
+    """The environment for `sarban chain` / `sarban chain-watch`.
+
+    The runner's project is CHAIN_ROOT, else the git repository it runs in,
+    else the current folder. Outside any git repository (a polyrepo root, or a
+    folder below it) that would be wherever the user stands, so CHAIN_ROOT is
+    set to the set-up root instead: the folder the dashboard's Chains button
+    uses. A CHAIN_ROOT the caller set is kept. CHAIN_CMD names `sarban chain`
+    in the runner's resume hints when no claude-chain is on PATH."""
+    env = dict(os.environ if env is None else env)
+    cwd = cwd or os.getcwd()
+    if not env.get("CHAIN_ROOT") and not in_git_work_tree(cwd):
+        found = setup_root(root, cwd)
+        if found:
+            env["CHAIN_ROOT"] = found
+    if not env.get("CHAIN_CMD") and not shutil.which("claude-chain") and shutil.which("sarban"):
+        env["CHAIN_CMD"] = "sarban chain"
+    return env
 
 
 def main(argv):
@@ -335,7 +392,7 @@ def main(argv):
         return 0
     if first == "--version":
         return cmd_version()
-    known = ("cli", "prs", "jira", "install") + PROJECT_COMMANDS
+    known = ("cli", "prs", "jira", "install") + PROJECT_COMMANDS + CHAIN_COMMANDS
     if first and not first.startswith("-") and first not in known:
         sys.stderr.write("sbagents: unknown command: %s\n\n%s" % (first, USAGE))
         return 2
@@ -369,6 +426,8 @@ def main(argv):
     else:
         cmd = command_for(root, args)
     try:
+        if first in CHAIN_COMMANDS:
+            os.execvpe(cmd[0], cmd, chain_env(root))
         os.execvp(cmd[0], cmd)
     except OSError as exc:
         sys.stderr.write("sbagents: cannot run %s: %s\n" % (cmd[0], exc))
