@@ -150,6 +150,50 @@ export class Sandbox {
     return { stdout, stderr, status: r.status ?? -1, out: stdout + stderr };
   }
 
+  /**
+   * Run a script as `run` does, but stop it as Ctrl-C would: stdin stays open,
+   * and once stderr matches `prompt` the script's process group gets SIGINT.
+   * `before` runs just before the signal, to change the folder mid-run.
+   * Resolves when the script has exited; rejects when `prompt` never shows
+   * within 60 s (the script is killed then).
+   */
+  interrupt(
+    script: string,
+    args: string[],
+    opts: { cwd: string; prompt: RegExp; env?: Record<string, string>; before?: () => void },
+  ): Promise<Run> {
+    return new Promise((resolve, reject) => {
+      const child = spawn('bash', [script, ...args], {
+        cwd: opts.cwd,
+        env: this.env(opts.env),
+        detached: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      let sent = false;
+      const timer = setTimeout(() => {
+        try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
+        reject(new Error(`prompt ${opts.prompt} never showed:\n${stdout}${stderr}`));
+      }, 60_000);
+      child.stdout!.on('data', (d) => { stdout += d; });
+      child.stderr!.on('data', (d) => {
+        stderr += d;
+        if (!sent && opts.prompt.test(stderr)) {
+          sent = true;
+          opts.before?.();
+          process.kill(-child.pid!, 'SIGINT');
+        }
+      });
+      child.on('close', (code, signal) => {
+        clearTimeout(timer);
+        child.stdin!.destroy();
+        const status = code ?? (signal ? 128 + (signal === 'SIGINT' ? 2 : 9) : -1);
+        resolve({ stdout, stderr, status, out: stdout + stderr });
+      });
+    });
+  }
+
   /** A new folder under the sandbox. */
   dir(name: string): string {
     const d = path.join(this.tmp, name);
