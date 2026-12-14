@@ -207,3 +207,35 @@ Checks, all passing: `for f in scripts/setup/*.sh; do bash -n "$f" || echo "FAIL
 Commits: as in steps 1 and 2, something in the shared tree committed each file a few seconds after it was saved (`666081f2` to `4357c1ac`). Each holds only this step's files. A short-lived test edit that switched `_project_undo` off was never committed (`git log -S` finds it in no commit). The Linux check's copy and logs are in `tmp/linux-check/` (local only).
 
 For step 4 (docs): the README "what an interrupted run leaves" text and the `setup-polyrepo.sh` order in `.claude/rules/setup-script.md` (the `mkdir` step now notes what it makes) should say that a first run that stops before its record takes back the empty folders and the comment-only settings file it made.
+
+## Status — 2026-12-13 — step 4: docs, then check everything (Part E)
+
+**Docs (Part E).** Each claim was checked against the code, and the commands it names were run from a built bundle (below).
+- `README.md`: `jq` is needed for the plugin step of setup. Chains From Any Repo has two new paragraphs: chains without a checkout (the shims, `sarban chain`, the Chains kit group, `CHAIN_ROOT` outside git), and which of the shims and `./sb chain-install` links wins. The dashboard section, Install From a Release, `--status`, `--force` and uninstall now name the shims. The single-repo table has the Chains group and `review-pr`. There is a new "If you stop a run" part. The `sarban` commands table has `chain` and `chain-watch`. "Limits Outside a Checkout" no longer says the chain skills and `/review-pr` are not copied. "What Claude Code Loads Here" lists them.
+- `CLAUDE.md`: a paragraph in "Chains from any repo" (the two words, the shims, which wins, the tests), the kit groups and the interrupted-run rule in "Setup in other folders", and the shims in the `chain-install` and `agents-install` rows.
+- `docs/reference/sb-agents-code-map.md`: the `chains` group, the `project_kit` skip, `_project_undo`, `interrupt.test.ts`, the launcher's `chain` / `chain-watch` with `chain_env()`, the installer's `SHIMS`, `--status` words and `--uninstall`, and the shims in the `tests/sbagents` row.
+- `.claude/rules/setup-script.md`: the `_project_made` step in the polyrepo order, and how `_project_undo` works (builtins only in the trap), as step 3 asked.
+- `./sb help`: the `agents-install` row names the shims.
+- Found while checking: `sarban install --help` did not mention the shims, and said `--force` moves aside "a file that is not ours", but it never moves a `claude-chain` or `chain-watch`. Both fixed in `scripts/sbagents.py`.
+
+**Tests.** Every Vitest project that needs no Docker, one by one, with the sandbox disabled: `unit` 16, `clone-repos` 27, `sb-menu` 20, `discover-repos` 42, `setup-env` 59, `setup-project` 92, `standup` 59, `standup-async` 74, `what-next` 23, `sb-agents` 269, `sbagents` 48 (run again after the last `sbagents.py` change: 48), `dispatch-comment-fix` 2, `scrape-site` 4, `fix-pr-loop` 2, `claude-chain` 45, `chain-watch` 13, `hooks` 19, `statusline` 18. All passed. `e2e` skipped its one test, as it does inside any Claude session (it needs the real `claude`). `integration` and `install-pinchtab` need Docker and were not run. With no failures, nothing had to be compared with `b034d2f5`.
+
+**Hand checks.** A bundle built from HEAD, installed with `--from-bundle` into temp `HOME`, cache, config and bin folders, run with `SBAGENTS_SOURCE=bundle` so the unpacked copy ran, not the checkout, and with stub `claude`, `gh`, `npm`, `pinchtab` first on `PATH`:
+- The install wrote `sbagents`, the `sarban` link and both shims. `--status` printed `chain …: shim` for both and exited 0. With `chain-watch` replaced by a symlink, `--status` printed `link to <target>` and `--uninstall` removed only `sbagents`, `sarban` and the `claude-chain` shim, and kept the link.
+- `claude-chain --where` (through the shim) named the temp git repo as the project and the runner in the unpacked copy. `chain-watch --help` printed its usage. Both exited 0.
+- In a new temp git repo, `sarban setup --type single --defaults --no-ai` exited 0 and installed `create-chain`, `feature-chain` and `review-pr` (groups `core,sidekick,chains,pr`).
+- `sarban chain <file> --dry-run` on a two-step chain there listed `[1/2] Step one` and `[2/2] Step two`, and so did `claude-chain`.
+- `sarban setup --type polyrepo` in an empty folder, stopped with SIGINT at the first settings question: exit 130, and the folder was still empty.
+
+**The plan, point by point.**
+- Verdicts: points 1, 2a, 3, 5 and 6 are done as the table says. Nothing found contradicts 2b or 4, and they were not touched.
+- Part A: as planned, with the departure step 1 recorded (a shim runs `sbagents`, not `sarban`). Every test the plan names exists: `sbagents.test.ts` "chains from the bundle and the installed shims" (6 cases, both orders), `global.test.ts` (shim replaced, foreign file kept, `--uninstall` leaves a shim), `test_setup_kit.py` `test_chains_group_and_review_pr`, `single.test.ts` (chain skills and `/review-pr`; the skip with its reason).
+- Part B: the three scenarios in `integration_panel.py`, the two fixes, and the `narrow:` cause, as step 2 recorded.
+- Part C: the rule and the five named cases, plus one more (`interrupt.test.ts`, 6 cases).
+- Part D: both workflows as planned. The release smoke test runs `sarban chain --where` and `claude-chain --where`.
+- Part E: done above.
+- Missing or different: nothing beyond the departures already recorded in steps 1 and 2.
+
+Commits: as in the earlier steps, the shared tree's auto-committer committed each file a few seconds after it was saved (`d8f0b1f8` to `42a8bdb1`). Each commit holds only this step's files. Some use the scope `readme`. They were left as they are. The temp folders of the hand checks are under the sandbox temp folder and were not committed.
+
+Ready to release
