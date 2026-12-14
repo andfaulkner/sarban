@@ -392,6 +392,12 @@ describe("create-chain skill", () => {
     expect(skill).not.toContain("Read `docs/prompts/chain-step-preamble.md`");
   });
 
+  it("falls back to sarban chain, and names both installs only when neither is found", () => {
+    expect(skill).toContain("use `sarban chain`");
+    expect(skill).toContain("install.sh");
+    expect(skill).toContain("./sb chain-install");
+  });
+
   it("has steps commit their own work", () => {
     expect(skill).toContain("### Committing");
     expect(skill).toContain("Every step commits its own work");
