@@ -677,7 +677,8 @@ class DashJiraModalMixin:
         elif ch in (ord("n"), 14):
             self._action_jira_implement()
         elif ch in (ord("N"), KEY_NEW_DEVIN):
-            self._action_jira_implement(devin=True)
+            if devin_available():
+                self._action_jira_implement(devin=True)
         elif ch == ord("L"):
             self._action_jira_link_job()
         elif ch == ord("P"):
