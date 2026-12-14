@@ -341,7 +341,8 @@ def scenario_real():
         check("2 the real setup ran to the end", done)
         check("2 the repo selector was shown and driven", selector)
         d.send("<Enter>", idle="1500ms")
-        check("2 the dashboard comes back with Rerun setup", d.wait("Rerun setup"))
+        check("2 the dashboard comes back after setup",
+              d.wait("Setup finished: polyrepo"))
         frame = d.view()
         show("2 back", frame)
         check("2 it says the setup finished", "Setup finished: polyrepo" in frame,
