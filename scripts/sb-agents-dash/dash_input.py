@@ -405,6 +405,8 @@ class DashInputMixin:
             return "RAM: top processes by memory — Enter to open"
         if getattr(self, "_awake_focus", False):
             return "Stay Awake: keep this machine awake for a set time — Enter to choose"
+        if getattr(self, "_cog_focus", False):
+            return "Settings — Enter to open"
         if self._topbar_focus is not None and self._topbar_items:
             if (0 <= self._topbar_focus < len(self._topbar_items)
                     and self._topbar_items[self._topbar_focus][2] == "_action_setup"):
