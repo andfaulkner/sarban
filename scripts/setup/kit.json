@@ -109,7 +109,7 @@
         {
           "src": ".devin/skills/fix-pr-loop",
           "dest": ".claude/skills/fix-pr-loop"
-        },
+        }
       ]
     },
     {
