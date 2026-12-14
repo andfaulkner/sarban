@@ -123,7 +123,12 @@ class DashHelpMemoryMixin:
                 hints = [("/ search", 0), ("K find a key", 1)]
                 if scrollable:
                     hints += [("↑/↓/wheel scroll", 3), ("←/→ page", 4)]
-                hints += [("Esc/q close", 2), ("Shift+drag to copy", 5)]
+                # With a filter on, Esc takes the filter away first.
+                if query:
+                    hints += [("Esc clear filter", 2), ("q close", 2)]
+                else:
+                    hints.append(("Esc/q close", 2))
+                hints.append(("Shift+drag to copy", 5))
             self._safe_addstr(h - 1, 0, fit_hint(hints, w - 1, " · "), dim)
             self.scr.refresh()
             ch = self._getch()

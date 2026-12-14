@@ -596,7 +596,9 @@ class ShowHelpKeyLookupTests(unittest.TestCase):
                 return "\x0e"  # Esc + Ctrl-N
 
         d = Chord(60, [ord("K"), 27, ord("q")])
-        d._show_help()
+        # The Ctrl-Alt-N row is only listed when the devin CLI is there.
+        with mock.patch.object(dash, "_devin_available_cache", True):
+            d._show_help()
         self.assertEqual(texts(d.frames[-1], 2, 2)[0], " filter: key:Ctrl-Alt-N")
         self.assertIn("Start a job", self.sections_of(d.frames[-1]))
 
@@ -648,6 +650,13 @@ class ShowHelpKeyLookupTests(unittest.TestCase):
         self.assertEqual(texts(d.frames[3], 2, 2)[0], " filter: key:click")
         # A click outside a lookup changes nothing.
         self.assertEqual(texts(d.frames[4], 2, 2), texts(d.frames[3], 2, 2))
+
+    def test_footer_says_esc_clears_while_a_filter_is_on(self):
+        d = run([ord("K"), ord("x"), 27, ord("q")])
+        with_filter = texts(d.frames[2], 59, 59)[0]
+        self.assertIn("Esc clear filter · q close", with_filter)
+        self.assertNotIn("Esc/q close", with_filter)
+        self.assertIn("Esc/q close", texts(d.frames[3], 59, 59)[0])
 
     def test_typed_key_filter_shows_the_hint(self):
         d = run([ord("/"), 27, ord("q")])
