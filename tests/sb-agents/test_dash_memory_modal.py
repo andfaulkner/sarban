@@ -1101,6 +1101,7 @@ class ChromeTabTests(ModalBase):
     """Apps list, Chrome opened: [TAB, ENTER] leaves the cursor on Chrome."""
     tabs_on = True
     OPEN = [TAB, ENTER]
+    gone_from_read = 0  # the read from which the first tab is gone
 
     def setUp(self):
         super().setUp()
@@ -1121,6 +1122,8 @@ class ChromeTabTests(ModalBase):
 
     def read_tabs(self, bundle):
         self.reads.append(bundle)
+        if len(self.reads) == self.gone_from_read:
+            self.windows[0]["tabs"].pop(0)
         windows = [dict(w, tabs=list(w["tabs"])) for w in self.windows]
         return {"windows": windows, "error": self.tabs_error}
 
@@ -1237,9 +1240,12 @@ class ChromeTabTests(ModalBase):
         self.close_tabs.assert_not_called()
 
     def test_k_on_a_chrome_process_still_stops_that_process(self):
-        d = self.run_modal(self.OPEN + [curses.KEY_END, ord("K")])
-        self.assertEqual(d._confirm.call_args.args[0], "Stop PID 100 (Google Chrome)?")
-        self.kill.assert_called_once_with(100, signal.SIGTERM)
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN] * 6 + [ord("K")])
+        self.assertEqual(
+            d._confirm.call_args.args[0],
+            "Stop PID 101 (Google Chrome Helper (Renderer))?",
+        )
+        self.kill.assert_called_once_with(101, signal.SIGTERM)
         self.close_tabs.assert_not_called()
 
     def test_c_copies_the_url_of_a_tab(self):
@@ -1255,25 +1261,23 @@ class ChromeTabTests(ModalBase):
         self.assertIn("Google Chrome", selected_line(frame))
 
     def test_a_click_selects_a_tab(self):
-        probe = self.run_modal(self.OPEN)
+        self.run_modal([TAB])  # leaves the modal on Apps
+        probe = self.run_modal([ENTER])
         y = row_y(probe.frames[-1], "Search")
-        self.run_modal([ENTER])  # fold it again: the modal reopens on Apps
         d = self.run_modal([ENTER, self.click(30, y)])
         self.assertIn("Search", selected_line(d.frames[-1]))
 
     def test_the_cursor_stays_on_its_tab_when_one_above_it_closes(self):
+        # Read on every frame; "Inbox" is gone from the fifth read on, the
+        # frame after the cursor reached "Pull request 5".
+        self.gone_from_read = 5
         with mock.patch.object(dash, "CHROME_TABS_REFRESH_SECS", 0):
-            keys = self.OPEN + [curses.KEY_DOWN] * 3  # on "Pull request 5"
-
-            def drop_inbox():
-                self.windows[0]["tabs"].pop(0)
-                return -1
-
-            d = dash.Dashboard.__new__(dash.Dashboard)
-            probe = self.run_modal(keys + [drop_inbox, -1])
-        self.assertIn("Pull request 5", selected_line(probe.frames[-3]))
-        self.assertFalse(frame_has(probe.frames[-1], "mail.example.com"))
-        self.assertIn("Pull request 5", selected_line(probe.frames[-1]))
+            d = self.run_modal(self.OPEN + [curses.KEY_DOWN] * 3 + [-1])
+        before, after = d.frames[-2:]
+        self.assertTrue(frame_has(before, "mail.example.com"))
+        self.assertIn("Pull request 5", selected_line(before))
+        self.assertFalse(frame_has(after, "mail.example.com"))
+        self.assertIn("Pull request 5", selected_line(after))
 
     def test_the_first_frame_says_it_is_asking(self):
         with mock.patch.object(dash, "_chrome_tabs_start"):
@@ -1294,7 +1298,8 @@ class ChromeTabTests(ModalBase):
 
     def test_chrome_with_one_process_can_still_be_opened(self):
         self.procs = [p for p in PROCS if p["pid"] != 101]
-        d = self.run_modal([TAB, curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_DOWN, ENTER])
+        d = self.run_modal(self.OPEN)
+        self.assertTrue(frame_has(d.frames[1], "▸ Google Chrome"))
         self.assertTrue(frame_has(d.frames[-1], "▾ Google Chrome"))
         self.assertTrue(frame_has(d.frames[-1], "Tabs (3 in 2 windows)"))
 
@@ -1326,7 +1331,7 @@ class ConfirmItemTests(unittest.TestCase):
             ]))
         lines = [c.args[2] for c in d.scr.addnstr.call_args_list]
         self.assertEqual({dash.display_width(line) for line in lines}, {56})
-        self.assertIn("│  plain" + " " * 49 + "│", lines)
+        self.assertIn("│  plain" + " " * 47 + "│", lines)
 
 
 if __name__ == "__main__":

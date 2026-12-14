@@ -485,7 +485,11 @@ class DashHelpMemoryMixin:
                     pid_s = str(child["pid"])
                     cpu = _fmt_cpu(child.get("pcpu", ""))
                     age = _fmt_etime(child.get("etime", ""))
-                    fixed = 20 + len(pid_s) + len(cpu) + len(age)
+                    # Every cell of the line but the name: cpu and age
+                    # are padded to 4, so count them as at least that.
+                    fixed = (
+                        19 + len(pid_s) + max(4, len(cpu)) + max(4, len(age))
+                    )
                     max_cname = max(0, inner - fixed)
                     cname = child["name"][:max_cname]
                     line = (
