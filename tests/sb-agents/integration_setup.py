@@ -10,11 +10,9 @@ Scenario 1, a temp git repo and a stub setup program ($SB_AGENTS_SETUP_BIN):
   - Enter opens the type picker on Single repo; Esc there changes nothing
   - Enter, Enter runs the stub on the terminal, which writes the record; the
     dashboard waits for Enter, then comes back with keys working, says
-    `Setup finished: single` and shows `Rerun setup`, and the block is gone
-  - the rerun box (Up to the Models row, Left to the button, Enter) shows the
-    rerun text and opens on Cancel; Esc leaves the record as it was
-  - a click on the button (an SGR mouse report) opens the rerun box too, so
-    the mouse works again after the run
+    `Setup finished: single`, the button is gone, and the block is gone
+  - the rerun box (via the ≡ menu) shows the rerun text and opens on Cancel;
+    Esc leaves the record as it was
 
 Scenario 2, an empty folder with two repos under repos/ and the real
 scripts/setup/setup-project.sh:
