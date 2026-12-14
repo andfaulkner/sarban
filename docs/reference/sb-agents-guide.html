@@ -374,7 +374,7 @@
       <p>Move with <kbd>↑</kbd> <kbd>↓</kbd>. Press <kbd>Enter</kbd> on a job to attach to it. You land in the real Claude thread view, so you can read the transcript, reply, or steer it.</p>
       <p>Press <kbd>←</kbd> at an empty prompt to come back to the dashboard. This is the part that trips people up. Claude's own <kbd>←</kbd> goes to its built-in agents list, which is a different, less useful view. The dashboard runs a small supervisor around <code>claude attach</code> that catches that transition and brings you back to this table instead, with the same job still selected.</p>
       <p>Not sure which key you want? Press <kbd>.</kbd> for the Actions menu. It lists every action for the row under the cursor with its hotkey. Type to filter it, <kbd>Enter</kbd> runs one.</p>
-      <p>Press <kbd>?</kbd> at any time for the full key list of the tab you are on, and <kbd>/</kbd> inside it to search the keys. Press <kbd>q</kbd>, <kbd>Esc</kbd>, or <kbd>Ctrl</kbd>+<kbd>C</kbd> to quit; it asks first.</p>
+      <p>Press <kbd>?</kbd> at any time for the full key list of the tab you are on, and <kbd>/</kbd> inside it to search the keys. To see what one key does, press <kbd>K</kbd> there and then the key. Press <kbd>q</kbd>, <kbd>Esc</kbd>, or <kbd>Ctrl</kbd>+<kbd>C</kbd> to quit; it asks first.</p>
       <div class="note">
         <p><strong>Notification clicks open here too.</strong> When a background job needs you and you click the macOS notification, a new iTerm2 tab runs <code>./sb agents --open &lt;id&gt;</code>. It attaches straight to that job, and <kbd>←</kbd> drops you on the table.</p>
       </div>
@@ -442,7 +442,7 @@
 
     <section id="keys">
       <h2>Keys on the Jobs tab</h2>
-      <p class="sub">The main sections of the <kbd>?</kbd> overlay, in its order, with a little more explanation. The overlay has every key, and <kbd>/</kbd> searches it. Queue and expand keys are under <a href="#queue">Queues and chains</a>.</p>
+      <p class="sub">The main sections of the <kbd>?</kbd> overlay, in its order, with a little more explanation. The overlay has every key, and <kbd>/</kbd> searches it. <kbd>K</kbd> followed by a key (or a click) lists only what that key does; in the search, <code>key:x</code>, <code>key:ctrl-r</code> or <code>key:click</code> does the same by name. Queue and expand keys are under <a href="#queue">Queues and chains</a>.</p>
 
       <h3>Move around</h3>
       <table class="keys">
@@ -540,7 +540,7 @@
         <tr><td><kbd>r</kbd></td><td>Refresh now. Re-reads every job from disk.</td></tr>
         <tr><td><kbd>S</kbd></td><td>Settings, sorted into categories: filters, sort and group, columns and tags, opening jobs, prompt editor, model, account, plus Jira and PR options on their tabs. Type to filter.</td></tr>
         <tr><td><kbd>m</kbd></td><td>Top processes by memory, system wide. Useful when the RAM figure in the title row looks high. <kbd>Tab</kbd>, or a click on <strong>Processes</strong> / <strong>Apps</strong> in its title row, flips to a list of applications by name, the ones Force Quit Applications shows, each with the memory of all its processes. There <kbd>K</kbd> quits and <kbd>x</kbd> force quits the app. It opens on the list you last used.</td></tr>
-        <tr><td><kbd>?</kbd></td><td>The key reference for this tab. <kbd>/</kbd> searches it.</td></tr>
+        <tr><td><kbd>?</kbd></td><td>The key reference for this tab. <kbd>/</kbd> searches it; <kbd>K</kbd> then a key lists what that key does.</td></tr>
       </table>
     </section>
 
