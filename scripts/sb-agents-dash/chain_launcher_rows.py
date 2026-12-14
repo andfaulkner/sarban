@@ -373,7 +373,8 @@ def job_action_entries(row, n_selected):
         entries.append(("Park in a queue…", "Q", "_action_move_to_queue", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
     entries.append(("Chain launcher…", "H", "_action_chain_launcher", ()))
-    entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
+    if devin_available():
+        entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
     entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
     entries.extend(flags + moves)
     entries.append((
