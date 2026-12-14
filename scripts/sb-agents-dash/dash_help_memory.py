@@ -227,6 +227,9 @@ class DashHelpMemoryMixin:
                 scroll = 0
             elif ch == ord("K"):
                 capture, unnamed = True, False
+            elif ch in (9, curses.KEY_BTAB):
+                view = 1 - view
+                scroll = 0
             elif ch == 27 and query:
                 query = ""
                 scroll = 0
