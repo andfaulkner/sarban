@@ -163,6 +163,33 @@ class RealKitTests(unittest.TestCase):
         for name in ("sidekick", "integration-finder", "skill-author"):
             self.assertNotIn(f".claude/agents/{name}.md", agents)
 
+    def test_chains_group_and_review_pr(self):
+        for setup_type in setup.TYPES:
+            groups = {g["id"]: g for g in setup.kit_groups(REPO, setup_type)}
+            chains = groups["chains"]
+            self.assertFalse(chains["required"])
+            self.assertTrue(chains["default"])
+            self.assertEqual(
+                [(f["src"], f["dest"]) for f in chains["files"]],
+                [(f".claude/skills/{n}", f".claude/skills/{n}")
+                 for n in ("create-chain", "feature-chain")])
+            pr = groups["pr"]
+            self.assertIn(".claude/skills/review-pr", [f["dest"] for f in pr["files"]])
+            self.assertIn("/review-pr", pr["title"])
+        # Real folders in the checkout, with the skill inside.
+        for name in ("create-chain", "feature-chain", "review-pr"):
+            src = REPO / ".claude" / "skills" / name
+            self.assertFalse(src.is_symlink(), name)
+            self.assertTrue((src / "SKILL.md").is_file(), name)
+        # The skills name a way to run chains outside a checkout.
+        for name in ("create-chain", "feature-chain"):
+            text = (REPO / ".claude" / "skills" / name / "SKILL.md").read_text()
+            self.assertIn("sarban chain", text, name)
+        for tmpl in ("rule-sarban-single.md.tmpl", "rule-sarban-polyrepo.md.tmpl"):
+            text = (REPO / "scripts" / "setup" / "templates" / tmpl).read_text()
+            self.assertIn("claude-chain <file>", text, tmpl)
+            self.assertIn("sarban chain <file>", text, tmpl)
+
     def test_whole_kit_installs_with_every_template_filled(self):
         for setup_type in setup.TYPES:
             root = git_init(tmpdir(self) / setup_type)
