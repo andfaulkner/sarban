@@ -20,6 +20,10 @@
 #   --uninstall       Remove the links (only ones that point into this checkout)
 #   --force           Replace a link that points elsewhere; move a real file or
 #                     directory aside as <name>.bak-<timestamp>
+#
+# A `claude-chain` or `chain-watch` shim written by `sarban install` (marked
+# `# sarban-shim`) is replaced by the link without --force; --uninstall leaves
+# such a shim alone.
 #   --bin-dir DIR     Where the command goes (default: ~/.local/bin, or
 #                     $CHAIN_INSTALL_BIN_DIR)
 #   --skills-dir DIR  Where the skill goes (default: ~/.claude/skills, under
@@ -62,11 +66,19 @@ LINKS=(
   "$SKILLS_DIR/scrape-site	$ROOT/.claude/skills/scrape-site"
 )
 
-# Print one of: linked | missing | other-link | not-a-link
+# True when $1 is a shim written by `sarban install` (scripts/sbagents-install.py):
+# a plain file with the marker comment in its first lines.
+is_sarban_shim() {
+  [[ -f "$1" && ! -L "$1" ]] && head -n 3 "$1" 2>/dev/null | grep -q '^# sarban-shim'
+}
+
+# Print one of: linked | missing | other-link | shim | not-a-link
 link_state() {
   local link="$1" target="$2"
   if [[ -L "$link" ]]; then
     if [[ "$(readlink "$link")" == "$target" ]]; then echo linked; else echo other-link; fi
+  elif is_sarban_shim "$link"; then
+    echo shim
   elif [[ -e "$link" ]]; then
     echo not-a-link
   else
@@ -80,6 +92,7 @@ describe() {
     linked)     echo "  ok       $link -> $target" ;;
     missing)    echo "  missing  $link" ;;
     other-link) echo "  other    $link -> $(readlink "$link") (not this checkout)" ;;
+    shim)       echo "  shim     $link runs sarban (an install links it to this checkout)" ;;
     not-a-link) echo "  other    $link is a real file or directory, not a link" ;;
   esac
 }
@@ -112,6 +125,8 @@ for pair in "${LINKS[@]}"; do
       if [[ "$state" == linked ]]; then
         rm "$link"
         echo "  removed  $link"
+      elif [[ "$state" == shim ]]; then
+        echo "  skipped  $link (a sarban shim; sarban's own uninstall removes it)"
       else
         echo "  skipped  $link (not a link into this checkout)"
       fi
@@ -134,6 +149,10 @@ for pair in "${LINKS[@]}"; do
             continue
           fi
           rm "$link" ;;
+        shim)
+          # Ours to replace: the link runs this checkout's live code.
+          rm "$link"
+          echo "  replaced $link (a sarban shim)" ;;
         not-a-link)
           if ! $FORCE; then
             echo "  skipped  $link exists and is not a link; pass --force to move it aside" >&2
