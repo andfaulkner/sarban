@@ -288,6 +288,10 @@ polyrepo_generate() {
 
 main() {
   project_banner polyrepo
+  local made
+  for made in "$WORKSPACE/repos" "$CLAUDE_DIR" "$WORKSPACE/.sarban"; do
+    _project_made "$made"
+  done
   mkdir -p "$WORKSPACE/repos" "$CLAUDE_DIR" "$WORKSPACE/.sarban"
   project_settings polyrepo
   check_dependencies

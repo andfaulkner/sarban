@@ -251,7 +251,7 @@ _project_unused_file() {
 # _project_unused_file says so. Never rm -r, never a glob. A rerun made
 # nothing, so it removes nothing.
 _project_undo() {
-  [[ "$PROJECT_RECORD_WRITTEN" == 1 ]] && return 0
+  [[ "$PROJECT_RECORD_WRITTEN" == 1 || "${PROJECT_RERUN:-0}" == 1 ]] && return 0
   local i path
   for (( i = ${#PROJECT_MADE[@]} - 1; i >= 0; i-- )); do
     path="${PROJECT_MADE[i]}"
@@ -311,8 +311,11 @@ project_banner() {
 # and the folder file (0600, with a comment saying what it is) if missing.
 _project_folder_file() {
   local dir="$WORKSPACE/.sarban"
+  _project_made "$dir"
   mkdir -p "$dir"
+  _project_made "$dir/.gitignore"
   [[ -e "$dir/.gitignore" ]] || printf '*\n' > "$dir/.gitignore"
+  _project_made "$SB_ENV_FILE"
   if [[ ! -f "$SB_ENV_FILE" ]]; then
     (
       umask 077
@@ -554,6 +557,7 @@ project_record() {
   args+=("$@")
   local out
   out=$(sb_helper "${args[@]}") || { error "Could not write the setup record"; return 1; }
+  PROJECT_RECORD_WRITTEN=1
   ok "$out"
 }
 
