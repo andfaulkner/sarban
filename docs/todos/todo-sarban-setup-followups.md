@@ -176,3 +176,34 @@ Also: the code map's `dash_setup.py` row describes the new rule and the new scen
 Checks run, all passing (sandbox disabled): `python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py scripts/sb-agents-dash/*.py`; `npx vitest run --project sb-agents tests/sb-agents/panel.test.ts tests/sb-agents/dash-setup.test.ts tests/sb-agents/setup-integration.test.ts` (3 files); `npx vitest run --project sb-agents` (16 files, 269 tests).
 
 Commits: as in step 1, something in the shared tree committed each file a few seconds after it was saved (`c6c36845`, `37eb8ad1` to `89bf881b`), with scope `sbagents`. Each holds only this step's files. They were left as they are.
+
+## Status — 2026-12-13 — step 3: interrupted runs and CI (Parts C and D)
+
+**Part C: an interrupted run leaves nothing behind.** In `scripts/setup/_project-common.sh`:
+- `_project_made PATH` notes PATH in `PROJECT_MADE` when it does not exist yet. `setup-polyrepo.sh` calls it for `repos/`, `.claude/` and `.sarban/` before its `mkdir`. `_project_folder_file` calls it for `.sarban/`, `.sarban/.gitignore` and `.sarban/.env`, so `setup-single.sh` is covered through `project_settings`.
+- `project_record` sets `PROJECT_RECORD_WRITTEN=1` once the record is written.
+- `_project_cleanup` (the EXIT trap) now ends with `_project_undo`. That function does nothing when the record was written or when this is a rerun (`PROJECT_RERUN=1`). Otherwise it goes through `PROJECT_MADE` from the last item back: a folder is removed only with `rmdir` (so only when empty), and a file only when `_project_unused_file` says it holds nothing (`.env`: only comment or blank lines; `.gitignore`: only `*`). No `rm -r`, no glob.
+- Found on Linux: the first version of `_project_unused_file` used `$(cat …)` and `$(basename …)`. In the EXIT trap after a SIGINT, bash 5.2 (Debian) failed those, so `.sarban/.gitignore` and `.sarban/` stayed. macOS bash 5.3 did not show it. The check now uses builtins only (`${path##*/}`, `read`).
+- Tests, `tests/setup-project/interrupt.test.ts` (6). A new harness helper, `Sandbox.interrupt`, starts the script in its own process group with stdin open. When stderr shows the first settings question it sends SIGINT to the group and closes stdin. Closing stdin covers the bash race where a SIGINT lands just before `read` blocks: the trap stays pending until input comes, and bash runs it before the next command. One full-suite run hung on exactly that race before the fix. The cases:
+  - A first polyrepo run in an empty folder leaves it empty.
+  - A `.claude/settings.json` that was there before is kept.
+  - A file put in `repos/` during the run keeps `repos/`.
+  - A `.sarban/.env` that gained a setting is kept.
+  - A first single-repo run leaves no `.sarban/` and the repo byte for byte as before.
+  - An interrupted rerun changes nothing.
+
+  With `_project_undo` switched off, 5 of the 6 fail. The rerun case passes either way, as it should.
+
+**Part D: CI.**
+- `.github/workflows/sb-agents-tests.yml`: both path lists now also have `scripts/sbagents*`, `scripts/install.sh`, `scripts/package-release.sh`, `scripts/claude-chain`, `scripts/chain-watch.py`, `scripts/chain-install.sh`, `scripts/sarban-project.sh` and `tests/sbagents/**`. A new job, `sbagents`, runs `npx vitest run --project sbagents --reporter=default` (Node 22, `npm ci`, Python 3.12).
+- `.github/workflows/release.yml`: the test step runs `--project setup-project --project sbagents` before the build, so a failure publishes nothing. After the single-repo setup, the smoke test runs `sarban chain --where` and `claude-chain --where` (the installed shim) in that repo.
+- Linux review of `tests/sbagents/sbagents.test.ts` and the scripts it runs: nothing to fix. `install.sh` and `package-release.sh` already fall back to `sha256sum`. Git identities are set where a commit is made. `/usr/bin/true` exists on Ubuntu, and no test uses `stat`, `sed -i` or `/private` paths.
+- Docker was running (Colima). The checked-out files went into a `node:22` container (Debian 12, arm64, bash 5.2.15, Python 3.11.2, git 2.39.5, plus `jq`), committed into a new git repo there and run as the non-root `node` user: `npx vitest run --project setup-project --project sbagents` gave **6 files, 140 tests passed**. The earlier container runs are what found the `.gitignore` bug above. Without `jq`, `single.test.ts` "installs at local scope…" fails: `setup_plugins` reads `enabledPlugins` with `jq`. GitHub's `ubuntu-latest` has `jq`, so this is a container gap, not a CI failure. Note for the docs step: plugin setup silently says "No plugins declared" when `jq` is missing.
+
+Verdicts: points 2b and 4 were not touched. Nothing found here contradicts them.
+
+Checks, all passing: `for f in scripts/setup/*.sh; do bash -n "$f" || echo "FAIL $f"; done` (no FAIL); `npx vitest run --project setup-project --project sbagents` (6 files, 140 tests; run 7 times on macOS, 3 of them in parallel, plus once in the Linux container). Both workflow files parse as YAML. PyYAML is not installed here, so the check used `ruby -ryaml`. One local full run before the stdin fix had one failure, which was not captured; six runs since have been clean.
+
+Commits: as in steps 1 and 2, something in the shared tree committed each file a few seconds after it was saved (`666081f2` to `4357c1ac`). Each holds only this step's files. A short-lived test edit that switched `_project_undo` off was never committed (`git log -S` finds it in no commit). The Linux check's copy and logs are in `tmp/linux-check/` (local only).
+
+For step 4 (docs): the README "what an interrupted run leaves" text and the `setup-polyrepo.sh` order in `.claude/rules/setup-script.md` (the `mkdir` step now notes what it makes) should say that a first run that stops before its record takes back the empty folders and the comment-only settings file it made.
