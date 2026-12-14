@@ -13,6 +13,7 @@ import {
   chmodSync,
   mkdirSync,
   statSync,
+  symlinkSync,
 } from 'node:fs';
 import path from 'node:path';
 import {
