@@ -1195,8 +1195,6 @@ class TempJobsBase(unittest.TestCase):
         self.prefs = base / "prefs.json"
         self._orig = dash.DASH_PREFS_FILE
         dash.DASH_PREFS_FILE = self.prefs
-        self._orig_devin_cache = dash._devin_available_cache
-        dash._devin_available_cache = True
         self.jobs_dir = base / "jobs"
         self.jobs_dir.mkdir()
         for j in JOBS + [
@@ -1213,7 +1211,6 @@ class TempJobsBase(unittest.TestCase):
 
     def tearDown(self):
         dash.DASH_PREFS_FILE = self._orig
-        dash._devin_available_cache = self._orig_devin_cache
 
     @property
     def groups_file(self):
