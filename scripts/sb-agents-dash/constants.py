@@ -19,6 +19,15 @@ DEVIN_CACHE_TTL = 5.0
 DEVIN_LAUNCH_POLL_SECS = 0.3
 DEVIN_LATEST = "devin:latest"
 
+_devin_available_cache = None
+
+def devin_available():
+    """True when the devin CLI is on PATH. Cached for the session."""
+    global _devin_available_cache
+    if _devin_available_cache is None:
+        _devin_available_cache = shutil.which(DEVIN_BIN) is not None
+    return _devin_available_cache
+
 SORT_MODES = ["date", "name", "category", "state", "age", "run", "mem", "prs", "opened", "group", "manual"]
 GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
 GROUP_COLUMN_MODES = ("state",)
