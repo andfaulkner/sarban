@@ -41,8 +41,8 @@ jobs:
             exit 1
           fi
 
-      - name: Setup tests
-        run: npx vitest run --project setup-project --reporter=default
+      - name: Setup and sbagents tests
+        run: npx vitest run --project setup-project --project sbagents --reporter=default
 
       - name: Build the release files
         run: scripts/package-release.sh --tag "$GITHUB_REF_NAME"
@@ -79,6 +79,9 @@ jobs:
           git -C "$single" init -q
           (cd "$single" && sarban setup --type single --defaults --no-ai < /dev/null)
           test -f "$single/.sarban/setup.json"
+          # Chains run from the release through sarban and the installed shims.
+          (cd "$single" && sarban chain --where)
+          (cd "$single" && claude-chain --where)
 
           # A polyrepo workspace that clones a local bare repo.
           seed="$work/seed"
