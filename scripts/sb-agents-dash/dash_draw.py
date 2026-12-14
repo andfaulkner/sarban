@@ -393,27 +393,29 @@ class DashDrawMixin:
                 self._safe_addstr(MODELS_Y, rx, text, attr)
                 rx += len(text)
 
-            # Devin model — always shown (even when not set)
-            devin_model = _get_devin_model()
-            rx += 3
-            self._safe_addstr(MODELS_Y, rx, "Devin ", curses.color_pair(C_DIM))
-            rx += len("Devin ")
-            d_x0 = rx
-            if devin_model:
-                d_name = model_display_name(devin_model)
-                d_cp = model_color(devin_model)
-            else:
-                d_name = "not set"
-                d_cp = C_DIM
-            d_attr = curses.color_pair(d_cp)
-            if d_cp != C_DIM:
-                d_attr |= curses.A_BOLD
-            else:
-                d_attr |= curses.A_DIM
-            self._safe_addstr(MODELS_Y, rx, d_name, d_attr)
-            rx += len(d_name)
-            self._devin_model_span = (d_x0, rx)
-            topbar.append((d_x0, rx, "_action_pick_devin_model"))
+            # Devin model — shown only when the devin CLI is available
+            self._devin_model_span = (0, 0)
+            if devin_available():
+                devin_model = _get_devin_model()
+                rx += 3
+                self._safe_addstr(MODELS_Y, rx, "Devin ", curses.color_pair(C_DIM))
+                rx += len("Devin ")
+                d_x0 = rx
+                if devin_model:
+                    d_name = model_display_name(devin_model)
+                    d_cp = model_color(devin_model)
+                else:
+                    d_name = "not set"
+                    d_cp = C_DIM
+                d_attr = curses.color_pair(d_cp)
+                if d_cp != C_DIM:
+                    d_attr |= curses.A_BOLD
+                else:
+                    d_attr |= curses.A_DIM
+                self._safe_addstr(MODELS_Y, rx, d_name, d_attr)
+                rx += len(d_name)
+                self._devin_model_span = (d_x0, rx)
+                topbar.append((d_x0, rx, "_action_pick_devin_model"))
 
             # ≡ button: global options, right edge of the row. Dropped when
             # the row has no room left for it.
