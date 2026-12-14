@@ -95,51 +95,51 @@ class DashHelpMemoryMixin:
                 ch = self._escape_key()
                 if ch == -1:
                     continue
-                if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
-                    scroll += 1
-                elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
-                    scroll -= 1
-                elif ch == curses.KEY_SF:
-                    scroll += JUMP_ROWS
-                elif ch == curses.KEY_SR:
-                    scroll -= JUMP_ROWS
-                elif ch in (curses.KEY_NPAGE, curses.KEY_RIGHT) or (
-                    not typing and ch in (ord(" "), 4, ord("l"))
-                ):
-                    scroll += visible
-                elif ch in (curses.KEY_PPAGE, curses.KEY_LEFT) or (
-                    not typing and ch in (ord("b"), 21, ord("h"))
-                ):
-                    scroll -= visible
-                elif ch == curses.KEY_HOME or (not typing and ch == ord("g")):
+            if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
+                scroll += 1
+            elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
+                scroll -= 1
+            elif ch == curses.KEY_SF:
+                scroll += JUMP_ROWS
+            elif ch == curses.KEY_SR:
+                scroll -= JUMP_ROWS
+            elif ch in (curses.KEY_NPAGE, curses.KEY_RIGHT) or (
+                not typing and ch in (ord(" "), 4, ord("l"))
+            ):
+                scroll += visible
+            elif ch in (curses.KEY_PPAGE, curses.KEY_LEFT) or (
+                not typing and ch in (ord("b"), 21, ord("h"))
+            ):
+                scroll -= visible
+            elif ch == curses.KEY_HOME or (not typing and ch == ord("g")):
+                scroll = 0
+            elif ch == curses.KEY_END or (not typing and ch == ord("G")):
+                scroll = len(lines)
+            elif typing:
+                if ch == 27:
+                    query = ""
+                    typing = False
                     scroll = 0
-                elif ch == curses.KEY_END or (not typing and ch == ord("G")):
-                    scroll = len(lines)
-                elif typing:
-                    if ch == 27:
-                        query = ""
-                        typing = False
-                        scroll = 0
-                    elif ch in (10, curses.KEY_ENTER):
-                        typing = False
-                    elif ch in (127, curses.KEY_BACKSPACE, 8):
-                        query = query[:-1]
-                        scroll = 0
-                    elif ch == 21:
-                        query = ""
-                        scroll = 0
-                    elif 32 <= ch <= 126:
-                        query += chr(ch)
-                        scroll = 0
-                elif ch == ord("/"):
-                    typing = True
+                elif ch in (10, curses.KEY_ENTER):
+                    typing = False
+                elif ch in (127, curses.KEY_BACKSPACE, 8):
+                    query = query[:-1]
+                    scroll = 0
+                elif ch == 21:
                     query = ""
                     scroll = 0
-                elif ch == 27 and query:
-                    query = ""
+                elif 32 <= ch <= 126:
+                    query += chr(ch)
                     scroll = 0
-                elif ch in (27, ord("q"), ord("?"), 10, curses.KEY_ENTER):
-                    return
+            elif ch == ord("/"):
+                typing = True
+                query = ""
+                scroll = 0
+            elif ch == 27 and query:
+                query = ""
+                scroll = 0
+            elif ch in (27, ord("q"), ord("?"), 10, curses.KEY_ENTER):
+                return
 
     def _show_top_memory(self):
         """m : interactive modal listing what holds resident memory.
