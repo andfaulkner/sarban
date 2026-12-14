@@ -712,7 +712,7 @@ class DashHost:
         self.client._drain()
 
     def click_text(self, text, pause=0.6):
-        """Left click on the first cell of `text` in the dashboard's pane.
+        """Left click on `text` in the dashboard's pane (its second cell).
         The line must be plain text up to `text` (one cell per character)."""
         line_no = next((i for i, ln in enumerate(self.screen().splitlines()) if text in ln), None)
         if line_no is None:
@@ -1002,6 +1002,231 @@ def scenario_dash_narrow(root):
         h.close()
 
 
+# ─── Setup run in the panel host (plan docs/todos/todo-sarban-setup-followups.md, Part B) ──
+
+HELPER = REPO / "scripts" / "sb-agents-helper.py"
+
+
+def _setup_root():
+    """make_root plus a stub setup program ($SB_AGENTS_SETUP_BIN). The stub
+    logs what tmux says about its own pane, waits while `stub-wait` exists
+    (so a test can act during the run), writes the record as the real setup
+    does at its end, and exits."""
+    root = make_root()
+    log = root / "setup-stub.log"
+    stub = root / "shims" / "setup-stub.sh"
+    stub.write_text(f"""#!/bin/sh
+tmux display -p -t "$TMUX_PANE" \\
+  '#{{window_zoomed_flag}} #{{pane_width}} #{{window_width}} #{{pane_id}} #{{pane_active}}' >> {log}
+rootdir="" ; stype=""
+while [ $# -gt 0 ]; do
+  case "$1" in --root) rootdir=$2; shift ;; --type) stype=$2; shift ;; esac
+  shift
+done
+if [ -e {root}/stub-wait ]; then echo "stub setup waiting"; fi
+while [ -e {root}/stub-wait ]; do sleep 0.1; done
+{shlex.quote(sys.executable)} {HELPER} setup record --root "$rootdir" --type "$stype" >/dev/null
+echo "stub setup done"
+""")
+    stub.chmod(0o755)
+    return root, log, {"SB_AGENTS_SETUP_BIN": str(stub)}
+
+
+def _stub_seen(log, n):
+    """The stub's n-th view of its pane: (zoomed, pane width, window width,
+    pane id, active), or None while it has not run that often."""
+    try:
+        lines = log.read_text().splitlines()
+    except OSError:
+        return None
+    if len(lines) < n:
+        return None
+    z, pw, ww, pid, act = lines[n - 1].split()
+    return z == "1", int(pw), int(ww), pid, act == "1"
+
+
+def _dash_waits(h, timeout=8):
+    return _wait(lambda: "Press Enter to return to the dashboard" in h.screen(), timeout)
+
+
+def _start_setup(h, label, title):
+    """Click `label` on the Models row and wait for the box titled `title`."""
+    _wait(lambda: label in h.screen(), 4)
+    h.click_text(label)
+    return _wait(lambda: title in h.screen(), 4)
+
+
+def _back_side_by_side(h, job):
+    """After the run: the panes side by side again, the same job in the
+    panel, the dashboard active and showing Rerun setup."""
+    return _wait(lambda: (s := h.state()) and not s.zoomed and s.panel_job == job
+                 and s.dash_active and s.dash_cols < s.window_cols
+                 and "Rerun setup" in h.screen() and s, 6)
+
+
+def scenario_dash_setup_zoom():
+    """A wide window with a job open beside the dashboard: Setup shows the
+    dashboard's pane alone for the run and puts the two panes back after,
+    when the run ends and when it is stopped with Ctrl-C; and leaves the
+    layout alone when the user un-zooms by hand during the run."""
+    root, log, extra = _setup_root()
+    h = DashHost(root, extra_env=extra)
+    try:
+        h.type(b"\r", 0.3)
+        st = _panel_open(h)
+        job = st.panel_job if st else None
+        h.type(KEYS["C-S-Left"])
+        before = _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        check("setup zoom: a job is open beside the focused dashboard",
+              bool(before) and before.panel_pane and not before.zoomed, before)
+
+        # 1. A run that ends normally.
+        ok = _start_setup(h, "Setup", "Set up Sarban in")
+        check("setup zoom: the Setup button opens the type picker", ok, h.screen()[-600:])
+        h.type(b"\r", 0.3)  # Single repo
+        check("setup zoom: the run waits for Enter", _dash_waits(h), h.screen()[-400:])
+        seen = _stub_seen(log, 1)
+        check("setup zoom: during the run the window is zoomed on the dashboard's pane",
+              bool(seen) and seen[0] and seen[3] == h.dash_pane and seen[4], seen)
+        check("setup zoom: the setup program is as wide as the window",
+              bool(seen) and seen[1] == seen[2] == COLS, seen)
+        h.type(b"\r", 1.0)
+        after = _back_side_by_side(h, job)
+        check("setup zoom: after Enter both panes are back, same job, dashboard focused",
+              bool(after), h.state())
+        check("setup zoom: the panel keeps its width",
+              bool(after) and after.panel_cols == before.panel_cols, (before, after))
+
+        # 2. A run stopped with Ctrl-C (the rerun box: 2 = Rerun setup).
+        (root / "stub-wait").touch()
+        ok = _start_setup(h, "Rerun setup", "Rerun the single-repo setup?")
+        check("setup zoom: Rerun setup opens the rerun box", ok, h.screen()[-600:])
+        h.type(b"2", 0.3)
+        ok = _wait(lambda: "stub setup waiting" in h.screen(), 6)
+        st = h.state()
+        check("setup zoom: the rerun is zoomed on the dashboard too",
+              ok and bool(st) and st.zoomed and st.dash_active, st)
+        h.type(b"\x03", 0.5)
+        check("setup zoom: Ctrl-C stops the run and the dashboard waits",
+              _dash_waits(h), h.screen()[-400:])
+        (root / "stub-wait").unlink()
+        h.type(b"\r", 1.0)
+        check("setup zoom: after Ctrl-C both panes are back too",
+              bool(_back_side_by_side(h, job)), h.state())
+
+        # 3. The user un-zooms by hand during the run (Ctrl-Shift-↓): the
+        # end of the run zooms nothing.
+        (root / "stub-wait").touch()
+        _start_setup(h, "Rerun setup", "Rerun the single-repo setup?")
+        h.type(b"2", 0.3)
+        _wait(lambda: "stub setup waiting" in h.screen(), 6)
+        h.type(KEYS["C-S-Down"], 0.6)
+        mid = h.state()
+        check("setup zoom: Ctrl-Shift-↓ during the run un-zooms",
+              bool(mid) and not mid.zoomed and mid.dash_active, mid)
+        (root / "stub-wait").unlink()
+        _dash_waits(h)
+        h.type(b"\r", 1.0)
+        end = _back_side_by_side(h, job)
+        time.sleep(0.5)
+        end = h.state()
+        check("setup zoom: un-zoomed by hand, the end of the run leaves the layout as it is",
+              bool(end) and not end.zoomed and end.dash_active and end.panel_job == job
+              and end.dash_cols == mid.dash_cols, (mid, end))
+
+        # 4. The user zooms the job's pane during the run and the run ends
+        # behind it: the end of the run leaves the job's zoom alone.
+        (root / "stub-wait").touch()
+        _start_setup(h, "Rerun setup", "Rerun the single-repo setup?")
+        h.type(b"2", 0.3)
+        _wait(lambda: "stub setup waiting" in h.screen(), 6)
+        h.type(KEYS["C-S-Up"], 0.6)  # full screen: the job's pane, focused
+        mid = h.state()
+        check("setup zoom: Ctrl-Shift-↑ during the run zooms the job's pane",
+              bool(mid) and mid.zoomed and not mid.dash_active, mid)
+        (root / "stub-wait").unlink()
+        _dash_waits(h)
+        h.tmux("send-keys", "-t", h.dash_pane, "Enter")  # Enter in the hidden dashboard
+        time.sleep(1.5)
+        end = h.state()
+        check("setup zoom: the job's zoom is still there after the run",
+              bool(end) and end.zoomed and not end.dash_active, end)
+        h.type(KEYS["C-S-Left"])
+        _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        h.quit()
+    finally:
+        h.close()
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def scenario_dash_setup_zoomed_job():
+    """The window is already zoomed on the job's pane when Setup starts.
+    tmux keeps the zoom on the active pane, so a key typed into the client
+    cannot do this; send-keys to the hidden dashboard can. The run must
+    still show the dashboard's pane, and the job's zoom come back after."""
+    root, log, extra = _setup_root()
+    h = DashHost(root, extra_env=extra)
+    try:
+        h.type(b"\r", 0.3)
+        st = _panel_open(h)
+        job = st.panel_job if st else None
+        h.type(KEYS["C-S-Left"])
+        _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        _start_setup(h, "Setup", "Set up Sarban in")
+        h.tmux("resize-pane", "-Z", "-t", st.panel_pane if st else "")
+        zst = h.state()
+        check("zoomed job: the window is zoomed on the job's pane",
+              bool(zst) and zst.zoomed and not zst.dash_active, zst)
+        h.tmux("send-keys", "-t", h.dash_pane, "Enter")  # Single repo
+        _dash_waits(h)
+        seen = _stub_seen(log, 1)
+        check("zoomed job: the setup program runs in the pane that is shown, full width",
+              bool(seen) and seen[0] and seen[3] == h.dash_pane and seen[4]
+              and seen[1] == seen[2], seen)
+        h.type(b"\r", 1.0)
+        end = _wait(lambda: (s := h.state()) and s.zoomed and not s.dash_active
+                    and s.panel_job == job and s, 6)
+        check("zoomed job: after the run the job's pane is zoomed again", bool(end), h.state())
+        h.type(KEYS["C-S-Left"])
+        _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
+        check("zoomed job: the dashboard shows Rerun setup",
+              _wait(lambda: "Rerun setup" in h.screen(), 4), h.screen()[-400:])
+        h.quit()
+    finally:
+        h.close()
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def scenario_dash_setup_narrow():
+    """A window too narrow to split: the dashboard's pane is already the
+    one zoomed when Setup starts, so the run uses it as it is and the view
+    is the same after."""
+    root, log, extra = _setup_root()
+    h = DashHost(root, cols=100, extra_env=extra)
+    try:
+        h.type(b"\r", 0.3)
+        st = _wait(lambda: (s := h.state()) and s.panel_pane and s.zoomed and s, 5)
+        job = st.panel_job if st else None
+        h.type(KEYS["C-S-Left"], 0.8)
+        st = _wait(lambda: (s := h.state()) and s.dash_active and s.zoomed and s, 4)
+        check("narrow setup: the dashboard is shown alone", bool(st), h.state())
+        ok = _start_setup(h, "Setup", "Set up Sarban in")
+        check("narrow setup: the Setup button opens the type picker", ok, h.screen()[-600:])
+        h.type(b"\r", 0.3)
+        _dash_waits(h)
+        seen = _stub_seen(log, 1)
+        check("narrow setup: the program runs in the dashboard's pane, full width",
+              bool(seen) and seen[0] and seen[3] == h.dash_pane and seen[1] == seen[2] == 100, seen)
+        h.type(b"\r", 1.0)
+        end = _wait(lambda: (s := h.state()) and s.zoomed and s.dash_active
+                    and s.panel_job == job and "Rerun setup" in h.screen() and s, 6)
+        check("narrow setup: after the run the dashboard is still shown alone", bool(end), h.state())
+        h.quit()
+    finally:
+        h.close()
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def _help_top(h):
     """First line shown by the ? help, from its "first-last/total" indicator
     (None when the help is not on screen)."""
@@ -1191,7 +1416,8 @@ def main():
                scenario_pane_closes, scenario_session_end, scenario_wrapper_hosted,
                scenario_wrapper_crash, scenario_wrapper_off, scenario_wheel_in_job_pane,
                scenario_wheel_keys_in_dash_pane, scenario_devin_nested,
-               scenario_dash_suite):
+               scenario_dash_suite, scenario_dash_setup_zoom, scenario_dash_setup_zoomed_job,
+               scenario_dash_setup_narrow):
         try:
             sc()
         except Exception as e:  # report and keep going
