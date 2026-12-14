@@ -531,9 +531,10 @@ class DashHelpMemoryMixin:
                         # One write per run: the site is dim.
                         x_host = sx + 1 + display_width(lead)
                         self._safe_addstr(y_pos, sx, f"│{lead}")
-                        self._safe_addstr(
-                            y_pos, x_host, host, curses.color_pair(C_DIM)
-                        )
+                        if host:
+                            self._safe_addstr(
+                                y_pos, x_host, host, curses.color_pair(C_DIM)
+                            )
                         self._safe_addstr(
                             y_pos, x_host + display_width(host), f"{tail}│"
                         )

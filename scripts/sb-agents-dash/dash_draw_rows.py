@@ -545,10 +545,12 @@ class DashDrawRowsMixin:
             )
 
             for i, item in enumerate(shown):
-                line = f"  {item[:box_w - 6]}"
+                # Cut and padded by screen cells: an item may hold wide
+                # characters (a page title), which len() counts as one.
+                line = _cell_pad(f"  {item}", box_w - 4)
                 self._safe_addstr(
                     start_y + 3 + i, start_x,
-                    f"│{line:{box_w - 2}s}│"
+                    f"│{line}  │"
                 )
 
             extra_y = start_y + 3 + len(shown)
