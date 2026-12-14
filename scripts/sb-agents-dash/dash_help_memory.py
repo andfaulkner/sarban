@@ -4,7 +4,10 @@
 
 class DashHelpMemoryMixin:
     def _show_help(self):
-        """? : scrollable full-screen hotkey reference.
+        """? : scrollable full-screen hotkey reference with two views.
+
+        Tab switches between Hotkeys (keyboard shortcuts) and Buttons
+        (click-only actions plus the State column reference).
 
         Arrows/j/k/PgUp/PgDn/Home/End scroll; / filters the shortcuts
         (Enter keeps the filter, Esc clears it); Esc, q, ? or Enter
@@ -19,7 +22,9 @@ class DashHelpMemoryMixin:
         Mouse is on so the wheel scrolls; a click only counts while K
         waits for a key. Shift+drag still copies in most terminals.
         """
-        sections = self._help_sections()
+        hotkey_secs, button_secs = self._help_views()
+        view = 0  # 0 = hotkeys, 1 = buttons
+        tab_spans = []  # (x0, x1, view_index) for click on tab indicator
         query = ""
         typing = False
         capture = False  # K was pressed: the next key is looked up
