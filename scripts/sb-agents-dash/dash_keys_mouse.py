@@ -458,7 +458,8 @@ class DashKeysMouseMixin:
         elif ch == ord("A"):
             self._action_queue_after()
         elif ch == KEY_QUEUE_DEVIN:
-            self._action_queue_after_devin()
+            if devin_available():
+                self._action_queue_after_devin()
         elif ch == ord("C"):
             self._action_queue_editor()
         elif ch == ord("Q"):
