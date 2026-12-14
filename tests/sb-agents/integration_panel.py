@@ -1162,9 +1162,10 @@ def scenario_dash_setup_zoom():
         check("setup zoom: a fourth run starts", ok, h.screen()[-600:])
         if not ok:
             return
+        h.type(KEYS["C-S-Right"], 0.6)  # to the job: leaves the zoom
         h.type(KEYS["C-S-Up"], 0.6)  # full screen: the job's pane, focused
         mid = h.state()
-        check("setup zoom: Ctrl-Shift-↑ during the run zooms the job's pane",
+        check("setup zoom: Ctrl-Shift-→ then ↑ during the run zooms the job's pane",
               bool(mid) and mid.zoomed and not mid.dash_active, mid)
         (root / "stub-wait").unlink()
         _dash_waits(h)
