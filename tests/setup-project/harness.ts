@@ -33,6 +33,7 @@ const CLEARED = [
   'SB_PLUGIN_SETTINGS', 'SB_PLUGIN_SCOPE', 'SB_WORKSPACE', 'GITHUB_ORG',
   'SB_AGENTS_ENV_FILE', 'SB_SETUP_BASE_ENV', 'SB_AGENTS_SETUP_BIN', 'SB_HELPER',
   'SB_BASE_ENV_FILE', 'CLAUDE_JOB_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'XDG_CONFIG_HOME',
+  'CLAUDE_CONFIG_DIR',
 ];
 
 /** A secret in the base file: it must never appear under a root after a run. */

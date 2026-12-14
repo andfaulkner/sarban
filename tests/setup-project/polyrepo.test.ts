@@ -232,6 +232,7 @@ describe('setup-polyrepo.sh: repos already in the folder', () => {
     const answers = [
       'a', //  settings: yes to all
       '', //   kit: sidekick
+      '', //   kit: chains
       '', //   kit: commits and PRs
       '', //   kit: specialists
       'n', //  use the repos in this folder: no
@@ -392,7 +393,7 @@ describe('setup-polyrepo.sh: the Claude steps', () => {
     const ws = sb.dir('ws');
     sb.repoAt(path.join(ws, 'repos', 'alpha'), sb.bareRepo('alpha'));
     const answers = [
-      'a', '', '', '', // settings, kit
+      'a', '', '', '', '', // settings, kit
       '', //   git URLs
       'n', //  CLAUDE.md
       'n', //  repo details
