@@ -55,8 +55,31 @@
       ]
     },
     {
+      "id": "chains",
+      "title": "Chains: /create-chain and /feature-chain, to write and run a sequence of background jobs",
+      "types": [
+        "single",
+        "polyrepo"
+      ],
+      "default": {
+        "single": true,
+        "polyrepo": true
+      },
+      "required": false,
+      "files": [
+        {
+          "src": ".claude/skills/create-chain",
+          "dest": ".claude/skills/create-chain"
+        },
+        {
+          "src": ".claude/skills/feature-chain",
+          "dest": ".claude/skills/feature-chain"
+        }
+      ]
+    },
+    {
       "id": "pr",
-      "title": "Commits and PRs: /commit, /create-pr, /fix-pr-checks, /fix-pr-loop",
+      "title": "Commits and PRs: /commit, /create-pr, /review-pr, /fix-pr-checks, /fix-pr-loop",
       "types": [
         "single",
         "polyrepo"
@@ -74,6 +97,10 @@
         {
           "src": ".claude/skills/create-pr",
           "dest": ".claude/skills/create-pr"
+        },
+        {
+          "src": ".claude/skills/review-pr",
+          "dest": ".claude/skills/review-pr"
         },
         {
           "src": ".claude/skills/fix-pr-checks",
