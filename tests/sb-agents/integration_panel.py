@@ -711,21 +711,25 @@ class DashHost:
         time.sleep(pause)
         self.client._drain()
 
+    def click_at(self, col, row, button=0, pause=0.6):
+        """Click at 0-based (col, row) of the dashboard's pane: an SGR press
+        and release sent through the client, as a terminal sends them."""
+        pos = self.tmux("display", "-p", "-t", self.dash_pane, "#{pane_left} #{pane_top}").stdout.split()
+        x, y = int(pos[0]) + col + 1, int(pos[1]) + row + 1
+        self.client.send(f"\x1b[<{button};{x};{y}M".encode())
+        time.sleep(0.03)
+        self.client.send(f"\x1b[<{button};{x};{y}m".encode())
+        time.sleep(pause)
+        self.client._drain()
+
     def click_text(self, text, pause=0.6):
         """Left click on `text` in the dashboard's pane (its second cell).
         The line must be plain text up to `text` (one cell per character)."""
-        line_no = next((i for i, ln in enumerate(self.screen().splitlines()) if text in ln), None)
-        if line_no is None:
+        lines = self.screen().splitlines()
+        row = next((i for i, ln in enumerate(lines) if text in ln), None)
+        if row is None:
             return False
-        pos = self.tmux("display", "-p", "-t", self.dash_pane, "#{pane_left} #{pane_top}").stdout.split()
-        left, top = int(pos[0]), int(pos[1])
-        x = left + self.screen().splitlines()[line_no].index(text) + 2
-        y = top + line_no + 1
-        self.client.send(f"\x1b[<0;{x};{y}M".encode())
-        time.sleep(0.03)
-        self.client.send(f"\x1b[<0;{x};{y}m".encode())
-        time.sleep(pause)
-        self.client._drain()
+        self.click_at(lines[row].index(text) + 1, row, pause=pause)
         return True
 
     def opened(self):
@@ -1056,12 +1060,28 @@ def _start_setup(h, label, title):
     return _wait(lambda: title in h.screen(), 4)
 
 
-def _back_side_by_side(h, job):
+def _rerun_setup(h):
+    """Start a rerun the way a user can in a narrow dashboard pane (the
+    Models row has no room for Rerun setup there): right-click empty space,
+    type to filter the menu, Enter, then 2 = Rerun setup in the rerun box.
+    True when the stub is running and waiting."""
+    h.click_at(5, 25, button=2)
+    if not _wait(lambda: "Actions — Dashboard" in h.screen(), 4):
+        return False
+    h.type(b"rerun setup", 0.4)
+    h.type(b"\r", 0.5)
+    if not _wait(lambda: "Rerun the single-repo setup?" in h.screen(), 4):
+        return False
+    h.type(b"2", 0.3)
+    return bool(_wait(lambda: "stub setup waiting" in h.screen(), 6))
+
+
+def _back_side_by_side(h, job, flash):
     """After the run: the panes side by side again, the same job in the
-    panel, the dashboard active and showing Rerun setup."""
+    panel, the dashboard active and showing `flash`."""
     return _wait(lambda: (s := h.state()) and not s.zoomed and s.panel_job == job
                  and s.dash_active and s.dash_cols < s.window_cols
-                 and "Rerun setup" in h.screen() and s, 6)
+                 and flash in h.screen() and s, 6)
 
 
 def scenario_dash_setup_zoom():
@@ -1091,35 +1111,36 @@ def scenario_dash_setup_zoom():
         check("setup zoom: the setup program is as wide as the window",
               bool(seen) and seen[1] == seen[2] == COLS, seen)
         h.type(b"\r", 1.0)
-        after = _back_side_by_side(h, job)
+        after = _back_side_by_side(h, job, "Setup finished: single")
         check("setup zoom: after Enter both panes are back, same job, dashboard focused",
-              bool(after), h.state())
+              bool(after), (h.state(), h.screen()[:300]))
         check("setup zoom: the panel keeps its width",
               bool(after) and after.panel_cols == before.panel_cols, (before, after))
 
         # 2. A run stopped with Ctrl-C (the rerun box: 2 = Rerun setup).
         (root / "stub-wait").touch()
-        ok = _start_setup(h, "Rerun setup", "Rerun the single-repo setup?")
-        check("setup zoom: Rerun setup opens the rerun box", ok, h.screen()[-600:])
-        h.type(b"2", 0.3)
-        ok = _wait(lambda: "stub setup waiting" in h.screen(), 6)
+        ok = _rerun_setup(h)
+        check("setup zoom: a rerun starts from the menu and waits", ok, h.screen()[-600:])
+        if not ok:
+            return
         st = h.state()
         check("setup zoom: the rerun is zoomed on the dashboard too",
-              ok and bool(st) and st.zoomed and st.dash_active, st)
+              bool(st) and st.zoomed and st.dash_active, st)
         h.type(b"\x03", 0.5)
         check("setup zoom: Ctrl-C stops the run and the dashboard waits",
               _dash_waits(h), h.screen()[-400:])
         (root / "stub-wait").unlink()
         h.type(b"\r", 1.0)
         check("setup zoom: after Ctrl-C both panes are back too",
-              bool(_back_side_by_side(h, job)), h.state())
+              bool(_back_side_by_side(h, job, "Setup did not finish")), h.state())
 
         # 3. The user un-zooms by hand during the run (Ctrl-Shift-↓): the
         # end of the run zooms nothing.
         (root / "stub-wait").touch()
-        _start_setup(h, "Rerun setup", "Rerun the single-repo setup?")
-        h.type(b"2", 0.3)
-        _wait(lambda: "stub setup waiting" in h.screen(), 6)
+        ok = _rerun_setup(h)
+        check("setup zoom: a third run starts", ok, h.screen()[-600:])
+        if not ok:
+            return
         h.type(KEYS["C-S-Down"], 0.6)
         mid = h.state()
         check("setup zoom: Ctrl-Shift-↓ during the run un-zooms",
@@ -1127,7 +1148,7 @@ def scenario_dash_setup_zoom():
         (root / "stub-wait").unlink()
         _dash_waits(h)
         h.type(b"\r", 1.0)
-        end = _back_side_by_side(h, job)
+        _back_side_by_side(h, job, "Setup finished: single")
         time.sleep(0.5)
         end = h.state()
         check("setup zoom: un-zoomed by hand, the end of the run leaves the layout as it is",
@@ -1137,9 +1158,10 @@ def scenario_dash_setup_zoom():
         # 4. The user zooms the job's pane during the run and the run ends
         # behind it: the end of the run leaves the job's zoom alone.
         (root / "stub-wait").touch()
-        _start_setup(h, "Rerun setup", "Rerun the single-repo setup?")
-        h.type(b"2", 0.3)
-        _wait(lambda: "stub setup waiting" in h.screen(), 6)
+        ok = _rerun_setup(h)
+        check("setup zoom: a fourth run starts", ok, h.screen()[-600:])
+        if not ok:
+            return
         h.type(KEYS["C-S-Up"], 0.6)  # full screen: the job's pane, focused
         mid = h.state()
         check("setup zoom: Ctrl-Shift-↑ during the run zooms the job's pane",
@@ -1189,8 +1211,8 @@ def scenario_dash_setup_zoomed_job():
         check("zoomed job: after the run the job's pane is zoomed again", bool(end), h.state())
         h.type(KEYS["C-S-Left"])
         _wait(lambda: (s := h.state()) and s.dash_active and s, 3)
-        check("zoomed job: the dashboard shows Rerun setup",
-              _wait(lambda: "Rerun setup" in h.screen(), 4), h.screen()[-400:])
+        check("zoomed job: the dashboard says the setup finished",
+              _wait(lambda: "Setup finished: single" in h.screen(), 4), h.screen()[:400])
         h.quit()
     finally:
         h.close()
@@ -1219,7 +1241,8 @@ def scenario_dash_setup_narrow():
               bool(seen) and seen[0] and seen[3] == h.dash_pane and seen[1] == seen[2] == 100, seen)
         h.type(b"\r", 1.0)
         end = _wait(lambda: (s := h.state()) and s.zoomed and s.dash_active
-                    and s.panel_job == job and "Rerun setup" in h.screen() and s, 6)
+                    and s.panel_job == job and "Rerun setup" in h.screen()
+                    and "Setup finished: single" in h.screen() and s, 6)
         check("narrow setup: after the run the dashboard is still shown alone", bool(end), h.state())
         h.quit()
     finally:
