@@ -97,5 +97,6 @@ describe('an interrupted rerun', () => {
     expect(r.status, r.out).toBe(130);
     expect(snapshot(ws)).toEqual(before);
     expect(existsSync(path.join(ws, '.sarban', 'setup.json'))).toBe(true);
+    expect(existsSync(path.join(ws, 'repos'))).toBe(true);
   });
 });
