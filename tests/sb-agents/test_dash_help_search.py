@@ -119,8 +119,10 @@ class HelpKeyLookupTests(unittest.TestCase):
 
     def test_a_letter_matches_its_key_not_the_text(self):
         self.assertEqual(self.found("key:x"), ["x"])
+        # The plain search also takes every row with an x in its text.
         self.assertEqual(self.found("x"), [
-            "x", "", "Enter / → / e", "↑ (at top row)", "click [+] / [-]",
+            "x", "X", "", "Enter / → / e", "↑ (at top row)",
+            "b / click group box", "click [+] / [-]",
         ])
 
     def test_a_letter_keeps_its_case(self):
