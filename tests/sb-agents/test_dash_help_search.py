@@ -663,6 +663,100 @@ class ShowHelpKeyLookupTests(unittest.TestCase):
         self.assertTrue(any("key:x finds a key" in t for t in texts(d.frames[1], 59, 59)))
 
 
+class HelpTabViewTests(unittest.TestCase):
+    """Tab switches between Hotkeys and Buttons views in the ? help."""
+
+    def setUp(self):
+        self._cp = curses.color_pair
+        curses.color_pair = lambda n: 0
+
+    def tearDown(self):
+        curses.color_pair = self._cp
+
+    def test_tab_switches_to_buttons_and_back(self):
+        d = run([9, 9, ord("q")])
+        self.assertEqual(d.keys, [])
+        self.assertIn(" Keyboard shortcuts", texts(d.frames[0], 0, 0))
+        self.assertIn(" Buttons & clicks", texts(d.frames[1], 0, 0))
+        self.assertIn(" Keyboard shortcuts", texts(d.frames[2], 0, 0))
+
+    def test_buttons_view_has_click_entries(self):
+        d = run([9, ord("q")])
+        last = d.frames[-1]
+        section_names = [t for (y, x, t) in last if y >= 3 and x == 2]
+        self.assertTrue(any("Search & filter" in s for s in section_names))
+
+    def test_hotkeys_view_lacks_click_only_entries(self):
+        d = run([ord("q")])
+        frame = d.frames[0]
+        all_text = " ".join(t for (_, _, t) in frame)
+        self.assertNotIn("click ⛓ chains", all_text)
+        self.assertNotIn("click queues", all_text)
+
+    def test_state_column_is_on_buttons_view(self):
+        d = run([9, ord("q")])
+        last = d.frames[-1]
+        section_names = [t for (y, x, t) in last if y >= 3 and x == 2]
+        self.assertIn("State column", section_names)
+
+    def test_state_column_not_on_hotkeys_view(self):
+        d = run([ord("q")])
+        frame = d.frames[0]
+        section_names = [t for (y, x, t) in frame if y >= 3 and x == 2]
+        self.assertNotIn("State column", section_names)
+
+    def test_footer_says_tab_buttons_on_hotkeys_view(self):
+        d = run([ord("q")])
+        footer = texts(d.frames[0], 59, 59)
+        self.assertTrue(any("Tab=Buttons" in t for t in footer))
+
+    def test_footer_says_tab_hotkeys_on_buttons_view(self):
+        d = run([9, ord("q")])
+        last = d.frames[-1]
+        footer = texts(last, 59, 59)
+        self.assertTrue(any("Tab=Hotkeys" in t for t in footer))
+
+
+class SplitHelpClickTests(unittest.TestCase):
+    """_split_help_click separates click-only entries from keyboard ones."""
+
+    SECTIONS = [
+        ("Move", [("↑ / ↓", "Move"), ("Enter / click", "Open")]),
+        ("Filter", [("/ or f", "Search"), ("click ⛓ chains", "Toggle chains")]),
+        ("Panel", [("Tab", "Switch"), ("drag the divider", "Resize"),
+                   ("double-click divider", "Reset width")]),
+        ("State column", [("", "working = output landing now")]),
+    ]
+
+    def test_click_only_goes_to_buttons(self):
+        hk, btn = dash.Dashboard._split_help_click(self.SECTIONS)
+        btn_keys = {k for _, entries in btn for k, _ in entries}
+        self.assertIn("click ⛓ chains", btn_keys)
+        self.assertIn("drag the divider", btn_keys)
+        self.assertIn("double-click divider", btn_keys)
+
+    def test_compound_keys_stay_in_hotkeys(self):
+        hk, _ = dash.Dashboard._split_help_click(self.SECTIONS)
+        hk_keys = {k for _, entries in hk for k, _ in entries}
+        self.assertIn("Enter / click", hk_keys)
+        self.assertIn("↑ / ↓", hk_keys)
+
+    def test_move_sections_go_entirely_to_buttons(self):
+        hk, btn = dash.Dashboard._split_help_click(
+            self.SECTIONS, move_sections={"State column"},
+        )
+        hk_titles = {t for t, _ in hk}
+        btn_titles = {t for t, _ in btn}
+        self.assertNotIn("State column", hk_titles)
+        self.assertIn("State column", btn_titles)
+
+    def test_empty_sections_are_dropped(self):
+        sections = [("All clicks", [("click a", "A"), ("click b", "B")])]
+        hk, btn = dash.Dashboard._split_help_click(sections)
+        self.assertEqual(hk, [])
+        self.assertEqual(len(btn), 1)
+
+
 class HelpWheelTests(unittest.TestCase):
     """The ? help keeps mouse on so wheel events scroll the view directly."""
 
