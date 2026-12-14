@@ -50,12 +50,14 @@ def setUpModule():
     global ensure_watcher
     _env_patch.start()
     ensure_watcher = _watcher_patch.start()
+    dash._devin_available_cache = True
 
 
 def tearDownModule():
     _watcher_patch.stop()
     _env_patch.stop()
     _tmp_links.cleanup()
+    dash._devin_available_cache = None
 
 
 def write_state(jobs_dir, jid, **fields):
