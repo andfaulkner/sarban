@@ -31,6 +31,9 @@ class DashInitMixin:
     _view_focus = None
     _tab_focus = None
     _tab_spans = None
+    # Settings cog (between the awake button and the clock on TABS_TOP_Y).
+    _cog_span = None
+    _cog_focus = False
     # Keep-awake button (left of the clock): span, arrow-key focus, cached
     # status, and the first-run check / install threads' results.
     _awake_span = None
