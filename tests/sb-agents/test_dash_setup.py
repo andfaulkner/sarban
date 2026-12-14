@@ -167,13 +167,15 @@ class ColourTests(unittest.TestCase):
 
 
 class ButtonTests(unittest.TestCase):
-    def test_label_per_state(self):
+    def test_label_when_not_set_up(self):
         d = draw_jobs(state=NONE_STATE)
         self.assertIn((dash.MODELS_Y, d._setup_span[0], " Setup "),
                       [x[:3] for x in drawn(d)])
+
+    def test_no_button_when_set_up(self):
         d = draw_jobs(state=DONE_STATE)
-        self.assertIn((dash.MODELS_Y, d._setup_span[0], " Rerun setup "),
-                      [x[:3] for x in drawn(d)])
+        self.assertIsNone(d._setup_span)
+        self.assertNotIn("_action_setup", actions(d))
 
     def test_no_state_no_button(self):
         d = draw_jobs(state=None)
