@@ -1024,8 +1024,6 @@ class DashBase(TempDirCase):
         self.prefs = self.base / "prefs.json"
         self._orig_prefs = dash.DASH_PREFS_FILE
         dash.DASH_PREFS_FILE = self.prefs
-        self._orig_devin_cache = dash._devin_available_cache
-        dash._devin_available_cache = True
         for jid, created in (("j1", "01"), ("j2", "02"), ("j3", "03")):
             write_state(self.jobs_dir, jid, name=f"Job {jid}",
                         createdAt=f"2026-01-01T{created}:00:00Z",
@@ -1036,7 +1034,6 @@ class DashBase(TempDirCase):
 
     def tearDown(self):
         dash.DASH_PREFS_FILE = self._orig_prefs
-        dash._devin_available_cache = self._orig_devin_cache
 
     def queue_after(self, row_kind, text="[FOO] Follow up\nmore", key="A", **match):
         d = self.d
