@@ -110,6 +110,18 @@
           "src": ".devin/skills/fix-pr-loop",
           "dest": ".claude/skills/fix-pr-loop"
         },
+      ]
+    },
+    {
+      "id": "devin",
+      "title": "Devin: install .devin/ skills so Devin sessions can use them",
+      "types": [
+        "single",
+        "polyrepo"
+      ],
+      "default": {},
+      "required": false,
+      "files": [
         {
           "src": ".devin/skills/fix-pr-loop",
           "dest": ".devin/skills/fix-pr-loop"
