@@ -1,6 +1,6 @@
 {
   "name": "sarban",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A meta-repository that provides a shared development environment for a polyrepo ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.",
   "main": "index.js",
   "directories": {
