@@ -5,7 +5,7 @@ Sarban was set up in this repo on {{DATE}} as a single repo. Sarban adds a dashb
 - `sarban` opens the dashboard here. `sarban setup` runs setup again.
 - The base branch is `{{BASE_BRANCH}}`. Branch from it for new work and open PRs against it.
 - `.sarban/` holds this folder's Sarban settings and setup record. It is local to you: never commit it.
-- Chain files (prompts run as a sequence of jobs) go in `docs/prompts/`.
+- Chain files (prompts run as a sequence of jobs) go in `docs/prompts/`. Run one with `claude-chain <file>` (or `sarban chain <file>` when `claude-chain` is not on `PATH`); `/create-chain` writes one.
 
 ## Background jobs commit their own work
 

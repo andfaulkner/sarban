@@ -379,9 +379,16 @@ project_kit() {
   listing=$(sb_helper setup kit-groups --type "$type") \
     || { error "Could not read the kit"; return 1; }
   local -a chosen=()
+  # A user-level create-chain (often the live link from ./sb chain-install)
+  # already serves every repo: a copy here would hide it.
+  local user_chains="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/create-chain"
   # The listing is on fd 3: ask_yes_no in the loop reads the answers on stdin.
   while IFS=$'\t' read -r -u 3 id mark title; do
     [[ -n "$id" ]] || continue
+    if [[ "$id" == chains && "$mark" != required && ( -e "$user_chains" || -L "$user_chains" ) ]]; then
+      info "Chains skipped: $user_chains already gives every repo /create-chain"
+      continue
+    fi
     if [[ "$mark" == required ]]; then
       chosen+=("$id")
       continue
