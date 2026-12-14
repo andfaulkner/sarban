@@ -307,7 +307,7 @@ class DashSetupMixin:
         run (the selectors need the width) and put back after. Ctrl-C goes to
         the setup program, which stops; the dashboard waits for it to end.
         Returns its exit status (130 when stopped, 127 when it could not run)."""
-        zoomed = self._setup_zoom_in()
+        restore = self._setup_zoom_in()
         rc = None
         try:
             with self._terminal_released():
@@ -322,26 +322,41 @@ class DashSetupMixin:
                 with contextlib.suppress(EOFError, KeyboardInterrupt, OSError):
                     input()
         finally:
-            if zoomed:
-                self._setup_zoom_out()
+            if restore:
+                self._setup_zoom_out(restore)
         with contextlib.suppress(curses.error):
             curses.flushinp()
         return rc
 
     def _setup_zoom_in(self):
-        """Zoom the dashboard's own pane while a job is open beside it.
-        True when it zoomed (so _setup_zoom_out puts it back)."""
+        """Show the dashboard's own pane alone while a job is open beside it.
+        Returns the view to put back after the run: "split" (the two panes
+        side by side) or "panel" (the window was zoomed on the job's pane,
+        which tmux only allows when keys reached the dashboard while it was
+        hidden); None when nothing changed (no panel, or the dashboard's pane
+        is already the one zoomed, as in a window too narrow to split)."""
         if not (getattr(self, "panel_hosted", False) and getattr(self, "panel_job", None)):
-            return False
+            return None
         st = _panel.state()
-        if st is None or not st.panel_pane or st.zoomed:
-            return False
-        _panel.focus("dash")
-        return bool(_panel.zoom_active())
+        if st is None or not st.panel_pane:
+            return None
+        if st.zoomed and st.dash_active:
+            return None
+        restore = "panel" if st.zoomed else "split"
+        _panel.focus("dash")  # leaves a zoom on the job's pane
+        return restore if _panel.zoom_active() else None
 
-    def _setup_zoom_out(self):
-        _panel.zoom("off")
+    def _setup_zoom_out(self, restore):
+        """Put back the view `_setup_zoom_in` changed, only while its zoom is
+        still there: a user who changed the layout during the run (un-zoomed,
+        or zoomed the job) keeps what they chose."""
         self._panel_dirty = True
+        st = _panel.state()
+        if st is None or not st.panel_pane or not (st.zoomed and st.dash_active):
+            return
+        _panel.zoom("off")
+        if restore == "panel":
+            _panel.zoom("on")
 
     def _setup_after(self, rc, setup_type):
         """After a run: drop the settings cache, read the state again,
