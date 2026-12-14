@@ -83,7 +83,8 @@ class TestTemplates(unittest.TestCase):
 
     def test_picker_shows_every_template(self):
         dash.save_prompt_templates([TPL, dict(TPL, name="Fix", text="Fix: ")])
-        d = _editor([10])
+        # Arrow down once past the "+ New template…" sentinel, then Enter
+        d = _editor([curses.KEY_DOWN, 10])
         d.MODAL_MENUS = True
         d._paint_backdrop = lambda: None
         d.scr = mock.MagicMock()
@@ -96,6 +97,48 @@ class TestTemplates(unittest.TestCase):
         self.assertEqual(got["name"], "Review")
         self.assertTrue(any("Review" in t for t in drawn))
         self.assertTrue(any("Fix" in t for t in drawn))
+        self.assertTrue(any("New template" in t for t in drawn))
+
+    def test_picker_new_template_adds_and_inserts(self):
+        """Picking '+ New template…' runs the wizard, saves, and returns it."""
+        dash.save_prompt_templates([])
+        new_tpl = {"name": "Bug", "text": "Fix this bug: ", "replacement": "Bug"}
+        d = _editor([10])  # Enter on the sentinel (first row)
+        d.MODAL_MENUS = True
+        d._paint_backdrop = lambda: None
+        d.scr = mock.MagicMock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._pick_fetch_thread = None
+        d._safe_addstr = lambda y, x, t, a=0: None
+        d._template_wizard = lambda tpl=None: new_tpl
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            got = d._pick_prompt_template()
+        self.assertEqual(got, new_tpl)
+        self.assertEqual(dash.load_prompt_templates(), [new_tpl])
+        self.assertIn("Saved template", d.flash_msg)
+
+    def test_picker_new_template_cancel_reopens(self):
+        """Cancelling the wizard reopens the picker; Esc then exits."""
+        dash.save_prompt_templates([TPL])
+        wizard_calls = []
+        d = _editor([10, 27])  # Enter on sentinel, then Esc to leave picker
+        d.MODAL_MENUS = True
+        d._paint_backdrop = lambda: None
+        d.scr = mock.MagicMock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._pick_fetch_thread = None
+        d._safe_addstr = lambda y, x, t, a=0: None
+        d._read_escape_seq = lambda: ""
+
+        def wizard(tpl=None):
+            wizard_calls.append(1)
+            return None
+
+        d._template_wizard = wizard
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            got = d._pick_prompt_template()
+        self.assertIsNone(got)
+        self.assertEqual(len(wizard_calls), 1)
 
     def test_wizard_back_and_finish(self):
         d = _editor([])
