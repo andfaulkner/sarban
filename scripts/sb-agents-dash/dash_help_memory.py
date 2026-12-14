@@ -140,9 +140,6 @@ class DashHelpMemoryMixin:
                     scroll = 0
                 elif ch in (27, ord("q"), ord("?"), 10, curses.KEY_ENTER):
                     return
-        finally:
-            self._wheel_keys(False)
-            self._enable_mouse()
 
     def _show_top_memory(self):
         """m : interactive modal listing what holds resident memory.
