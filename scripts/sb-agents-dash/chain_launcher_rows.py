@@ -121,12 +121,14 @@ UNDO_MENU_ENTRIES = [
 def job_action_entries(row, n_selected):
     """Actions-menu entries (label, key, method, args) for the Jobs tab."""
     if row is None:
-        return [
+        entries = [
             ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
             ("Chain launcher…", "H", "_action_chain_launcher", ()),
-            ("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
-            ("Prompt history…", "I", "_action_prompt_history", ()),
         ]
+        if devin_available():
+            entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
+        entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
+        return entries
     kind = row.get("kind")
     if kind in JOB_ROW_KINDS and row.get("_pending"):
         return [
