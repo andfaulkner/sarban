@@ -523,15 +523,15 @@ class ShowHelpSearchTests(unittest.TestCase):
         wide = footer(120, [ord("q")])
         self.assertEqual(
             wide,
-            " / search · K find a key · ↑/↓/wheel scroll · ←/→ page · "
+            " / search · K find a key · Tab=Buttons · ↑/↓/wheel scroll · ←/→ page · "
             "Esc/q close · Shift+drag to copy",
         )
         at80 = footer(80, [ord("q")])
         self.assertEqual(
-            at80, " / search · K find a key · ↑/↓/wheel scroll · ←/→ page · Esc/q close",
+            at80, " / search · K find a key · Tab=Buttons · ↑/↓/wheel scroll · Esc/q close",
         )
         at60 = footer(60, [ord("q")])
-        self.assertEqual(at60, " / search · K find a key · ↑/↓/wheel scroll · Esc/q close")
+        self.assertEqual(at60, " / search · K find a key · Tab=Buttons · Esc/q close")
         for w, line in ((80, at80), (60, at60)):
             self.assertLess(dash.display_width(line), w)
 
