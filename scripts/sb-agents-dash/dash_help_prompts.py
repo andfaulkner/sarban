@@ -61,6 +61,7 @@ class DashHelpPromptsMixin:
             ("m", "Memory by process, or by app (Tab)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
+            ("K", "Find a key in this help: press K, then the key (or click), and only what that key does stays listed. key:x in the / search does the same by name (key:ctrl-r, key:enter, key:click; key:k is not key:K)"),
             ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
         ]),
     ]
@@ -305,6 +306,7 @@ class DashHelpPromptsMixin:
             ("m", "Memory by process, or by app (Tab)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
+            ("K", "Find a key in this help: press K, then the key (or click), and only what that key does stays listed. key:x in the / search does the same by name (key:ctrl-r, key:enter, key:click; key:k is not key:K)"),
             ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
         ]),
         ]
@@ -417,6 +419,7 @@ class DashHelpPromptsMixin:
             ("m", "Memory by process, or by app (Tab)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
+            ("K", "Find a key in this help: press K, then the key (or click), and only what that key does stays listed. key:x in the / search does the same by name (key:ctrl-r, key:enter, key:click; key:k is not key:K)"),
             ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
         ]),
     ]

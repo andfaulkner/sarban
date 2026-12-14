@@ -7,13 +7,29 @@ class DashHelpMemoryMixin:
         """? : scrollable full-screen hotkey reference.
 
         Arrows/j/k/PgUp/PgDn/Home/End scroll; / filters the shortcuts
-        (Enter keeps the filter, Esc clears it); any other key closes it.
-        Mouse is on so the wheel scrolls; clicks are ignored.
-        Shift+drag still copies in most terminals.
+        (Enter keeps the filter, Esc clears it); Esc, q, ? or Enter
+        close it.
+
+        K looks a key up: the next keypress (or click) is not acted on
+        but turned into the filter `key:<name>`, which keeps only the
+        rows whose key label names that key (help_lines). Esc cancels
+        the wait and leaves the filter as it was. The same filter can be
+        typed in the / search, for keys that cannot be pressed here.
+
+        Mouse is on so the wheel scrolls; a click only counts while K
+        waits for a key. Shift+drag still copies in most terminals.
         """
         sections = self._help_sections()
         query = ""
         typing = False
+        capture = False  # K was pressed: the next key is looked up
+        unnamed = False  # the last key pressed for K has no name
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
         top = 3
         scroll = 0
         while True:
@@ -34,24 +50,44 @@ class DashHelpMemoryMixin:
                 if col > len(title):
                     self._safe_addstr(0, col, indicator, curses.A_DIM)
             self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
-            if typing:
+            key_names, text = split_help_query(query)
+            if capture:
+                prompt = " Press the key to look up"
+                self._safe_addstr(2, 0, prompt, curses.color_pair(C_GREEN))
+                if unnamed:
+                    self._safe_addstr(
+                        2, len(prompt), "  that key has no name here", dim,
+                    )
+            elif typing:
                 prompt = f" > {query}"
                 self._safe_addstr(2, 0, prompt, curses.color_pair(C_GREEN))
                 count = sum(1 for ln in lines if ln[0] == "key")
-                self._safe_addstr(
-                    2, len(prompt), f"  {count} match",
-                    curses.color_pair(C_DIM) | curses.A_DIM,
-                )
+                self._safe_addstr(2, len(prompt), f"  {count} match", dim)
             elif query:
-                self._safe_addstr(
-                    2, 0, f" filter: {query}",
-                    curses.color_pair(C_DIM) | curses.A_DIM,
-                )
+                shown = f" filter: {query}"
+                self._safe_addstr(2, 0, shown, dim)
+                if key_names and not text and lines:
+                    # Every row of a key lookup has a key, so this count
+                    # is of shortcuts, not of wrapped lines.
+                    count = sum(1 for ln in lines if ln[0] == "key" and ln[1])
+                    self._safe_addstr(
+                        2, display_width(shown),
+                        f"  {count} shortcut{'' if count == 1 else 's'}", dim,
+                    )
             if query and not lines:
-                self._safe_addstr(
-                    top, 0, "  No shortcuts match",
-                    curses.color_pair(C_DIM) | curses.A_DIM,
-                )
+                if key_names and not text:
+                    self._safe_addstr(
+                        top, 0,
+                        f"  No shortcut on this tab has the key "
+                        f"{' + '.join(key_names)}", dim,
+                    )
+                    self._safe_addstr(
+                        top + 1, 0,
+                        "  / searches the descriptions, where some keys "
+                        "are only named in passing", dim,
+                    )
+                else:
+                    self._safe_addstr(top, 0, "  No shortcuts match", dim)
             for i, line in enumerate(lines[scroll:scroll + visible]):
                 y = top + i
                 if line[0] == "section":
@@ -61,22 +97,34 @@ class DashHelpMemoryMixin:
                     )
                 elif line[0] == "key":
                     self._safe_addstr(y, 4, f"{line[1]:22s}", curses.A_BOLD)
+                    # A key lookup marks the looked-up key in a label
+                    # that lists several ("Enter / → / e").
+                    for start, end in (line[3] if len(line) > 3 else ()):
+                        self._safe_addstr(
+                            y, 4 + display_width(line[1][:start]),
+                            line[1][start:end],
+                            curses.A_BOLD | curses.A_REVERSE,
+                        )
                     self._safe_addstr(y, 26, line[2])
-            if typing:
-                footer = (
-                    " type to filter · Enter keeps it · Esc clears · "
-                    "↑/↓/wheel scroll"
-                )
-            elif scrollable:
-                footer = (
-                    " / search · ↑/↓/wheel scroll · ←/→ page · "
-                    "Esc/q close · Shift+drag to copy"
-                )
+            # (text, rank): the highest rank is left out first when the
+            # line is wider than the screen.
+            if capture:
+                hints = [
+                    ("press the key to look up", 0), ("or click", 2),
+                    ("Esc cancels", 1),
+                ]
+            elif typing:
+                hints = [
+                    ("type to filter", 0), ("key:x finds a key", 3),
+                    ("Enter keeps it", 1), ("Esc clears", 2),
+                    ("↑/↓/wheel scroll", 4),
+                ]
             else:
-                footer = " / search · Esc/q close · Shift+drag to copy"
-            self._safe_addstr(
-                h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM,
-            )
+                hints = [("/ search", 0), ("K find a key", 1)]
+                if scrollable:
+                    hints += [("↑/↓/wheel scroll", 3), ("←/→ page", 4)]
+                hints += [("Esc/q close", 2), ("Shift+drag to copy", 5)]
+            self._safe_addstr(h - 1, 0, fit_hint(hints, w - 1, " · "), dim)
             self.scr.refresh()
             ch = self._getch()
             if ch == -1 or ch == curses.KEY_RESIZE:
@@ -90,6 +138,17 @@ class DashHelpMemoryMixin:
                     scroll -= 3
                 elif self._is_wheel_down(bstate):
                     scroll += 3
+                elif capture and bstate & click_mask:
+                    query, capture, scroll = "key:click", False, 0
+                continue
+            if capture:
+                name = self._help_captured_key(ch)
+                unnamed = name is None
+                if unnamed:
+                    continue
+                capture = False
+                if name:
+                    query, scroll = f"key:{name}", 0
                 continue
             if ch == 27:
                 ch = self._escape_key()
@@ -135,11 +194,33 @@ class DashHelpMemoryMixin:
                 typing = True
                 query = ""
                 scroll = 0
+            elif ch == ord("K"):
+                capture, unnamed = True, False
             elif ch == 27 and query:
                 query = ""
                 scroll = 0
             elif ch in (27, ord("q"), ord("?"), 10, curses.KEY_ENTER):
                 return
+
+    def _help_captured_key(self, ch):
+        """The help's name for the key just read while K waits for one:
+        "" for a lone Esc (cancel), None for input it has no name for.
+        Reads the rest of an Esc sequence itself, so a Ctrl-Alt chord is
+        named and not taken for Esc."""
+        if ch == 27:
+            seq = self._read_escape_seq()
+            if seq == "":
+                return ""
+            if seq == _PASTE_SEQ:
+                self._paste_buf = None
+                return None
+            ctrl_alt = self.decode_ctrl_alt_key(seq)
+            if ctrl_alt:
+                return "Ctrl-Alt-" + chr(ctrl_alt + 64)
+            ch = self.decode_escape_key(seq)
+            if ch is None:
+                return None
+        return help_key_name(self.translate_move_key(ch))
 
     def _show_top_memory(self):
         """m : interactive modal listing what holds resident memory.
