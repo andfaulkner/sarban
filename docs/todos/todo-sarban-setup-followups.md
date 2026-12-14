@@ -125,3 +125,32 @@ Each step first reads this doc and checks what is already done (`git log --oneli
 - **A step cannot ask.** If this doc is unclear, choose the most reasonable reading, write the assumption in your status section and carry on.
 
 ## Status
+
+## Status — 2026-12-13 — step 1: chains from a release install, and `review-pr` (Part A)
+
+Done, all of Part A:
+- `scripts/sbagents.py`: `chain` runs `bash <code root>/scripts/claude-chain`, `chain-watch` runs `python3 <code root>/scripts/chain-watch.py`. Both are in the known words and in `USAGE`. Still parses as Python 3.9 (`ast.parse(..., feature_version=(3, 9))`).
+- The project for `sarban chain`. In a polyrepo root that is not a git repo, the runner alone already picks the root (the current folder). From a folder below the root it would pick that folder. So `chain_env()` sets `CHAIN_ROOT` to the set-up root (`setup state --json`, any done project record) when the caller set no `CHAIN_ROOT` and the folder is not in a git work tree. It also sets `CHAIN_CMD=sarban chain` for the runner's resume hints when `claude-chain` is not on `PATH` and `sarban` is. `scripts/claude-chain` and `scripts/chain-watch.py` are unchanged.
+- `scripts/sbagents-install.py` writes the shims `claude-chain` and `chain-watch` beside `sbagents`: `#!/bin/sh`, a `# sarban-shim` line, and `exec "$(dirname "$0")/sbagents" <word> "$@"`. A symlink or any other file at either name is kept with a one-line `kept` note, with or without `--force`. Our own shim is rewritten (`already exists` when unchanged). `--status` prints `chain <path>: shim | link to <target> | missing | other file`; only `missing` makes it exit 1, as a missing alias does. `--uninstall` removes only our shims, also when `sbagents` is already gone.
+- `scripts/chain-install.sh` has a new state, `shim`: install replaces our shim with its link without `--force` (`replaced … (a sarban shim)`), `--uninstall` leaves it alone, and `--status` names it.
+- `scripts/install.sh` names `claude-chain` and `chain-watch` (and `sarban chain`, `sarban chain-watch`) in its closing lines.
+- The "find the runner" part of `create-chain` and `feature-chain`: checkout scripts first, then `sarban chain` / `sarban chain-watch` when `sarban` is on `PATH`, and only then "install Sarban" (the release `install.sh`, or `./sb chain-install`).
+- `scripts/setup/kit.json`: a new group `chains` (both types, default yes, not required: `create-chain`, `feature-chain`) placed after `sidekick`, and `review-pr` in `pr`, with `/review-pr` in its title. `project_kit` skips `chains` with one `info` line when `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/create-chain` exists (a link or a folder). Both rule templates now say how to run a chain. `--list-payload` lists the three skills.
+- `review-pr`: the Slack step says where to look for `SLACK_REACTIONS_ENABLED` (the environment, then a checkout's `.env`, or a set-up folder's `.sarban/.env` and then the `env_file` that `sarban --where` names), and to skip the step when it is not found.
+
+Assumptions and departures from the plan:
+- **A shim runs `sbagents`, not `sarban`.** Both are the same program, but a foreign `sarban` can sit beside it (the install keeps one unless `--force`), and a shim must never run that. `sbagents` is always ours once the install got past it.
+- The `chains` skip runs in bash (`project_kit`), not in `kit-groups`, so `kit-groups` still lists every group. A rerun skips it the same way.
+- The verdicts on points 2b and 4 still hold. Nothing here touched them.
+
+Tests added or changed:
+- `tests/sbagents/sbagents.test.ts`, new describe "chains from the bundle and the installed shims": `chain --where`, a two-step `--dry-run` and `chain-watch --help` from the bundle copy; the polyrepo root (from the root and from `docs/prompts`, a caller's `CHAIN_ROOT` wins, no record means the current folder); both shims written, run off `PATH` and through `PATH`, `--status`, a missing shim fails status; a symlink and a foreign file kept with and without `--force`, and kept by `--uninstall`; both orders with `chain-install.sh`. The first installer test now expects the two shims in the bin folder.
+- `tests/claude-chain/global.test.ts`: `chain-install.sh` replaces our shim, refuses a foreign file, `--uninstall` leaves a shim; both skills name the `sarban` fallback.
+- `tests/sb-agents/test_setup_kit.py`: the `chains` group and `review-pr`, real folders, the skills and templates name `sarban chain`.
+- `tests/setup-project/single.test.ts`: a run installs the chain skills and `review-pr`; with a user-level `create-chain` (a link in the temp `HOME`, or a folder under `CLAUDE_CONFIG_DIR`) the group is skipped and the reason printed. The tests that answer the kit questions by position got the extra answer (single and polyrepo), and the harness clears `CLAUDE_CONFIG_DIR`.
+
+Checks run, all passing: `python3 -m py_compile scripts/sbagents.py scripts/sbagents-install.py`; `bash -n scripts/chain-install.sh`; `/bin/bash -n scripts/install.sh`; `npx vitest run --project sbagents` (48), `--project setup-project` (86); `npx vitest run --project sb-agents tests/sb-agents/setup-state.test.ts` (3), plus `dash-setup.test.ts` and `anywhere.test.ts`; `npx vitest run --project claude-chain --project chain-watch` with the sandbox disabled (58).
+
+Commits: while this step ran, something else in the shared working tree committed each changed file a few seconds after it was saved (`21eedad0` to `3610613a`, 12 commits). Every one holds only this step's files and HEAD matches what was written. Some use scopes outside the plan's list (`sbagents`, `chain-install`, `install`, `skills`, `chain`). They were left as they are: rewriting history in a shared tree is worse than the scope names. Next steps should expect the same.
+
+For step 4 (docs): README still says the chain skills and `/review-pr` are not copied ("Limits Outside a Checkout", and the "What Claude Code Loads Here" intro). The kit tables in "Set Up Any Folder", the install section, `CLAUDE.md` and the code map do not mention the shims, the two new words or the `chains` group yet.
