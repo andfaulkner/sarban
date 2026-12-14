@@ -39,6 +39,12 @@ that are often wrong. It does not answer the other two.
   grouping `_group_mem_processes`. The modal has tests,
   `test_dash_memory_modal.py`. Design 4's `.app` grouping can reuse
   `app_bundle`; the Apps list should take the footprint number in phase 1.
+- Added 2026-12-14: in the Apps list an opened Google Chrome lists its tabs,
+  by window when it has several, and `K` / `x` closes the tab or window under
+  the cursor (`mem_chrome.py`, through Chrome's scripting interface). A tab
+  row has no memory figure: Chrome does not say which process a tab runs in.
+  The cursor follows its tab when the list is read again, which is problem 5
+  solved for tab rows only.
 
 The Jobs tab has its own Mem column: `build_activity_map` in
 `scripts/sb-agents-helper.py` adds up RSS over each live job's process tree
