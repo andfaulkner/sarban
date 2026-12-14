@@ -3,10 +3,17 @@
 # PARTS there), so imports and names from earlier parts are in scope.
 
 class DashPrDiffMixin:
-    PR_DIFF_FOOTER = (
+    _PR_DIFF_FOOTER_BASE = (
         " ←/q=back  ↑/↓=move  n/p=thread  ]/[=file  Enter/e=expand  E=all  "
-        "a=reply  x=resolve  F=fix job  D=Devin  U=fix loop  r=refresh  o=browser  y=copy"
+        "a=reply  x=resolve  F=fix job  "
     )
+    _PR_DIFF_FOOTER_DEVIN = "D=Devin  "
+    _PR_DIFF_FOOTER_TAIL = "U=fix loop  r=refresh  o=browser  y=copy"
+
+    @property
+    def PR_DIFF_FOOTER(self):
+        d = self._PR_DIFF_FOOTER_DEVIN if devin_available() else ""
+        return self._PR_DIFF_FOOTER_BASE + d + self._PR_DIFF_FOOTER_TAIL
     PR_DIFF_FOOTER_APPROVE = "  A=approve"
     PR_DIFF_NO_ISSUE_MSG = "Issues have no diff to review"
     PR_DIFF_NO_THREAD_MSG = "No review thread here — n / p jump to one"
@@ -475,7 +482,8 @@ class DashPrDiffMixin:
         elif ch == ord("F"):
             self._pr_diff_dispatch(st)
         elif ch == ord("D"):
-            self._pr_diff_dispatch(st, backend="devin")
+            if devin_available():
+                self._pr_diff_dispatch(st, backend="devin")
         elif ch == ord("U"):
             self._pr_diff_fix_loop(st)
         elif ch == ord("A"):
