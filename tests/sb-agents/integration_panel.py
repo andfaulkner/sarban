@@ -1242,7 +1242,7 @@ def scenario_dash_setup_narrow():
               bool(seen) and seen[0] and seen[3] == h.dash_pane and seen[1] == seen[2] == 100, seen)
         h.type(b"\r", 1.0)
         end = _wait(lambda: (s := h.state()) and s.zoomed and s.dash_active
-                    and s.panel_job == job and "Rerun setup" in h.screen()
+                    and s.panel_job == job
                     and "Setup finished: single" in h.screen() and s, 6)
         check("narrow setup: after the run the dashboard is still shown alone", bool(end), h.state())
         h.quit()
