@@ -19,7 +19,7 @@ scripts/setup/setup-project.sh:
   - the picker's Polyrepo workspace runs the real setup with no codebase box
   - its prompts are answered on the terminal, and the repo selector (raw
     keys from /dev/tty) is driven for real: Space drops alpha, Enter keeps beta
-  - the dashboard comes back showing `Rerun setup`; the record says polyrepo
+  - the dashboard comes back showing `Setup finished: polyrepo`; the record says polyrepo
     and .claude/selected-repos.txt lists beta only
 
 Run directly:  python3 tests/sb-agents/integration_setup.py
