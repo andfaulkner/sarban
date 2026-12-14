@@ -291,7 +291,8 @@ def pr_action_entries(row, targets):
             ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
             ("New fix job for the PR…", "n", "_action_pr_fix", ()),
             ("Fix the PR until clean (loop)…", "U", "_action_pr_fix_loop", ()),
-            ("Fix the PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)),
+            *([("Fix the PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,))]
+              if devin_available() else []),
             ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
             ("View the PR's Slack thread & reply…", "", "_action_pr_thread", ()),
             ("Collapse back to the PR", "←", "_collapse_pr_at_cursor", ()),
