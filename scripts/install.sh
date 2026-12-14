@@ -171,6 +171,8 @@ say "Next:"
 say "  cd into a repo, or an empty folder for a workspace of several repos"
 say "  run: sarban"
 say "  press Setup in the dashboard (or run: sarban setup)"
+say "  run a chain file: claude-chain <file>, and watch it: chain-watch"
+say "  (the same as sarban chain and sarban chain-watch)"
 if [ "$has_new_bash" = 0 ]; then
   say ""
   say "Note: Setup needs bash 4 or newer, and none was found (macOS has 3.2)."
