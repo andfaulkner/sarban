@@ -133,6 +133,7 @@ class DashDrawMixin:
         h, w = self.scr.getmaxyx()
         self._tab_spans = []
         self._awake_span = None
+        self._cog_span = None
         self._restart_span = None
         self._stuck_span = None
         self._view_items = ()
