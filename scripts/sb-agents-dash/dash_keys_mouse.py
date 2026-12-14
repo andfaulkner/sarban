@@ -594,6 +594,10 @@ class DashKeysMouseMixin:
         if (my in (TABS_TOP_Y, TABS_Y, TABS_BASE_Y) and bstate & tab_click_mask):
             if getattr(self, "zombie_mode", False):
                 return
+            span = getattr(self, "_cog_span", None)
+            if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
+                self._action_settings()
+                return
             span = getattr(self, "_awake_span", None)
             if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
                 self._awake_menu()

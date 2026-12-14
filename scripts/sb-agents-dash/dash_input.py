@@ -441,6 +441,9 @@ class DashInputMixin:
         if getattr(self, "_awake_focus", False):
             sp = self._awake_span
             return (TABS_TOP_Y, sp[0], sp[1]) if sp else None
+        if getattr(self, "_cog_focus", False):
+            sp = self._cog_span
+            return (TABS_TOP_Y, sp[0], sp[1]) if sp else None
         if self._topbar_focus is not None and self._topbar_items:
             return span(self._topbar_items, self._topbar_focus, MODELS_Y)
         if self._view_focus is not None and self._view_items:
