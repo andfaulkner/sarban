@@ -165,7 +165,8 @@ def job_action_entries(row, n_selected):
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
-            ("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)),
+            *([("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,))]
+              if devin_available() else []),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
