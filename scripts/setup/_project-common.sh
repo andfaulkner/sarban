@@ -217,8 +217,55 @@ project_set_traps() {
   trap 'exit 143' TERM
 }
 
+# What this run made, in the order it made it (folders and the settings
+# files), and whether this run wrote its record. A run that ends without a
+# record takes these back out, if they are still empty (see _project_undo).
+PROJECT_MADE=()
+PROJECT_RECORD_WRITTEN=0
+
+# _project_made PATH — call before making PATH (a folder, .sarban/.env or
+# .sarban/.gitignore): notes it as made by this run when it does not exist.
+_project_made() {
+  [[ -e "$1" || -L "$1" ]] && return 0
+  PROJECT_MADE+=("$1")
+}
+
+# _project_unused_file PATH — true when PATH holds nothing a user put there:
+# .sarban/.gitignore holding only "*", or a settings file holding only
+# comment and blank lines.
+_project_unused_file() {
+  local path="$1" line
+  [[ -f "$path" && ! -L "$path" ]] || return 1
+  if [[ "$(basename "$path")" == .gitignore ]]; then
+    [[ "$(cat "$path")" == "*" ]]
+    return
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] || return 1
+  done <"$path"
+  return 0
+}
+
+# _project_undo — when this run wrote no record: take out what it made, last
+# made first. A folder only with rmdir (so only when empty), a file only when
+# _project_unused_file says so. Never rm -r, never a glob. A rerun made
+# nothing, so it removes nothing.
+_project_undo() {
+  [[ "$PROJECT_RECORD_WRITTEN" == 1 ]] && return 0
+  local i path
+  for (( i = ${#PROJECT_MADE[@]} - 1; i >= 0; i-- )); do
+    path="${PROJECT_MADE[i]}"
+    if [[ -d "$path" && ! -L "$path" ]]; then
+      rmdir -- "$path" 2>/dev/null || true
+    elif _project_unused_file "$path"; then
+      rm -f -- "$path"
+    fi
+  done
+}
+
 # The temp files the generators write in the root (and in each repo, for
 # CLAUDE.md) and move into place. Ctrl-C or a failed step would leave them.
+# Then, when the run wrote no record, what it made (_project_undo).
 _project_cleanup() {
   local status=$?
   [[ -n "${WORKSPACE:-}" ]] || return "$status"
@@ -228,6 +275,7 @@ _project_cleanup() {
   for f in "$WORKSPACE"/repos/*/.CLAUDE.md.tmp; do
     [[ -e "$f" ]] && rm -f "$f"
   done
+  _project_undo
   return "$status"
 }
 
