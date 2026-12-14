@@ -3,7 +3,7 @@
  * commands first on PATH, answers on stdin, no terminal. The scripts run from
  * the real scripts/ (the code root) against a root in a temp folder.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   mkdtempSync,
   rmSync,
