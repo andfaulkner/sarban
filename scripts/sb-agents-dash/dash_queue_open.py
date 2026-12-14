@@ -570,9 +570,8 @@ class DashQueueOpenMixin:
                 elif ch == ord("q"):
                     return
                 elif ch in (ord("a"), ord("n"), KEY_QUEUE_DEVIN):
-                    # Devin sits on a chord, not a bare letter, so a stray
-                    # keypress can't launch a Devin session.
-                    sel_id = self._queue_editor_add(node, ch == KEY_QUEUE_DEVIN) or sel_id
+                    is_devin = ch == KEY_QUEUE_DEVIN and devin_available()
+                    sel_id = self._queue_editor_add(node, is_devin) or sel_id
                 elif node["kind"] == "root" and ch in (10, curses.KEY_ENTER):
                     # Enter on the parent job opens it (side panel when hosted).
                     self._open_in_claude(root_row or {"id": root})
