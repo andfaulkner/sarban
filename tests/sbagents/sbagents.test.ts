@@ -531,7 +531,7 @@ describe("installer", () => {
     const target = join(b.bin, "sbagents");
     expect(statSync(target).mode & 0o777).toBe(0o755);
     expect(first.stdout).toContain("is not on your PATH");
-    expect(readdirSync(b.bin).sort()).toEqual(["sarban", "sbagents"]);
+    expect(readdirSync(b.bin).sort()).toEqual(["chain-watch", "claude-chain", "sarban", "sbagents"]);
     const v = await run(target, ["--version"], b.base, b.env);
     expect(v.stdout).toContain(`source: ${src}`);
 
@@ -867,6 +867,226 @@ describe("sarban commands for the current folder", () => {
     for (const word of ["setup", "git <cmd>", "status | branches | changes | pull", "regenerate-context"]) {
       expect(r.stdout).toContain(`sbagents ${word}`);
     }
+  });
+});
+
+describe("chains from the bundle and the installed shims", () => {
+  const CHAIN_INSTALL = join(SCRIPTS, "chain-install.sh");
+  const install = (b: Box, src: string, args: string[] = []) =>
+    run(PYTHON, [INSTALL, "--source-root", src, "--bin-dir", b.bin, ...args], b.base, b.env);
+
+  /** The `name: value` lines of claude-chain --where. */
+  function chainWhere(stdout: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const line of stdout.split("\n")) {
+      const m = line.match(/^([a-z ]+):\s+(.*)$/);
+      if (m) out[m[1]] = m[2];
+    }
+    return out;
+  }
+
+  function gitInit(dir: string) {
+    execFileSync("git", ["init", "-q"], { cwd: dir, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, stdio: "pipe" });
+  }
+
+  /** A two-step chain file in `<dir>/docs/prompts/`. */
+  function twoSteps(dir: string): string {
+    const file = join(dir, "docs", "prompts", "two-2026-12-13-prompt.md");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(
+      file,
+      "# Two Steps\n\n## First\n\nDo one.\n\n-----[NEXT_PROMPT]-----\n\n## Second\n\nDo two.\n",
+    );
+    return file;
+  }
+
+  /** chain-install.sh with a temp bin and skills folder. */
+  function chainInstall(b: Box, args: string[] = []) {
+    return run("bash", [CHAIN_INSTALL, "--bin-dir", b.bin, "--skills-dir", join(b.base, "skills"), ...args],
+      b.base, b.env);
+  }
+
+  it("sarban chain --where, a dry run and chain-watch --help work from the bundle copy", async () => {
+    const b = box();
+    const out = await build(b, fakeCheckout());
+    const env = { ...b.env, SBAGENTS_SOURCE: "bundle" };
+    const repo = tmp("sba-chain-");
+    gitInit(repo);
+    mkdirSync(join(repo, "src"));
+
+    const w = await run(out, ["chain", "--where"], join(repo, "src"), env);
+    expect(w.exitCode, w.stderr).toBe(0);
+    const where = chainWhere(w.stdout);
+    expect(where["project root"]).toBe(repo);
+    expect(where["state dir"]).toBe(join(repo, "tmp", "chain-runs"));
+    expect(where["runner"].startsWith(b.cache + "/")).toBe(true);
+    // The preamble that ships in the bundle.
+    expect(where["preamble file"].startsWith(b.cache + "/")).toBe(true);
+
+    const file = twoSteps(repo);
+    const dry = await run(out, ["chain", file, "--dry-run"], repo, env);
+    expect(dry.exitCode, dry.stderr).toBe(0);
+    expect(dry.stdout).toContain("Chain: Two Steps (2 steps)");
+    expect(dry.stdout).toContain("[1/2] First");
+    expect(dry.stdout).toContain("[2/2] Second");
+
+    const help = await run(out, ["chain-watch", "--help"], repo, env);
+    expect(help.exitCode, help.stderr).toBe(0);
+    expect(help.stdout).toContain("{start,status,wait}");
+
+    const usage = await run(out, ["--help"], repo, env);
+    expect(usage.stdout).toContain("sbagents chain <file>");
+    expect(usage.stdout).toContain("sbagents chain-watch");
+  });
+
+  it("in a polyrepo root that is not a git repo, the project is that root", async () => {
+    const b = box();
+    const out = await build(b, fakeCheckout());
+    const root = tmp("sba-chainpoly-");
+    const rec = await run(out, ["cli", "setup", "record", "--root", root, "--type", "polyrepo"], root, b.env);
+    expect(rec.exitCode, rec.stderr).toBe(0);
+    mkdirSync(join(root, "docs", "prompts"), { recursive: true });
+
+    for (const cwd of [root, join(root, "docs", "prompts")]) {
+      const w = await run(out, ["chain", "--where"], cwd, b.env);
+      expect(w.exitCode, w.stderr).toBe(0);
+      expect(chainWhere(w.stdout)["project root"]).toBe(root);
+    }
+    // A CHAIN_ROOT the caller set wins.
+    const other = tmp("sba-chainother-");
+    const pinned = await run(out, ["chain", "--where"], join(root, "docs"), { ...b.env, CHAIN_ROOT: other });
+    expect(chainWhere(pinned.stdout)["project root"]).toBe(other);
+
+    // No record and no git: the folder it runs in, as claude-chain does alone.
+    const plain = tmp("sba-chainplain-");
+    mkdirSync(join(plain, "sub"));
+    const w = await run(out, ["chain", "--where"], join(plain, "sub"), b.env);
+    expect(chainWhere(w.stdout)["project root"]).toBe(join(plain, "sub"));
+  });
+
+  it("the install writes both shims, which run the sbagents beside them, off PATH or on it", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    const first = await install(b, src);
+    expect(first.exitCode, first.stderr).toBe(0);
+    for (const name of ["claude-chain", "chain-watch"]) {
+      const shim = join(b.bin, name);
+      expect(isLink(shim)).toBe(false);
+      expect(statSync(shim).mode & 0o777).toBe(0o755);
+      const text = readFileSync(shim, "utf8");
+      expect(text.startsWith("#!/bin/sh\n# sarban-shim")).toBe(true);
+      expect(text).not.toContain(src); // never names the code root
+    }
+    expect(first.stdout).toContain("Chains: claude-chain and chain-watch");
+
+    const repo = tmp("sba-shim-");
+    gitInit(repo);
+    // Off PATH: called by its full path.
+    const off = await run(join(b.bin, "claude-chain"), ["--where"], repo, b.env);
+    expect(off.exitCode, off.stderr).toBe(0);
+    expect(chainWhere(off.stdout)["project root"]).toBe(repo);
+    expect(chainWhere(off.stdout)["runner"]).toBe(join(src, "scripts", "claude-chain"));
+    // On PATH: found by name.
+    const env = { ...b.env, PATH: `${b.bin}:${b.env.PATH}` };
+    const on = await run("claude-chain", ["--where"], repo, env);
+    expect(on.exitCode, on.stderr).toBe(0);
+    expect(chainWhere(on.stdout)["project root"]).toBe(repo);
+    const watch = await run("chain-watch", ["--help"], repo, env);
+    expect(watch.exitCode, watch.stderr).toBe(0);
+    expect(watch.stdout).toContain("{start,status,wait}");
+
+    const status = await install(b, src, ["--status"]);
+    expect(status.exitCode, status.stdout).toBe(0);
+    expect(status.stdout).toMatch(/chain\s+\S+\/claude-chain: shim/);
+    expect(status.stdout).toMatch(/chain\s+\S+\/chain-watch: shim/);
+
+    // A second install rewrites nothing.
+    const again = await install(b, src);
+    expect(again.stdout).toMatch(/shim\s+\S+\/claude-chain \(already exists\)/);
+
+    // A missing shim fails --status, like a missing alias.
+    rmSync(join(b.bin, "chain-watch"));
+    const missing = await install(b, src, ["--status"]);
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stdout).toMatch(/chain\s+\S+\/chain-watch: missing/);
+  });
+
+  it("never replaces a symlink or a foreign file, even with --force; uninstall removes only shims", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    mkdirSync(b.bin);
+    symlinkSync("/usr/bin/true", join(b.bin, "claude-chain"));
+    writeFileSync(join(b.bin, "chain-watch"), "#!/bin/sh\necho mine\n", { mode: 0o755 });
+
+    for (const args of [[], ["--force"]]) {
+      const r = await install(b, src, args);
+      expect(r.exitCode, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/kept\s+\S+\/claude-chain -> \/usr\/bin\/true/);
+      expect(r.stdout).toMatch(/kept\s+\S+\/chain-watch is not our shim/);
+      expect(r.stdout).not.toContain("Chains:");
+      expect(readlinkSync(join(b.bin, "claude-chain"))).toBe("/usr/bin/true");
+      expect(readFileSync(join(b.bin, "chain-watch"), "utf8")).toBe("#!/bin/sh\necho mine\n");
+    }
+
+    const status = await install(b, src, ["--status"]);
+    expect(status.exitCode, status.stdout).toBe(0);
+    expect(status.stdout).toMatch(/chain\s+\S+\/claude-chain: link to \/usr\/bin\/true/);
+    expect(status.stdout).toMatch(/chain\s+\S+\/chain-watch: other file/);
+
+    const gone = await install(b, src, ["--uninstall"]);
+    expect(gone.exitCode, gone.stderr).toBe(0);
+    expect(readdirSync(b.bin).sort()).toEqual(["chain-watch", "claude-chain"]);
+    expect(readlinkSync(join(b.bin, "claude-chain"))).toBe("/usr/bin/true");
+    expect(readFileSync(join(b.bin, "chain-watch"), "utf8")).toBe("#!/bin/sh\necho mine\n");
+  });
+
+  it("install, then chain-install.sh: the links replace the shims, and uninstall keeps them", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    expect((await install(b, src)).exitCode).toBe(0);
+
+    const ci = await chainInstall(b);
+    expect(ci.exitCode, `${ci.stdout}\n${ci.stderr}`).toBe(0);
+    expect(ci.stdout).toMatch(/replaced \S+\/claude-chain \(a sarban shim\)/);
+    expect(readlinkSync(join(b.bin, "claude-chain"))).toBe(join(SCRIPTS, "claude-chain"));
+    expect(readlinkSync(join(b.bin, "chain-watch"))).toBe(join(SCRIPTS, "chain-watch.py"));
+
+    const status = await install(b, src, ["--status"]);
+    expect(status.exitCode, status.stdout).toBe(0);
+    expect(status.stdout).toMatch(/claude-chain: link to \S+\/scripts\/claude-chain/);
+
+    const again = await install(b, src);
+    expect(again.stdout).toMatch(/kept\s+\S+\/claude-chain ->/);
+    expect(readlinkSync(join(b.bin, "claude-chain"))).toBe(join(SCRIPTS, "claude-chain"));
+
+    const gone = await install(b, src, ["--uninstall"]);
+    expect(gone.exitCode, gone.stderr).toBe(0);
+    expect(readdirSync(b.bin).sort()).toEqual(["chain-watch", "claude-chain"]);
+    expect(isLink(join(b.bin, "claude-chain"))).toBe(true);
+  });
+
+  it("chain-install.sh, then install: the links stay and still run", async () => {
+    const b = box();
+    const src = fakeCheckout();
+    const ci = await chainInstall(b);
+    expect(ci.exitCode, `${ci.stdout}\n${ci.stderr}`).toBe(0);
+
+    const r = await install(b, src);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/kept\s+\S+\/claude-chain -> \S+\/scripts\/claude-chain/);
+    expect(r.stdout).toMatch(/kept\s+\S+\/chain-watch -> \S+\/scripts\/chain-watch\.py/);
+    expect(readlinkSync(join(b.bin, "claude-chain"))).toBe(join(SCRIPTS, "claude-chain"));
+
+    const repo = tmp("sba-order-");
+    gitInit(repo);
+    const w = await run(join(b.bin, "claude-chain"), ["--where"], repo, b.env);
+    expect(w.exitCode, w.stderr).toBe(0);
+    expect(chainWhere(w.stdout)["runner"]).toBe(join(SCRIPTS, "claude-chain"));
+
+    // chain-install --uninstall then leaves the bin folder to sarban's own files.
+    const un = await chainInstall(b, ["--uninstall"]);
+    expect(un.exitCode).toBe(0);
+    expect(readdirSync(b.bin).sort()).toEqual(["sarban", "sbagents"]);
   });
 });
 
