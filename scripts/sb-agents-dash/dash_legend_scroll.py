@@ -56,6 +56,11 @@ class DashLegendScrollMixin:
     def _action_show_legend(self):
         """? button in the view block: scrollable icon legend overlay."""
         sections = self._LEGEND_SECTIONS
+        if not devin_available():
+            sections = [
+                (title, [(i, d) for i, d in entries if "Devin" not in d])
+                for title, entries in sections
+            ]
         scroll = 0
         top = 2
         while True:
