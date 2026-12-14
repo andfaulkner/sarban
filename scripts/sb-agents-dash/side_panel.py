@@ -338,9 +338,11 @@ def jira_action_entries(card, n_selected):
             ("Assign to me", "A", "_action_jira_assign_me", ()),
             ("Hide ghost / Done ticket", "H", "_action_jira_hide", ()),
             ("Implement with Claude…", "n / Ctrl-N", "_action_jira_implement", ()),
-            ("Implement with Devin…", "N / Ctrl-Alt-N", "_action_jira_implement_devin", ()),
+            *([("Implement with Devin…", "N / Ctrl-Alt-N", "_action_jira_implement_devin", ())]
+              if devin_available() else []),
             ("Fix a linked PR until clean (loop)…", "U", "_action_jira_fix_loop", ()),
-            ("Fix a linked PR until clean (loop) as Devin…", "", "_action_jira_fix_loop", (True,)),
+            *([("Fix a linked PR until clean (loop) as Devin…", "", "_action_jira_fix_loop", (True,))]
+              if devin_available() else []),
             ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
             ("Open linked PRs", "P", "_action_jira_open_prs", ()),
             ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
