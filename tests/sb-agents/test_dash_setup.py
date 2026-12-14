@@ -201,18 +201,12 @@ class ButtonTests(unittest.TestCase):
         self.assertEqual((x0, x1), d._setup_span)
         self.assertEqual(x1 - x0, dash.display_width(" Setup "))
 
-    def test_setup_is_blue_rerun_is_like_chains(self):
+    def test_setup_is_blue(self):
         dash._setup_pair_ok = True
         self.addCleanup(setattr, dash, "_setup_pair_ok", False)
         d = draw_jobs(state=NONE_STATE, pair=fake_pair)
         self.assertIn((dash.MODELS_Y, d._setup_span[0], " Setup ",
                        fake_pair(dash.C_SETUP) | curses.A_BOLD), drawn(d))
-        d = draw_jobs(state=DONE_STATE, pair=fake_pair)
-        chains = fake_pair(dash.C_DIM) | curses.A_REVERSE
-        self.assertIn((dash.MODELS_Y, d._setup_span[0], " Rerun setup ", chains),
-                      drawn(d))
-        self.assertIn((dash.MODELS_Y, d._chains_span[0],
-                       dash.Dashboard.CHAINS_LABEL, chains), drawn(d))
 
     def test_no_color_button_is_filled(self):
         dash._setup_pair_ok = False
@@ -226,15 +220,19 @@ class ButtonTests(unittest.TestCase):
         for w in range(24, 161):
             with self.subTest(w=w):
                 without = draw_jobs(w=w, state=None)
-                for state in (NONE_STATE, DONE_STATE):
-                    d = draw_jobs(w=w, state=state)
-                    self.assertEqual(d._chains_span, without._chains_span)
-                    self.assertEqual(d._menu_span, without._menu_span)
-                    if d._setup_span is not None:
-                        self.assertIsNotNone(d._chains_span)
-                        self.assertEqual(d._setup_span[1] + 1, d._chains_span[0])
-                    elif d._chains_span is not None:
-                        dropped_at.append(w)
+                d = draw_jobs(w=w, state=NONE_STATE)
+                self.assertEqual(d._chains_span, without._chains_span)
+                self.assertEqual(d._menu_span, without._menu_span)
+                if d._setup_span is not None:
+                    self.assertIsNotNone(d._chains_span)
+                    self.assertEqual(d._setup_span[1] + 1, d._chains_span[0])
+                elif d._chains_span is not None:
+                    dropped_at.append(w)
+                # Done state never shows the button.
+                d = draw_jobs(w=w, state=DONE_STATE)
+                self.assertIsNone(d._setup_span)
+                self.assertEqual(d._chains_span, without._chains_span)
+                self.assertEqual(d._menu_span, without._menu_span)
         # Some width shows Chains without the button: the button went first.
         self.assertTrue(dropped_at)
 
