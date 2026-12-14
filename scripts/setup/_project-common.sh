@@ -248,8 +248,8 @@ _project_unused_file() {
 
 # _project_undo — when this run wrote no record: take out what it made, last
 # made first. A folder only with rmdir (so only when empty), a file only when
-# _project_unused_file says so. Never rm -r, never a glob. A rerun made
-# nothing, so it removes nothing.
+# _project_unused_file says so. Never rm -r, never a glob. A rerun (an
+# earlier run left a record) removes nothing.
 _project_undo() {
   [[ "$PROJECT_RECORD_WRITTEN" == 1 || "${PROJECT_RERUN:-0}" == 1 ]] && return 0
   local i path
