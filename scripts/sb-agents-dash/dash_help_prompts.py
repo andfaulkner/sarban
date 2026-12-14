@@ -300,7 +300,7 @@ class DashHelpPromptsMixin:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("click ⟳ new code", "The ⟳ new code: restart chip shows on the tabs row when this dashboard is older than its code on disk (a fix was committed since it started): it restarts the dashboard in place, on the same row, keeping undo and the side panel. Also in the ≡ Actions menu as Restart dashboard"),
-            ("click Setup", "Set Sarban up in this folder, as one repo or as a workspace of several repos (optional: the dashboard works without it). The button is on the Models row left of ⛓ Chains; once the folder is set up it reads Rerun setup. Also in the ≡ menu and the right-click on empty space"),
+            ("click Setup", "Set Sarban up in this folder, as one repo or as a workspace of several repos (optional: the dashboard works without it). The button is on the Models row left of ⛓ Chains when the folder is not yet set up. Rerun setup is in the ≡ menu and the right-click on empty space"),
             ("S", "Settings, by category: Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
             ("m", "Memory by process, or by app (Tab)"),
             ("?", "This help"),
