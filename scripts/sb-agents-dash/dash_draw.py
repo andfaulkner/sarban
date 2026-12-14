@@ -222,7 +222,11 @@ class DashDrawMixin:
         clock_x = w - 1 - len(clock)
         if clock_x > x + 2:
             self._safe_addstr(TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
-            self._draw_awake_button(clock_x, x)
+            # Settings cog, left of the clock; awake button left of the cog.
+            cog_edge = self._draw_cog_button(clock_x, x)
+            self._draw_awake_button(cog_edge, x)
+        if self._cog_focus and not self._cog_span:
+            self._cog_focus = False
         if self._awake_focus and not self._awake_span:
             self._awake_focus = False  # button hidden (narrow): drop its focus
         ram_text = _get_system_ram()
