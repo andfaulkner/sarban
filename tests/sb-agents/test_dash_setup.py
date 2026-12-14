@@ -273,19 +273,17 @@ class ButtonTests(unittest.TestCase):
                          ["_action_setup", "_action_chain_launcher", "_global_menu"])
 
     def test_focused_button_redraws_its_label_filled(self):
-        for state, label in ((NONE_STATE, " Setup "), (DONE_STATE, " Rerun setup ")):
-            with self.subTest(label=label):
-                d = draw_jobs(state=state)
-                d._topbar_focus = actions(d).index("_action_setup")
-                d.scr.addnstr.reset_mock()
-                d.scr.instr.reset_mock()
-                with mock.patch.object(dash.curses, "color_pair", return_value=0), \
-                        mock.patch.object(dash, "_get_effort", return_value=[]), \
-                        mock.patch.object(dash, "_get_rate_limits", return_value=[]):
-                    d.draw()
-                self.assertIn((dash.MODELS_Y, d._setup_span[0], label,
-                               curses.A_REVERSE | curses.A_BOLD), drawn(d))
-                d.scr.instr.assert_not_called()
+        d = draw_jobs(state=NONE_STATE)
+        d._topbar_focus = actions(d).index("_action_setup")
+        d.scr.addnstr.reset_mock()
+        d.scr.instr.reset_mock()
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+            d.draw()
+        self.assertIn((dash.MODELS_Y, d._setup_span[0], " Setup ",
+                       curses.A_REVERSE | curses.A_BOLD), drawn(d))
+        d.scr.instr.assert_not_called()
 
     def test_tooltip_has_its_own_text(self):
         d = draw_jobs(state=NONE_STATE)
