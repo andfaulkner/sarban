@@ -12,7 +12,9 @@
 # asks whether the terminal may control Chrome. Chrome does not say which
 # process a tab runs in, so a tab row has no memory figure.
 
-OSASCRIPT = "/usr/bin/osascript"
+# SB_AGENTS_OSASCRIPT_BIN: a stand-in to run in its place (the frame checks
+# use one, so no real Chrome is asked or changed).
+OSASCRIPT = os.environ.get("SB_AGENTS_OSASCRIPT_BIN") or "/usr/bin/osascript"
 CHROME_BUNDLES = (
     "Google Chrome.app", "Google Chrome Beta.app",
     "Google Chrome Dev.app", "Google Chrome Canary.app",
