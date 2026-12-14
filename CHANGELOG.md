@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.2.1 — 2026-12-13
+
+### Features
+- **sbagents**: chains work from a release install: `sarban chain …` and `sarban chain-watch …` run the bundled runner, and the install writes `claude-chain` and `chain-watch` shims beside `sbagents`. A link from `./sb chain-install` always wins over a shim; a shim never replaces a link or a foreign file.
+- **setup**: a Chains kit group (`/create-chain`, `/feature-chain`), skipped when a user-level `create-chain` exists, and `/review-pr` in the PR group.
+- **setup**: a first run that stops before it writes its record takes back the empty folders and the unused settings file it made; a rerun removes nothing.
+- **dash**: the Save and Load view boxes mark the live view as current.
+
+### Fixes
+- **sbagents**: restore the panel zoom after a setup run that started on the job pane.
+- **setup**: the interrupted-run clean-up uses only shell builtins, so it works inside the EXIT trap.
+
+### Other
+- **ci**: CI runs the `sbagents` tests, and the release runs them before the build and smoke-checks `sarban chain --where`.
+
 ## v0.2.0 — 2026-12-13
 
 ### Features
