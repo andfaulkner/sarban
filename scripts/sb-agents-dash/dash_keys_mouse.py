@@ -444,7 +444,8 @@ class DashKeysMouseMixin:
         elif ch in (ord("n"), 14):
             self._action_new_job()
         elif ch in (ord("N"), KEY_NEW_DEVIN):
-            self._action_new_devin()
+            if devin_available():
+                self._action_new_devin()
         elif ch == ord("d"):
             row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
             if row is not None and (
