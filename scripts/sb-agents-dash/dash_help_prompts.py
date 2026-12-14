@@ -443,15 +443,36 @@ class DashHelpPromptsMixin:
 
     HELP_SECTIONS = HELP_TABS + HELP_JOBS_SECTIONS
 
+    _DEVIN_HELP_PREFIXES = (
+        "New Devin session",
+        "Same, as a Devin session",
+        "Switch it between Claude and Devin",
+    )
+
+    @classmethod
+    def _strip_devin_help(cls, sections):
+        out = []
+        for title, entries in sections:
+            filtered = [
+                (k, d) for k, d in entries
+                if not d.startswith(cls._DEVIN_HELP_PREFIXES)
+            ]
+            out.append((title, filtered))
+        return out
+
     def _help_sections(self):
         panel = [self.HELP_PANEL_SECTION]
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
-            return self.HELP_TABS + self.HELP_PRS_SECTIONS + panel
-        if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
-            return self.HELP_TABS + self.HELP_JIRA_SECTIONS + panel
-        if getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
-            return self.HELP_TABS + self.HELP_DOCKER_SECTIONS + panel
-        return self.HELP_SECTIONS
+            sections = self.HELP_TABS + self.HELP_PRS_SECTIONS + panel
+        elif getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
+            sections = self.HELP_TABS + self.HELP_JIRA_SECTIONS + panel
+        elif getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
+            sections = self.HELP_TABS + self.HELP_DOCKER_SECTIONS + panel
+        else:
+            sections = self.HELP_SECTIONS
+        if not devin_available():
+            sections = self._strip_devin_help(sections)
+        return sections
 
     @staticmethod
     def _prompt_view_lines(sections, width):
