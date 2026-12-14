@@ -152,7 +152,8 @@ export class Sandbox {
 
   /**
    * Run a script as `run` does, but stop it as Ctrl-C would: stdin stays open,
-   * and once stderr matches `prompt` the script's process group gets SIGINT.
+   * and once stderr matches `prompt` the script's process group gets SIGINT
+   * and stdin is closed.
    * `before` runs just before the signal, to change the folder mid-run.
    * Resolves when the script has exited; rejects when `prompt` never shows
    * within 60 s (the script is killed then).
@@ -183,6 +184,10 @@ export class Sandbox {
           sent = true;
           opts.before?.();
           process.kill(-child.pid!, 'SIGINT');
+          // A SIGINT that lands just before `read` blocks leaves bash's trap
+          // pending until input comes; end of input wakes it, and bash runs
+          // the trap before the next command.
+          child.stdin!.end();
         }
       });
       child.on('close', (code, signal) => {
