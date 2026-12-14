@@ -2,11 +2,13 @@
 """sbagents-install: build the single-file `sbagents` and install it.
 
 The install also links `sarban` to it in the same folder, so either name
-opens the dashboard.
+opens the dashboard, and writes two small shims beside it, `claude-chain` and
+`chain-watch`, that run `sbagents chain` and `sbagents chain-watch`.
 
 Usage:
-  ./sb agents-install [--bin-dir DIR] [--force]      build, then copy to <bin-dir>/sbagents
-                                                     and link <bin-dir>/sarban to it
+  ./sb agents-install [--bin-dir DIR] [--force]      build, then copy to <bin-dir>/sbagents,
+                                                     link <bin-dir>/sarban to it and write the
+                                                     claude-chain and chain-watch shims
   ./sb agents-install --build-only [--output PATH]   build only (default: tmp/sbagents/sbagents)
   ./sb agents-install --status [--bin-dir DIR]       installed? which version? same as this checkout?
   ./sb agents-install --uninstall [--bin-dir DIR]    remove it
@@ -20,7 +22,9 @@ Options:
   --bin-dir DIR      where sbagents and sarban go
                      (default: $SBAGENTS_INSTALL_BIN_DIR, else ~/.local/bin)
   --force            move aside a file at sbagents that is not an sbagents bundle, or
-                     one at sarban that is not our link, as <name>.bak-<timestamp>
+                     one at sarban that is not our link, as <name>.bak-<timestamp>.
+                     A claude-chain or chain-watch that is not our shim (a link from
+                     ./sb chain-install, or any other file) is never replaced
   --release TAG      record TAG (vX.Y.Z) as the release and no source checkout. Refused
                      outside the top of a git repo, and when a packed file is untracked or
                      differs from HEAD, so nothing local gets into a release
@@ -50,6 +54,11 @@ from pathlib import Path
 NAME = "sbagents"
 # Other names for the same command: relative symlinks to NAME, beside it.
 ALIASES = ["sarban"]
+# Chain commands as small shell files beside NAME: name -> the launcher's word.
+# A shim runs the NAME beside itself, so it never names the code root and
+# keeps working when a new bundle version is installed.
+SHIMS = {"claude-chain": "chain", "chain-watch": "chain-watch"}
+SHIM_MARKER = "# sarban-shim"
 FORMAT = 1
 SHEBANG = b"#!/usr/bin/env python3\n"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
@@ -328,6 +337,77 @@ def remove_aliases(bin_dir: Path) -> None:
             print(f"  removed  {link} (alias)")
 
 
+def shim_text(word: str) -> str:
+    return ("#!/bin/sh\n"
+            f"{SHIM_MARKER}: runs `{NAME} {word}`. Written by sarban install, which also removes it.\n"
+            f'exec "$(dirname "$0")/{NAME}" {word} "$@"\n')
+
+
+def shim_state(path: Path) -> str:
+    """'shim' (ours), 'link' (any symlink, e.g. from ./sb chain-install),
+    'missing', or 'other' (a file or folder that is not ours)."""
+    if os.path.islink(path):
+        return "link"
+    if not os.path.lexists(path):
+        return "missing"
+    try:
+        if path.is_file():
+            with open(path, "rb") as fh:
+                head = fh.read(512).decode("utf-8", "replace").splitlines()[:3]
+            if any(line.startswith(SHIM_MARKER) for line in head):
+                return "shim"
+    except OSError:
+        pass
+    return "other"
+
+
+def describe_shim(path: Path) -> str:
+    """The --status word for one shim name."""
+    state = shim_state(path)
+    if state == "link":
+        try:
+            return f"link to {os.readlink(path)}"
+        except OSError:
+            return "link"
+    return {"shim": "shim", "missing": "missing"}.get(state, "other file")
+
+
+def write_shims(bin_dir: Path) -> list[str]:
+    """Write our shim at each SHIMS name that is missing or already ours.
+    A symlink or any other file there is left as it is. Returns the names
+    that now hold our shim."""
+    written = []
+    for name, word in SHIMS.items():
+        path = bin_dir / name
+        state = shim_state(path)
+        if state == "link":
+            print(f"  kept     {path} -> {os.readlink(path)} "
+                  "(a link, e.g. from ./sb chain-install; left as it is)")
+            continue
+        if state == "other":
+            print(f"  kept     {path} is not our shim; left as it is")
+            continue
+        try:
+            text = shim_text(word).encode()
+            if state == "shim" and path.read_bytes() == text:
+                print(f"  shim     {path} (already exists)")
+            else:
+                write_atomic(path, text)
+                print(f"  shim     {path} -> {NAME} {word}")
+            written.append(name)
+        except OSError as exc:
+            print(f"  warning  could not write {path}: {exc}", file=sys.stderr)
+    return written
+
+
+def remove_shims(bin_dir: Path) -> None:
+    for name in SHIMS:
+        path = bin_dir / name
+        if shim_state(path) == "shim":
+            os.remove(path)
+            print(f"  removed  {path} (shim)")
+
+
 def path_note(bin_dir: Path) -> None:
     dirs = [os.path.realpath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d]
     if os.path.realpath(bin_dir) not in dirs:
@@ -403,10 +483,13 @@ def do_install(source_root: Path, bin_dir: Path, force: bool,
             linked.append(alias)
         except OSError as exc:
             print(f"  warning  could not create alias {link}: {exc}", file=sys.stderr)
+    shims = write_shims(bin_dir)
     path_note(bin_dir)
     print("")
     names = f"{NAME} (or {', '.join(linked)})" if linked else NAME
     print(f"Done. From any folder: {names}, {NAME} cli <cmd>, {NAME} --where.")
+    if shims:
+        print(f"Chains: {' and '.join(shims)} (= {NAME} chain, {NAME} chain-watch).")
     return 0
 
 
@@ -437,12 +520,19 @@ def do_status(source_root: Path, bin_dir: Path) -> int:
         else:
             missing.append(alias)
             print(f"  alias    {link} missing")
+    for name in SHIMS:
+        state = describe_shim(bin_dir / name)
+        # A link or another file is someone's choice: only a missing name fails.
+        if state == "missing":
+            missing.append(name)
+        print(f"  chain    {bin_dir / name}: {state}")
     path_note(bin_dir)
     if m.get("version") != now:
         print(f"  out of date: this checkout would build {now}; run ./sb agents-install")
         return 1
     if missing:
-        print(f"  up to date with this checkout, but the {', '.join(missing)} alias is "
+        what = "alias is" if len(missing) == 1 and missing[0] in ALIASES else "names are"
+        print(f"  up to date with this checkout, but the {', '.join(missing)} {what} "
               "missing; run ./sb agents-install")
         return 1
     print("  up to date with this checkout")
@@ -453,12 +543,14 @@ def do_uninstall(bin_dir: Path) -> int:
     target = bin_dir / NAME
     if not os.path.lexists(target):
         remove_aliases(bin_dir)  # a link left behind points at nothing
+        remove_shims(bin_dir)
         print(f"  missing  {target} (nothing to remove)")
         return 0
     if bundle_manifest(target) is None:
         print(f"  skipped  {target} is not an sbagents bundle", file=sys.stderr)
         return 1
     remove_aliases(bin_dir)
+    remove_shims(bin_dir)
     os.remove(target)
     print(f"  removed  {target}")
     return 0
