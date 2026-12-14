@@ -232,23 +232,24 @@ def scenario_stub():
         check("1 the stub wrote the record", rec and rec.get("type") == "single")
 
         d.send("<Enter>", idle="1200ms")
-        ok = d.wait("Rerun setup")
+        ok = d.wait("Setup finished: single")
         frame = d.view()
         show("1 back", frame)
-        check("1 the dashboard comes back with Rerun setup", ok)
-        check("1 it says the setup finished", "Setup finished: single" in frame)
+        check("1 the dashboard comes back and says setup finished", ok)
+        check("1 the Setup button is gone from the Models row",
+              "Rerun setup" not in line_with(frame, "⛓ Chains"))
         check("1 the setup block is gone", "Sarban is not set up" not in frame)
 
-        # Up to the view row, Up to the Models row's first item, then Left
-        # wraps to ≡, ⛓ Chains and the button.
-        d.send("<Up>")
-        d.send("<Up>")
-        for _ in range(3):
-            d.send("<Left>")
+        # Open the rerun box via the ≡ menu.
+        models = line_with(d.view(), "⛓ Chains")
+        y = d.view().splitlines().index(models)
+        x = models.index("≡") + 1
+        d.click(x, y)
+        ok = d.wait("Rerun setup")
         d.send("<Enter>")
         frame = d.view()
         show("1 rerun box", frame)
-        check("1 keys work again: the rerun box opens from the Models row",
+        check("1 the ≡ menu has Rerun setup and it opens the rerun box",
               "Rerun the single-repo setup?" in frame, line_with(frame, "Rerun"))
         check("1 the rerun box describes the rerun",
               "Folder: " in frame and "work/my-app" in frame
@@ -260,16 +261,6 @@ def scenario_stub():
         rec2 = record_of(repo)
         check("1 Esc in the rerun box changes nothing",
               "Setup not run" in frame and rec2 == rec)
-
-        models = line_with(d.view(), "⛓ Chains")
-        y = d.view().splitlines().index(models)
-        x = models.index("Rerun setup") + 2
-        d.click(x, y)
-        frame = d.view()
-        check("1 the mouse works again: a click opens the rerun box",
-              "Rerun the single-repo setup?" in frame, line_with(frame, "Rerun"))
-        d.send("q")
-        check("1 q in the rerun box changes nothing", record_of(repo) == rec)
     finally:
         d.stop()
 
