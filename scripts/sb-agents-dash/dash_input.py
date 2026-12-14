@@ -613,6 +613,7 @@ class DashInputMixin:
         ("_stuck_focus", "_stuck_span", "_action_stuck_list", False),
         ("_ram_focus", "_ram_span", "_show_top_memory", True),
         ("_awake_focus", "_awake_span", "_awake_menu", True),
+        ("_cog_focus", "_cog_span", "_action_settings", True),
     )
 
     def _tabs_row_buttons(self):
