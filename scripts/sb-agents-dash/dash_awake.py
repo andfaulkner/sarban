@@ -3,6 +3,31 @@
 # PARTS there), so imports and names from earlier parts are in scope.
 
 class DashAwakeMixin:
+    # ── Settings cog (between the awake button and the clock) ─────────
+
+    COG_LABEL = " ⚙ "
+    COG_FOCUS_MARKS = BUTTON_FOCUS_MARKS
+
+    def _draw_cog_button(self, clock_x, tabs_end):
+        """Cog button two spaces left of the clock. Returns the x the
+        awake button should treat as its right boundary (cog's left edge,
+        or clock_x when the cog does not fit)."""
+        label = self.COG_LABEL
+        bx = clock_x - 2 - display_width(label)
+        if bx <= tabs_end + 2:
+            return clock_x
+        end = bx + display_width(label)
+        if self._cog_focus:
+            focus = curses.color_pair(C_CYAN) | curses.A_BOLD
+            attr = focus | curses.A_REVERSE
+            self._safe_addstr(TABS_TOP_Y, bx - 1, self.COG_FOCUS_MARKS[0], focus)
+            self._safe_addstr(TABS_TOP_Y, end, self.COG_FOCUS_MARKS[1], focus)
+        else:
+            attr = curses.A_REVERSE | curses.A_DIM
+        self._safe_addstr(TABS_TOP_Y, bx, label, attr)
+        self._cog_span = (bx, end)
+        return bx
+
     # ── Keep-awake button, menu and first-run check ────────────────────
     # Logic lives in sb-agents-awake.py; this is only the UI around it.
 
