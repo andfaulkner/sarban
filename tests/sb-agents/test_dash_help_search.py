@@ -204,12 +204,20 @@ class FakeScr:
         pass
 
 
+def _wheel_down_bstate():
+    b5 = getattr(curses, "BUTTON5_PRESSED", 0)
+    if b5:
+        return b5
+    return curses.REPORT_MOUSE_POSITION
+
+
 class FakeDash(dash.Dashboard):
     def __init__(self, h, keys, tab=None):
         self.scr = FakeScr(h, 120)
         self.keys = list(keys)
         self.frames = []
         self.calls = []
+        self._mouse_queue = []
         if tab is not None:
             self.tab = tab
 
