@@ -8,87 +8,93 @@ class DashHelpMemoryMixin:
 
         Arrows/j/k/PgUp/PgDn/Home/End scroll; / filters the shortcuts
         (Enter keeps the filter, Esc clears it); any other key closes it.
-        Mouse reporting is off while it is open so the terminal's own
-        drag-select can copy a shortcut; clicks never dismiss it. The
-        wheel still scrolls: _wheel_keys has it type ↑/↓ meanwhile.
+        Mouse is on so the wheel scrolls; clicks are ignored.
+        Shift+drag still copies in most terminals.
         """
         sections = self._help_sections()
         query = ""
         typing = False
         top = 3
         scroll = 0
-        self._disable_mouse()
-        self._wheel_keys(True)
-        try:
-            while True:
-                h, w = self.scr.getmaxyx()
-                lines = help_lines(sections, query, width=w)
-                visible = max(1, h - top - 1)
-                scroll = max(0, min(scroll, len(lines) - visible))
-                scrollable = len(lines) > visible
-                self.scr.erase()
-                title = " Keyboard shortcuts"
-                self._safe_addstr(0, 0, title, curses.A_BOLD)
-                if scrollable:
-                    indicator = (
-                        f"{scroll + 1}-{min(scroll + visible, len(lines))}"
-                        f"/{len(lines)}"
-                    )
-                    col = max(0, w - len(indicator) - 1)
-                    if col > len(title):
-                        self._safe_addstr(0, col, indicator, curses.A_DIM)
-                self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
-                if typing:
-                    prompt = f" > {query}"
-                    self._safe_addstr(2, 0, prompt, curses.color_pair(C_GREEN))
-                    count = sum(1 for ln in lines if ln[0] == "key")
-                    self._safe_addstr(
-                        2, len(prompt), f"  {count} match",
-                        curses.color_pair(C_DIM) | curses.A_DIM,
-                    )
-                elif query:
-                    self._safe_addstr(
-                        2, 0, f" filter: {query}",
-                        curses.color_pair(C_DIM) | curses.A_DIM,
-                    )
-                if query and not lines:
-                    self._safe_addstr(
-                        top, 0, "  No shortcuts match",
-                        curses.color_pair(C_DIM) | curses.A_DIM,
-                    )
-                for i, line in enumerate(lines[scroll:scroll + visible]):
-                    y = top + i
-                    if line[0] == "section":
-                        self._safe_addstr(
-                            y, 2, line[1],
-                            curses.color_pair(C_CYAN) | curses.A_BOLD,
-                        )
-                    elif line[0] == "key":
-                        self._safe_addstr(y, 4, f"{line[1]:22s}", curses.A_BOLD)
-                        self._safe_addstr(y, 26, line[2])
-                if typing:
-                    footer = (
-                        " type to filter · Enter keeps it · Esc clears · "
-                        "↑/↓/wheel scroll"
-                    )
-                elif scrollable:
-                    footer = (
-                        " / search · ↑/↓/wheel scroll · ←/→ page · "
-                        "Esc/q close · drag to select & copy"
-                    )
-                else:
-                    footer = " / search · Esc/q close · drag to select & copy"
-                self._safe_addstr(
-                    h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM,
+        while True:
+            h, w = self.scr.getmaxyx()
+            lines = help_lines(sections, query, width=w)
+            visible = max(1, h - top - 1)
+            scroll = max(0, min(scroll, len(lines) - visible))
+            scrollable = len(lines) > visible
+            self.scr.erase()
+            title = " Keyboard shortcuts"
+            self._safe_addstr(0, 0, title, curses.A_BOLD)
+            if scrollable:
+                indicator = (
+                    f"{scroll + 1}-{min(scroll + visible, len(lines))}"
+                    f"/{len(lines)}"
                 )
-                self.scr.refresh()
-                ch = self._getch()
-                if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                col = max(0, w - len(indicator) - 1)
+                if col > len(title):
+                    self._safe_addstr(0, col, indicator, curses.A_DIM)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            if typing:
+                prompt = f" > {query}"
+                self._safe_addstr(2, 0, prompt, curses.color_pair(C_GREEN))
+                count = sum(1 for ln in lines if ln[0] == "key")
+                self._safe_addstr(
+                    2, len(prompt), f"  {count} match",
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+            elif query:
+                self._safe_addstr(
+                    2, 0, f" filter: {query}",
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+            if query and not lines:
+                self._safe_addstr(
+                    top, 0, "  No shortcuts match",
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+            for i, line in enumerate(lines[scroll:scroll + visible]):
+                y = top + i
+                if line[0] == "section":
+                    self._safe_addstr(
+                        y, 2, line[1],
+                        curses.color_pair(C_CYAN) | curses.A_BOLD,
+                    )
+                elif line[0] == "key":
+                    self._safe_addstr(y, 4, f"{line[1]:22s}", curses.A_BOLD)
+                    self._safe_addstr(y, 26, line[2])
+            if typing:
+                footer = (
+                    " type to filter · Enter keeps it · Esc clears · "
+                    "↑/↓/wheel scroll"
+                )
+            elif scrollable:
+                footer = (
+                    " / search · ↑/↓/wheel scroll · ←/→ page · "
+                    "Esc/q close · Shift+drag to copy"
+                )
+            else:
+                footer = " / search · Esc/q close · Shift+drag to copy"
+            self._safe_addstr(
+                h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1 or ch == curses.KEY_RESIZE:
+                continue
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _, _, _, _, bstate = curses.getmouse()
+                except curses.error:
                     continue
-                if ch == 27:
-                    ch = self._escape_key()
-                    if ch == -1:
-                        continue
+                if bstate & curses.BUTTON4_PRESSED:
+                    scroll -= 3
+                elif self._is_wheel_down(bstate):
+                    scroll += 3
+                continue
+            if ch == 27:
+                ch = self._escape_key()
+                if ch == -1:
+                    continue
                 if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
                     scroll += 1
                 elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
