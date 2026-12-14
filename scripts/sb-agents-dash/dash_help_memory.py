@@ -154,15 +154,22 @@ class DashHelpMemoryMixin:
                 continue
             if ch == curses.KEY_MOUSE:
                 try:
-                    _, _, _, _, bstate = curses.getmouse()
+                    _, mx, my, _, bstate = curses.getmouse()
                 except curses.error:
                     continue
                 if bstate & curses.BUTTON4_PRESSED:
                     scroll -= 3
                 elif self._is_wheel_down(bstate):
                     scroll += 3
-                elif capture and bstate & click_mask:
-                    query, capture, scroll = "key:click", False, 0
+                elif bstate & click_mask:
+                    if capture:
+                        query, capture, scroll = "key:click", False, 0
+                    elif my == 0:
+                        for x0, x1, vi in tab_spans:
+                            if x0 <= mx < x1 and vi != view:
+                                view = vi
+                                scroll = 0
+                                break
                 continue
             if capture:
                 name = self._help_captured_key(ch)
