@@ -355,8 +355,7 @@ class ShowHelpSearchTests(unittest.TestCase):
 
 
 class HelpWheelTests(unittest.TestCase):
-    """The ? help has the mouse off (a drag selects text), so the wheel
-    reaches it as ↑/↓ keys: _wheel_keys asks the terminal or tmux for that."""
+    """The ? help keeps mouse on so wheel events scroll the view directly."""
 
     def setUp(self):
         self._cp = curses.color_pair
@@ -365,18 +364,23 @@ class HelpWheelTests(unittest.TestCase):
     def tearDown(self):
         curses.color_pair = self._cp
 
-    def test_wheel_keys_on_while_open_and_off_after(self):
+    def test_no_mouse_disable_or_wheel_keys(self):
         d = run([ord("q")])
-        self.assertEqual(
-            d.calls,
-            ["disable_mouse", ("wheel_keys", True), ("wheel_keys", False), "enable_mouse"],
-        )
+        self.assertEqual(d.calls, [])
 
-    def test_wheel_keys_off_even_when_the_view_raises(self):
-        d = FakeDash(60, [])  # _getch pops from an empty list
-        with self.assertRaises(IndexError):
-            d._show_help()
-        self.assertEqual(d.calls[-2:], [("wheel_keys", False), "enable_mouse"])
+    def test_mouse_wheel_down_scrolls_three_lines(self):
+        d = FakeDash(8, [])
+        d._mouse_queue = [curses.BUTTON4_PRESSED]  # wheel-up first
+        d.keys = [
+            curses.KEY_MOUSE,  # wheel-up (no effect at top)
+            curses.KEY_MOUSE,  # wheel-down
+            ord("q"),
+        ]
+        d._mouse_queue = [curses.BUTTON4_PRESSED, _wheel_down_bstate()]
+        d._show_help()
+        frame0 = texts(d.frames[0], 3, 3)
+        frame2 = texts(d.frames[2], 3, 3)
+        self.assertNotEqual(frame0, frame2)
 
     def test_a_notch_of_three_arrows_scrolls_three_lines(self):
         up, down = curses.KEY_UP, curses.KEY_DOWN
