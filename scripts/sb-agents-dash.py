@@ -146,6 +146,7 @@ PARTS = (
     "prefs.py",
     "models_limits.py",
     "mem_apps.py",
+    "mem_chrome.py",
     "prs_fetch.py",
     "slack_reviews.py",
     "pr_rows.py",

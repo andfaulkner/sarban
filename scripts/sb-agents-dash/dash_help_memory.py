@@ -245,6 +245,11 @@ class DashHelpMemoryMixin:
         cursor; on an app they signal the app's own process only, as
         Force Quit does (confirmation required). ←/Esc/q close.
         Refreshes every 2 s.
+
+        Google Chrome, open in the Apps list, also lists its tabs above
+        its processes, by window when it has several (mem_chrome.py).
+        K/x on a tab closes it, on a window row every tab of the window;
+        c copies a tab's URL.
         """
         mode = _load_mem_mode()
         switch_to = None
@@ -260,6 +265,9 @@ class DashHelpMemoryMixin:
         expanded = set()
         fully_expanded = set()
         cmd_cache = {}
+        vis = []
+        tab_watches = {}
+        chrome_on = chrome_tabs_supported()
         MAX_EXPAND = 20
         CMD_INDENT = 14
 
@@ -273,6 +281,7 @@ class DashHelpMemoryMixin:
                 cursor, scroll, expanded, fully_expanded = saved.get(
                     mode, (0, 0, set(), set())
                 )
+                vis = []
                 fetched = 0.0
                 _save_mem_mode(mode)
             switch_to = None
@@ -302,13 +311,34 @@ class DashHelpMemoryMixin:
             inner = box_w - 2
             cmd_wrap_w = max(20, inner - CMD_INDENT)
 
+            def has_tabs(g):
+                return apps_mode and chrome_on and is_chrome_app(g)
+
+            def can_open(g):
+                return g["count"] > 1 or has_tabs(g)
+
             # Each visual row: (type, ..., is_anchor).
             # Anchors are cursor stops; non-anchors are continuation lines
             # highlighted with their parent child_head.
+            # The tab the cursor is on, to follow it when tabs open or close.
+            follow = mem_row_key(vis[cursor]) if cursor < len(vis) else None
             vis = []
             for g in procs:
                 vis.append(("group", g, True))
                 if g["name"] in expanded:
+                    if has_tabs(g):
+                        watch = tab_watches.get(g["bundle"])
+                        if watch is None:
+                            watch = tab_watches[g["bundle"]] = (
+                                ChromeTabsWatch(g["bundle"])
+                            )
+                        watch.poll()
+                        vis.extend(chrome_tab_rows(
+                            watch.result, g, inner - CHROME_TAB_INDENT - 1,
+                        ))
+                        vis.append((
+                            ROW_TAB_NOTE, f"Processes ({g['count']})", False,
+                        ))
                     limit = (
                         None if g["name"] in fully_expanded else MAX_EXPAND
                     )
@@ -332,6 +362,7 @@ class DashHelpMemoryMixin:
             if apps_mode and not vis:
                 vis.append(("note", "No applications found", False))
 
+            cursor = follow_mem_row(vis, cursor, follow)
             if not vis:
                 cursor, scroll = 0, 0
             else:
@@ -401,9 +432,9 @@ class DashHelpMemoryMixin:
                 x_pos += len(text)
             self._safe_addstr(sy + 1, x_pos, "│", title_attr)
             if self.flash_msg:
-                flash = f" {self.flash_msg}"
+                flash = _fit_pad(f" {self.flash_msg}", inner)
                 self._safe_addstr(
-                    sy + 2, sx, f"│{flash:{inner}s}│",
+                    sy + 2, sx, f"│{flash}│",
                     curses.color_pair(C_GREEN) | curses.A_BOLD,
                 )
             else:
@@ -432,7 +463,7 @@ class DashHelpMemoryMixin:
                         f" ({g['count']})"
                         if g["count"] > 1 and not apps_mode else ""
                     )
-                    if g["count"] > 1:
+                    if can_open(g):
                         arrow = "▾ " if g["name"] in expanded else "▸ "
                     else:
                         arrow = "  " if apps_mode else ""
@@ -487,6 +518,40 @@ class DashHelpMemoryMixin:
                         y_pos, sx, f"│{line:{inner}s}│", attr
                     )
 
+                elif rtype == ROW_TAB:
+                    lead, host, tail = chrome_tab_cells(
+                        row[1], row[3]["depth"], inner
+                    )
+                    if is_cur:
+                        self._safe_addstr(
+                            y_pos, sx, f"│{lead}{host}{tail}│",
+                            curses.A_REVERSE,
+                        )
+                    else:
+                        # One write per run: the site is dim.
+                        x_host = sx + 1 + display_width(lead)
+                        self._safe_addstr(y_pos, sx, f"│{lead}")
+                        self._safe_addstr(
+                            y_pos, x_host, host, curses.color_pair(C_DIM)
+                        )
+                        self._safe_addstr(
+                            y_pos, x_host + display_width(host), f"{tail}│"
+                        )
+
+                elif rtype == ROW_TAB_WINDOW:
+                    line = _fit_pad(
+                        " " * CHROME_TAB_INDENT + chrome_window_label(row[1]),
+                        inner,
+                    )
+                    self._safe_addstr(
+                        y_pos, sx, f"│{line}│",
+                        curses.A_REVERSE if is_cur else curses.A_BOLD,
+                    )
+
+                elif rtype == ROW_TAB_NOTE:
+                    line = _fit_pad(" " * CHROME_TAB_INDENT + row[1], inner)
+                    self._safe_addstr(y_pos, sx, f"│{line}│", curses.A_DIM)
+
                 elif rtype == "note":
                     line = f"  {row[1]}"
                     self._safe_addstr(
@@ -495,14 +560,28 @@ class DashHelpMemoryMixin:
 
             y_foot = sy + 3 + shown
             self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
-            hint = fit_hint([
-                ("↑/↓=nav", 1),
-                ("Enter/→=expand", 3),
-                ("c=copy", 6),
-                ("K=quit" if apps_mode else "K=stop", 4),
-                ("x=force quit" if apps_mode else "x=kill", 5),
-                ("←/Esc/q=close", 2),
-            ], inner)
+            cur_row = vis[cursor] if vis else ("",)
+            if cur_row[0] in CHROME_TAB_ROWS:
+                # A tab or a Chrome window: K and x both close it.
+                on_tab = cur_row[0] == ROW_TAB
+                hint_parts = [
+                    ("↑/↓=nav", 1),
+                    ("K/x=close tab" if on_tab else "K/x=close window", 2),
+                    ("c=copy URL", 5) if on_tab else None,
+                    ("←=fold", 4),
+                    ("Esc/q=close", 3),
+                ]
+            else:
+                on_chrome = cur_row[0] == "group" and has_tabs(cur_row[1])
+                hint_parts = [
+                    ("↑/↓=nav", 1),
+                    ("Enter/→=tabs" if on_chrome else "Enter/→=expand", 3),
+                    ("c=copy", 6),
+                    ("K=quit" if apps_mode else "K=stop", 4),
+                    ("x=force quit" if apps_mode else "x=kill", 5),
+                    ("←/Esc/q=close", 2),
+                ]
+            hint = fit_hint([part for part in hint_parts if part], inner)
             self._safe_addstr(
                 y_foot + 1, sx, f"│{hint:{inner}s}│",
                 curses.color_pair(C_DIM),
@@ -576,6 +655,25 @@ class DashHelpMemoryMixin:
                         text = f"{g['name']} ({g['count']} processes, {_fmt_bytes(g['total_rss'])})"
                         if _copy_to_clipboard(text):
                             self.flash_msg = f"Copied: {text}"
+                    elif row[0] == ROW_TAB and row[1].get("url"):
+                        if _copy_to_clipboard(row[1]["url"]):
+                            self.flash_msg = f"Copied: {row[1]['url']}"
+                continue
+            if ch in (ord("K"), ord("x")) and vis and (
+                vis[cursor][0] in CHROME_TAB_ROWS
+            ):
+                # A tab, or every tab of a window: Chrome closes them, no
+                # process is signalled.
+                bundle, window_id, tab_ids, title, items = (
+                    close_tabs_request(vis[cursor])
+                )
+                if not self._confirm(title, items):
+                    continue
+                result = close_chrome_tabs(bundle, window_id, tab_ids)
+                self.flash_msg = close_tabs_message(result, len(tab_ids))
+                if bundle in tab_watches:
+                    tab_watches[bundle].refresh()
+                fetched = 0.0
                 continue
             if ch in (ord("K"), ord("x")):
                 targets = []
@@ -700,7 +798,7 @@ class DashHelpMemoryMixin:
             elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT):
                 if vis and vis[cursor][0] == "group":
                     g = vis[cursor][1]
-                    if g["count"] > 1:
+                    if can_open(g):
                         if g["name"] in expanded:
                             expanded.discard(g["name"])
                         else:
@@ -731,7 +829,7 @@ class DashHelpMemoryMixin:
             elif ch == curses.KEY_LEFT:
                 collapsed = False
                 if vis and vis[cursor][0] in (
-                    "child_head", "child_cmd", "more",
+                    "child_head", "child_cmd", "more", *CHROME_TAB_ROWS,
                 ):
                     for i in range(cursor, -1, -1):
                         if vis[i][0] == "group":
