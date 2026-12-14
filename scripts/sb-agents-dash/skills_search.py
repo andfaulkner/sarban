@@ -226,25 +226,186 @@ def search_matches(query, haystack, matcher=fuzzy_match):
     return all(matcher(term, haystack) for term in include)
 
 
+# ── Key lookup in the ? help ───────────────────────────────────────────────
+# `key:x` in the help search matches the key column only, one whole key at
+# a time: `key:x` finds the rows for x, not every row with an x in its text.
+# K + a keypress in the help writes that token (help_key_name).
+
+_HELP_KEY_SEP = re.compile(r"\s+/\s+|\s+or\s+|,\s+")
+_HELP_KEY_MODS = {
+    "ctrl": "ctrl", "control": "ctrl", "ctl": "ctrl",
+    "alt": "alt", "option": "alt", "opt": "alt", "meta": "alt",
+    "shift": "shift",
+    "cmd": "cmd", "command": "cmd", "super": "cmd",
+}
+_HELP_KEY_ALIASES = {
+    "return": "enter", "escape": "esc", "spacebar": "space",
+    "pageup": "pgup", "pagedown": "pgdn", "pgdown": "pgdn",
+    "up": "↑", "down": "↓", "left": "←", "right": "→",
+    "delete": "del", "bksp": "backspace", "mouse": "click",
+}
+_HELP_ARROWS = ("←", "→", "↑", "↓")
+_HELP_MOUSE = ("double-click", "click", "drag")
+_HELP_KEY_CODES = {
+    8: "Backspace", 9: "Tab", 10: "Enter", 13: "Enter", 27: "Esc",
+    31: "Ctrl-/", 32: "Space", 127: "Backspace",
+    curses.KEY_ENTER: "Enter", curses.KEY_BACKSPACE: "Backspace",
+    curses.KEY_UP: "↑", curses.KEY_DOWN: "↓",
+    curses.KEY_LEFT: "←", curses.KEY_RIGHT: "→",
+    curses.KEY_PPAGE: "PgUp", curses.KEY_NPAGE: "PgDn",
+    curses.KEY_HOME: "Home", curses.KEY_END: "End",
+    curses.KEY_DC: "Del", curses.KEY_BTAB: "Shift-Tab",
+    curses.KEY_SR: "Shift-↑", curses.KEY_SF: "Shift-↓",
+    curses.KEY_SLEFT: "Shift-←", curses.KEY_SRIGHT: "Shift-→",
+    KEY_MOVE_UP: "Ctrl-↑", KEY_MOVE_DOWN: "Ctrl-↓",
+    KEY_NEW_DEVIN: "Ctrl-Alt-N", KEY_QUEUE_DEVIN: "Ctrl-Alt-A",
+}
+
+
+def help_key_name(ch):
+    """The help's name for the key curses read as `ch` ("x", "Ctrl-R",
+    "↑", "Enter"), or None for a key it has no name for."""
+    name = _HELP_KEY_CODES.get(ch)
+    if name:
+        return name
+    if 1 <= ch <= 26:
+        return "Ctrl-" + chr(ch + 64)
+    if 33 <= ch <= 126:
+        return chr(ch)
+    if curses.KEY_F0 < ch <= curses.KEY_F0 + 12:
+        return f"F{ch - curses.KEY_F0}"
+    return None
+
+
+def parse_help_key(text):
+    """One key as (modifiers, base): "Ctrl-Shift-Y" is ({ctrl, shift}, "y"),
+    "PgUp" is ((), "pgup"), "ctrl" alone is ({ctrl}, ""). A lone letter
+    keeps its case, since k and K are different keys; names and chords
+    do not, and "ctrl+r", "^r" and "Ctrl-R" are one key."""
+    text = text.strip()
+    if len(text) == 2 and text[0] == "^":
+        text = "ctrl-" + text[1]
+    mods = set()
+    while True:
+        m = re.match(r"([A-Za-z]+)(?:[-+]|$)", text)
+        if not m or m.group(1).lower() not in _HELP_KEY_MODS:
+            break
+        mods.add(_HELP_KEY_MODS[m.group(1).lower()])
+        text = text[m.end():]
+    if mods or len(text) != 1:
+        text = text.lower()
+    return frozenset(mods), _HELP_KEY_ALIASES.get(text, text)
+
+
+def help_key_tokens(label):
+    """The keys a help row's key label names, as (key, start, end): `key`
+    is a parse_help_key pair and label[start:end] the text that stands
+    for it. "Enter / → / e" names three keys and "+/-" two. In
+    "Ctrl-Shift-← / →" the second arrow takes the modifiers of the first.
+    Words after a key say where it works ("↑ (at top row)", "← on the
+    open row") and are not part of it. "click a header" is the mouse key
+    "click", whatever is clicked."""
+    bounds = []
+    pos = 0
+    for m in _HELP_KEY_SEP.finditer(label):
+        bounds.append((pos, m.start()))
+        pos = m.end()
+    bounds.append((pos, len(label)))
+    tokens = []
+    arrow_mods = frozenset()
+    for start, end in bounds:
+        words = label[start:end].split()
+        if not words:
+            continue
+        word = words[0]
+        mouse = next((m for m in _HELP_MOUSE if word.lower() == m), None)
+        if mouse:
+            tokens.append(((frozenset(), mouse), start, end))
+            arrow_mods = frozenset()
+            continue
+        pair = re.fullmatch(r"(\S)/(\S)", word)
+        if pair:
+            tokens.append(((frozenset(), pair.group(1)), start, start + 1))
+            tokens.append(((frozenset(), pair.group(2)), start + 2, start + 3))
+            arrow_mods = frozenset()
+            continue
+        mods, base = parse_help_key(word)
+        if base in _HELP_ARROWS:
+            mods = mods or arrow_mods
+            arrow_mods = mods
+        else:
+            arrow_mods = frozenset()
+        tokens.append(((mods, base), start, start + len(word)))
+    return tokens
+
+
+def help_key_spans(want, label):
+    """(start, end) of every key in `label` that is the key `want` (a
+    parse_help_key pair); empty when the label does not name it.
+    Modifiers alone ("ctrl") match every key that uses them, and "click"
+    also matches a double-click."""
+    want_mods, want_base = want
+    spans = []
+    for (mods, base), start, end in help_key_tokens(label):
+        if want_base:
+            hit = mods == want_mods and (
+                base == want_base
+                or (want_base == "click" and base == "double-click")
+            )
+        else:
+            hit = bool(want_mods) and want_mods <= mods
+        if hit:
+            spans.append((start, end))
+    return spans
+
+
+def split_help_query(query):
+    """A help search as (key names, the rest): "key:x queue" is (["x"],
+    "queue"). A bare "key:" (still being typed) is left out."""
+    keys, text = [], []
+    for word in query.split():
+        if word[:4].lower() == "key:":
+            if word[4:]:
+                keys.append(word[4:])
+        else:
+            text.append(word)
+    return keys, " ".join(text)
+
+
 def help_lines(sections, query="", width=None):
     """Flatten help sections into overlay lines; with a query keep only
     the rows whose section, key or description contains every term
-    (`-word` excludes) and drop sections left empty."""
+    (`-word` excludes) and drop sections left empty. A `key:x` term
+    keeps only the rows whose key label names that key (help_key_spans);
+    such a row's first line gets a fourth item, the (start, end) spans
+    of the key within the label, unless the key is the whole label."""
+    key_names, text = split_help_query(query)
+    wanted = [parse_help_key(name) for name in key_names]
     lines = []
     for section, keys in sections:
-        rows = [
-            (key, desc) for key, desc in keys
-            if not query or search_matches(
-                query, f"{section} {key} {desc}",
+        rows = []
+        for key, desc in keys:
+            spans = []
+            if wanted:
+                found = [help_key_spans(want, key) for want in wanted]
+                if not all(found):
+                    continue
+                spans = sorted({span for hit in found for span in hit})
+                if spans == [(0, len(key))]:
+                    spans = []
+            if text and not search_matches(
+                text, f"{section} {key} {desc}",
                 lambda term, hay: term.lower() in hay.lower(),
-            )
-        ]
+            ):
+                continue
+            rows.append((key, desc, spans))
         if not rows:
             continue
         lines.append(("section", section))
-        for key, desc in rows:
+        for key, desc, spans in rows:
             pieces = textwrap.wrap(desc, max(10, width - 27)) if width and desc else [desc]
-            lines.append(("key", key, pieces[0] if pieces else ""))
+            first = ("key", key, pieces[0] if pieces else "")
+            lines.append(first + (spans,) if spans else first)
             lines.extend(("key", "", piece) for piece in pieces[1:])
         lines.append(("blank",))
     if lines:

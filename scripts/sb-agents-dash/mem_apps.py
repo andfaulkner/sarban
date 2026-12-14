@@ -43,12 +43,13 @@ def mem_mode_segments(mode) -> list:
     ]
 
 
-def fit_hint(parts, width) -> str:
-    """A hint line from [(text, rank)] in display order, two spaces apart.
-    Parts are left out, highest rank first, until the line fits `width`."""
+def fit_hint(parts, width, sep="  ") -> str:
+    """A hint line from [(text, rank)] in display order, `sep` (two spaces)
+    apart. Parts are left out, highest rank first, until the line fits
+    `width`."""
     parts = list(parts)
     while parts:
-        line = " " + "  ".join(text for text, _ in parts)
+        line = " " + sep.join(text for text, _ in parts)
         if display_width(line) <= width:
             return line
         parts.remove(max(parts, key=lambda p: p[1]))
