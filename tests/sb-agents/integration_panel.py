@@ -950,6 +950,9 @@ def scenario_dash_narrow(root):
         h.type(b"\r", 0.2)
         st = _wait(lambda: (s := h.state()) and s.panel_pane and s.zoomed and s, 5)
         check("narrow: the job opens full screen (zoomed)", bool(st) and not st.dash_active, h.state())
+        # Shift-Tab reaches the job by default (Claude cycles modes with it);
+        # this scenario switches with it, so turn the setting on as a user would.
+        panel.set_shift_tab(True, env=h.penv)
         h.type(KEYS["BTab"], 0.8)
         st2 = _wait(lambda: (s := h.state()) and s.dash_active and s.zoomed and s, 4)
         check("narrow: switching shows the dashboard alone", bool(st2), h.state())
