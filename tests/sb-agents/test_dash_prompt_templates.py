@@ -5,6 +5,7 @@ insertion in the prompt editor, and the Settings wizard.
 Run directly:  python3 tests/sb-agents/test_dash_prompt_templates.py
 """
 
+import curses
 import importlib.util
 import os
 import tempfile
