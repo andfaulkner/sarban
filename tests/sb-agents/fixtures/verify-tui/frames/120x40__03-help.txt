@@ -1,4 +1,4 @@
- Keyboard shortcuts                                                                                            1-36/317
+ Keyboard shortcuts                                                                                            1-36/321
 ──────────────────────────────────────────────────
 
   Tabs
@@ -37,4 +37,4 @@
                           while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned
                           (Settings, or p in the Sort-by picker)
     click the sort box    Sort-by picker (also ↑ at the top row, then Enter): choose date, name, category, state, age,
- / search · ↑/↓/wheel scroll · ←/→ page · Esc/q close · drag to select & copy
+ / search · K find a key · ↑/↓/wheel scroll · ←/→ page · Esc/q close · Shift+drag to copy

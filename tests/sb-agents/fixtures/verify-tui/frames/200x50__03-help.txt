@@ -1,4 +1,4 @@
- Keyboard shortcuts                                                                                                                                                                            1-46/235
+ Keyboard shortcuts                                                                                                                                                                            1-46/238
 ──────────────────────────────────────────────────
 
   Tabs
@@ -47,4 +47,4 @@
   Expand & collapse
     Enter / → / e         On a chain, queue, job group or section header: expand / collapse it
     ←                     Collapse the chain, queue, group or section (never expands); on a row inside one, collapses it and lands on its header
- / search · ↑/↓/wheel scroll · ←/→ page · Esc/q close · drag to select & copy
+ / search · K find a key · ↑/↓/wheel scroll · ←/→ page · Esc/q close · Shift+drag to copy
