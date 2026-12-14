@@ -182,11 +182,15 @@ class ButtonTests(unittest.TestCase):
         self.assertIsNone(d._setup_span)
         self.assertNotIn("_action_setup", actions(d))
 
-    def test_checkout_labels(self):
-        for status, label in (("none", " Setup "), ("done", " Rerun setup ")):
-            state = dict(NONE_STATE, kind="checkout", status=status)
-            d = draw_jobs(state=state)
-            self.assertIn(label, [x[2] for x in drawn(d)])
+    def test_checkout_not_set_up_shows_button(self):
+        state = dict(NONE_STATE, kind="checkout", status="none")
+        d = draw_jobs(state=state)
+        self.assertIn(" Setup ", [x[2] for x in drawn(d)])
+
+    def test_checkout_done_no_button(self):
+        state = dict(NONE_STATE, kind="checkout", status="done")
+        d = draw_jobs(state=state)
+        self.assertIsNone(d._setup_span)
 
     def test_place_left_of_chains(self):
         d = draw_jobs()
