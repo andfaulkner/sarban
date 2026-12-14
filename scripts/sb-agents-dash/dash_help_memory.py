@@ -45,15 +45,27 @@ class DashHelpMemoryMixin:
             scroll = max(0, min(scroll, len(lines) - visible))
             scrollable = len(lines) > visible
             self.scr.erase()
-            title = " Keyboard shortcuts"
+            title = " Keyboard shortcuts" if view == 0 else " Buttons & clicks"
             self._safe_addstr(0, 0, title, curses.A_BOLD)
+            tab_spans = []
+            tx = display_width(title) + 2
+            for vi, label in enumerate(["Hotkeys", "Buttons"]):
+                if vi > 0:
+                    tx += 1
+                piece = f" {label} "
+                if tx + len(piece) < w - 15:
+                    attr = (curses.A_REVERSE if vi == view
+                            else curses.A_DIM)
+                    self._safe_addstr(0, tx, piece, attr)
+                    tab_spans.append((tx, tx + len(piece), vi))
+                    tx += len(piece)
             if scrollable:
                 indicator = (
                     f"{scroll + 1}-{min(scroll + visible, len(lines))}"
                     f"/{len(lines)}"
                 )
                 col = max(0, w - len(indicator) - 1)
-                if col > len(title):
+                if col > tx + 1:
                     self._safe_addstr(0, col, indicator, curses.A_DIM)
             self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
             key_names, text = split_help_query(query)
