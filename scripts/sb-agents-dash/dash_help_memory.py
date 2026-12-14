@@ -39,6 +39,7 @@ class DashHelpMemoryMixin:
         scroll = 0
         while True:
             h, w = self.scr.getmaxyx()
+            sections = hotkey_secs if view == 0 else button_secs
             lines = help_lines(sections, query, width=w)
             visible = max(1, h - top - 1)
             scroll = max(0, min(scroll, len(lines) - visible))
