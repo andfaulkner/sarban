@@ -34,8 +34,8 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
 | `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `SB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
 | `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
-| `./sb chain-install` | Link `claude-chain` and `chain-watch` onto `PATH`, and `/create-chain`, `/feature-chain`, `/scrape-site` into `~/.claude/skills`, so chains and global skills work from any repo (`--status`, `--uninstall`, `--force`) |
-| `./sb agents-install` | Build `sbagents`, one executable file that opens the dashboard from any folder, copy it to `~/.local/bin` and link `sarban` to it there (`--status`, `--uninstall`, `--build-only`, `--bin-dir`, `--release TAG`, `--from-bundle FILE`) |
+| `./sb chain-install` | Link `claude-chain` and `chain-watch` onto `PATH`, and `/create-chain`, `/feature-chain`, `/scrape-site` into `~/.claude/skills`, so chains and global skills work from any repo; replaces the `sarban install` shims of the same names (`--status`, `--uninstall`, `--force`) |
+| `./sb agents-install` | Build `sbagents`, one executable file that opens the dashboard from any folder, copy it to `~/.local/bin`, link `sarban` to it there and write the `claude-chain` and `chain-watch` shims beside it (`--status`, `--uninstall`, `--build-only`, `--bin-dir`, `--release TAG`, `--from-bundle FILE`) |
 | `./sb package` | Build a release into `dist/`: the `sarban` bundle, `install.sh` and `SHA256SUMS` (`--tag`, `--out`); refuses an untracked or changed payload file |
 | `./sb chain-watch` | Launch a chain detached and watch it (`start`, `status`, `wait <chain-file>`); `wait` exits when the chain finishes, fails, or a step blocks or goes quiet. The `/feature-chain` skill drives it (tests: `npx vitest run --project chain-watch`) |
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
