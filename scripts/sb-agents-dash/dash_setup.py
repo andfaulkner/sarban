@@ -117,8 +117,12 @@ class DashSetupMixin:
         """Draw the button one blank cell left of ⛓ Chains (which starts at
         `chains_x0`) when it still starts right of `rx + 2`, the end of the
         row's other items. Returns its topbar entry, or None when not drawn:
-        on a narrow row it is the first to go, Chains and ≡ keep their place."""
+        on a narrow row it is the first to go, Chains and ≡ keep their place.
+        When the folder is already set up, the button is not shown — rerun is
+        in the ≡ menu only."""
         self._setup_span = None
+        if setup_is_done(self._setup_state):
+            return None
         label = self._setup_label()
         if label is None:
             return None
