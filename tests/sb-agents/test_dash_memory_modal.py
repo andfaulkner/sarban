@@ -16,6 +16,7 @@ import curses
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -318,14 +319,28 @@ class ModalBase(unittest.TestCase):
     procs = PROCS
     apps = APPS
     own_pid = 4242
+    # Chrome's tabs are off here, so no test asks a real Chrome for them.
+    # ChromeTabTests turns them on with a made-up list.
+    tabs_on = False
+
+    def read_tabs(self, bundle):
+        return {"windows": [], "error": ""}
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.prefs_file = Path(tmp.name) / "prefs.json"
         self.kill = mock.Mock()
+        self.close_tabs = mock.Mock(return_value={"closed": [], "error": ""})
         self.clicks = []
         for p in (
+            mock.patch.object(dash, "chrome_tabs_supported",
+                              side_effect=lambda: self.tabs_on),
+            mock.patch.object(dash, "chrome_tabs",
+                              side_effect=lambda bundle: self.read_tabs(bundle)),
+            mock.patch.object(dash, "close_chrome_tabs", self.close_tabs),
+            mock.patch.object(dash, "_chrome_tabs_start",
+                              side_effect=lambda fn: fn()),
             mock.patch.object(dash.curses, "color_pair", return_value=0),
             mock.patch.object(dash.curses, "getmouse",
                               side_effect=lambda: self.clicks.pop(0)),
@@ -613,6 +628,705 @@ class SmallScreenTests(ModalBase):
             self.assertEqual(widths, {40}, keys)
             self.assertTrue(frame_has(frame, "Apps"))
             self.assertTrue(frame_has(frame, "←/Esc/q=close"))
+
+
+# ── Chrome tabs ─────────────────────────────────────────────────────────────
+
+def tab(tab_id, title, url, active=False):
+    return {"id": tab_id, "title": title, "url": url, "active": active}
+
+
+def window(win_id, index, tabs, incognito=False, name=""):
+    return {"id": win_id, "index": index, "incognito": incognito,
+            "name": name, "tabs": tabs}
+
+
+def two_windows():
+    return [
+        window("11", 1, [
+            tab("101", "Inbox", "https://mail.example.com/u/0"),
+            tab("102", "Pull request 5 · 日本語のページ",
+                "https://www.github.com/o/r/pull/5", active=True),
+        ]),
+        window("12", 2, [
+            tab("201", "Search", "https://www.example.org/?q=1", active=True),
+        ], incognito=True),
+    ]
+
+
+# What the tab script prints for two_windows().
+TABS_JSON = json.dumps({"windows": [
+    {"id": "11", "mode": "normal", "name": "", "active": 2,
+     "ids": ["101", "102"],
+     "titles": ["Inbox", "Pull request 5 · 日本語のページ"],
+     "urls": ["https://mail.example.com/u/0",
+              "https://www.github.com/o/r/pull/5"]},
+    {"id": "12", "mode": "incognito", "name": "", "active": 1,
+     "ids": ["201"], "titles": ["Search"],
+     "urls": ["https://www.example.org/?q=1"]},
+]})
+
+CHROME_GROUP = {"name": "Google Chrome", "bundle": CHROME, "app": True, "count": 2}
+
+
+def script_result(stdout="", returncode=0, stderr=""):
+    return SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
+
+
+class ChromeScriptTests(unittest.TestCase):
+    def on_macos(self):
+        p = mock.patch.object(dash.sys, "platform", "darwin")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_tabs_are_read_with_one_osascript_call(self):
+        self.on_macos()
+        run = mock.Mock(return_value=script_result(TABS_JSON))
+        answer = dash.chrome_tabs(CHROME, run=run)
+        self.assertEqual(answer, {"windows": two_windows(), "error": ""})
+        self.assertEqual(
+            run.call_args.args[0],
+            [dash.OSASCRIPT, "-l", "JavaScript", "-", CHROME],
+        )
+        self.assertEqual(run.call_args.kwargs["input"], dash._CHROME_TABS_JXA)
+        self.assertEqual(run.call_args.kwargs["timeout"], dash.CHROME_SCRIPT_TIMEOUT)
+
+    def test_parse_cleans_titles_and_skips_junk(self):
+        windows = dash.parse_chrome_tabs({"windows": [
+            "junk",
+            {"id": 3, "ids": []},
+            {"id": 4, "ids": [7, 8], "titles": ["a\n\tb  c"], "urls": "junk"},
+        ]})
+        self.assertEqual(len(windows), 1)
+        self.assertEqual(windows[0]["id"], "4")
+        self.assertEqual(windows[0]["index"], 1)
+        self.assertEqual(
+            windows[0]["tabs"],
+            [tab("7", "a b c", ""), tab("8", "", "")],
+        )
+        self.assertEqual(dash.parse_chrome_tabs({"windows": "junk"}), [])
+        self.assertEqual(dash.parse_chrome_tabs({}), [])
+
+    def test_a_refused_permission_says_where_to_allow_it(self):
+        self.on_macos()
+        stderr = ("execution error: Error: Not authorized to send Apple "
+                  "events to Google Chrome. (-1743)")
+        for run in (
+            mock.Mock(return_value=script_result(returncode=1, stderr=stderr)),
+            mock.Mock(return_value=script_result(json.dumps({"error": stderr}))),
+        ):
+            answer = dash.chrome_tabs(CHROME, run=run)
+            self.assertEqual(answer["windows"], [])
+            self.assertEqual(answer["error"], dash.CHROME_ERR_AUTOMATION)
+            self.assertIn("Automation", answer["error"])
+
+    def test_other_failures_are_one_plain_line(self):
+        self.on_macos()
+        cases = [
+            (mock.Mock(side_effect=subprocess.TimeoutExpired("osascript", 10)),
+             dash.CHROME_ERR_TIMEOUT),
+            (mock.Mock(side_effect=OSError("no osascript")),
+             dash.CHROME_ERR_UNREACHABLE),
+            (mock.Mock(return_value=script_result('{"error": "not-running"}')),
+             dash.CHROME_ERR_NOT_RUNNING),
+            (mock.Mock(return_value=script_result("not json")),
+             "Chrome's answer could not be read"),
+            (mock.Mock(return_value=script_result("[1]")),
+             "Chrome's answer could not be read"),
+            (mock.Mock(return_value=script_result(
+                returncode=1, stderr="warning\nexecution error: boom (-50)\n")),
+             "execution error: boom (-50)"),
+            (mock.Mock(return_value=script_result(returncode=1)),
+             dash.CHROME_ERR_UNREACHABLE),
+        ]
+        for run, error in cases:
+            self.assertEqual(
+                dash.chrome_tabs(CHROME, run=run), {"windows": [], "error": error}
+            )
+
+    def test_nothing_runs_off_macos(self):
+        run = mock.Mock()
+        with mock.patch.object(dash.sys, "platform", "linux"):
+            self.assertEqual(dash.chrome_tabs(CHROME, run=run)["windows"], [])
+            self.assertTrue(dash.close_chrome_tabs(CHROME, "11", ["101"], run=run)["error"])
+            self.assertFalse(dash.chrome_tabs_supported())
+        run.assert_not_called()
+
+    def test_close_names_the_window_and_the_tabs(self):
+        self.on_macos()
+        run = mock.Mock(return_value=script_result('{"closed": ["Inbox", "a\\nb"]}'))
+        answer = dash.close_chrome_tabs(CHROME, 11, ["101", 102], run=run)
+        self.assertEqual(answer, {"closed": ["Inbox", "a b"], "error": ""})
+        self.assertEqual(
+            run.call_args.args[0],
+            [dash.OSASCRIPT, "-l", "JavaScript", "-", CHROME, "11", "101", "102"],
+        )
+        self.assertEqual(run.call_args.kwargs["input"], dash._CHROME_CLOSE_JXA)
+
+    def test_close_reports_a_failure(self):
+        self.on_macos()
+        run = mock.Mock(side_effect=subprocess.TimeoutExpired("osascript", 10))
+        self.assertEqual(
+            dash.close_chrome_tabs(CHROME, "11", ["101"], run=run),
+            {"closed": [], "error": dash.CHROME_ERR_TIMEOUT},
+        )
+
+    def test_close_messages(self):
+        msg = dash.close_tabs_message
+        self.assertEqual(msg({"closed": ["Inbox"], "error": ""}, 1), "Closed tab: Inbox")
+        self.assertEqual(msg({"closed": [""], "error": ""}, 1), "Closed tab: (no title)")
+        self.assertEqual(msg({"closed": [], "error": ""}, 1), "Already closed")
+        self.assertEqual(msg({"closed": ["a", "b"], "error": ""}, 2), "Closed 2 tabs")
+        self.assertEqual(
+            msg({"closed": ["a"], "error": ""}, 3),
+            "Closed 1 of 3 tabs (the rest were gone)",
+        )
+        self.assertEqual(
+            msg({"closed": [], "error": "Chrome did not answer"}, 1),
+            "Could not close: Chrome did not answer",
+        )
+
+
+# A stand-in for JXA's Application object, enough of it for the two scripts:
+# windows by index, `tabs` with one call per property for every tab, close().
+FAKE_CHROME_JS = r"""
+function elements(list) {
+    const arr = list.slice();
+    for (const key of ["id", "title", "url"]) {
+        arr[key] = () => list.map((item) => item[key]());
+    }
+    return arr;
+}
+function makeWindow(id, mode, active, tabs) {
+    const win = {live: []};
+    for (const [tabId, title, url] of tabs) {
+        const t = {id: () => tabId, title: () => title, url: () => url};
+        t.close = () => { win.live.splice(win.live.indexOf(t), 1); };
+        win.live.push(t);
+    }
+    win.id = () => id;
+    win.mode = () => mode;
+    win.activeTabIndex = () => active;
+    win.givenName = () => "";
+    Object.defineProperty(win, "tabs", {get: () => elements(win.live)});
+    return win;
+}
+const state = {running: true, denied: false, windows: [
+    makeWindow(11, "normal", 2, [
+        [101, "Inbox", "https://mail.example.com/u/0"],
+        [102, "Pull request 5 · 日本語のページ", "https://www.github.com/o/r/pull/5"],
+    ]),
+    makeWindow(12, "incognito", 1, [[201, "Search", "https://www.example.org/?q=1"]]),
+]};
+function Application(path) {
+    return {
+        running: () => state.running,
+        get windows() {
+            if (state.denied) {
+                const err = new Error("Not authorized to send Apple events to Google Chrome.");
+                err.errorNumber = -1743;
+                throw err;
+            }
+            return state.windows.filter((w) => w.live.length);
+        },
+    };
+}
+function load(source) { return new Function("Application", source + "; return run;")(Application); }
+const [setup, ...calls] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+Object.assign(state, setup);
+console.log(JSON.stringify(calls.map(([source, argv]) => JSON.parse(load(source)(argv)))));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the scripts")
+class ChromeScriptLogicTests(unittest.TestCase):
+    """The two scripts themselves, run by node against a stand-in Chrome.
+    What they say to the real Chrome is not covered here."""
+
+    def run_calls(self, calls, **setup):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fake-chrome.js"
+            fake.write_text(FAKE_CHROME_JS)
+            out = subprocess.run(
+                ["node", str(fake)], input=json.dumps([setup] + calls),
+                capture_output=True, encoding="utf-8", timeout=30,
+            )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def tabs_call(self):
+        return [dash._CHROME_TABS_JXA, [CHROME]]
+
+    def close_call(self, window_id, *tab_ids):
+        return [dash._CHROME_CLOSE_JXA, [CHROME, window_id, *tab_ids]]
+
+    def test_the_tab_script_lists_every_window(self):
+        (answer,) = self.run_calls([self.tabs_call()])
+        self.assertEqual(answer, json.loads(TABS_JSON))
+        self.assertEqual(dash.parse_chrome_tabs(answer), two_windows())
+
+    def test_the_close_script_closes_only_the_tabs_named(self):
+        closed, after = self.run_calls(
+            [self.close_call("11", "101", "999"), self.tabs_call()]
+        )
+        self.assertEqual(closed, {"closed": ["Inbox"]})
+        windows = dash.parse_chrome_tabs(after)
+        self.assertEqual([t["id"] for t in windows[0]["tabs"]], ["102"])
+        self.assertEqual([t["id"] for t in windows[1]["tabs"]], ["201"])
+
+    def test_a_tab_id_is_only_looked_for_in_its_window(self):
+        closed, after = self.run_calls(
+            [self.close_call("12", "101"), self.tabs_call()]
+        )
+        self.assertEqual(closed, {"closed": []})
+        self.assertEqual(dash.parse_chrome_tabs(after), two_windows())
+
+    def test_closing_every_tab_of_a_window_closes_it(self):
+        closed, after = self.run_calls(
+            [self.close_call("11", "101", "102"), self.tabs_call()]
+        )
+        self.assertEqual(closed["closed"], ["Inbox", "Pull request 5 · 日本語のページ"])
+        self.assertEqual([w["id"] for w in dash.parse_chrome_tabs(after)], ["12"])
+
+    def test_a_chrome_that_is_not_running_is_not_started(self):
+        answers = self.run_calls(
+            [self.tabs_call(), self.close_call("11", "101")], running=False
+        )
+        self.assertEqual(answers, [{"error": "not-running"}] * 2)
+
+    def test_a_refused_permission_comes_back_as_an_error(self):
+        for answer in self.run_calls(
+            [self.tabs_call(), self.close_call("11", "101")], denied=True
+        ):
+            self.assertEqual(
+                dash.chrome_error_text(answer["error"]), dash.CHROME_ERR_AUTOMATION
+            )
+
+
+class ChromeRowTests(unittest.TestCase):
+    def test_only_chrome_app_rows_have_tabs(self):
+        self.assertTrue(dash.is_chrome_app(CHROME_GROUP))
+        self.assertTrue(dash.is_chrome_app(
+            {"app": True, "bundle": "/Users/me/Applications/Google Chrome Canary.app"}
+        ))
+        self.assertFalse(dash.is_chrome_app({"app": True, "bundle": SLACK}))
+        self.assertFalse(dash.is_chrome_app({"app": True, "bundle": ""}))
+        # The Processes list's "Google Chrome" group is not the app row.
+        self.assertFalse(dash.is_chrome_app({"name": "Google Chrome"}))
+
+    def test_host_of_a_url(self):
+        self.assertEqual(dash.tab_host("https://www.github.com/o/r"), "github.com")
+        self.assertEqual(dash.tab_host("http://localhost:3000/x"), "localhost")
+        self.assertEqual(dash.tab_host("chrome://newtab/"), "chrome://newtab/")
+        self.assertEqual(dash.tab_host(""), "")
+
+    def test_one_window_has_no_window_row(self):
+        result = {"windows": two_windows()[:1], "error": ""}
+        rows = dash.chrome_tab_rows(result, CHROME_GROUP, 60)
+        self.assertEqual([r[0] for r in rows], ["tab_note", "tab", "tab"])
+        self.assertEqual(rows[0], ("tab_note", "Tabs (2)", False))
+        self.assertEqual(rows[1][3], {"bundle": CHROME, "group": "Google Chrome", "depth": 0})
+        self.assertTrue(rows[1][-1])
+
+    def test_several_windows_cluster_their_tabs(self):
+        result = {"windows": two_windows(), "error": ""}
+        rows = dash.chrome_tab_rows(result, CHROME_GROUP, 60)
+        self.assertEqual(
+            [r[0] for r in rows],
+            ["tab_note", "tab_win", "tab", "tab", "tab_win", "tab"],
+        )
+        self.assertEqual(rows[0][1], "Tabs (3 in 2 windows)")
+        self.assertEqual(dash.chrome_window_label(rows[1][1]), "Window 1 · 2 tabs")
+        self.assertEqual(
+            dash.chrome_window_label(rows[4][1]), "Window 2 · 1 tab · incognito"
+        )
+        self.assertEqual(rows[5][2]["id"], "12")
+        self.assertEqual(rows[5][3]["depth"], 1)
+
+    def test_a_named_window_shows_its_name(self):
+        win = window("9", 3, [tab("1", "a", "")], name="Work")
+        self.assertEqual(dash.chrome_window_label(win), "Window 3 · 1 tab · Work")
+
+    def test_notes_for_no_answer_yet_an_error_and_no_tabs(self):
+        self.assertEqual(
+            dash.chrome_tab_rows(None, CHROME_GROUP, 60),
+            [("tab_note", "Tabs: asking Chrome…", False)],
+        )
+        self.assertEqual(
+            dash.chrome_tab_rows({"windows": [], "error": ""}, CHROME_GROUP, 60),
+            [("tab_note", "Tabs: none open", False)],
+        )
+        rows = dash.chrome_tab_rows(
+            {"windows": [], "error": dash.CHROME_ERR_AUTOMATION}, CHROME_GROUP, 40
+        )
+        self.assertGreater(len(rows), 1)
+        self.assertTrue(all(r[0] == "tab_note" and not r[-1] for r in rows))
+        self.assertTrue(all(dash.display_width(r[1]) <= 40 for r in rows))
+        self.assertEqual(
+            " ".join(r[1] for r in rows), f"Tabs: {dash.CHROME_ERR_AUTOMATION}"
+        )
+
+    def test_a_tab_row_is_exactly_as_wide_as_asked(self):
+        wide = tab("1", "日本語のページ" * 6, "https://www.example.com/a", active=True)
+        for cells in (0, 5, 16, 33, 60, 100):
+            for depth in (0, 1):
+                parts = dash.chrome_tab_cells(wide, depth, cells)
+                self.assertEqual(dash.display_width("".join(parts)), cells, (cells, depth))
+
+    def test_a_tab_row_has_the_mark_the_title_and_the_site(self):
+        lead, host, tail = dash.chrome_tab_cells(two_windows()[0]["tabs"][1], 1, 80)
+        self.assertEqual(lead, " " * 15 + "● Pull request 5 · 日本語のページ  ")
+        self.assertEqual(host, "github.com")
+        lead, host, _ = dash.chrome_tab_cells(two_windows()[0]["tabs"][0], 0, 80)
+        self.assertEqual(lead, " " * 13 + "  Inbox  ")
+        self.assertEqual(host, "mail.example.com")
+
+    def test_a_long_title_is_cut_before_the_site(self):
+        long_tab = tab("1", "x" * 200, "https://example.com/")
+        lead, host, tail = dash.chrome_tab_cells(long_tab, 0, 70)
+        self.assertTrue(lead.rstrip().endswith("…"))
+        self.assertEqual(host, "example.com")
+        self.assertEqual(tail, "")
+
+    def test_a_narrow_row_drops_the_site_and_a_tab_with_no_title_shows_its_url(self):
+        lead, host, _ = dash.chrome_tab_cells(tab("1", "Inbox", "https://example.com/"), 0, 30)
+        self.assertEqual(host, "")
+        lead, host, _ = dash.chrome_tab_cells(tab("1", "", "chrome://newtab/"), 0, 80)
+        self.assertIn("chrome://newtab/", lead)
+        self.assertEqual(host, "")
+
+    def test_the_cursor_follows_its_tab(self):
+        result = {"windows": two_windows(), "error": ""}
+        rows = dash.chrome_tab_rows(result, CHROME_GROUP, 60)
+        key = dash.mem_row_key(rows[3])
+        self.assertEqual(key, ("tab", CHROME, "11", "102"))
+        self.assertEqual(dash.mem_row_key(rows[1]), ("tab_win", CHROME, "11"))
+        self.assertIsNone(dash.mem_row_key(rows[0]))
+        self.assertIsNone(dash.mem_row_key(("group", CHROME_GROUP, True)))
+        self.assertEqual(dash.follow_mem_row(rows, 3, key), 3)
+        result["windows"][0]["tabs"].pop(0)
+        fewer = dash.chrome_tab_rows(result, CHROME_GROUP, 60)
+        self.assertEqual(dash.follow_mem_row(fewer, 3, key), 2)
+        # A tab that is gone, or a row that is no tab: the cursor stays.
+        self.assertEqual(dash.follow_mem_row(fewer, 3, ("tab", CHROME, "11", "101")), 3)
+        self.assertEqual(dash.follow_mem_row(fewer, 3, None), 3)
+        self.assertEqual(dash.follow_mem_row([], 3, key), 3)
+
+    def test_what_a_close_asks_for(self):
+        rows = dash.chrome_tab_rows(
+            {"windows": two_windows(), "error": ""}, CHROME_GROUP, 60
+        )
+        self.assertEqual(
+            dash.close_tabs_request(rows[2]),
+            (CHROME, "11", ["101"], "Close this Chrome tab?",
+             ["Inbox", "https://mail.example.com/u/0"]),
+        )
+        self.assertEqual(
+            dash.close_tabs_request(rows[1]),
+            (CHROME, "11", ["101", "102"], "Close Chrome window 1 (2 tabs)?",
+             ["Inbox", "Pull request 5 · 日本語のページ"]),
+        )
+
+
+class ChromeWatchTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 100.0
+        self.started = []
+        self.answer = {"windows": two_windows(), "error": ""}
+        self.read = mock.Mock(side_effect=lambda bundle: self.answer)
+        for p in (
+            mock.patch.object(dash.time, "monotonic", side_effect=lambda: self.now),
+            mock.patch.object(dash, "chrome_tabs", self.read),
+            mock.patch.object(dash, "_chrome_tabs_start", self.started.append),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def finish(self):
+        self.started.pop(0)()
+
+    def test_one_read_at_a_time_then_again_when_it_is_old(self):
+        watch = dash.ChromeTabsWatch(CHROME)
+        self.assertIsNone(watch.result)
+        watch.poll()
+        watch.poll()
+        self.assertEqual(len(self.started), 1)
+        self.finish()
+        self.assertEqual(watch.result, self.answer)
+        self.read.assert_called_once_with(CHROME)
+        watch.poll()
+        self.assertEqual(self.started, [])
+        self.now += dash.CHROME_TABS_REFRESH_SECS
+        watch.poll()
+        self.assertEqual(len(self.started), 1)
+
+    def test_a_failed_read_waits_longer(self):
+        self.answer = {"windows": [], "error": "Chrome did not answer"}
+        watch = dash.ChromeTabsWatch(CHROME)
+        watch.poll()
+        self.finish()
+        self.now += dash.CHROME_TABS_REFRESH_SECS
+        watch.poll()
+        self.assertEqual(self.started, [])
+        self.now += dash.CHROME_TABS_RETRY_SECS
+        watch.poll()
+        self.assertEqual(len(self.started), 1)
+
+    def test_refresh_reads_again_at_once(self):
+        watch = dash.ChromeTabsWatch(CHROME)
+        watch.poll()
+        self.finish()
+        watch.refresh()
+        watch.poll()
+        self.assertEqual(len(self.started), 1)
+
+    def test_refresh_during_a_read_reads_once_more(self):
+        watch = dash.ChromeTabsWatch(CHROME)
+        watch.poll()
+        watch.refresh()
+        self.finish()
+        watch.poll()
+        self.assertEqual(len(self.started), 1)
+
+    def test_a_read_that_raises_is_an_error_row(self):
+        self.read.side_effect = RuntimeError("boom")
+        watch = dash.ChromeTabsWatch(CHROME)
+        watch.poll()
+        self.finish()
+        self.assertEqual(watch.result["error"], dash.CHROME_ERR_UNREACHABLE)
+        self.assertFalse(watch.busy)
+
+
+class ChromeTabTests(ModalBase):
+    """Apps list, Chrome opened: [TAB, ENTER] leaves the cursor on Chrome."""
+    tabs_on = True
+    OPEN = [TAB, ENTER]
+
+    def setUp(self):
+        super().setUp()
+        self.windows = two_windows()
+        self.tabs_error = ""
+        self.reads = []
+
+        def close(bundle, window_id, tab_ids):
+            closed = []
+            for win in self.windows:
+                if win["id"] == window_id:
+                    closed = [t["title"] for t in win["tabs"] if t["id"] in tab_ids]
+                    win["tabs"] = [t for t in win["tabs"] if t["id"] not in tab_ids]
+            self.windows = [w for w in self.windows if w["tabs"]]
+            return {"closed": closed, "error": ""}
+
+        self.close_tabs.side_effect = close
+
+    def read_tabs(self, bundle):
+        self.reads.append(bundle)
+        windows = [dict(w, tabs=list(w["tabs"])) for w in self.windows]
+        return {"windows": windows, "error": self.tabs_error}
+
+    def lines(self, frame):
+        return [line for _y, line in sorted(frame_text(frame).items())]
+
+    def test_chrome_lists_its_tabs_by_window_above_its_processes(self):
+        d = self.run_modal(self.OPEN)
+        text = self.lines(d.frames[-1])
+        wanted = [
+            "▾ Google Chrome",
+            "Tabs (3 in 2 windows)",
+            "Window 1 · 2 tabs",
+            "  Inbox  mail.example.com",
+            "● Pull request 5 · 日本語のページ  github.com",
+            "Window 2 · 1 tab · incognito",
+            "● Search  example.org",
+            "Processes (2)",
+            "Google Chrome Helper (Renderer)",
+        ]
+        at = [next(i for i, line in enumerate(text) if w in line) for w in wanted]
+        self.assertEqual(at, sorted(at))
+        self.assertEqual(self.reads, [CHROME])
+
+    def test_one_window_lists_tabs_with_no_window_row(self):
+        self.windows = self.windows[:1]
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN])
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "Tabs (2)"))
+        self.assertFalse(frame_has(frame, "Window 1"))
+        self.assertIn("Inbox", selected_line(frame))
+
+    def test_a_folded_chrome_and_other_apps_ask_nothing(self):
+        d = self.run_modal([TAB, curses.KEY_DOWN, ENTER])  # Slack
+        self.assertFalse(frame_has(d.frames[-1], "Tabs"))
+        self.assertEqual(self.reads, [])
+
+    def test_the_processes_list_has_no_tabs(self):
+        self.procs = PROCS + [proc(102, 10, CHROME + "/Contents/MacOS/Google Chrome")]
+        d = self.run_modal([curses.KEY_DOWN, curses.KEY_DOWN, ENTER])
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "▾ Google Chrome (2)"))
+        self.assertFalse(frame_has(frame, "Tabs"))
+        self.assertEqual(self.reads, [])
+
+    def test_the_hint_names_tabs_only_on_chrome(self):
+        d = self.run_modal([TAB, curses.KEY_DOWN], w=140)
+        self.assertTrue(frame_has(d.frames[1], "Enter/→=tabs"))
+        self.assertFalse(frame_has(d.frames[1], "Enter/→=expand"))
+        self.assertTrue(frame_has(d.frames[2], "Enter/→=expand"))  # Slack
+
+    def test_the_hint_on_a_tab_and_on_a_window(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN], w=140)
+        self.assertIn("Window 1", selected_line(d.frames[-2]))
+        self.assertTrue(frame_has(d.frames[-2], "K/x=close window"))
+        self.assertFalse(frame_has(d.frames[-2], "c=copy"))
+        self.assertIn("Inbox", selected_line(d.frames[-1]))
+        self.assertTrue(frame_has(d.frames[-1], "K/x=close tab"))
+        self.assertTrue(frame_has(d.frames[-1], "c=copy URL"))
+        self.assertFalse(frame_has(d.frames[-1], "K=quit"))
+
+    def test_k_closes_the_tab_under_the_cursor(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, ord("K")])
+        title, items = d._confirm.call_args.args
+        self.assertEqual(title, "Close this Chrome tab?")
+        self.assertEqual(items, ["Inbox", "https://mail.example.com/u/0"])
+        self.close_tabs.assert_called_once_with(CHROME, "11", ["101"])
+        self.kill.assert_not_called()
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "Closed tab: Inbox"))
+        self.assertTrue(frame_has(frame, "Tabs (2 in 2 windows)"))
+        self.assertFalse(frame_has(frame, "mail.example.com"))
+        # The cursor is on the tab that took its place.
+        self.assertIn("Pull request 5", selected_line(frame))
+
+    def test_x_closes_it_too(self):
+        self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, ord("x")])
+        self.close_tabs.assert_called_once_with(CHROME, "11", ["101"])
+        self.kill.assert_not_called()
+
+    def test_nothing_is_closed_when_the_confirm_is_declined(self):
+        d = self.run_modal(
+            self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, ord("K")], confirm=False
+        )
+        self.close_tabs.assert_not_called()
+        self.assertTrue(frame_has(d.frames[-1], "mail.example.com"))
+
+    def test_k_on_a_window_row_closes_every_tab_in_it(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, ord("K")])
+        title, items = d._confirm.call_args.args
+        self.assertEqual(title, "Close Chrome window 1 (2 tabs)?")
+        self.assertEqual(items, ["Inbox", "Pull request 5 · 日本語のページ"])
+        self.close_tabs.assert_called_once_with(CHROME, "11", ["101", "102"])
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "Closed 2 tabs"))
+        self.assertTrue(frame_has(frame, "Tabs (1)"))
+        self.assertFalse(frame_has(frame, "Window"))
+
+    def test_a_failed_close_is_reported_and_the_tab_stays(self):
+        self.close_tabs.side_effect = None
+        self.close_tabs.return_value = {"closed": [], "error": "Chrome did not answer"}
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, ord("K")])
+        self.assertTrue(frame_has(d.frames[-1], "Could not close: Chrome did not answer"))
+        self.assertTrue(frame_has(d.frames[-1], "mail.example.com"))
+
+    def test_the_tabs_are_read_again_after_a_close(self):
+        self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, ord("K")])
+        self.assertEqual(self.reads, [CHROME, CHROME])
+
+    def test_k_on_chrome_itself_still_quits_the_app(self):
+        d = self.run_modal(self.OPEN + [ord("K")])
+        self.assertEqual(d._confirm.call_args.args[0], "Quit Google Chrome?")
+        self.kill.assert_called_once_with(100, signal.SIGTERM)
+        self.close_tabs.assert_not_called()
+
+    def test_k_on_a_chrome_process_still_stops_that_process(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_END, ord("K")])
+        self.assertEqual(d._confirm.call_args.args[0], "Stop PID 100 (Google Chrome)?")
+        self.kill.assert_called_once_with(100, signal.SIGTERM)
+        self.close_tabs.assert_not_called()
+
+    def test_c_copies_the_url_of_a_tab(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, ord("c")])
+        dash._copy_to_clipboard.assert_called_once_with("https://mail.example.com/u/0")
+        self.assertTrue(frame_has(d.frames[-1], "Copied: https://mail.example.com/u/0"))
+
+    def test_left_on_a_tab_folds_chrome(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_LEFT])
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "▸ Google Chrome"))
+        self.assertFalse(frame_has(frame, "Tabs"))
+        self.assertIn("Google Chrome", selected_line(frame))
+
+    def test_a_click_selects_a_tab(self):
+        probe = self.run_modal(self.OPEN)
+        y = row_y(probe.frames[-1], "Search")
+        self.run_modal([ENTER])  # fold it again: the modal reopens on Apps
+        d = self.run_modal([ENTER, self.click(30, y)])
+        self.assertIn("Search", selected_line(d.frames[-1]))
+
+    def test_the_cursor_stays_on_its_tab_when_one_above_it_closes(self):
+        with mock.patch.object(dash, "CHROME_TABS_REFRESH_SECS", 0):
+            keys = self.OPEN + [curses.KEY_DOWN] * 3  # on "Pull request 5"
+
+            def drop_inbox():
+                self.windows[0]["tabs"].pop(0)
+                return -1
+
+            d = dash.Dashboard.__new__(dash.Dashboard)
+            probe = self.run_modal(keys + [drop_inbox, -1])
+        self.assertIn("Pull request 5", selected_line(probe.frames[-3]))
+        self.assertFalse(frame_has(probe.frames[-1], "mail.example.com"))
+        self.assertIn("Pull request 5", selected_line(probe.frames[-1]))
+
+    def test_the_first_frame_says_it_is_asking(self):
+        with mock.patch.object(dash, "_chrome_tabs_start"):
+            d = self.run_modal(self.OPEN + [curses.KEY_DOWN])
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "Tabs: asking Chrome…"))
+        self.assertTrue(frame_has(frame, "Processes (2)"))
+        # No tab to stop on: the next row down is a process.
+        self.assertIn("Google Chrome Helper (Renderer)", selected_line(frame))
+
+    def test_a_refused_permission_is_explained_in_place_of_the_tabs(self):
+        self.tabs_error = dash.CHROME_ERR_AUTOMATION
+        d = self.run_modal(self.OPEN, w=80)
+        text = " ".join(" ".join(self.lines(d.frames[-1])).split())
+        self.assertIn("Tabs: macOS blocks this.", text)
+        self.assertTrue(frame_has(d.frames[-1], "Automation"))
+        self.assertTrue(frame_has(d.frames[-1], "Processes (2)"))
+
+    def test_chrome_with_one_process_can_still_be_opened(self):
+        self.procs = [p for p in PROCS if p["pid"] != 101]
+        d = self.run_modal([TAB, curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_DOWN, ENTER])
+        self.assertTrue(frame_has(d.frames[-1], "▾ Google Chrome"))
+        self.assertTrue(frame_has(d.frames[-1], "Tabs (3 in 2 windows)"))
+
+    def test_every_line_keeps_the_box_width_with_wide_titles(self):
+        for w in (44, 80, 140):
+            d = self.run_modal(self.OPEN + [curses.KEY_DOWN] * 3, h=30, w=w)
+            for frame in d.frames[1:]:
+                widths = {
+                    dash.display_width(line) for line in frame_text(frame).values()
+                }
+                self.assertEqual(len(widths), 1, (w, widths))
+
+    def test_one_refresh_per_frame_with_tabs_open(self):
+        d = self.run_modal(self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN])
+        self.assertEqual(d.scr.refresh.call_count, len(d.frames))
+        self.assertEqual(len(d.frames), 5)
+
+
+class ConfirmItemTests(unittest.TestCase):
+    def test_items_with_wide_characters_keep_the_box_aligned(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (30, 60)
+        d._paint_backdrop = mock.Mock()
+        d._getch = lambda: ord("y")
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            self.assertTrue(d._confirm("Close this Chrome tab?", [
+                "日本語のページ" * 12, "plain", "x" * 200,
+            ]))
+        lines = [c.args[2] for c in d.scr.addnstr.call_args_list]
+        self.assertEqual({dash.display_width(line) for line in lines}, {56})
+        self.assertIn("│  plain" + " " * 49 + "│", lines)
 
 
 if __name__ == "__main__":
