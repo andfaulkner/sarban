@@ -809,9 +809,10 @@ class RunTests(unittest.TestCase):
         self.run_setup(d, panel, ["true"], "/")
         panel.zoom_active.assert_not_called()
 
-    def test_zooms_the_dashboard_pane_and_puts_it_back(self):
-        st = SimpleNamespace(panel_pane="%2", zoomed=False)
-        d, panel = run_dash(hosted=True, panel_job="j1", st=st)
+    def zoom_order(self, *states):
+        """Run with panel.state() giving `states` in turn; the calls made."""
+        d, panel = run_dash(hosted=True, panel_job="j1")
+        panel.state.side_effect = list(states)
         order = []
         panel.focus.side_effect = lambda which: order.append(("focus", which))
         panel.zoom_active.side_effect = lambda: order.append("zoom_active") or True
@@ -819,19 +820,47 @@ class RunTests(unittest.TestCase):
         with mock.patch.object(FakeReleased, "__enter__",
                                lambda self_: order.append("run")):
             self.run_setup(d, panel, ["true"], "/")
+        return d, order
+
+    @staticmethod
+    def st(zoomed, dash_active=True, panel_pane="%2"):
+        return SimpleNamespace(panel_pane=panel_pane, zoomed=zoomed, dash_active=dash_active)
+
+    def test_zooms_the_dashboard_pane_and_puts_it_back(self):
+        d, order = self.zoom_order(self.st(False), self.st(True))
         self.assertEqual(order, [("focus", "dash"), "zoom_active", "run", ("zoom", "off")])
         self.assertTrue(d._panel_dirty)
 
-    def test_already_zoomed_is_left_alone(self):
-        st = SimpleNamespace(panel_pane="%2", zoomed=True)
-        d, panel = run_dash(hosted=True, panel_job="j1", st=st)
+    def test_already_zoomed_on_the_dashboard_is_left_alone(self):
+        # A window too narrow to split shows the active pane alone.
+        _d, order = self.zoom_order(self.st(True), self.st(True))
+        self.assertEqual(order, ["run"])
+
+    def test_zoomed_on_the_job_shows_the_dashboard_then_the_job_again(self):
+        _d, order = self.zoom_order(self.st(True, dash_active=False), self.st(True))
+        self.assertEqual(order, [("focus", "dash"), "zoom_active", "run",
+                                 ("zoom", "off"), ("zoom", "on")])
+
+    def test_unzoomed_by_hand_during_the_run_zooms_nothing(self):
+        _d, order = self.zoom_order(self.st(False), self.st(False))
+        self.assertEqual(order, [("focus", "dash"), "zoom_active", "run"])
+
+    def test_job_zoomed_by_hand_during_the_run_is_kept(self):
+        _d, order = self.zoom_order(self.st(False), self.st(True, dash_active=False))
+        self.assertEqual(order, [("focus", "dash"), "zoom_active", "run"])
+
+    def test_panel_closed_during_the_run_zooms_nothing(self):
+        _d, order = self.zoom_order(self.st(False), self.st(False, panel_pane=None))
+        self.assertEqual(order, [("focus", "dash"), "zoom_active", "run"])
+
+    def test_nothing_put_back_when_the_zoom_failed(self):
+        d, panel = run_dash(hosted=True, panel_job="j1", st=self.st(False), zoom_ok=False)
         self.run_setup(d, panel, ["true"], "/")
-        panel.zoom_active.assert_not_called()
         panel.zoom.assert_not_called()
 
     def test_zoom_put_back_when_the_run_fails(self):
-        st = SimpleNamespace(panel_pane="%2", zoomed=False)
-        d, panel = run_dash(hosted=True, panel_job="j1", st=st)
+        d, panel = run_dash(hosted=True, panel_job="j1")
+        panel.state.side_effect = [self.st(False), self.st(True)]
         with mock.patch.object(dash, "_run_setup_program", side_effect=RuntimeError("boom")), \
                 self.assertRaises(RuntimeError):
             self.run_setup(d, panel, ["true"], "/")
