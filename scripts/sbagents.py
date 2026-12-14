@@ -284,7 +284,8 @@ Installs this file as <bin-dir>/sbagents, with sarban linked to it, and writes
 the claude-chain and chain-watch shims beside it (they run sbagents chain and
 sbagents chain-watch). A claude-chain or chain-watch that is not our shim is kept.
   --bin-dir DIR  where they go (default: $SBAGENTS_INSTALL_BIN_DIR, else ~/.local/bin)
-  --force        move aside a file there that is not ours, as <name>.bak-<time>
+  --force        move aside an sbagents or sarban there that is not ours, as
+                 <name>.bak-<time>
 """
 
 
