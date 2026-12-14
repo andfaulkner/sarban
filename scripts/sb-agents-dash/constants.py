@@ -22,10 +22,15 @@ DEVIN_LATEST = "devin:latest"
 _devin_available_cache = None
 
 def devin_available():
-    """True when the devin CLI is on PATH. Cached for the session."""
+    """True when the devin CLI is on PATH (or forced via SB_DEVIN=1).
+    Cached for the session. Set _devin_available_cache directly in tests."""
     global _devin_available_cache
     if _devin_available_cache is None:
-        _devin_available_cache = shutil.which(DEVIN_BIN) is not None
+        force = os.environ.get("SB_DEVIN")
+        if force is not None:
+            _devin_available_cache = force != "0"
+        else:
+            _devin_available_cache = shutil.which(DEVIN_BIN) is not None
     return _devin_available_cache
 
 SORT_MODES = ["date", "name", "category", "state", "age", "run", "mem", "prs", "opened", "group", "manual"]
