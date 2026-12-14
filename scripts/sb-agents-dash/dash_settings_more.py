@@ -46,23 +46,44 @@ class DashSettingsMoreMixin:
                 self._rebuild_rows()
                 return
 
+    _NEW_TEMPLATE_SENTINEL = {"name": "", "text": "", "replacement": "",
+                              "_new": True}
+
     def _pick_prompt_template(self):
         """Ctrl-T in the prompt editor: modal list of saved templates.
-        Returns the chosen template dict, or None."""
-        templates = load_prompt_templates()
-        if not templates:
-            self.flash_msg = "No prompt templates — add some in Settings › Prompt editor"
-            return None
+        Returns the chosen template dict, or None.  The first row is
+        always '+ New template…'; picking it runs the wizard inline."""
+        sentinel = self._NEW_TEMPLATE_SENTINEL
+        while True:
+            templates = load_prompt_templates()
 
-        def label(t):
-            first = t["text"].strip().splitlines()[0] if t["text"].strip() else ""
-            return f"{t['name']}  — {first}"
+            def label(t):
+                if t is sentinel:
+                    return [("＋ New template…",
+                             curses.color_pair(C_DIM) | curses.A_BOLD)]
+                first = (t["text"].strip().splitlines()[0]
+                         if t["text"].strip() else "")
+                return f"{t['name']}  — {first}"
 
-        return self._fuzzy_pick(
-            "Prompt templates", templates, label,
-            lambda t: f"{t['name']} {t['text']}",
-            footer=" Type to filter  ↑/↓=move  Enter=insert  Esc=cancel",
-        )
+            choice = self._fuzzy_pick(
+                "Prompt templates", templates, label,
+                lambda t: (t["name"] + " " + t["text"]
+                           if t is not sentinel else "new template add"),
+                empty_hint="No templates yet — pick ＋ New template… to add one",
+                synthetic=lambda _q: sentinel,
+                footer=" Type to filter  ↑/↓=move  Enter=insert  "
+                       "＋=new template  Esc=cancel",
+            )
+            if choice is None:
+                return None
+            if choice is sentinel:
+                new = self._template_wizard()
+                if new is not None:
+                    self._save_templates(load_prompt_templates() + [new])
+                    self.flash_msg = f"Saved template: {new['name']}"
+                    return new
+                continue
+            return choice
 
     def _template_wizard(self, template=None):
         """Three-step wizard: name → text to insert → job-name replacement.
