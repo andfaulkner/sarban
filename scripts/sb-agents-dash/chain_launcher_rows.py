@@ -347,9 +347,10 @@ def job_action_entries(row, n_selected):
             entries.append((
                 "Fix a linked PR until clean (loop)…", "U", "_action_pr_fix_loop", (),
             ))
-            entries.append((
-                "Fix a linked PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,),
-            ))
+            if devin_available():
+                entries.append((
+                    "Fix a linked PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,),
+                ))
             entries.append((
                 "Jump to a linked PR in PRs tab", "J", "_action_jump_pr_tab", (),
             ))
@@ -360,10 +361,11 @@ def job_action_entries(row, n_selected):
             "Run a Claude job after this one…", "A",
             "_action_queue_after", (),
         ))
-        entries.append((
-            "Run a Devin session after this one…", "Ctrl-Alt-A",
-            "_action_queue_after_devin", (),
-        ))
+        if devin_available():
+            entries.append((
+                "Run a Devin session after this one…", "Ctrl-Alt-A",
+                "_action_queue_after_devin", (),
+            ))
         entries.append(("Queue editor…", "C", "_action_queue_editor", ()))
     if is_chain or kind == ROW_CHAIN_STEP:
         entries.append(("Park chain in a queue…", "Q", "_action_move_to_queue", ()))
