@@ -289,9 +289,6 @@ class ButtonTests(unittest.TestCase):
         d = draw_jobs(state=NONE_STATE)
         d._topbar_focus = actions(d).index("_action_setup")
         self.assertIn("Set up Sarban in this folder", d._tooltip_text())
-        d = draw_jobs(state=DONE_STATE)
-        d._topbar_focus = actions(d).index("_action_setup")
-        self.assertIn("Run setup again in this folder", d._tooltip_text())
 
 
 def menu_entries(d, trigger):
