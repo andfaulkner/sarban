@@ -47,11 +47,13 @@ _env_patch = mock.patch.dict(os.environ, {
 
 def setUpModule():
     _env_patch.start()
+    dash._devin_available_cache = True
 
 
 def tearDownModule():
     _env_patch.stop()
     _tmp_links.cleanup()
+    dash._devin_available_cache = None
 
 
 def job(jid, name, created, state="done", **extra):
