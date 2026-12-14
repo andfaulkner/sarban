@@ -501,11 +501,17 @@ class DashQueueOpenMixin:
         """The real job a queued row ultimately waits behind."""
         return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
-    QUEUE_EDITOR_FOOTER = (
-        " ↑/↓=move  </>=reorder  n/a=+Claude  Ctrl-Alt-A=+Devin  "
+    _QUEUE_EDITOR_FOOTER_BASE = " ↑/↓=move  </>=reorder  n/a=+Claude  "
+    _QUEUE_EDITOR_FOOTER_DEVIN = "Ctrl-Alt-A=+Devin  "
+    _QUEUE_EDITOR_FOOTER_TAIL = (
         "r=rename  e=prompt  b=backend  p=pause  x=delete  X=take out paused  "
         "Enter=launch / open parent  Esc=close"
     )
+
+    @property
+    def QUEUE_EDITOR_FOOTER(self):
+        d = self._QUEUE_EDITOR_FOOTER_DEVIN if devin_available() else ""
+        return self._QUEUE_EDITOR_FOOTER_BASE + d + self._QUEUE_EDITOR_FOOTER_TAIL
 
     def _action_queue_editor(self):
         """C: full-screen list of the job under the cursor and everything
