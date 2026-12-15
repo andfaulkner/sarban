@@ -1536,16 +1536,19 @@ class MultiSelectChromeTabTests(ChromeTabTests):
         self.kill.assert_not_called()
 
     def test_mixed_tabs_and_app(self):
-        # Select a tab, go back to Chrome app row, select it too
+        # Select a tab, go back to Chrome app row, select it too.
+        # After OPEN Chrome is expanded, cursor on Chrome (0).
+        # DOWN → Window 1(2), DOWN → Inbox(3).
         d = self.run_modal(
             self.OPEN + [
-                curses.KEY_DOWN, curses.KEY_DOWN,  # → Window 1
-                curses.KEY_DOWN,                    # → Inbox
-                SPACE,                              # select Inbox
-                curses.KEY_UP, curses.KEY_UP,       # → Window 1
-                curses.KEY_UP,                      # → Chrome app
-                SPACE,                              # select Chrome app
-                ord("K"),                           # kill all selected
+                curses.KEY_DOWN,          # Chrome → Window 1
+                curses.KEY_DOWN,          # Window 1 → Inbox
+                SPACE,                    # select Inbox, cursor → PR
+                curses.KEY_UP,            # PR → Inbox
+                curses.KEY_UP,            # Inbox → Window 1
+                curses.KEY_UP,            # Window 1 → Chrome app
+                SPACE,                    # select Chrome app
+                ord("K"),                 # kill all selected
             ],
         )
         self.assertTrue(d._confirm.called)
