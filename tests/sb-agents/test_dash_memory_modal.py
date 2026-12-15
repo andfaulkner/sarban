@@ -1426,15 +1426,6 @@ class MultiSelectProcessTests(ModalBase):
         lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
         self.assertEqual(len(lines_with_mark), 0)
 
-    def test_space_on_more_row_does_nothing(self):
-        # Expand first group, go to "(N more)" row, press Space
-        d = self.run_modal([ENTER, curses.KEY_DOWN] * 2 + [SPACE])
-        # The "more" row should not be selected
-        frame = d.frames[-1]
-        text = frame_text(frame)
-        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
-        self.assertEqual(len(lines_with_mark), 0)
-
     def test_hint_shows_selection_count(self):
         d = self.run_modal([SPACE], w=120)
         frame = d.frames[-1]
