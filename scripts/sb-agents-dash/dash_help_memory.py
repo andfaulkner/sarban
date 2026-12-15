@@ -445,6 +445,7 @@ class DashHelpMemoryMixin:
         scroll = 0
         expanded = set()
         fully_expanded = set()
+        selected = set()
         cmd_cache = {}
         vis = []
         tab_watches = {}
