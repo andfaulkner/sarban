@@ -699,9 +699,11 @@ class DashHelpMemoryMixin:
                     text = row[1]
                     cpid = row[2]
                     line = " " * CMD_INDENT + text
+                    sel_child = ("child", cpid) in selected
                     highlight = cpid == sel_pid
                     attr = (
                         curses.A_REVERSE if highlight
+                        else curses.color_pair(C_CYAN) if sel_child
                         else curses.color_pair(C_DIM)
                     )
                     self._safe_addstr(
