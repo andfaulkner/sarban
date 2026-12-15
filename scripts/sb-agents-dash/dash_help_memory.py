@@ -749,9 +749,14 @@ class DashHelpMemoryMixin:
                         " " * CHROME_TAB_INDENT + chrome_window_label(row[1]),
                         inner,
                     )
+                    sel = _mem_sel_key(row) in selected
+                    if sel:
+                        line = _mem_sel_line(line)
+                    attr = curses.A_REVERSE if is_cur else curses.A_BOLD
+                    if sel:
+                        attr |= curses.color_pair(C_CYAN)
                     self._safe_addstr(
-                        y_pos, sx, f"│{line}│",
-                        curses.A_REVERSE if is_cur else curses.A_BOLD,
+                        y_pos, sx, f"│{line}│", attr,
                     )
 
                 elif rtype == ROW_TAB_NOTE:
