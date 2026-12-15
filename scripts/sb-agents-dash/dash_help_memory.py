@@ -883,6 +883,61 @@ class DashHelpMemoryMixin:
                         if _copy_to_clipboard(row[1]["url"]):
                             self.flash_msg = f"Copied: {row[1]['url']}"
                 continue
+            if ch in (ord("K"), ord("x")) and selected:
+                plan = _mem_batch_plan(vis, selected)
+                tab_list, app_list, group_list, proc_list = plan
+                if tab_list or app_list or group_list or proc_list:
+                    is_force = ch == ord("x")
+                    sel_now = sum(
+                        1 for row in vis
+                        if _mem_sel_key(row) in selected
+                    )
+                    title, items = _mem_batch_confirm(
+                        tab_list, app_list, group_list, proc_list,
+                        is_force, apps_mode, own_tree, sel_now,
+                    )
+                    if not self._confirm(title, items, max_show=20):
+                        continue
+                    sig = signal.SIGKILL if is_force else signal.SIGTERM
+                    for bundle, win_id, tab_ids, _ in tab_list:
+                        close_chrome_tabs(bundle, win_id, tab_ids)
+                    for bundle in {t[0] for t in tab_list}:
+                        if bundle in tab_watches:
+                            tab_watches[bundle].refresh()
+                    all_pids = set()
+                    for _, targets in app_list:
+                        all_pids.update(c["pid"] for c in targets)
+                    for _, children in group_list:
+                        all_pids.update(c["pid"] for c in children)
+                    all_pids.update(c["pid"] for c in proc_list)
+                    kill_ok = 0
+                    for pid in all_pids:
+                        try:
+                            os.kill(pid, sig)
+                            kill_ok += 1
+                        except (ProcessLookupError, PermissionError):
+                            pass
+                    total_tabs = sum(
+                        len(ids) for _, _, ids, _ in tab_list
+                    )
+                    parts = []
+                    if total_tabs:
+                        s = "s" if total_tabs != 1 else ""
+                        parts.append(f"Closed {total_tabs} tab{s}")
+                    if all_pids:
+                        verb = "Force killed" if is_force else "Stopped"
+                        s = "es" if len(all_pids) != 1 else ""
+                        parts.append(
+                            f"{verb} {kill_ok}/{len(all_pids)} process{s}"
+                        )
+                    self.flash_msg = (
+                        "; ".join(parts) if parts else "Nothing to do"
+                    )
+                    selected.clear()
+                    fetched = 0.0
+                    continue
+                else:
+                    selected.clear()
             if ch in (ord("K"), ord("x")) and vis and (
                 vis[cursor][0] in CHROME_TAB_ROWS
             ):
