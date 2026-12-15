@@ -455,13 +455,15 @@ class DashHelpMemoryMixin:
 
         while True:
             if switch_to and switch_to != mode:
-                saved[mode] = (cursor, scroll, expanded, fully_expanded)
+                saved[mode] = (
+                    cursor, scroll, expanded, fully_expanded, selected,
+                )
                 # Keep the box's top where it is, so the switch does not
                 # move away from under the mouse.
                 pin_y = sy
                 mode = switch_to
-                cursor, scroll, expanded, fully_expanded = saved.get(
-                    mode, (0, 0, set(), set())
+                cursor, scroll, expanded, fully_expanded, selected = (
+                    saved.get(mode, (0, 0, set(), set(), set()))
                 )
                 vis = []
                 fetched = 0.0
