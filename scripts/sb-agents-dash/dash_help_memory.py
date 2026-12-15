@@ -772,13 +772,25 @@ class DashHelpMemoryMixin:
             y_foot = sy + 3 + shown
             self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
             cur_row = vis[cursor] if vis else ("",)
-            if cur_row[0] in CHROME_TAB_ROWS:
+            sel_count = sum(
+                1 for row in vis if _mem_sel_key(row) in selected
+            )
+            if sel_count:
+                hint_parts = [
+                    (f"{sel_count} selected", 0),
+                    ("Space=±sel", 2),
+                    ("K/x=kill selected", 1),
+                    ("↑/↓=nav", 5),
+                    ("←/Esc/q=close", 3),
+                ]
+            elif cur_row[0] in CHROME_TAB_ROWS:
                 # A tab or a Chrome window: K and x both close it.
                 on_tab = cur_row[0] == ROW_TAB
                 hint_parts = [
                     ("↑/↓=nav", 1),
                     ("K/x=close tab" if on_tab else "K/x=close window", 2),
                     ("c=copy URL", 5) if on_tab else None,
+                    ("Space=sel", 8),
                     ("←=fold", 4),
                     ("Esc/q=close", 3),
                 ]
@@ -790,6 +802,7 @@ class DashHelpMemoryMixin:
                     ("c=copy", 6),
                     ("K=quit" if apps_mode else "K=stop", 4),
                     ("x=force quit" if apps_mode else "x=kill", 5),
+                    ("Space=sel", 8),
                     ("←/Esc/q=close", 2),
                 ]
             hint = fit_hint([part for part in hint_parts if part], inner)
