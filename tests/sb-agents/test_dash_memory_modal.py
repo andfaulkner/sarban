@@ -1433,8 +1433,9 @@ class MultiSelectProcessTests(ModalBase):
         self.assertTrue(frame_has(frame, "K/x=kill selected"))
 
     def test_hint_shows_space_sel_when_nothing_selected(self):
-        d = self.run_modal([], w=140)
-        self.assertTrue(frame_has(d.frames[0], "Space=sel"))
+        # Expand a group so the box is wide enough for the low-priority hint
+        d = self.run_modal([ENTER], w=140)
+        self.assertTrue(frame_has(d.frames[-1], "Space=sel"))
 
     def test_batch_kill_two_groups(self):
         # Select two groups, press K
