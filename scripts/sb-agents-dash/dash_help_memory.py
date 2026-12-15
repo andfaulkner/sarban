@@ -722,10 +722,15 @@ class DashHelpMemoryMixin:
                     lead, host, tail = chrome_tab_cells(
                         row[1], row[3]["depth"], inner
                     )
-                    if is_cur:
+                    sel = _mem_sel_key(row) in selected
+                    if sel:
+                        lead = _mem_sel_line(lead)
+                    if is_cur or sel:
+                        attr = curses.A_REVERSE if is_cur else 0
+                        if sel:
+                            attr |= curses.color_pair(C_CYAN)
                         self._safe_addstr(
-                            y_pos, sx, f"│{lead}{host}{tail}│",
-                            curses.A_REVERSE,
+                            y_pos, sx, f"│{lead}{host}{tail}│", attr,
                         )
                     else:
                         # One write per run: the site is dim.
