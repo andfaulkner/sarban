@@ -1023,6 +1023,19 @@ class DashHelpMemoryMixin:
                 else:
                     self.flash_msg = f"{verb} {ok}/{len(targets)} process(es)"
                 continue
+            if ch == ord(" ") and vis and vis[cursor][-1]:
+                key = _mem_sel_key(vis[cursor])
+                if key is not None:
+                    if key in selected:
+                        selected.discard(key)
+                    else:
+                        selected.add(key)
+                    i = cursor + 1
+                    while i < len(vis) and not vis[i][-1]:
+                        i += 1
+                    if i < len(vis):
+                        cursor = i
+                continue
             if ch == 27:
                 ch = self._escape_key()
                 if ch == 27:
