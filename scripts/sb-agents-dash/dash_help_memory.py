@@ -685,7 +685,12 @@ class DashHelpMemoryMixin:
                         f"    {_fmt_bytes(child['rss']):>7}"
                         f"  {pid_s}  {cpu:>4}  {age:>4}  {cname}"
                     )
+                    sel = _mem_sel_key(row) in selected
+                    if sel:
+                        line = _mem_sel_line(line)
                     attr = curses.A_REVERSE if is_cur else 0
+                    if sel:
+                        attr |= curses.color_pair(C_CYAN)
                     self._safe_addstr(
                         y_pos, sx, f"│{line:{inner}s}│", attr
                     )
