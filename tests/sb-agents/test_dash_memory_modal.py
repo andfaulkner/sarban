@@ -1318,6 +1318,270 @@ class ChromeTabTests(ModalBase):
         self.assertEqual(len(d.frames), 5)
 
 
+# ── Multi-select ───────────────────────────────────────────────────────────
+
+SPACE = ord(" ")
+
+
+class MultiSelectHelperTests(unittest.TestCase):
+    def test_sel_key_for_each_row_type(self):
+        g = {"name": "python3", "count": 2}
+        self.assertEqual(
+            dash._mem_sel_key(("group", g, True)), ("group", "python3")
+        )
+        child = {"pid": 100, "name": "python3", "rss": 1024}
+        self.assertEqual(
+            dash._mem_sel_key(("child_head", child, True)), ("child", 100)
+        )
+        ctx = {"bundle": CHROME, "group": "Google Chrome", "depth": 0}
+        t = tab("101", "Inbox", "https://mail.example.com/u/0")
+        win = window("11", 1, [t])
+        self.assertEqual(
+            dash._mem_sel_key((dash.ROW_TAB, t, win, ctx, True)),
+            ("tab", CHROME, "11", "101"),
+        )
+        self.assertEqual(
+            dash._mem_sel_key((dash.ROW_TAB_WINDOW, win, ctx, True)),
+            ("win", CHROME, "11"),
+        )
+        self.assertIsNone(dash._mem_sel_key(("more", 5, "python3", True)))
+        self.assertIsNone(dash._mem_sel_key(("note", "text", False)))
+        self.assertIsNone(dash._mem_sel_key((dash.ROW_TAB_NOTE, "text", False)))
+
+    def test_sel_line_replaces_first_char(self):
+        self.assertEqual(dash._mem_sel_line("  hello"), "✓ hello")
+        self.assertEqual(dash._mem_sel_line("    deep"), "✓   deep")
+
+    def test_batch_plan_deduplicates_children_of_selected_groups(self):
+        g = {
+            "name": "python3", "count": 2, "children": [
+                {"pid": 400, "name": "python3", "rss": 700 * MB},
+                {"pid": 401, "name": "python3", "rss": 100 * MB},
+            ],
+        }
+        vis = [
+            ("group", g, True),
+            ("child_head", g["children"][0], True),
+            ("child_head", g["children"][1], True),
+        ]
+        # Select the group and one child: child should be deduplicated
+        selected = {("group", "python3"), ("child", 400)}
+        _, _, groups, procs = dash._mem_batch_plan(vis, selected)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(len(procs), 0)
+
+    def test_batch_plan_deduplicates_tabs_of_selected_windows(self):
+        t1 = tab("101", "Inbox", "https://mail.example.com/u/0")
+        t2 = tab("102", "PR", "https://github.com/o/r/pull/5")
+        win = window("11", 1, [t1, t2])
+        ctx = {"bundle": CHROME, "group": "Google Chrome", "depth": 1}
+        vis = [
+            (dash.ROW_TAB_WINDOW, win, ctx, True),
+            (dash.ROW_TAB, t1, win, ctx, True),
+            (dash.ROW_TAB, t2, win, ctx, True),
+        ]
+        # Select the window and one tab: tab is deduplicated
+        selected = {("win", CHROME, "11"), ("tab", CHROME, "11", "101")}
+        tab_list, _, _, _ = dash._mem_batch_plan(vis, selected)
+        self.assertEqual(len(tab_list), 1)
+        self.assertEqual(sorted(tab_list[0][2]), ["101", "102"])
+
+    def test_batch_confirm_builds_grouped_items(self):
+        g = {
+            "name": "Slack", "count": 1, "app": True, "pids": [200],
+            "children": [{"pid": 200, "name": "Slack", "rss": 300 * MB}],
+        }
+        tab_list = [(CHROME, "11", ["101", "102"], ["Inbox", "PR"])]
+        app_list = [(g, g["children"])]
+        title, items = dash._mem_batch_confirm(
+            tab_list, app_list, [], [], False, True, set(), 3,
+        )
+        self.assertEqual(title, "Quit 3 selected items?")
+        self.assertIn("── 2 Chrome tabs ──", items)
+        self.assertIn("  Inbox", items)
+        self.assertIn("── 1 application ──", items)
+        self.assertIn("  Slack", items)
+
+
+class MultiSelectProcessTests(ModalBase):
+    """Multi-select in the Processes list."""
+
+    def test_space_toggles_selection_and_moves_down(self):
+        d = self.run_modal([SPACE])
+        # First frame: nothing selected. Second frame: first group selected,
+        # cursor moved to second group.
+        frame = d.frames[-1]
+        # The first group should have the selection mark.
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 1)
+        # Cursor moved to the second group.
+        self.assertNotIn(dash.MEM_SEL_MARK, selected_line(frame))
+
+    def test_space_deselects(self):
+        # Select then deselect: Space, Up, Space
+        d = self.run_modal([SPACE, curses.KEY_UP, SPACE])
+        frame = d.frames[-1]
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 0)
+
+    def test_space_on_more_row_does_nothing(self):
+        # Expand first group, go to "(N more)" row, press Space
+        d = self.run_modal([ENTER, curses.KEY_DOWN] * 2 + [SPACE])
+        # The "more" row should not be selected
+        frame = d.frames[-1]
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 0)
+
+    def test_hint_shows_selection_count(self):
+        d = self.run_modal([SPACE], w=120)
+        frame = d.frames[-1]
+        self.assertTrue(frame_has(frame, "1 selected"))
+        self.assertTrue(frame_has(frame, "K/x=kill selected"))
+
+    def test_hint_shows_space_sel_when_nothing_selected(self):
+        d = self.run_modal([], w=140)
+        self.assertTrue(frame_has(d.frames[0], "Space=sel"))
+
+    def test_batch_kill_two_groups(self):
+        # Select two groups, press K
+        d = self.run_modal([SPACE, SPACE, ord("K")])
+        self.assertTrue(d._confirm.called)
+        title, items = d._confirm.call_args.args
+        self.assertIn("2 selected", title)
+        # Both groups are in the items
+        item_text = " ".join(items)
+        self.assertIn("process group", item_text)
+        # All processes from both groups should have been killed
+        pids_killed = {c.args[0] for c in self.kill.call_args_list}
+        self.assertTrue(pids_killed)
+        self.assertGreater(len(pids_killed), 1)
+
+    def test_batch_kill_clears_selection(self):
+        d = self.run_modal([SPACE, SPACE, ord("K")])
+        frame = d.frames[-1]
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 0)
+
+    def test_batch_kill_declined_keeps_selection(self):
+        d = self.run_modal([SPACE, SPACE, ord("K")], confirm=False)
+        self.kill.assert_not_called()
+        frame = d.frames[-1]
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 2)
+
+    def test_individual_child_selection(self):
+        # Expand python3 group, select two child processes
+        d = self.run_modal([
+            curses.KEY_DOWN, ENTER,  # expand python3
+            curses.KEY_DOWN, SPACE,  # select first child
+            SPACE,                    # select second child
+            ord("K"),                 # kill
+        ])
+        self.assertTrue(d._confirm.called)
+        title, items = d._confirm.call_args.args
+        self.assertIn("2 selected", title)
+        self.assertIn("process", " ".join(items))
+
+
+class MultiSelectAppTests(ModalBase):
+    """Multi-select in the Apps list."""
+
+    def test_select_multiple_apps(self):
+        d = self.run_modal([TAB, SPACE, SPACE, ord("x")])
+        self.assertTrue(d._confirm.called)
+        title, items = d._confirm.call_args.args
+        self.assertIn("2 selected", title)
+        self.assertIn("Force quit", title)
+        item_text = " ".join(items)
+        self.assertIn("application", item_text)
+        # Both apps signalled
+        pids = {c.args[0] for c in self.kill.call_args_list}
+        self.assertIn(100, pids)
+        self.assertIn(200, pids)
+
+    def test_selection_per_mode(self):
+        # Select in Processes, switch to Apps, select there, switch back
+        d = self.run_modal([SPACE, TAB, SPACE, TAB])
+        frame = d.frames[-1]
+        # Back in Processes: original selection should be there
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 1)
+
+
+class MultiSelectChromeTabTests(ChromeTabTests):
+    """Multi-select Chrome tabs in the Apps list."""
+
+    def test_select_multiple_tabs(self):
+        # Open Chrome tabs, move to first tab, select two
+        d = self.run_modal(
+            self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN,  # → Inbox
+                         SPACE,                             # select Inbox
+                         SPACE,                             # select PR, move to window 2
+                         ],
+        )
+        frame = d.frames[-1]
+        text = frame_text(frame)
+        lines_with_mark = [l for l in text.values() if dash.MEM_SEL_MARK in l]
+        self.assertEqual(len(lines_with_mark), 2)
+
+    def test_batch_close_tabs(self):
+        d = self.run_modal(
+            self.OPEN + [curses.KEY_DOWN, curses.KEY_DOWN,
+                         SPACE, SPACE, ord("K")],
+        )
+        self.assertTrue(d._confirm.called)
+        title = d._confirm.call_args.args[0]
+        self.assertIn("2 selected", title)
+        self.close_tabs.assert_called_once()
+        _, _, tab_ids = self.close_tabs.call_args.args
+        self.assertEqual(sorted(tab_ids), ["101", "102"])
+        self.kill.assert_not_called()
+
+    def test_mixed_tabs_and_app(self):
+        # Select a tab, go back to Chrome app row, select it too
+        d = self.run_modal(
+            self.OPEN + [
+                curses.KEY_DOWN, curses.KEY_DOWN,  # → Window 1
+                curses.KEY_DOWN,                    # → Inbox
+                SPACE,                              # select Inbox
+                curses.KEY_UP, curses.KEY_UP,       # → Window 1
+                curses.KEY_UP,                      # → Chrome app
+                SPACE,                              # select Chrome app
+                ord("K"),                           # kill all selected
+            ],
+        )
+        self.assertTrue(d._confirm.called)
+        title = d._confirm.call_args.args[0]
+        self.assertIn("2 selected", title)
+        items = d._confirm.call_args.args[1]
+        item_text = " ".join(items)
+        # Should have both a Chrome tab section and an application section
+        self.assertIn("Chrome tab", item_text)
+        self.assertIn("application", item_text)
+        # Tab should have been closed and app signalled
+        self.close_tabs.assert_called_once()
+        self.kill.assert_called_once_with(100, signal.SIGTERM)
+
+    def test_window_selection_includes_all_its_tabs(self):
+        d = self.run_modal(
+            self.OPEN + [curses.KEY_DOWN,  # → Window 1
+                         SPACE,            # select Window 1 (all 2 tabs)
+                         ord("K")],
+        )
+        self.assertTrue(d._confirm.called)
+        items = d._confirm.call_args.args[1]
+        self.assertIn("── 2 Chrome tabs ──", items)
+        self.close_tabs.assert_called_once()
+        _, _, tab_ids = self.close_tabs.call_args.args
+        self.assertEqual(sorted(tab_ids), ["101", "102"])
+
+
 class ConfirmItemTests(unittest.TestCase):
     def test_items_with_wide_characters_keep_the_box_aligned(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
