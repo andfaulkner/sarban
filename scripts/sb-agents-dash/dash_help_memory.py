@@ -659,7 +659,12 @@ class DashHelpMemoryMixin:
                         f"  {_fmt_bytes(g['total_rss']):>7}"
                         f"  {arrow}{gname}{suffix}"
                     )
+                    sel = _mem_sel_key(row) in selected
+                    if sel:
+                        line = _mem_sel_line(line)
                     attr = curses.A_REVERSE if is_cur else 0
+                    if sel:
+                        attr |= curses.color_pair(C_CYAN)
                     self._safe_addstr(
                         y_pos, sx, f"│{line:{inner}s}│", attr
                     )
