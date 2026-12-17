@@ -181,6 +181,10 @@ class Dash:
         """A left click at 0-based cell (x, y), as an SGR mouse report."""
         self.send(f"\x1b[<0;{x + 1};{y + 1}M\x1b[<0;{x + 1};{y + 1}m", raw=True)
 
+    def right_click(self, x, y):
+        """A right click at 0-based cell (x, y), as an SGR mouse report."""
+        self.send(f"\x1b[<2;{x + 1};{y + 1}M\x1b[<2;{x + 1};{y + 1}m", raw=True)
+
     def stop(self):
         hf.sh("ht", "stop", self.sid)
         time.sleep(0.4)
