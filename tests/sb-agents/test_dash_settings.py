@@ -387,7 +387,7 @@ class SettingsMenuTests(unittest.TestCase):
         drawn = []
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.scr = mock.Mock()
-        d.scr.getmaxyx.return_value = (40, 100)
+        d.scr.getmaxyx.return_value = (41, 100)
         d.tab = dash.TAB_JOBS
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
@@ -402,7 +402,7 @@ class SettingsMenuTests(unittest.TestCase):
             "── Opening jobs ──", "── Prompt editor ──", "── Model ──",
             "── Stuck jobs ──", "── Account ──",
         ])
-        # 40 rows: the whole Jobs-tab menu fits without scrolling
+        # 41 rows: the whole Jobs-tab menu fits without scrolling
         self.assertIn(" Username (GitHub / Slack handle) ", texts)
 
     def test_sections_prs_tab_includes_prs(self):
