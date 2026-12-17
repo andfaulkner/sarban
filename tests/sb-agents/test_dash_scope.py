@@ -245,7 +245,7 @@ class DefaultScopeTests(ScopeBase):
         self.assertEqual(d.total_jobs, 3)
         self.assertEqual(len(d.jobs), 4, "self.jobs stays complete")
         self.assertFalse(d._all_projects())
-        parent = os.path.basename(self.tmp.name)
+        parent = os.path.basename(os.path.dirname(d.project_dir))
         self.assertEqual(d._scope_label(), f"{parent}/proj")
 
     def test_pref_loader_defaults_and_validates(self):
