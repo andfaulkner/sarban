@@ -15,14 +15,14 @@ VIEW_CHIP_EMOJI = (
 # Glyphs ncurses and the terminal size differently (N-class base + VS16:
 # ncurses counts 1 cell, the terminal draws 2). Curses gets two blank cells
 # in their place; Dashboard._write_overlays paints the glyph on top.
-OVERLAY_GLYPHS = ("⏏️",)
+OVERLAY_GLYPHS = ()
 
 # The save / load boxes at the right edge: (emoji, word, key hint, action).
 # Full form "<emoji> <word> <hint>"; they fold to the emoji alone together
 # with the chips above.
 VIEW_RIGHT_BOXES = (
     ("💾", "save", " ^S", "_action_save_view"),
-    ("⏏️", "load", " ^L", "_action_load_view"),
+    ("📂", "load", " ^L", "_action_load_view"),
 )
 
 
