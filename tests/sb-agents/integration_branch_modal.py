@@ -205,7 +205,8 @@ try:
           "Enter=switch" in frame and "m=merge into…" in frame and "Esc=close" in frame
           and "p=pull main" in frame, line_of(frame, "Esc=close"))
     check("C the merged column: base on main, not merged on the feature",
-          " base " in line_of(frame, "● main") and "not merged" in line_of(frame, "feature/login")
+          " base " in line_of(frame, "● main")
+          and "not merged" in line_of(frame, "feature/login")
           and "merged into: main" in frame, line_of(frame, "feature/login"))
     send("p")
     frame = wait_view("main is already up to date")
