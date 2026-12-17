@@ -735,6 +735,10 @@ class DashBranchMixin:
                 move(s["cursor"] - 1)
             elif ch in (curses.KEY_DOWN, ord("j")):
                 move(s["cursor"] + 1)
+            elif ch in (4, curses.KEY_SF):
+                move(s["cursor"] + JUMP_ROWS)
+            elif ch in (21, curses.KEY_SR):
+                move(s["cursor"] - JUMP_ROWS)
             elif ch == curses.KEY_PPAGE:
                 move(s["cursor"] - list_h)
             elif ch == curses.KEY_NPAGE:
