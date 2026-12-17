@@ -129,8 +129,11 @@ class FoldTests(unittest.TestCase):
             FOLDED_W - 1, "date", "none", "grouped")[1])
 
     def test_folded_flat_chip_is_the_emoji_either_way(self):
-        d, _, rows = draw(FOLDED_W, flat_view=True)
+        # "flat" is shorter than "grouped": full labels fit from 136.
+        d, _, rows = draw(135, flat_view=True)
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 │")
+        d, _, rows = draw(136, flat_view=True)
+        self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 flat │")
 
     def test_todays_drop_rules_after_folding(self):
         # 104 columns: still folded, the right boxes in, the legend dropped.
@@ -138,9 +141,10 @@ class FoldTests(unittest.TestCase):
         actions = [a for _, _, a in d._view_items]
         self.assertEqual(actions, ALL_ACTIONS[:7] + ALL_ACTIONS[8:])
         self.assertEqual(box_text(d, rows, "_toggle_prioritize"), "│ ⭐ │")
-        # 60 columns: the right boxes are gone, left boxes dropped from the end.
+        # 60 columns: load is gone, left boxes dropped from the end.
         d, _, _ = draw(60)
-        self.assertEqual([a for _, _, a in d._view_items], ALL_ACTIONS[:4])
+        self.assertEqual([a for _, _, a in d._view_items],
+                         ALL_ACTIONS[:3] + ["_action_save_view"])
 
     def test_folds_where_only_the_right_side_would_shrink(self):
         # Right boxes shrinking counts as "does not fit": the chips fold.
@@ -215,7 +219,7 @@ class AttributeTests(unittest.TestCase):
         _, ws = self.chip_writes(FULL_W, "_toggle_flat_view", _view_focus=i)
         self.assertEqual([(t, a) for _, t, a in ws],
                          [(" 🫓 grouped ", curses.A_BOLD)])
-        _, ws = self.chip_writes(FOLDED_W, "_toggle_flat_view",
+        _, ws = self.chip_writes(130, "_toggle_flat_view",
                                  _view_focus=i, flat_view=True)
         self.assertEqual([(t, a) for _, t, a in ws], [(" 🫓 ", LIT)])
 
