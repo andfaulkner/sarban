@@ -504,11 +504,13 @@ class DashBranchMixin:
         (last opened, date created, alphabetical; dash pref branch_sort),
         remote branches shown with `r` (branch_show_remotes), Enter or a
         double click switches, `m` merges the current branch into a picked
-        one (offering to pull it first), `p` pulls main (else master). Tags: every tag (◆ on the latest in the history of HEAD, named
-        in the header), sorted by `s` (branch_tag_sort). On both, `/`
-        filters by name and `c` copies the name. Tab / Shift-Tab or a click
-        on the switch flip the tab. Esc clears the filter, then closes; q
-        closes."""
+        one (offering to pull it first), `p` pulls main (else master), `d`
+        deletes the branch under the cursor (local only or remote only, never
+        both; warns when unmerged). Tags: every tag (◆ on the latest in the
+        history of HEAD, named in the header), sorted by `s` (branch_tag_sort).
+        On both, `/` filters by name and `c` copies the name. Tab / Shift-Tab
+        or a click on the switch flip the tab. Esc clears the filter, then
+        closes; q closes."""
         cwd = self._project_dir()
         if not _branches.is_repo(cwd):
             self.flash_msg = "Not a git repository"
