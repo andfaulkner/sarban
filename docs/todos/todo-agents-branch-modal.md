@@ -238,3 +238,38 @@ For the next step:
 - `list_branches` costs one `for-each-ref`, one `reflog show HEAD` and one small file read per branch: fine to call when the modal opens and after `r`, not per frame.
 - The module's `dirty_files` reads `git status` with `-z`; a rename lists its new path once.
 - An auto-commit already committed my module, test and entry-file edits in several small commits; this status section is the last commit of the step.
+
+## Status — 2026-12-17 — step 2: Focus stop and the Branches tab
+
+Done:
+
+- Focus stop. `dash_draw.py` draws the branch name after `─ 🌿 ` (dim + underline, cyan + bold + underline when focused), sets `_branch_span` only when it fits, and drops `_branch_focus` when nothing is drawn. The line's text is unchanged. `dash_init.py`: `_branch_focus = False`.
+- `dash_input.py`: the `TABS_ROW_BUTTONS` line after the folder; `TITLE_LINE_STOPS`; generalised helpers `_title_span`, `_title_up_target`, `_title_up(flag)`, `_title_right()`, `_down_to_title(flag)` (returns the flag of the title-line stop to land on) and `_most_overlap`. The old names still work: `_scope_up`, `_scope_up_target`, `_scope_right` (an alias of `_title_right`), `_down_to_scope`. Tooltip text and anchor for the branch.
+- `dash_keys_mouse.py`: the focused-button block uses the helpers for both stops (↑, →, ↓ into whichever stop overlaps most); ← needs no special case (the generic step goes branch → folder → last tab). The click handler loops over the folder and branch spans. 902 lines now.
+- New part `scripts/sb-agents-dash/dash_branch.py` (`DashBranchMixin`, 396 lines), in `PARTS` after `dash_stuck.py` and in the bases after `DashStuckMixin`. Module-level helpers: `branch_tab_segments`, `branch_prefs`, `branch_when`, `branch_filter`, `branch_columns`, `branch_row_cells`, `branch_count_text`, `branch_footer`. Methods: `_action_branch_modal`, `_branch_switch`, `_branch_working_jobs`, `_branch_save_pref`.
+- The modal: `_menu_frame(rows=sh, cols=sw)`; title ` Git  [Branches]  Tags   sort: …  remotes: …` (the tab switch, sort and remotes are clickable); a count / filter / note line; the list; footer from `fit_hint`. ↑/↓/j/k, PgUp/PgDn, Home/End, wheel, click, double click. `s` (pref `branch_sort`), `r` (pref `branch_show_remotes`, re-reads the list), `/`, `c`, Enter, Tab / Shift-Tab (`KEY_BTAB` or `ESC [Z`), Esc, q. `m` shows "Merge is not built yet" on the count line. The Tags tab shows one dim line, `BRANCH_TAGS_PLACEHOLDER`.
+- `tests/sb-agents/test_dash_branch_modal.py` (53 tests), registered in `tests/sb-agents/unit.test.ts`.
+
+Choices made:
+
+- "Jobs working": `_helper.effective_state(job, activity_map.get(id)) == "working"` over `self._scoped_jobs()`. That is what `enrich_job` puts in the row's `state`, which the State column shows.
+- In filter typing mode, Enter ends typing and keeps the filter; a second Enter switches. Letters (including `j`, `k`, `s`, `q`) are text while typing; arrows still move. Esc clears the filter (and typing), a second Esc closes.
+- Notes ("Already on main", "Copied …", "Switching to …", "Merge is not built yet") show on the right of the count line, not in `flash_msg`, so they are visible inside the modal. They clear on the next key.
+- The switch question lists the dirty file count, the working job count and "Git refuses a switch that would overwrite changes."; default Cancel when jobs are working.
+- A failed switch shows git's message with `_show_text_modal` (full screen) and stays in the modal.
+
+Checked:
+
+- `python3 tests/sb-agents/test_dash_branch_modal.py`: 53 OK (one test switches branch in a temp repo under `$TMPDIR`).
+- `test_stuck_answers.py` 101 OK, `test_dash_setup.py` OK, `test_dash_memory_modal.py` OK, `test_dash_restart.py` OK, `test_branches.py` OK, `test_dash_full_name.py` OK, `test_dash_help_search.py` OK.
+- `test_dash_parts.py`: only the known `dash_help_memory.py` (1138 lines) failure.
+- `py_compile` on every changed file: OK. `python3 scripts/sb-agents-dash.py --render | head -5` prints the Jobs rows.
+- Under `ht` at 120x30 in a temp repo (`main`, `feature/login`, `fix/typo`): ← from Settings reached the branch name, Enter opened the modal (layout as above, footer fits), `j` + Enter switched the temp repo to `feature/login` and the title line showed it. The workspace repo stayed on `sarban-setup`. `s` and `r` were not pressed there, so the real dash prefs were not written.
+- A bug found by the tests and fixed: a double click switched to the branch the cursor was on before the click.
+
+For the next step:
+
+- `m` is the `elif ch == ord("m")` branch at the end of the key loop in `_action_branch_modal`; replace the note with the merge flow. `cur_branch()` is the row under the cursor; `every` is the full list, `listed` the sorted and filtered one.
+- The Tags tab draws in the `if tab == BRANCH_TAB_TAGS:` block of `draw()`; keys on that tab are skipped by `if tab != BRANCH_TAB_BRANCHES: continue` near the end of the loop. `branch_footer("tags", …)` has only `Tab=branches  Esc=close` now; add `s`, `/`, `c` there.
+- `Screen` in the test file records `put` calls per frame (`line`, `text`, `cursor_name`); `ModalBase` patches `_branches` and the prefs file.
+- An auto-commit hook in this tree commits edits as they are made, so this step's work landed in several small commits.
