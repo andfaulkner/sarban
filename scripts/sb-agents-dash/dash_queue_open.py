@@ -35,6 +35,15 @@ class DashQueueOpenMixin:
         elif row["kind"] == ROW_QUEUED:
             self._action_launch_queued_now(row)
 
+    def _queued_entry_cwd(self, qid):
+        """The folder queue entry `qid` starts in, as launch_queued picks
+        it: its own `cwd` when that still exists, else the dashboard's."""
+        entry = next(
+            (e for e in getattr(self, "queue", None) or []
+             if e.get("id") == qid), {})
+        cwd = entry.get("cwd") or ""
+        return cwd if os.path.isdir(cwd) else os.getcwd()
+
     def _launch_queued_chain_now(self, row):
         """Start a queued chain now, where it stands in the queue: it stays
         that queue step while it runs, so what is queued behind it still
@@ -51,6 +60,9 @@ class DashQueueOpenMixin:
             question = "Start the queued chain now, without waiting?"
             lines = [row["name"]]
         if not self._confirm(question, lines):
+            return
+        if not self._ensure_trusted(
+                self._queued_entry_cwd(row["qid"]), "Chain not started"):
             return
         outcome, detail = _helper.start_chain_entry(self.jobs_dir, row["qid"])
         self.selected.clear()
@@ -79,9 +91,13 @@ class DashQueueOpenMixin:
         )
         if not self._confirm(question, [row["name"]]):
             return
+        qid = row["qid"]
+        # A new Claude job only: a parked one already runs in its folder.
+        if not held and row.get("backend") != "devin" and not self._ensure_trusted(
+                self._queued_entry_cwd(qid), "Launch cancelled"):
+            return
         if held:
             self._show_working(f"Resuming {row['name'][:60]}…")
-        qid = row["qid"]
         claimed = _helper.claim_queue_entry(self.jobs_dir, qid)
         if claimed is None:
             self.reload()
