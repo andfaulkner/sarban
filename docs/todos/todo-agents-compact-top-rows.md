@@ -498,3 +498,39 @@ Leaves committed: fixes, goldens (own commit), docs (own commit), this doc.
 
 ## Status
 
+
+## Status — 2026-12-17 — step 1: Row 0, `⚙ Settings` and `☕ Stay Awake`
+
+Done.
+
+- `dash_awake.py`: module-level `top_right_labels(room, awake_on, countdown)`
+  (room = `clock_x - tabs_end`, widths by `display_width`) picks the labels
+  by the six levels of Assumption 1. Labels are module constants
+  `COG_LABEL` (` ⚙ `), `COG_SETTINGS_LABEL` (` ⚙ Settings `),
+  `AWAKE_IDLE_LABEL`, `AWAKE_ICON_LABEL` (` ☕ `), mirrored on the mixin.
+  `_draw_top_right(clock_x, tabs_end)` reads the awake state once and calls
+  `_draw_cog_button(clock_x, label)` and `_draw_awake_button(right_x, label,
+  on)`; they no longer decide fit themselves. `_awake_label` is gone (only
+  the old draw code used it). Spacing, colours and focus marks unchanged.
+- `dash_draw.py`: the clock block calls `_draw_top_right`.
+- `ht_frames.py`: `AWAKE_RE` accepts every folded form, the cog alone
+  included.
+- `test_dash_awake.py`: `TopRightLevelTests` (six levels off and on, the
+  exact room where each level starts, drawn labels = spans, clicks on the
+  short and long cog and the short awake button, focus marks beside the
+  short forms and the long cog). The old header helper now draws the cog
+  too, as `draw()` does, so the focus-order tests now pass through the cog.
+- Thresholds with the four tabs (room = w − 54): keep-awake off, level 1 at
+  ≥ 88 columns, 2 at 79–87, 3/4 (same labels when off) at 68–78, 5 at
+  62–67, 6 below 62. On (`3h12m`): 1 at ≥ 94, 2 at 85–93, 3 at 74–84, 4 at
+  68–73, 5 at 62–67.
+- Checked: the six Step 1 test scripts pass; `py_compile` of the parts.
+  Real dashboard under `ht` (temp root, temp HOME, fake keep-awake process
+  for "on") at 200, 120, 100, 80, 60 and also 76, 72, 64 columns: 200/120/100
+  show `☕ Stay Awake [3h12m]  ⚙ Settings`; 80 shows `☕ Stay Awake  ⚙` (off)
+  and `☕ 3h12m  ⚙` (on); 72 shows `☕  ⚙`; 64 shows `⚙` alone; 60 shows only
+  the clock. Not checked in the tmux panel host (Step 4 does that walk).
+- Note for later steps: the code and test edits were committed in five
+  pieces (`dfffac74` … `0861c5db`) by something else in the shared tree
+  while this step was still working; the content is this step's and HEAD
+  matched the tested working copy.
