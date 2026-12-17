@@ -238,6 +238,7 @@ def scenario(make_dash, where):
     repo.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
     calls_log.unlink(missing_ok=True)
+    config.unlink(missing_ok=True)
     mark = len(results)
     d = make_dash(repo)
     try:
@@ -245,40 +246,42 @@ def scenario(make_dash, where):
         check("nothing asks about trust before a job is started", calls() == [], calls())
 
         new_job(d, "first job")
-        ok = d.wait(QUESTION)
+        ok = d.wait(TRUST_DIALOG)
         frame = d.view()
-        show("Claude Code asks", frame)
-        check("starting a job opens Claude Code, which asks its question", ok)
-        check("the screen says why it opened, and names the folder",
-              "Claude Code does not trust this folder yet" in frame and str(repo) in frame)
-        check("it was opened as `claude /exit`, in the folder", calls() == [["/exit"]], calls())
-        d.send("n")
-        d.send("<Enter>", idle="1500ms")
+        show("trust dialog", frame)
+        check("starting a job shows the trust dialog", ok)
+        check("the dialog names the folder",
+              "does not trust this folder" in frame and str(repo) in frame)
+        check("no claude was called yet", calls() == [], calls())
+        d.send("q")
+        time.sleep(0.3)
         ok = d.wait("Launch cancelled: folder not trusted")
-        show("after no", d.view())
-        check("no brings the dashboard back, saying the launch was cancelled", ok)
-        check("no job was started", calls() == [["/exit"]] and not trusted(repo), calls())
+        show("after decline", d.view())
+        check("declining brings the dashboard back, saying the launch was cancelled", ok)
+        check("no job was started and folder is not trusted",
+              calls() == [] and not trusted(repo), calls())
 
         new_job(d, "second job")
-        check("the next job asks again", d.wait(QUESTION))
-        d.send("y")
+        check("the next job shows the dialog again", d.wait(TRUST_DIALOG))
         d.send("<Enter>", idle="1500ms")
         ok = d.wait("Launched: Second job")
         frame = d.view()
-        show("after yes", frame)
-        check("yes starts the job", ok)
-        check("the folder is trusted in Claude Code's config", trusted(repo))
+        show("after trust", frame)
+        check("accepting starts the job", ok)
+        check("the folder is trusted in the config", trusted(repo))
         bg = [c for c in calls() if c[:1] == ["--bg"]]
-        check("claude --bg ran once, after the answer",
+        check("claude --bg ran once, after the trust was set",
               len(bg) == 1 and "second job" in bg[0] and calls()[-1] == bg[0], calls())
+        check("no claude /exit was needed",
+              not any(c == ["/exit"] for c in calls()), calls())
         check("the dashboard's keys still work: the job is the selected row",
               any("Second job" in line for line in frame.splitlines()))
 
         new_job(d, "third job")
         ok = d.wait("Launched: Third job")
         show("third job", d.view())
-        check("a third job starts with no question",
-              ok and sum(1 for c in calls() if c == ["/exit"]) == 2, calls())
+        check("a third job starts with no dialog",
+              ok and not any(c == ["/exit"] for c in calls()), calls())
     finally:
         d.stop()
         results[mark:] = [(f"{where}: {label}", ok) for label, ok in results[mark:]]
