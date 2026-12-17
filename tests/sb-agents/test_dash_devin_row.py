@@ -169,16 +169,11 @@ class NarrowTests(Case):
         self.assertIn("hello there", scr.line(dash.MSG_Y + 1))
         self.assertNotIn("hello", scr.line(dash.MSG_Y))
 
-    def test_view_chip_overlay_moves_with_the_row(self):
-        # 120 columns: the chips are folded and the chains chip is drawn.
-        d = self.dash_at(120)
-        self.draw(d)
-        self.assertEqual(d._models_extra, 0)
-        self.assertEqual({y for y, *_ in d._overlays}, {dash.VIEW_Y})
-        # Long rate limits leave Devin no room: the overlay row follows.
-        self.draw(d, rate=("r" * 60, dash.C_DIM))
-        self.assertEqual(d._models_extra, 1)
-        self.assertEqual({y for y, *_ in d._overlays}, {dash.VIEW_Y + 1})
+    def test_no_overlays_on_the_view_block(self):
+        for w in (120, NARROW_W):
+            d = self.dash_at(w)
+            self.draw(d)
+            self.assertEqual(d._overlays, [], f"w={w}")
 
     def test_resize_moves_devin_back(self):
         d = self.dash_at(NARROW_W)
