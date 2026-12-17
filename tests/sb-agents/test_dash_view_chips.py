@@ -8,19 +8,15 @@ Run directly:  python3 tests/sb-agents/test_dash_view_chips.py
 """
 
 import curses
-import importlib.util
-import os
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_dash_jira as tj  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
-)
-dash = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(dash)
+dash = tj.dash
 
 # Short sort / group names: every box fits with full labels from 139
 # columns (grouped) and the chips fold below that.
@@ -276,20 +272,36 @@ class OverlayTests(unittest.TestCase):
             data.decode(),
             f"\x1b7\x1b[{dash.VIEW_Y + 1};51H\x1b[0;1;7m⛓️\x1b[0m\x1b8")
 
-    def test_draw_writes_overlays_only_after_a_flushed_refresh(self):
-        d = dash.Dashboard.__new__(dash.Dashboard)
-        d.scr = mock.Mock()
+    def full_draw(self, flush, w=FULL_W, tab=None):
+        d = tj.make_dash(tab=dash.TAB_JOBS if tab is None else tab)
+        d.scr.getmaxyx.return_value = (40, w)
         calls = []
         d.scr.refresh = lambda: calls.append("refresh")
-        d._write_overlays = lambda: calls.append("overlays")
-        d.scr.getmaxyx.return_value = (5, 30)  # too small: early return
-        d._layout = lambda: dash.JOBS_LAYOUT
-        d._safe_addstr = lambda *a, **k: None
-        d.draw()
-        # The too-small path draws no chips and writes no overlays.
-        self.assertEqual(calls, ["refresh"])
+        d._write_overlays = lambda: calls.append(("overlays", list(d._overlays)))
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+            d.draw(flush=flush)
+        return d, calls
+
+    def test_draw_writes_overlays_after_the_refresh(self):
+        d, calls = self.full_draw(True)
+        self.assertEqual(calls[0], "refresh")
+        self.assertEqual(calls[1][0], "overlays")
+        self.assertEqual([o[2] for o in calls[1][1]], ["⛓️"])
+
+    def test_backdrop_draw_writes_no_overlay(self):
+        # A modal paints the dashboard with flush=False: no emoji over it.
+        _, calls = self.full_draw(False)
+        self.assertEqual(calls, [])
+
+    def test_other_tabs_have_no_overlay(self):
+        d, calls = self.full_draw(True, tab=dash.TAB_PRS)
         self.assertEqual(d._overlays, [])
 
+    def test_too_small_screen_has_no_overlay(self):
+        d, calls = self.full_draw(True, w=30)
+        self.assertEqual(d._overlays, [])
 
 if __name__ == "__main__":
     unittest.main()
