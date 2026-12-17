@@ -148,8 +148,8 @@ def branch_footer(tab, width, filtering=False):
         parts = [("s=sort", 1), ("Tab=branches", 2), ("/=filter", 3), ("c=copy", 4),
                  ("Esc=close", 0)]
     else:
-        parts = [("Enter=switch", 0), ("m=merge into…", 6), ("s=sort", 2),
-                 ("r=remotes", 3), ("Tab=tags", 5), ("/=filter", 4),
+        parts = [("Enter=switch", 0), ("m=merge into…", 2), ("s=sort", 3),
+                 ("r=remotes", 4), ("Tab=tags", 5), ("/=filter", 6),
                  ("c=copy", 7), ("Esc=close", 1)]
     return fit_hint(parts, width)
 

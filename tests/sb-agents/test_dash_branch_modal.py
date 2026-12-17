@@ -927,6 +927,11 @@ class PureHelpers(unittest.TestCase):
             self.assertLessEqual(dash.display_width(line), w)
             self.assertIn("Enter=switch", line)
         self.assertIn("Esc=close", dash.branch_footer("branches", 40))
+        # The plan's order: merge is dropped after sort, remotes, Tab, filter and copy.
+        narrow = dash.branch_footer("branches", 60)
+        self.assertIn("m=merge into…", narrow)
+        self.assertNotIn("c=copy", narrow)
+        self.assertIn("m=merge into…", dash.branch_footer("branches", 78))
         self.assertEqual(dash.branch_footer("tags", 80),
                          " s=sort  Tab=branches  /=filter  c=copy  Esc=close")
         self.assertEqual(dash.branch_footer("tags", 32), " s=sort  Tab=branches  Esc=close")
