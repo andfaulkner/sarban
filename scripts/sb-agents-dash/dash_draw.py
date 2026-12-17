@@ -585,29 +585,17 @@ class DashDrawMixin:
         self._setup_span = None
         self._setup_cta_span = None
         self._topbar_items = ()
-        if self.tab == TAB_JOBS:
+        self._topbar_rows = ()
+        if models is not None:
             rx = 1
-            claude_model = _get_model()
-            effort_segs = _get_effort()
-            rate_segs = _get_rate_limits()
-            model_segs = format_model(claude_model)
             topbar = []
+            rows = []
 
             # Claude: model, effort, the mode new jobs start in (always
             # shown, so there is always something to click), rate limits.
             self._safe_addstr(MODELS_Y, rx, "Claude ", curses.color_pair(C_DIM))
             rx += len("Claude ")
-            chips = []
-            if model_segs:
-                chips.append((*model_segs[0], "_action_pick_claude_model"))
-            if effort_segs:
-                chips.append((*effort_segs[0], "_action_pick_effort"))
-            job_mode = getattr(self, "job_mode", JOB_MODE_DEFAULT)
-            chips.append((
-                job_mode_chip(job_mode), JOB_MODE_COLORS.get(job_mode, C_DIM),
-                "_action_pick_job_mode",
-            ))
-            for i, (text, cp, action) in enumerate(chips):
+            for i, (text, cp, action) in enumerate(models["chips"]):
                 if i:
                     self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
                     rx += 2
@@ -618,12 +606,14 @@ class DashDrawMixin:
                 span = (rx, rx + len(text))
                 rx = span[1]
                 topbar.append((*span, action))
+                rows.append(MODELS_Y)
                 if action == "_action_pick_claude_model":
                     self._claude_model_span = span
                 elif action == "_action_pick_effort":
                     self._effort_span = span
                 else:
                     self._job_mode_span = span
+            rate_segs = models["rate_segs"]
             if rate_segs:
                 self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
                 rx += 2
@@ -634,29 +624,30 @@ class DashDrawMixin:
                 self._safe_addstr(MODELS_Y, rx, text, attr)
                 rx += len(text)
 
-            # Devin model — shown only when the devin CLI is available
+            # Devin model — shown only when the devin CLI is available. When
+            # the Models row cannot hold it (devin_wraps), it goes on a row
+            # of its own under the Models row, at the left edge.
             self._devin_model_span = (0, 0)
-            if devin_available():
-                devin_model = _get_devin_model()
-                rx += 3
-                self._safe_addstr(MODELS_Y, rx, "Devin ", curses.color_pair(C_DIM))
-                rx += len("Devin ")
-                d_x0 = rx
-                if devin_model:
-                    d_name = model_display_name(devin_model)
-                    d_cp = model_color(devin_model)
+            if models["devin"] is not None:
+                d_name, d_cp = models["devin"]
+                if models["wraps"]:
+                    dy, dx = MODELS_Y + 1, 1
                 else:
-                    d_name = "not set"
-                    d_cp = C_DIM
+                    dy, dx = MODELS_Y, rx + DEVIN_GAP
+                self._safe_addstr(dy, dx, DEVIN_PREFIX, curses.color_pair(C_DIM))
+                d_x0 = dx + len(DEVIN_PREFIX)
                 d_attr = curses.color_pair(d_cp)
                 if d_cp != C_DIM:
                     d_attr |= curses.A_BOLD
                 else:
                     d_attr |= curses.A_DIM
-                self._safe_addstr(MODELS_Y, rx, d_name, d_attr)
-                rx += len(d_name)
-                self._devin_model_span = (d_x0, rx)
-                topbar.append((d_x0, rx, "_action_pick_devin_model"))
+                self._safe_addstr(dy, d_x0, d_name, d_attr)
+                d_x1 = d_x0 + display_width(d_name)
+                if not models["wraps"]:
+                    rx = d_x1
+                self._devin_model_span = (d_x0, d_x1)
+                topbar.append((d_x0, d_x1, "_action_pick_devin_model"))
+                rows.append(dy)
 
             # ≡ button: global options, right edge of the row. Dropped when
             # the row has no room left for it.
@@ -683,17 +674,22 @@ class DashDrawMixin:
                     setup_item = self._draw_setup_button(cx0, rx)
                     if setup_item is not None:
                         topbar.append(setup_item)
+                        rows.append(MODELS_Y)
                     topbar.append(
                         (cx0, self._chains_span[1], "_action_chain_launcher")
                     )
+                    rows.append(MODELS_Y)
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
+                rows.append(MODELS_Y)
 
             self._topbar_items = tuple(topbar)
+            self._topbar_rows = tuple(rows)
 
             # Topbar focus highlight
             tf = self._topbar_focus
             if tf is not None and 0 <= tf < len(topbar):
                 x0, x1, action = topbar[tf]
+                ty = rows[tf]
                 # Filled buttons redraw their own label, filled in the focus
                 # colour. instr() counts bytes, not cells, so reading back a
                 # label with a multi-byte glyph (⛓, ≡) would stop short.
@@ -704,22 +700,22 @@ class DashDrawMixin:
                 }.get(action)
                 if button_label is not None:
                     self._safe_addstr(
-                        MODELS_Y, x0, button_label,
+                        ty, x0, button_label,
                         curses.color_pair(C_CYAN) | curses.A_REVERSE | curses.A_BOLD,
                     )
                 else:
                     try:
-                        text = self.scr.instr(MODELS_Y, x0, x1 - x0).decode(
+                        text = self.scr.instr(ty, x0, x1 - x0).decode(
                             "utf-8", "replace")
                         self._safe_addstr(
-                            MODELS_Y, x0, text,
+                            ty, x0, text,
                             curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD,
                         )
                     except curses.error:
                         pass
 
         # Search bar or flash message
-        y = MSG_Y
+        y = Dashboard._row_y(self, MSG_Y)
         if self.searching:
             prompt = f" > {self.search}"
             self._safe_addstr(
@@ -765,7 +761,7 @@ class DashDrawMixin:
         else:
             self._safe_addstr(y, 0, "")
 
-        if lay is JOBS_LAYOUT:
+        if Dashboard._has_view_block(self):
             self._draw_view_block(w, sort_name, group_name)
 
         if self.tab == TAB_JIRA and not self.zombie_mode:
