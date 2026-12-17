@@ -131,6 +131,13 @@ class DashSetupMixin:
         self._setup_span = (sx0, sx0 + display_width(label))
         return (sx0, self._setup_span[1], "_action_setup")
 
+    def _setup_button_label(self):
+        """The label the Models row button would show, None when the
+        button is not wanted (state unknown, or the folder is set up)."""
+        if setup_is_done(self._setup_state):
+            return None
+        return self._setup_label()
+
     def _setup_button_attr(self):
         """`Setup` in white on blue; `Rerun setup` like ⛓ Chains."""
         if setup_is_done(self._setup_state):
