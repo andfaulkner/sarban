@@ -181,7 +181,7 @@ Inspired by https://herdr.dev/ comparison (2026-10-22).
 - [ ] Semantic state detection - parse transcripts for structured signals (tool calls in flight, permission prompts, `result:` lines) instead of pattern-matching prose. Detect "blocked on input" as a first-class state.
 - [ ] Lightweight daemon - a small supervisor (`sb agents daemon`) that owns the queue, runs PR polling, and fires notifications without tying up a Claude session. Survives terminal close.
 - [ ] Blocked-job surfacing - when a job is waiting for user input (permission prompt, clarifying question), bubble it to the top with distinct visual treatment
-- [ ] Mouse support - clickable rows, tabs, and scroll in the TUI. Not pane splitting, just basic navigation.
+- [x] Mouse support - clickable rows, tabs, and scroll in the TUI. Not pane splitting, just basic navigation.
 - [ ] Token burn rate - show tokens/min per job in the Jobs tab to spot runaway agents before they eat the quota
 - [ ] Generic agent launch - `./sb bg --cmd "aider ..."` to track any agent CLI in the dashboard, not just Claude and Devin
 
