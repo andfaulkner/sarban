@@ -170,9 +170,9 @@ def branch_footer(tab, width, filtering=False, base_name=None):
         parts = [("s=sort", 1), ("Tab=branches", 2), ("/=filter", 3), ("c=copy", 4),
                  ("Esc=close", 0)]
     else:
-        parts = [("Enter=switch", 0), ("m=merge into…", 2), ("s=sort", 3),
-                 ("r=remotes", 4), ("Tab=tags", 5), ("/=filter", 6),
-                 ("c=copy", 7), ("Esc=close", 1)]
+        parts = [("Enter=switch", 0), ("m=merge into…", 2), ("d=delete", 3),
+                 ("s=sort", 4), ("r=remotes", 5), ("Tab=tags", 6),
+                 ("/=filter", 7), ("c=copy", 8), ("Esc=close", 1)]
         if base_name:
             parts.insert(2, (f"p=pull {base_name}", 2.5))
     return fit_hint(parts, width)
@@ -758,6 +758,9 @@ class DashBranchMixin:
             elif ch == ord("p"):
                 note = self._branch_pull(cwd, base, draw)
                 every = read()
+            elif ch == ord("d") and item:
+                note = self._branch_delete(cwd, item, draw)
+                every, tags = read(), None
             elif ch == ord("m"):
                 done = self._branch_merge(cwd, every, sort, item, draw)
                 if done is True:
