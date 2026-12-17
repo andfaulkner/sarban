@@ -118,39 +118,96 @@ UNDO_MENU_ENTRIES = [
 ]
 
 
+def _new_work_entries(where=""):
+    """The entries that start new work, in menu order. `where` is
+    " in this group" on a group header, where the new job joins the group."""
+    entries = [(f"New Claude job{where}…", "n / Ctrl-N", "_action_new_job", ())]
+    if devin_available():
+        entries.append((
+            f"New Devin session{where}…", "N / Ctrl-Alt-N", "_action_new_devin", (),
+        ))
+    entries.append(("Chain launcher…", "H", "_action_chain_launcher", ()))
+    return entries
+
+
+def _queue_after_entries(verb, what):
+    """Queue more work behind a row: `verb` is "Run" on a job and "Queue" on
+    a queue row, `what` is "one" or "chain"."""
+    entries = [(
+        f"{verb} a Claude job after this {what}…", "A", "_action_queue_after", (),
+    )]
+    if devin_available():
+        entries.append((
+            f"{verb} a Devin session after this {what}…", "Ctrl-Alt-A",
+            "_action_queue_after_devin", (),
+        ))
+    entries.append(("Queue editor…", "C", "_action_queue_editor", ()))
+    return entries
+
+
 def job_action_entries(row, n_selected):
-    """Actions-menu entries (label, key, method, args) for the Jobs tab."""
+    """Actions-menu entries (label, key, method, args) for the Jobs tab.
+
+    Every row kind lists its entries in the same order of groups, so an
+    action sits in the same part of the menu whatever the row is. A new
+    entry goes in its group, not at the end:
+
+    1. view      what Enter does, then the other ways to look at the row
+    2. run       background command, pause / resume, stop, launch now
+    3. PRs       the linked PRs, then the link itself
+    4. next      what the row will run (a queue row), duplicate, work
+                 queued after it, parking it
+    5. marks     active, current, pin, done, tier
+    6. organize  rename, groups, move up / down
+    7. copy      the name
+    8. remove    archive, then delete: always the row's last entries
+    9. dashboard new work and prompt history, which belong to no row
+                 (_action_menu adds undo, redo and the project scope after)
+    """
     if row is None:
-        entries = [
-            ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
-            ("Chain launcher…", "H", "_action_chain_launcher", ()),
+        return [
+            *_new_work_entries(),
+            ("Prompt history…", "I", "_action_prompt_history", ()),
         ]
-        if devin_available():
-            entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
-        entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
-        return entries
     kind = row.get("kind")
     if kind in JOB_ROW_KINDS and row.get("_pending"):
         return [
             ("This step hasn't started yet", "", "", ()),
         ]
+    marks = [
+        ("Toggle active ⭐", "!", "_action_active", ()),
+        ("Toggle current 🔥", "c", "_action_current", ()),
+        ("Toggle pin 📌", "t", "_action_pin", ()),
+        ("Toggle done ✅", "D", "_action_done", ()),
+        ("Promote tier", "+", "_action_tier", (1,)),
+        ("Demote tier", "-", "_action_tier", (-1,)),
+    ]
+    moves = [
+        ("Move up", "<", "_action_move", (-1,)),
+        ("Move down", ">", "_action_move", (1,)),
+    ]
+    queue_moves = [
+        ("Move up in the queue", "<", "_action_move", (-1,)),
+        ("Move down in the queue", ">", "_action_move", (1,)),
+    ]
     if n_selected > 0:
         return [
+            # run
+            ("Pause / resume", "Ctrl-P", "_action_pause", ()),
+            ("Stop", "K", "_action_stop", ()),
+            # PRs
             ("Link to a PR…", "L", "_action_link_pr", ()),
-            ("Toggle active ⭐", "!", "_action_active", ()),
-            ("Toggle current 🔥", "c", "_action_current", ()),
-            ("Toggle pin 📌", "t", "_action_pin", ()),
-            ("Toggle done ✅", "D", "_action_done", ()),
-            ("Promote tier", "+", "_action_tier", (1,)),
-            ("Demote tier", "-", "_action_tier", (-1,)),
+            # next
+            ("Park in a queue…", "Q", "_action_move_to_queue", ()),
+            *marks,
+            # organize
             ("New group from selection…", "G", "_action_new_group", ()),
             ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
-            ("Stop", "K", "_action_stop", ()),
-            ("Pause / resume", "Ctrl-P", "_action_pause", ()),
-            ("Park in a queue…", "Q", "_action_move_to_queue", ()),
+            # copy
+            ("Copy names", "y", "_action_copy", ()),
+            # remove
             ("Archive", "a", "_action_archive", ()),
             ("Delete", "x", "_action_kill", ()),
-            ("Copy names", "y", "_action_copy", ()),
         ]
     if kind == ROW_SEPARATOR:
         return []
@@ -159,6 +216,8 @@ def job_action_entries(row, n_selected):
             return []
         return [("Expand / collapse", "Enter / e", "_toggle_group", (row["group_id"],))]
     if kind == ROW_JOB_PR:
+        # The row is a PR: view it, work on it, then where else it shows.
+        # Unlinking takes the row away, so it is last.
         return [
             ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
             ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
@@ -167,10 +226,10 @@ def job_action_entries(row, n_selected):
             ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
             *([("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,))]
               if devin_available() else []),
-            ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             ("Approve the PR…", "", "_action_pr_approve", ()),
-            ("Unlink PR from job", "L", "_action_link_pr", ()),
+            ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
+            ("Unlink PR from job", "L", "_action_link_pr", ()),
         ]
     if kind == ROW_QUEUE_HEADER:
         return [
@@ -189,26 +248,27 @@ def job_action_entries(row, n_selected):
              "_action_queued_model_effort", ()),
         ]
         return [
+            # view
             ("Open transcript (read-only)", "Enter", "_enter_job", ()),
+            ("View original prompt", "i", "_action_view_prompt", ()),
+            # run
             ("Resume now (ahead of the queue)…", "Ctrl-P", "_action_pause", ()),
             # p flags the entry, as on any queue row: the job stays parked.
             ("Unpause (the queue resumes it at its turn)" if row.get("paused")
              else "Pause (the queue will skip it)", "p", "_action_pin", ()),
+            # next
+            *model,
+            *_queue_after_entries("Queue", "one"),
+            # marks: p is taken by the queue step, so the pin has no key here
             ("Toggle active ⭐", "!", "_action_active", ()),
             ("Toggle current 🔥", "c", "_action_current", ()),
             ("Toggle pin 📌", "", "_action_pin_jobs", ()),
             ("Toggle done ✅", "D", "_action_done", ()),
             ("Promote tier", "+", "_action_tier", (1,)),
             ("Demote tier", "-", "_action_tier", (-1,)),
-            ("View original prompt", "i", "_action_view_prompt", ()),
-            *model,
-            ("Move up in the queue", "<", "_action_move", (-1,)),
-            ("Move down in the queue", ">", "_action_move", (1,)),
-            ("Queue a Claude job after this one…", "A",
-             "_action_queue_after", ()),
-            *([("Queue a Devin session after this one…", "Ctrl-Alt-A",
-                "_action_queue_after_devin", ())] if devin_available() else []),
-            ("Queue editor…", "C", "_action_queue_editor", ()),
+            # organize
+            *queue_moves,
+            # remove
             ("Take out of the queue (stays paused)", "X",
              "_action_unqueue_paused", ()),
             ("Delete", "x", "_action_kill", ()),
@@ -216,11 +276,16 @@ def job_action_entries(row, n_selected):
     if kind == ROW_QUEUED and row.get("chain_header"):
         # A chain queued as a queue step: a chain header that takes the
         # queue's own actions. What it offers follows how far it has got.
-        entries = [("Expand / collapse chain", "Enter / e", "_toggle_expand", ())]
+        entries = [
+            # view
+            ("Expand / collapse chain", "Enter / e", "_toggle_expand", ()),
+            ("View chain file", "v / i", "_peek_job", ()),
+        ]
+        # run
         if row.get("chain_running"):
             entries += [
-                ("Stop the running step", "K", "_action_stop", ()),
                 ("Pause / resume the running step", "Ctrl-P", "_action_pause", ()),
+                ("Stop the running step", "K", "_action_stop", ()),
             ]
         elif row.get("chain_started"):
             entries.append((
@@ -235,14 +300,11 @@ def job_action_entries(row, n_selected):
                  else "Pause (the queue will skip it)", "p", "_action_pin", ()),
             ]
         entries += [
-            ("View chain file", "v / i", "_peek_job", ()),
-            ("Move up in the queue", "<", "_action_move", (-1,)),
-            ("Move down in the queue", ">", "_action_move", (1,)),
-            ("Queue a Claude job after this chain…", "A",
-             "_action_queue_after", ()),
-            *([("Queue a Devin session after this chain…", "Ctrl-Alt-A",
-                "_action_queue_after_devin", ())] if devin_available() else []),
-            ("Queue editor…", "C", "_action_queue_editor", ()),
+            # next
+            *_queue_after_entries("Queue", "chain"),
+            # organize
+            *queue_moves,
+            # remove
             ("Take out of the queue (the chain keeps running)"
              if row.get("chain_running") else "Remove from queue",
              "x", "_action_kill", ()),
@@ -250,164 +312,140 @@ def job_action_entries(row, n_selected):
         return entries
     if kind == ROW_QUEUED:
         return [
+            # view
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
             ("View queued prompt", "v", "_peek_job", ()),
+            # run
+            ("Pause / resume", "p / Ctrl-P", "_action_pin", ()),
+            # next: what it will run, then what runs after it
             ("Edit queued prompt…", "i", "_action_view_prompt", ()),
             ("Model, effort & mode…", "Ctrl-O", "_action_queued_model_effort", ()),
-            ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
-            ("Pause / resume", "p / Ctrl-P", "_action_pin", ()),
             *([("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ())]
               if devin_available() else []),
-            ("Move up in the queue", "<", "_action_move", (-1,)),
-            ("Move down in the queue", ">", "_action_move", (1,)),
-            ("Queue a Claude job after this one…", "A",
-             "_action_queue_after", ()),
-            *([("Queue a Devin session after this one…", "Ctrl-Alt-A",
-                "_action_queue_after_devin", ())] if devin_available() else []),
-            ("Queue editor…", "C", "_action_queue_editor", ()),
+            *_queue_after_entries("Queue", "one"),
+            # organize
+            ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
+            *queue_moves,
+            # remove
             ("Take out of the queue (launches it paused)…", "X",
              "_action_unqueue_paused", ()),
             ("Delete", "x", "_action_kill", ()),
         ]
-    flags = [
-        ("Toggle active ⭐", "!", "_action_active", ()),
-        ("Toggle current 🔥", "c", "_action_current", ()),
-        ("Toggle pin 📌", "t", "_action_pin", ()),
-        ("Toggle done ✅", "D", "_action_done", ()),
-        ("Promote tier", "+", "_action_tier", (1,)),
-        ("Demote tier", "-", "_action_tier", (-1,)),
-    ]
-    moves = [
-        ("Move up", "<", "_action_move", (-1,)),
-        ("Move down", ">", "_action_move", (1,)),
-    ]
     if kind == ROW_JOBGROUP_HEADER and row.get("pr_url"):
         return [
+            # view
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Open PR in browser", "P", "_action_open_job_prs", ()),
             ("Review PR diff & comments…", "d", "_action_pr_diff", ()),
+            # PRs
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
             *([("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,))]
               if devin_available() else []),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
-            *flags,
-            ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
-            ("Chain launcher…", "H", "_action_chain_launcher", ()),
-            *([("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ())]
-              if devin_available() else []),
+            # next
+            *_new_work_entries(" in this group"),
+            *marks,
         ]
     if kind == ROW_JOBGROUP_HEADER:
         return [
+            # view
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
+            # run
+            ("Pause / resume members", "Ctrl-P", "_action_pause", ()),
+            # next
+            *_new_work_entries(" in this group"),
+            *marks,
+            # organize
             ("Rename group…", "Ctrl-R", "_action_rename", ()),
             ("New parent group around this group…", "G", "_action_new_group", ()),
             ("Nest under a group… / un-nest", "Ctrl-G", "_action_add_to_group", ()),
-            *flags, *moves,
-            ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
-            ("Chain launcher…", "H", "_action_chain_launcher", ()),
-            *([("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ())]
-              if devin_available() else []),
-            ("Pause / resume members", "Ctrl-P", "_action_pause", ()),
+            *moves,
+            # remove
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
     if kind != ROW_CHAIN_HEADER and kind not in JOB_ROW_KINDS:
         return []
     is_chain = kind == ROW_CHAIN_HEADER
-    entries = []
-    if is_chain:
-        entries.append(("Expand / collapse chain", "Enter / e", "_toggle_expand", ()))
-    else:
-        open_label = (
-            "Resume Devin session" if row.get("backend") == "devin"
-            else "Open in Claude"
-        )
-        entries.append((open_label, "Enter", "_enter_job", ()))
-        entries.append(("Peek at transcript", "v", "_peek_job", ()))
-        entries.append(("Show full name", "w", "_action_toggle_full_name", ()))
-        entries.append((
-            "View given name" if row.get("given_name")
-            else "View original prompt",
-            "i", "_action_view_prompt", (),
-        ))
-        if row.get("prs"):
-            entries.append(
-                ("Expand / collapse linked PRs", "e", "_toggle_expand", ())
-            )
-            entries.append(
-                ("Open linked PRs in browser", "P", "_action_open_job_prs", ())
-            )
-            entries.append((
-                "Dispatch AI review of a linked PR…", "R", "_action_pr_review", (),
-            ))
-            entries.append((
-                "New fix job for a linked PR…", "F", "_action_pr_fix", (),
-            ))
-            entries.append((
-                "Fix a linked PR until clean (loop)…", "U", "_action_pr_fix_loop", (),
-            ))
-            if devin_available():
-                entries.append((
-                    "Fix a linked PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,),
-                ))
-            entries.append((
-                "Jump to a linked PR in PRs tab", "J", "_action_jump_pr_tab", (),
-            ))
-    entries.append(("Link to a PR…", "L", "_action_link_pr", ()))
-    if not is_chain:
-        entries.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
-        entries.append((
-            "Run a Claude job after this one…", "A",
-            "_action_queue_after", (),
-        ))
-        if devin_available():
-            entries.append((
-                "Run a Devin session after this one…", "Ctrl-Alt-A",
-                "_action_queue_after_devin", (),
-            ))
-        entries.append(("Queue editor…", "C", "_action_queue_editor", ()))
-    if is_chain or kind == ROW_CHAIN_STEP:
-        entries.append(("Park chain in a queue…", "Q", "_action_move_to_queue", ()))
-    else:
-        entries.append(("Park in a queue…", "Q", "_action_move_to_queue", ()))
-    entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
-    entries.append(("Chain launcher…", "H", "_action_chain_launcher", ()))
-    if devin_available():
-        entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
-    entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
-    entries.extend(flags + moves)
-    entries.append((
-        "New group from this chain…" if is_chain else "New group from this job…",
-        "G", "_action_new_group", (),
-    ))
-    entries.append(("Add to a group…", "Ctrl-G", "_action_add_to_group", ()))
-    entries.append((
-        "Rename chain…" if is_chain else "Rename…", "Ctrl-R", "_action_rename", (),
-    ))
     finished = _job_row_finished(row)
     live = not finished or (not is_chain and (
         bool(row.get("mem_kb"))
         or (row.get("backend") == "devin" and bool(row.get("pid")))
     ))
-    if live:
-        entries.append(("Stop", "K", "_action_stop", ()))
+
+    if is_chain:
+        view = [("Expand / collapse chain", "Enter / e", "_toggle_expand", ())]
+    else:
+        view = [
+            ("Resume Devin session" if row.get("backend") == "devin"
+             else "Open in Claude", "Enter", "_enter_job", ()),
+            ("Peek at transcript", "v", "_peek_job", ()),
+            ("View given name" if row.get("given_name")
+             else "View original prompt", "i", "_action_view_prompt", ()),
+            ("Show full name", "w", "_action_toggle_full_name", ()),
+        ]
+
+    # The least drastic first: look at what a stuck job waits on, end only
+    # that command, freeze the job, stop it.
+    run = []
     if not is_chain and (row.get("state") == "stuck" or row.get("bg_ack")):
         # stop it, keep waiting, or leave it running: the W dialog
-        entries.append(("Background command: what it waits on…", "W",
-                        "_action_bg_command", ()))
+        run.append(("Background command: what it waits on…", "W",
+                    "_action_bg_command", ()))
     if not is_chain and row.get("state") == "stuck":
         # the job is told the command ended, and carries on
-        entries.append(("Stop its background command…", "", "_action_stop_bg", ()))
+        run.append(("Stop its background command…", "", "_action_stop_bg", ()))
     if is_chain:
         if not finished:
-            entries.append(("Pause / resume steps", "Ctrl-P", "_action_pause", ()))
+            run.append(("Pause / resume steps", "Ctrl-P", "_action_pause", ()))
     elif row.get("paused"):
-        entries.append(("Resume", "Ctrl-P", "_action_pause", ()))
+        run.append(("Resume", "Ctrl-P", "_action_pause", ()))
     elif live:
-        entries.append(("Pause", "Ctrl-P", "_action_pause", ()))
+        run.append(("Pause", "Ctrl-P", "_action_pause", ()))
+    if live:
+        run.append(("Stop", "K", "_action_stop", ()))
+
+    prs = []
+    if not is_chain and row.get("prs"):
+        prs += [
+            ("Expand / collapse linked PRs", "e", "_toggle_expand", ()),
+            ("Open linked PRs in browser", "P", "_action_open_job_prs", ()),
+            ("Dispatch AI review of a linked PR…", "R", "_action_pr_review", ()),
+            ("New fix job for a linked PR…", "F", "_action_pr_fix", ()),
+            ("Fix a linked PR until clean (loop)…", "U", "_action_pr_fix_loop", ()),
+            *([("Fix a linked PR until clean (loop) as Devin…", "",
+                "_action_pr_fix_loop", (True,))] if devin_available() else []),
+            ("Jump to a linked PR in PRs tab", "J", "_action_jump_pr_tab", ()),
+        ]
+    prs.append(("Link to a PR…", "L", "_action_link_pr", ()))
+
+    following = []
+    if not is_chain:
+        following.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
+        following += _queue_after_entries("Run", "one")
+    following.append((
+        "Park chain in a queue…" if is_chain or kind == ROW_CHAIN_STEP
+        else "Park in a queue…", "Q", "_action_move_to_queue", (),
+    ))
+
+    organize = [
+        ("Rename chain…" if is_chain else "Rename…", "Ctrl-R", "_action_rename", ()),
+        ("New group from this chain…" if is_chain else "New group from this job…",
+         "G", "_action_new_group", ()),
+        ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
+        *moves,
+    ]
+    copy = [("Copy chain name" if is_chain else "Copy name", "y", "_action_copy", ())]
+    remove = []
     if finished:
-        entries.append(("Archive", "a", "_action_archive", ()))
-    entries.append(("Delete", "x", "_action_kill", ()))
-    entries.append(("Copy chain name" if is_chain else "Copy name", "y", "_action_copy", ()))
-    return entries
+        remove.append(("Archive", "a", "_action_archive", ()))
+    remove.append(("Delete", "x", "_action_kill", ()))
+    dashboard = [
+        *_new_work_entries(),
+        ("Prompt history…", "I", "_action_prompt_history", ()),
+    ]
+    return [
+        *view, *run, *prs, *following, *marks, *organize, *copy, *remove,
+        *dashboard,
+    ]
