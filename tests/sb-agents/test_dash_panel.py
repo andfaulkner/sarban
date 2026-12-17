@@ -1107,7 +1107,8 @@ def draw_frame(d):
 
 
 def row_y(d, ri):
-    return dash.ROWS_Y + ri - d.scroll
+    # _layout() follows the Devin row's shift when Devin is shown and wraps.
+    return d._layout().rows_y + ri - d.scroll
 
 
 class AutoHiddenColumnsTests(unittest.TestCase):
