@@ -394,7 +394,7 @@ describe('setup-polyrepo.sh: the Claude steps', () => {
     const ws = sb.dir('ws');
     sb.repoAt(path.join(ws, 'repos', 'alpha'), sb.bareRepo('alpha'));
     const answers = [
-      'a', '', '', '', '', // settings, kit
+      'a', '', '', '', '', '', // settings, 5 kit groups (sidekick, chains, pr, devin, specialists)
       '', //   git URLs
       'n', //  CLAUDE.md
       'n', //  repo details
