@@ -700,3 +700,109 @@ Done.
   and the `/verify-tui` goldens. The goldens run at 80 columns with the
   `devin` shim, so they may now show the Devin row there if the seed's
   Models row is long enough.
+
+## Status — 2026-12-17 — step 4: Whole feature check, docs and goldens
+
+Done. The feature works. **The chain emoji shipped as the overlay**, not the
+fallback.
+
+What the user asked for, and how each was checked (panel host = the real
+dashboard in the tmux side-panel host on a private socket, temp root and
+HOME, Devin CLI installed, Claude model, effort and Devin model set so the
+Models row is long; a throwaway script on `integration_saved_views.Dash`):
+
+- **"Settings" beside the cog; only the cog when the row is too small.**
+  Works. Panel host: `⚙ Settings` at 200, 120, 100 and 90; `⚙` alone at 80
+  and 70; nothing at 60 (below 62 columns, the old rule). Unit tests:
+  `TopRightLevelTests` in `test_dash_awake.py`.
+- **Same for `☕ Stay Awake`.** Works. `☕ Stay Awake` down to 80, `☕` at 70,
+  dropped at 60, in the order of Assumption 1. Same tests.
+- **Devin moves to the next row when the Models row is too small.** Works.
+  Panel host: Devin on row 3 at 200, 140 and 120; on its own row 4 at 100,
+  90, 80, 70 and 60, with Setup, ⛓ Chains and ≡ still on row 3. Job rows move
+  from y 12 to 13. A click on Devin on row 4 opens the Devin model picker; a
+  click on the shifted sort chip opens Sort by. A resize 200 → 90 → 140 → 70
+  → 120 → 60 → 100 moved it each time. Unit tests: `test_dash_devin_row.py`.
+- **`⭐ prioritized`, `🫓 flat`, `📥 queues`, `⛓️ chains`, emoji only when the
+  tab row is too small.** Works. Full labels at 200 and 140; emoji only at
+  120, 100 and 90. At 80 and below today's rules drop chips from the end (80
+  keeps `⭐`). In every frame, at every width, the last view box ends in the
+  ≡ column. `⛓️` shows exactly once:
+  - after a click on `⭐` and after walking the row with →;
+  - after the `?` legend and Settings close (it is hidden while they are open).
+  Unit tests: `test_dash_view_chips.py`. The flat chip reads `🫓 grouped` /
+  `🫓 flat` (Assumption 3).
+
+Fix made in this step (`f5da99b9`, test `7a4e00cf`, doc `3887e6c5`): the
+overlay was written to the terminal on every `draw()`. `draw()` runs every
+100 ms, so a Jobs tab showing the chains chip never went quiet. `ht send
+--wait-idle` then timed out, and five integration suites failed on HEAD
+while they pass on `3e882bf0` (the commit before step 1): `panel`,
+`queue-chain`, `queue-park`, `queue-unqueue` and `stuck`.
+`_write_overlays` now writes the same glyphs again only after a change, a
+`draw(flush=False)` (a modal), a resize (`KEY_RESIZE`) or 2 s
+(`OVERLAY_REFRESH_SECS`, for screens such as the legend that repaint stdscr
+past `draw()`). After the fix all five pass. The full project run went from
+412 s to 164 s.
+
+Tests run:
+
+- `bash -n scripts/sb-agents`: OK.
+- `python3 -m py_compile scripts/sb-agents-dash.py scripts/sb-agents-dash/*.py`:
+  OK. `test_dash_parts.py`: OK. `dash_draw.py` is 861 lines.
+- `python3 tests/sb-agents/verify_tui.py`: 16 frames changed, only rows 5–7
+  (the view block), as this plan says:
+  - 80: `⭐` now fits;
+  - 120: the chips fold to emoji;
+  - 200: full labels with emoji;
+  - box borders line up in all three.
+  Updated with `--expect r5-7 --update` (`ff98833a`, goldens only). A
+  rerun with no `--expect` gives PASS, 33/33 frames match.
+- `npx vitest run --project sb-agents` (sandbox off), three runs:
+  - before the fix: 7 failed (the five suites above, `verify-tui`, whose
+    goldens were not yet updated, and `SGR mouse decoding`);
+  - after it, twice: 277/278 pass. The one failure is `SGR mouse decoding
+    unit tests pass` (`test_sgr_click_switches_tabs`, `ht send --wait-idle
+    700ms` timed out on the click that opens the Jira tab).
+- Each of the five suites alone, after the fix: all pass. On `3e882bf0`
+  (a `git archive` copy): all pass.
+
+Not caused by this feature, left as is:
+
+- `test_sgr_click_switches_tabs` is a timing race that was already there.
+  The Jira tab has no overlay. Its screen changes twice a second: the clock,
+  and "synced Ns ago" a fraction of a second later. The quiet gap is the
+  second minus that offset. On `3e882bf0` the shortest gap was 0.71, 0.72,
+  0.73 and 0.91 s in four runs, against the 700 ms the test waits for. So
+  it passes by a few ms on either version and fails when the machine is
+  busy. Alone it passed 5/5 on HEAD, and 12/12 run six at a time. Once,
+  right after another full suite, six at a time all failed. The baseline
+  full run passed it once.
+- On the `git archive` copy, three suites fail only because the copy is not
+  a git repo (`new code: restart notice`, `kit groups …`, `bundle mode …`).
+  They pass on HEAD.
+
+Docs (Design 4):
+
+- `sb-agents-code-map.md`: the part rows of `dash_draw.py` and
+  `dash_awake.py`, "Devin on / off" (the Devin row, `_models_extra`,
+  `_row_y`, `_topbar_rows`), the flat-view row (`🫓`), and in the
+  runtime-state paragraph the view block folding, the overlay and its write
+  rule, the `⛓️ chains` and `📥 queues` chips, and how row 0 folds.
+- `sb-agents-guide.html`: one paragraph under "The rows above the table".
+  It has no date stamp to bump. The published artifact was not republished
+  (not part of this step).
+- `curses-tui` SKILL.md (it lives at `.devin/skills/curses-tui/`, linked
+  from `.claude/skills/`): the overlay rule next to the VS16 rule.
+
+Notes:
+
+- As in steps 1–3, something in the shared tree committed this step's edits
+  as soon as they were made: `d8d69a16`, `4639c17a`, `f8e4f527` (docs, three
+  commits, not one), `ff98833a` (goldens, their own commit), `f5da99b9`,
+  `7a4e00cf`. I made `3887e6c5` and this status commit. The content is this
+  step's.
+- Assumption kept: the help rows keep the bare `⛓` (`click ⛓ chains`), as
+  Assumption 7 says.
+- Not checked: colour of the overlay in the panel host in this step (step 2
+  checked its SGR with `capture-pane -e`); nothing in this step changed it.
