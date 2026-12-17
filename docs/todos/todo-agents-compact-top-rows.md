@@ -534,3 +534,69 @@ Done.
   pieces (`dfffac74` … `0861c5db`) by something else in the shared tree
   while this step was still working; the content is this step's and HEAD
   matched the tested working copy.
+
+## Status — 2026-12-17 — step 2: View chips, emoji and folded form
+
+Done. **The overlay shipped** (not the fallback): `⛓️` is never passed to
+`addstr`.
+
+- `editor_text.py`: `glyph_cells(s)`, which is `display_width` plus one for
+  each width-1 character followed by VS16 (`⛓️` = 2).
+- `dash_draw.py`: the layout is a module-level pure function,
+  `view_block_boxes(rule_len, sort, group, flat_value)`, which returns
+  `(placed, folded)`. It tries full labels first. If any left or right box
+  would be dropped or shrunk, it builds the row again with the four chips
+  folded (`VIEW_CHIP_EMOJI`: `⭐`, `⛓️`, `🫓`, `📥`), then applies today's
+  rules. Every box is sized with `glyph_cells`. `_draw_view_block` draws
+  what that returns, with the same attributes as before.
+- Overlay: `OVERLAY_GLYPHS = ("⛓️",)`. Curses gets two blank cells with the
+  chip's attribute (`_curses_text`). `_overlay(y, x, text, attr)` adds an
+  entry to `self._overlays`, which `draw()` resets.
+  `_write_overlays()` runs after `scr.refresh()` only when `flush` is true.
+  It writes `ESC 7`, CUP, the SGR from `overlay_sgr(attr)`, the glyph,
+  `ESC[0m` and `ESC 8` with `os.write(1, …)`. It writes only when
+  `_overlay_tty` is true. That flag defaults to False and is set in
+  `__init__` from `os.isatty(1)`, so fake screens and `--render` write
+  nothing.
+- Help labels (Assumption 7): `click ⭐ prioritized`, `click 🫓 grouped/flat`
+  and `click 📥 queues`. `click ⛓ chains` is unchanged.
+- Thresholds (sort `date`, group `none`): full labels from 139 columns with
+  `grouped` and from 136 with `flat`; with `category` / `category` they start
+  at 147 and 144. So toggling flat at 136–138 columns also switches between
+  full labels and emoji.
+- Tests: new `tests/sb-agents/test_dash_view_chips.py` (23 tests, registered
+  in `unit.test.ts`). Three existing tests needed changes for the new
+  behaviour: `test_dash_chain_entry` (the folded chip has no "chains" text),
+  `test_dash_hide_done` (the folded `⭐` chip now fits at 100 columns: its
+  test now sets `prioritize` off) and `test_dash_jira` (every box fits at
+  its width now).
+- Checked: the Step 2 check list, `test_dash_view_chips`, `test_dash_jira`
+  and `test_dash_awake` pass, and `py_compile` passes on all parts.
+  `integration_saved_views.py`: ALL PASS (sandbox off). Outside the sandbox,
+  `test_dash_devin`, `test_dash_editor_copy`, `test_dash_jira_frames` and
+  `test_dash_sgr_mouse` pass. `test_dash_sort_picker` and `test_dash_tooltip`
+  also fail on `dfa07e68` (before this step), the same way: not this
+  feature.
+- Panel host (private socket, temp HOME and root, a throwaway script based on
+  `integration_saved_views.Dash`) at 200, 120, 100, 80 and 60 columns, 361
+  checks, all passing:
+  - Full labels at 200. Emoji only at 120 and 100. At 80 and 60 the chips are
+    dropped by today's rules.
+  - The last right box ends in the `≡` column at every width and after every
+    action.
+  - Every `│` on the view row sits under a `╭` / `╮`.
+  - `⛓️` appears exactly once: through ← / → across the whole row and after
+    clicking each chip on and off.
+  - Its SGR in `capture-pane -e` matches the chip: dim when unlit, cyan when
+    focused, cyan and reverse when lit and focused.
+  - The `?` legend (full screen) shows no `⛓️`. In the Settings box the chip
+    is covered and nothing shows through. The emoji is back after both
+    close.
+  - Resizing the window to 100, 139, 160 and 85 columns while the dashboard
+    runs redraws it in the right place.
+- Not done here: the `/verify-tui` goldens will now differ on the view row
+  (emoji and folded chips). Step 4 updates them. Docs (code map, guide,
+  curses-tui skill) are also Step 4.
+- Note: as in step 1, something in the shared tree committed most of this
+  step's edits as soon as they were made (`64266739` … `88d82f5f`). The
+  content is this step's, and HEAD matches the tested working copy.
