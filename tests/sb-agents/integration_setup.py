@@ -254,13 +254,9 @@ def scenario_stub():
               "Rerun setup" not in line_with(frame, "⛓ Chains"))
         check("1 the setup block is gone", "Sarban is not set up" not in frame)
 
-        # Open the rerun box via the ≡ menu.
-        view = d.view()
-        models = line_with(view, "⛓ Chains")
-        y = view.splitlines().index(models)
-        x = models.index("≡") + 1
-        show(f"1 click ≡: x={x} y={y} line={models!r}", view)
-        d.click(x, y)
+        # Open the rerun box via the ≡ menu (right-click empty space
+        # in the job area, which also opens _global_menu).
+        d.click(10, 10)
         ok = d.wait("Rerun setup")
         d.send("<Enter>")
         frame = d.view()
