@@ -582,25 +582,29 @@ class DashParkLaunchMixin:
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _ensure_trusted(self, cwd, cancelled="Cancelled"):
-        """True when Claude Code trusts `cwd`. `claude --bg` starts nothing
-        in a folder it does not trust, so when it does not, Claude Code is
-        opened there on the dashboard's terminal and asks its own trust
-        question; it closes once that is answered (_helper.ask_trust).
-        False, with `cancelled` and the reason as the flash, when the folder
-        is still not trusted after that."""
+        """True when Claude Code trusts `cwd`. When it does not, a dialog
+        asks the user whether to trust it; a yes writes the flag directly.
+        False, with `cancelled` and the reason as the flash, when the user
+        declines or the write fails."""
         if _helper.dir_trusted(cwd):
             return True
-        with self._terminal_released():
-            print(f"\nClaude Code does not trust this folder yet:\n  {cwd}\n"
-                  "It opens here to ask you; it closes once you have "
-                  "answered.\n", flush=True)
-            err = _helper.ask_trust(cwd)
-        with contextlib.suppress(curses.error):
-            curses.flushinp()
-        if err:
-            self.flash_msg = f"{cancelled}: {err[:60]}"
-            return False
-        return True
+        pick = self._choice_dialog(
+            "Trust this folder?",
+            [f"Claude Code does not trust this folder yet:",
+             f"  {cwd}",
+             "",
+             "Trust it to allow launching jobs here?"],
+            [("yes", "Yes, trust it", ""),
+             ("no", "No", "")],
+        )
+        if pick == "yes":
+            err = _helper.write_trust(cwd)
+            if err:
+                self.flash_msg = f"{cancelled}: {err[:60]}"
+                return False
+            return True
+        self.flash_msg = f"{cancelled}: {_helper.TRUST_NOT_TRUSTED}"
+        return False
 
     def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None,
                     link_jira_key=None, open_after=None, model="", effort="",
