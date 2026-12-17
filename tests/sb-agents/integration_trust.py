@@ -72,13 +72,6 @@ try:
     projects = json.load(open(config)).get("projects", {{}})
 except OSError:
     projects = {{}}
-if args == ["/exit"]:
-    print("{QUESTION} %s? [y/N] " % cwd, end="", flush=True)
-    if open("/dev/tty").readline().strip() != "y":
-        sys.exit(1)
-    projects.setdefault(cwd, {{}})["hasTrustDialogAccepted"] = True
-    json.dump({{"projects": projects}}, open(config, "w"))
-    sys.exit(0)
 if args[:1] == ["--bg"]:
     if not (projects.get(cwd) or {{}}).get("hasTrustDialogAccepted"):
         sys.exit("Workspace not trusted. Run `claude` in %s once and accept "
