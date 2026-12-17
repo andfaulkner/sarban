@@ -3768,7 +3768,7 @@ print(json.dumps([
 print("CTRL_V_RAW" if "ch == 22 and allow_images" in inspect.getsource(mod.Dashboard._edit_text) else "no")
 print("CTRL_V_CSI" if "ch = decoded" in inspect.getsource(mod.Dashboard._edit_text) else "no")
 print("LAUNCH" if "prompt_with_attachments(prompt)" in inspect.getsource(mod.Dashboard._launch_job) else "no")
-print("EDITOR" if "allow_images=True" in inspect.getsource(mod.Dashboard._edit_and_launch) else "no")
+print("EDITOR" if "allow_images=True" in inspect.getsource(mod.Dashboard._edit_job_prompt) else "no")
 print("HELP" if any(k.startswith("Ctrl-V") for _, keys in mod.Dashboard.HELP_SECTIONS for k, _ in keys) else "no")
 `);
     expect(out.trim().split("\n")).toEqual(["CTRL_V_RAW", "CTRL_V_CSI", "LAUNCH", "EDITOR", "HELP"]);
