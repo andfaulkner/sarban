@@ -32,6 +32,7 @@
                               │   Claude Code model  not set                                                                                                             │
                               │   Claude Code effort level  not set                                                                                                      │
                               │   Mode new Claude jobs start in  default                                                                                                 │
+                              │   Devin (off hides it and blocks new Devin sessions)  on                                                                                 │
                               │   Devin model  not set                                                                                                                   │
                               │                                                                                                                                          │
                               │  ── Stuck jobs ──                                                                                                                        │
@@ -39,7 +40,6 @@
                               │                                                                                                                                          │
                               │  ── Account ──                                                                                                                           │
                               │   Username (GitHub / Slack handle)  not set                                                                                              │
-                              │                                                                                                                                          │
                               │                                                                                                                                          │
                               │                                                                                                                                          │
                               │                                                                                                                                          │

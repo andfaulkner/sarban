@@ -32,9 +32,9 @@
   │   Claude Code model  not set                                                                                     │
   │   Claude Code effort level  not set                                                                              │
   │   Mode new Claude jobs start in  default                                                                         │
+  │   Devin (off hides it and blocks new Devin sessions)  on                                                         │
   │   Devin model  not set                                                                                           │
   │                                                                                                                  │
-  │  ── Stuck jobs ──                                                                                                │
   │ Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back                                                           │
   └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  !/c/t/±=tier  G/^g=
