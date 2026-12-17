@@ -10,7 +10,9 @@ What it covers:
   - the title line shows `🌿 main`; the folder name is a focus stop and
     → moves the focus from it to the branch name
   - Enter on the branch name opens the modal on the Branches tab: the current
-    branch is marked, the footer lists the keys, remote branches are hidden
+    branch is marked, the footer lists the keys, remote branches are hidden,
+    the merged column says `base` on main and `not merged` on the feature
+  - `p` pulls main: already up to date
   - `s` cycles the three sorts and saves the pref; `r` shows and hides the
     remote branches and saves the pref
   - Tab opens the Tags tab: the header names the latest tag in the history of
@@ -19,8 +21,11 @@ What it covers:
   - `/` filters by name; Esc clears the filter, then Esc closes
   - Enter on another branch switches the repo to it (checked with `git`) and
     the title line shows it
-  - `m` picks `main` as the merge target, asks, and merges: the repo is on
-    `main` with a merge commit and the feature file (checked with `git`)
+  - `m` picks `main` as the merge target and asks whether to pull it first;
+    "Pull, then merge" fast-forwards main from origin (a commit pushed by
+    another clone) and merges: the repo is on `main` with a merge commit, the
+    feature file and the pulled file, and origin is unchanged (checked with
+    `git`)
   - the workspace repo itself stayed on its branch; the dashboard wrote
     nothing to stderr
 
@@ -101,6 +106,7 @@ git("switch", "-q", "-c", "release/2.0")
 git("init", "-q", "--bare", "-b", "main", str(origin), cwd=root)
 git("remote", "add", "origin", str(origin))
 git("push", "-q", "origin", "release/2.0")
+git("push", "-q", "-u", "origin", "main")
 git("switch", "-q", "main")
 git("branch", "-q", "-D", "release/2.0")   # the remote branch stays: origin/release/2.0
 check("the temp repo is set up",
@@ -196,7 +202,15 @@ try:
     check("C the other local branch is listed, the remote one is not",
           "feature/login" in frame and "origin/release/2.0" not in frame)
     check("C the footer lists the keys",
-          "Enter=switch" in frame and "m=merge into…" in frame and "Esc=close" in frame)
+          "Enter=switch" in frame and "m=merge into…" in frame and "Esc=close" in frame
+          and "p=pull main" in frame, line_of(frame, "Esc=close"))
+    check("C the merged column: base on main, not merged on the feature",
+          " base " in row_main and "not merged" in line_of(frame, "feature/login")
+          and "merged into: main" in frame, line_of(frame, "feature/login"))
+    send("p")
+    frame = wait_view("main is already up to date")
+    check("C p pulls main: already up to date", "main is already up to date" in frame,
+          line_of(frame, "branches"))
 
     # Sort.
     send("s")
@@ -276,6 +290,15 @@ try:
     check("H the switch changed the work tree: login.txt there, main-only.txt gone",
           (repo / "login.txt").exists() and not (repo / "main-only.txt").exists())
 
+    # Another clone pushes a commit to origin's main, for "Pull, then merge".
+    other = root / "other"
+    git("clone", "-q", str(origin), str(other), cwd=root)
+    (other / "upstream.txt").write_text("u\n")
+    git("add", "upstream.txt", cwd=other)
+    git("commit", "-q", "-m", "upstream work", cwd=other)
+    git("push", "-q", "origin", "main", cwd=other)
+    upstream_sha = git("rev-parse", "HEAD", cwd=other)
+
     # Merge feature/login into main.
     send("<Enter>")
     frame = wait_view("[Branches]")
@@ -300,6 +323,9 @@ try:
     check("I the default target is main; the question says what happens",
           "Merge feature/login into main?" in frame
           and "Then main is checked out. Nothing is pushed." in frame)
+    check("I it asks whether to pull main first",
+          "Pull main from origin/main first?" in frame and "Pull, then merge" in frame
+          and "Merge without pulling" in frame)
     send("<Enter>")
     ok = False
     end = time.time() + 20
@@ -312,16 +338,20 @@ try:
     show("after the merge", frame)
     check("J git says the repo is on main with a merge commit", ok,
           git("log", "--oneline", "--graph", "-8"))
-    check("J main has the feature's file and its own, and a clean tree",
+    check("J main has the feature's file, its own and the pulled one, and a clean tree",
           (repo / "login.txt").exists() and (repo / "main-only.txt").exists()
+          and (repo / "upstream.txt").exists()
+          and git("merge-base", "--is-ancestor", upstream_sha, "main") == ""
           and git("status", "--porcelain", "--untracked-files=no") == "")
     check("J the message says so and the title line shows main",
-          "Merged feature/login into main; now on main" in frame
+          "Merged feature/login into main; now on main (Pulled main: 1 new commit)"
+          in frame
           and "🌿 main" in title_line(frame), title_line(frame))
     check("J the feature branch is still there, merged, and nothing was pushed",
           "feature/login" in git("branch", "--merged", "main")
-          and git("ls-remote", "--heads", "origin") .count("refs/heads/") == 1
-          and "refs/heads/release/2.0" in git("ls-remote", "--heads", "origin"))
+          and git("ls-remote", "--heads", "origin").count("refs/heads/") == 2
+          and "refs/heads/release/2.0" in git("ls-remote", "--heads", "origin")
+          and git("ls-remote", "origin", "refs/heads/main").split()[0] == upstream_sha)
     after = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--abbrev-ref", "HEAD"],
                            capture_output=True, text=True).stdout.strip()
     check("K the workspace repo stayed on its own branch", after == workspace_branch,
