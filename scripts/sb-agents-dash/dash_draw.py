@@ -15,12 +15,23 @@ VIEW_CHIP_EMOJI = (
 # Glyphs ncurses and the terminal size differently (N-class base + VS16:
 # ncurses counts 1 cell, the terminal draws 2). Curses gets two blank cells
 # in their place; Dashboard._write_overlays paints the glyph on top.
-OVERLAY_GLYPHS = ("⛓️",)
+OVERLAY_GLYPHS = ("⛓️", "⏏️")
 
-VIEW_RIGHT_DEFS = (
-    ("", "save", " ^S", "_action_save_view"),
-    ("", "load", " ^L", "_action_load_view"),
+# The save / load boxes at the right edge: (emoji, word, key hint, action).
+# Full form "<emoji> <word> <hint>"; they fold to the emoji alone together
+# with the chips above.
+VIEW_RIGHT_BOXES = (
+    ("💾", "save", " ^S", "_action_save_view"),
+    ("⏏️", "load", " ^L", "_action_load_view"),
 )
+
+
+def _view_right_defs(folded):
+    if folded:
+        return [(emoji, "", "", action)
+                for emoji, _word, _hint, action in VIEW_RIGHT_BOXES]
+    return [(emoji + " ", word, hint, action)
+            for emoji, word, hint, action in VIEW_RIGHT_BOXES]
 
 
 def _view_left_defs(sort_name, group_name, flat_value, folded):
@@ -49,8 +60,9 @@ def view_block_boxes(rule_len, sort_name, group_name, flat_value):
     Lay out the view block for a rule of `rule_len` cells. Returns
     (placed, folded): placed is [(x, (prefix, value, hint, action, inner))]
     in screen order, inner in cells. Full labels when every box fits;
-    else the emoji chips fold to the emoji alone, and then today's rules
-    apply: the right boxes shrink, then the left ones drop from the end.
+    else the emoji chips and the save / load boxes fold to the emoji alone,
+    and then today's rules apply: the right boxes shrink, then the left
+    ones drop from the end.
     """
     def box(prefix, value, hint, action):
         return (prefix, value, hint, action,
@@ -60,7 +72,7 @@ def view_block_boxes(rule_len, sort_name, group_name, flat_value):
         # Right-side boxes (save/load) are placed at the right edge. Space
         # for them is reserved before left-side boxes are laid out, so a
         # left-side overflow does not prevent them from appearing.
-        right = [box(*d) for d in VIEW_RIGHT_DEFS]
+        right = [box(*d) for d in _view_right_defs(folded)]
         right_used = sum(b[4] + 3 for b in right)
         # Shrink the right side until at least sort + group still fit in
         # the left budget (their combined width is roughly 40 at most).
@@ -79,7 +91,7 @@ def view_block_boxes(rule_len, sort_name, group_name, flat_value):
                 break
             left.append(b)
             used += b[4] + 3
-        whole = len(right) == len(VIEW_RIGHT_DEFS) and len(left) == len(defs)
+        whole = len(right) == len(VIEW_RIGHT_BOXES) and len(left) == len(defs)
         return left, right, whole
 
     left, right, whole = build(False)
