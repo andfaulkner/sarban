@@ -209,14 +209,26 @@ class DashKeysMouseMixin:
                 return True
             self._tab_focus = None
 
-        # ── A focused tabs-row button: stuck chip, RAM, Stay Awake ──
-        # (→ from the last tab, ← from the first, ↑ from the Models row)
+        # ── A focused tabs-row button: folder, stuck chip, RAM, Stay Awake ──
+        # (→ from the last tab, ← from the first, ↑ from the Models row).
+        # The folder name is on the line under the chip and RAM: ↑ from it
+        # goes up to them, ↓ from them comes back, → skips them.
         focused = next((b for b in Dashboard.TABS_ROW_BUTTONS
                         if getattr(self, b[0], False)), None)
         if focused is not None and not getattr(self, "zombie_mode", False):
             flag, action = focused[0], focused[2]
             if ch in (10, curses.KEY_ENTER, ord(" ")):
                 getattr(self, action)()
+                return True
+            elif flag == "_scope_focus" and ch == curses.KEY_UP:
+                self._scope_up()
+                return True
+            elif flag == "_scope_focus" and ch == curses.KEY_RIGHT:
+                self._scope_right()
+                return True
+            elif ch in (curses.KEY_DOWN, ord("j")) and self._down_to_scope(flag):
+                setattr(self, flag, False)
+                self._scope_focus = True
                 return True
             elif ch in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 self._tabs_row_step(1 if ch == curses.KEY_RIGHT else -1)

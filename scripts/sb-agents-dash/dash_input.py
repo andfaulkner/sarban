@@ -670,3 +670,68 @@ class DashInputMixin:
         buttons = self._tabs_row_buttons()
         at = self._tabs_row_at(buttons) or 0
         self._tabs_row_set(at + step, buttons)
+
+    # The folder name sits on the title line under the tabs row, so the
+    # tabs-row stops drawn on the line above it (the stuck chip, RAM) are
+    # reached from it with ↑, not →.
+    ABOVE_SCOPE = ("_stuck_focus", "_ram_focus")
+
+    def _above_scope_stops(self):
+        """(button, span) of each ABOVE_SCOPE stop drawn on TABS_Y now."""
+        out = []
+        for button in self._tabs_row_buttons():
+            flag, span_attr = button[0], button[1]
+            at = getattr(self, span_attr, None)
+            if flag not in Dashboard.ABOVE_SCOPE or not at:
+                continue
+            if flag == "_ram_focus" and getattr(self, "_ram_y", TABS_Y) != TABS_Y:
+                continue  # RAM wrapped onto the folder's own line
+            out.append((button, at))
+        return out
+
+    def _scope_up_target(self):
+        """The ABOVE_SCOPE button over the folder name: the one it overlaps
+        most, then the nearest; None when none is drawn."""
+        stops = self._above_scope_stops()
+        sp = getattr(self, "_scope_span", None)
+        if not stops or not sp:
+            return None
+        mid = (sp[0] + sp[1]) / 2
+        def score(item):
+            a, b = item[1][0], item[1][1]
+            return (-max(0, min(b, sp[1]) - max(a, sp[0])), abs((a + b) / 2 - mid))
+        return min(stops, key=score)[0]
+
+    def _scope_up(self):
+        """↑ from the folder name: the stop above it, else the current tab."""
+        target = self._scope_up_target()
+        self._scope_focus = False
+        if target is None:
+            self._focus_tabs_row(None)
+        else:
+            setattr(self, target[0], True)
+
+    def _scope_right(self):
+        """→ from the folder name: the next tabs-row stop that is not on the
+        line above it (Stay Awake, …), wrapping to the first tab."""
+        buttons = self._tabs_row_buttons()
+        above = {b[0] for b, _ in self._above_scope_stops()}
+        total = len(TABS) + len(buttons)
+        at = self._tabs_row_at(buttons) or 0
+        for step in range(1, total):
+            nxt = (at + step) % total
+            if nxt >= len(TABS) and buttons[nxt - len(TABS)][0] in above:
+                continue
+            self._tabs_row_set(nxt, buttons)
+            return
+
+    def _down_to_scope(self, flag):
+        """True when ↓ from tabs-row stop `flag` lands on the folder name:
+        it is drawn on the line above the folder and overlaps its columns."""
+        sp = getattr(self, "_scope_span", None)
+        if not sp:
+            return False
+        for button, at in self._above_scope_stops():
+            if button[0] == flag:
+                return min(at[1], sp[1]) > max(at[0], sp[0])
+        return False
