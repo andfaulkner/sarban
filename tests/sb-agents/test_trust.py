@@ -286,8 +286,8 @@ class LaunchPathTests(unittest.TestCase):
     nothing after a no."""
 
     def refused(self, d, call):
-        trusted, ask, flush, out = untrusted(helper.TRUST_NOT_TRUSTED)
-        with trusted, ask as ask_mock, flush, out, \
+        trusted, write, dialog = untrusted(helper.TRUST_NOT_TRUSTED)
+        with trusted as trusted_mock, write, dialog, \
                 mock.patch.object(dash.subprocess, "run") as run, \
                 mock.patch.object(dash.subprocess, "Popen") as popen, \
                 mock.patch.object(dash._helper, "enqueue") as enqueue, \
@@ -296,12 +296,12 @@ class LaunchPathTests(unittest.TestCase):
             call(d)
         for started in (run, popen, enqueue, claim, start):
             started.assert_not_called()
-        return ask_mock
+        return trusted_mock
 
     def test_a_new_job(self):
         d = make_dash()
-        ask = self.refused(d, lambda d: d._launch_job("", "go", "body"))
-        ask.assert_called_once_with(os.getcwd())
+        trusted = self.refused(d, lambda d: d._launch_job("", "go", "body"))
+        trusted.assert_called_once_with(os.getcwd())
         self.assertEqual(d.flash_msg, "Launch cancelled: folder not trusted")
 
     def test_a_new_job_starts_after_a_yes(self):
@@ -311,8 +311,8 @@ class LaunchPathTests(unittest.TestCase):
         d._save_sidecar = mock.Mock()
         d._find_new_job = lambda before, name: "newjob01"
         done = subprocess.CompletedProcess([], 0, "", "")
-        trusted, ask, flush, out = untrusted("")
-        with trusted, ask, flush, out, \
+        trusted, write, dialog = untrusted("")
+        with trusted, write, dialog, \
                 mock.patch.object(dash.subprocess, "run", return_value=done) as run, \
                 mock.patch.object(dash, "prompt_with_attachments",
                                   side_effect=lambda p: (p, [])):
@@ -330,11 +330,11 @@ class LaunchPathTests(unittest.TestCase):
     def test_a_queued_devin_session_is_not_asked(self):
         d = make_dash()
         with mock.patch.object(dash._helper, "dir_trusted", return_value=False), \
-                mock.patch.object(dash._helper, "ask_trust") as ask, \
+                mock.patch.object(dash._helper, "write_trust") as write, \
                 mock.patch.object(dash._helper, "enqueue",
                                   side_effect=lambda jobs_dir, entry, **k: entry):
             d._enqueue_after(["j1"], "devin", "", "next", "do it", None)
-        ask.assert_not_called()
+        write.assert_not_called()
         self.assertEqual(d.flash_msg, "Queued after parent: next")
 
     def test_a_queued_job_started_now_asks_about_its_own_folder(self):
@@ -344,8 +344,8 @@ class LaunchPathTests(unittest.TestCase):
             d._confirm = mock.Mock(return_value=True)
             row = {"qid": "q1", "id": "queued:q1", "name": "next",
                    "backend": "claude"}
-            ask = self.refused(d, lambda d: d._action_launch_queued_now(row))
-            ask.assert_called_once_with(folder)
+            trusted = self.refused(d, lambda d: d._action_launch_queued_now(row))
+            trusted.assert_called_once_with(folder)
         self.assertEqual(d.flash_msg, "Launch cancelled: folder not trusted")
 
     def test_a_parked_job_resumed_now_is_not_asked(self):
@@ -356,11 +356,11 @@ class LaunchPathTests(unittest.TestCase):
         row = {"qid": "q1", "id": "queued:q1", "name": "next",
                "backend": "claude", "held": True}
         with mock.patch.object(dash._helper, "dir_trusted", return_value=False), \
-                mock.patch.object(dash._helper, "ask_trust") as ask, \
+                mock.patch.object(dash._helper, "write_trust") as write, \
                 mock.patch.object(dash._helper, "claim_queue_entry",
                                   return_value=None):
             d._action_launch_queued_now(row)
-        ask.assert_not_called()
+        write.assert_not_called()
         self.assertEqual(d.flash_msg, "Already launched or removed")
 
     def test_a_queued_chain_started_now(self):
@@ -380,9 +380,9 @@ class LaunchPathTests(unittest.TestCase):
         chain = {"title": "X", "path": "/nowhere/x-prompt.md"}
         with mock.patch.object(dash._chains, "project_root",
                                return_value="/nowhere"):
-            ask = self.refused(
+            trusted = self.refused(
                 d, lambda d: self.assertFalse(d._enqueue_chain(chain)))
-        ask.assert_called_once_with("/nowhere")
+        trusted.assert_called_once_with("/nowhere")
         self.assertEqual(d.flash_msg, "Not queued: folder not trusted")
 
     def test_a_chain_file(self):
@@ -390,8 +390,8 @@ class LaunchPathTests(unittest.TestCase):
         d._confirm = mock.Mock(return_value=True)
         item = {"steps": 2, "rel": "docs/prompts/x-prompt.md", "title": "X",
                 "path": "/nowhere/x-prompt.md"}
-        trusted, ask, flush, out = untrusted(helper.TRUST_NOT_TRUSTED)
-        with trusted, ask, flush, out, \
+        trusted, write, dialog = untrusted(helper.TRUST_NOT_TRUSTED)
+        with trusted, write, dialog, \
                 mock.patch.object(dash.subprocess, "run",
                                   return_value=subprocess.CompletedProcess([], 1)), \
                 mock.patch.object(dash.subprocess, "Popen") as popen:
