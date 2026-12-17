@@ -139,6 +139,153 @@ class JobEntriesTests(unittest.TestCase):
         self.assertEqual(labels, ["New Claude job…", "New Devin session…", "Chain launcher…", "Prompt history…"])
 
 
+class MenuOrderTests(unittest.TestCase):
+    """Every row kind lists its entries in the same order of groups: view,
+    run, PRs, next, marks, organize, copy, remove, dashboard (see the
+    job_action_entries docstring)."""
+
+    MARKS = ["Toggle active ⭐", "Toggle current 🔥", "Toggle pin 📌",
+             "Toggle done ✅", "Promote tier", "Demote tier"]
+    NEW_WORK = ["New Claude job…", "New Devin session…", "Chain launcher…",
+                "Prompt history…"]
+
+    def test_running_job(self):
+        self.assertEqual(labels(dash.job_action_entries(job(), 0)), [
+            "Open in Claude", "Peek at transcript", "View original prompt",
+            "Show full name",
+            "Pause", "Stop",
+            "Link to a PR…",
+            "Duplicate (same prompt)", "Run a Claude job after this one…",
+            "Run a Devin session after this one…", "Queue editor…",
+            "Park in a queue…",
+            *self.MARKS,
+            "Rename…", "New group from this job…", "Add to a group…",
+            "Move up", "Move down",
+            "Copy name",
+            "Delete",
+            *self.NEW_WORK,
+        ])
+
+    def test_linked_prs_sit_between_run_and_next(self):
+        ls = labels(dash.job_action_entries(
+            job(state="done", prs=["https://x/pr/1"]), 0))
+        at = ls.index("Show full name")
+        self.assertEqual(ls[at + 1:ls.index("Duplicate (same prompt)")], [
+            "Expand / collapse linked PRs", "Open linked PRs in browser",
+            "Dispatch AI review of a linked PR…", "New fix job for a linked PR…",
+            "Fix a linked PR until clean (loop)…",
+            "Fix a linked PR until clean (loop) as Devin…",
+            "Jump to a linked PR in PRs tab", "Link to a PR…",
+        ])
+
+    def test_stuck_job_run_entries_least_drastic_first(self):
+        ls = labels(dash.job_action_entries(job(state="stuck"), 0))
+        at = ls.index("Show full name")
+        self.assertEqual(ls[at + 1:ls.index("Link to a PR…")], [
+            "Background command: what it waits on…",
+            "Stop its background command…", "Pause", "Stop",
+        ])
+
+    def test_archive_and_delete_end_the_rows_own_entries(self):
+        for row in (job(), job(state="done"), job(state="done", prs=["u"]),
+                    {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:c", "name": "c",
+                     "all_done": True}):
+            ls = labels(dash.job_action_entries(row, 0))
+            at = ls.index("Delete")
+            self.assertEqual(ls[at + 1:], self.NEW_WORK, row)
+            if "Archive" in ls:
+                self.assertEqual(ls.index("Archive"), at - 1, row)
+
+    def test_chain_header(self):
+        row = {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:c", "name": "c",
+               "all_done": False}
+        self.assertEqual(labels(dash.job_action_entries(row, 0)), [
+            "Expand / collapse chain",
+            "Pause / resume steps", "Stop",
+            "Link to a PR…",
+            "Park chain in a queue…",
+            *self.MARKS,
+            "Rename chain…", "New group from this chain…", "Add to a group…",
+            "Move up", "Move down",
+            "Copy chain name",
+            "Delete",
+            *self.NEW_WORK,
+        ])
+
+    def test_selection(self):
+        self.assertEqual(labels(dash.job_action_entries(job(), 2)), [
+            "Pause / resume", "Stop",
+            "Link to a PR…",
+            "Park in a queue…",
+            *self.MARKS,
+            "New group from selection…", "Add to a group…",
+            "Copy names",
+            "Archive", "Delete",
+        ])
+
+    def test_group_header(self):
+        row = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "g", "name": "g"}
+        self.assertEqual(labels(dash.job_action_entries(row, 0)), [
+            "Expand / collapse group",
+            "Pause / resume members",
+            "New Claude job in this group…", "New Devin session in this group…",
+            "Chain launcher…",
+            *self.MARKS,
+            "Rename group…", "New parent group around this group…",
+            "Nest under a group… / un-nest", "Move up", "Move down",
+            "Dissolve group (jobs are kept)",
+        ])
+
+    def test_pr_group_header(self):
+        row = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "jobgroup:pr:u",
+               "group_id": "pr:u", "pr_url": "u", "name": "MC#1"}
+        self.assertEqual(labels(dash.job_action_entries(row, 0)), [
+            "Expand / collapse group", "Open PR in browser",
+            "Review PR diff & comments…",
+            "Dispatch AI review…", "New fix job (checks & review comments)…",
+            "Fix until clean (loop)…", "Fix until clean (loop) as Devin…",
+            "Jump to PR in PRs tab",
+            "New Claude job in this group…", "New Devin session in this group…",
+            "Chain launcher…",
+            *self.MARKS,
+        ])
+
+    def test_job_pr_row_ends_with_unlink(self):
+        row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
+        self.assertEqual(labels(dash.job_action_entries(row, 0)), [
+            "Open PR in browser", "Review diff & comments…",
+            "Dispatch AI review…", "New fix job (checks & review comments)…",
+            "Fix until clean (loop)…", "Fix until clean (loop) as Devin…",
+            "Approve the PR…",
+            "Jump to PR in PRs tab", "Collapse back to the job",
+            "Unlink PR from job",
+        ])
+
+    def test_queued_chain_running(self):
+        row = {"kind": dash.ROW_QUEUED, "id": "queued:q1", "chain_header": True,
+               "chain_running": True}
+        self.assertEqual(labels(dash.job_action_entries(row, 0)), [
+            "Expand / collapse chain", "View chain file",
+            "Pause / resume the running step", "Stop the running step",
+            "Queue a Claude job after this chain…",
+            "Queue a Devin session after this chain…", "Queue editor…",
+            "Move up in the queue", "Move down in the queue",
+            "Take out of the queue (the chain keeps running)",
+        ])
+
+    def test_dashboard_entries_come_last_in_the_menu(self):
+        d = make_dash([job()])
+        d._all_projects = lambda: False
+        seen = {}
+        d._fuzzy_pick = lambda title, items, *a, **k: seen.update(items=items)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_menu()
+        self.assertEqual(labels(seen["items"])[-7:], [
+            *self.NEW_WORK, "Undo last change", "Redo",
+            "Show jobs from all projects",
+        ])
+
+
 class PrEntriesTests(unittest.TestCase):
     def test_issue_has_no_review_or_fix(self):
         ls = labels(dash.pr_action_entries(pr(is_issue=True), [pr(is_issue=True)]))
