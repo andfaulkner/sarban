@@ -248,6 +248,8 @@ class DashActionsLaunchMixin:
         except (OSError, subprocess.TimeoutExpired):
             pass
         repo_root = _chains.project_root()
+        if not self._ensure_trusted(repo_root, "Chain not started"):
+            return False
         log_path = chain_launch_log(repo_root, item["path"])
         cmd = chain_launch_cmd(repo_root, item["path"])
         try:

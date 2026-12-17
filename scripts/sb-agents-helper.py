@@ -7619,6 +7619,7 @@ def main():
         "devin-sessions": cmd_devin_sessions,
         "devin-state": cmd_devin_state,
         "where": cmd_where,
+        "trust": cmd_trust,
         "turn-hooks": cmd_turn_hooks,
         "sidekick": cmd_sidekick,
         "setup": cmd_setup,
