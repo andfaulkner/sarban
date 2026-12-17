@@ -768,8 +768,6 @@ def _tier(e):
             else 2 if e.get("group_current")
             else 1 if e.get("group_pinned") else 0
         )
-    if e.get("untiered"):
-        return 0
     return 3 if e["active"] else 2 if e["current"] else 1 if e["pinned"] else 0
 
 
