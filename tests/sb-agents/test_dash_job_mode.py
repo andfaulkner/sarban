@@ -537,6 +537,16 @@ class PerJobModeTests(unittest.TestCase):
                 self.assertIsNone(d._job_mode_override)
                 self.assertFalse(d._job_editor_modes)
 
+    def test_a_queued_title_names_no_mode_only_when_m_agrees(self):
+        for m_mode, want in (("", "Edit queued prompt"),
+                             ("plan", "Edit queued prompt [default mode]")):
+            with self.subTest(m_mode=m_mode):
+                d = tj.make_dash(tab=dash.TAB_JOBS)
+                d.job_mode = m_mode
+                d._edit_text = mock.Mock(return_value=None)
+                d._queued_edit_prompt(queue_entry())
+                self.assertEqual(d._edit_text.call_args.args[0], want)
+
     def test_a_queued_devin_prompt_sets_no_mode(self):
         d = tj.make_dash(tab=dash.TAB_JOBS)
         d._edit_text = mock.Mock(return_value="new prompt")

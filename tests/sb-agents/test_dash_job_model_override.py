@@ -146,6 +146,20 @@ class TestCtrlO(unittest.TestCase):
                 self.assertEqual(d.seen_flash[1].endswith("(bypass declined)"),
                                  not ok)
 
+    def test_ctrl_o_redraws_the_title_with_the_picks(self):
+        d = self._setup("claude")
+        d._job_editor_modes = True
+        d._job_editor_base = "New job — prompt"
+        d.job_mode = "plan"
+        d._action_pick_job_model_effort.return_value = (
+            "claude-sonnet-5-5", "high", "auto")
+        labels = []
+        d._draw_editor = lambda label, *a, **k: labels.append(label)
+        _run_editor(d)
+        self.assertEqual(labels[0], "Prompt")
+        self.assertEqual(labels[-1],
+                         "New job — prompt [Sonnet 5.5 high] [auto mode]")
+
     def test_ctrl_o_outside_a_job_prompt_has_no_mode(self):
         d = self._setup("claude")
         d._job_editor_modes = False
