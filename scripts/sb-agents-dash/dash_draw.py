@@ -226,7 +226,7 @@ class DashDrawMixin:
                 self._safe_addstr(VIEW_Y, vx, value, 0)
                 if hint:
                     self._safe_addstr(
-                        VIEW_Y, vx + len(value), hint, curses.A_BOLD | curses.A_DIM
+                        VIEW_Y, vx + glyph_cells(value), hint, curses.A_BOLD | curses.A_DIM
                     )
             for g in OVERLAY_GLYPHS:
                 at = prefix.find(g)

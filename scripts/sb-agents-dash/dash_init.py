@@ -260,6 +260,8 @@ class DashInitMixin:
 
         _init_colors()
         curses.curs_set(0)
+        # Overlays (Dashboard._write_overlays) go to fd 1 only on a terminal.
+        self._overlay_tty = os.isatty(1)
         self.scr.keypad(True)
         self.scr.timeout(100)
         self._enable_mouse()
