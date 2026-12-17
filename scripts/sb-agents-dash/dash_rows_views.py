@@ -190,6 +190,26 @@ class DashRowsViewsMixin:
         parts = [p for p in root.split("/") if p]
         return "/".join(parts[-2:]) or root or "/"
 
+    _GIT_BRANCH_TTL = 10.0
+
+    def _git_branch(self):
+        """Current git branch of the project dir, cached for _GIT_BRANCH_TTL seconds."""
+        now = time.monotonic()
+        ts, cached = self._branch_cache
+        if cached and now - ts < self._GIT_BRANCH_TTL:
+            return cached
+        try:
+            out = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=self._project_dir(),
+                capture_output=True, text=True, timeout=2,
+            )
+            branch = out.stdout.strip() if out.returncode == 0 else ""
+        except Exception:
+            branch = ""
+        self._branch_cache = (now, branch)
+        return branch
+
     def _scoped_jobs(self):
         """self.jobs narrowed to this project (cwd = the current directory or
         one below it) unless every project is shown. self.jobs itself stays
