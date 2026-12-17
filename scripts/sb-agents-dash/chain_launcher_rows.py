@@ -259,7 +259,8 @@ def job_action_entries(row, n_selected):
             # next
             *model,
             *_queue_after_entries("Queue", "one"),
-            # marks: p is taken by the queue step, so the pin has no key here
+            # marks: on a queue row the pin key pauses the queue step, so the
+            # job's own pin has no key here
             ("Toggle active ⭐", "!", "_action_active", ()),
             ("Toggle current 🔥", "c", "_action_current", ()),
             ("Toggle pin 📌", "", "_action_pin_jobs", ()),
