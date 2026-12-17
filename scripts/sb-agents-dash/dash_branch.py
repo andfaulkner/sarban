@@ -88,7 +88,7 @@ def branch_base_text(base):
     """What the count line says about the merged column's base branch."""
     if not base:
         return "no main or master: merged not shown"
-    return f"merged = in {base.get('name')}"
+    return f"merged into: {base.get('name')}"
 
 
 def _branch_pad(text, cells):
