@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Claude Code's trust prompt from the real dashboard, driven through the
-headless terminal `ht`. Everything is isolated: temp HOME (so a temp
-~/.claude.json), jobs dir, prefs and a stand-in `claude` first on PATH.
+"""The dashboard's folder trust dialog, driven through the headless terminal
+`ht`. Everything is isolated: temp HOME (so a temp ~/.claude.json), jobs dir,
+prefs and a stand-in `claude` first on PATH.
 
 The stand-in does what the real one does for the dashboard:
-  claude /exit        asks "trust <folder>? [y/N]" on the terminal; y saves the
-                      answer in ~/.claude.json and exits 0, anything else
-                      exits 1
   claude --bg …       refuses in a folder ~/.claude.json does not trust, with
                       Claude Code's own "Workspace not trusted" line; else
                       makes a job dir
 
+The dashboard now asks the trust question itself in a choice dialog instead
+of opening Claude Code. When the user accepts, it writes the trust flag to
+~/.claude.json directly.
+
 In a git repo Claude Code does not trust:
-  - n, a prompt, Enter: the dashboard leaves the screen to Claude Code, which
-    asks its question; "n" brings the dashboard back with
+  - n, a prompt, Enter: the dashboard shows a choice dialog asking whether
+    to trust the folder; "q" (cancel) brings the dashboard back with
     `Launch cancelled: folder not trusted`, and no job was started
-  - the same again with "y": the job starts, and the folder is trusted
-  - a third job starts with no question
+  - the same again with Enter (accept the first choice): the job starts,
+    and the folder is trusted
+  - a third job starts with no dialog
 
 The same run is then repeated inside the side panel host (the dashboard as
 the left pane of a tmux window, on a private socket), which is how the
