@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """The emoji view chips above the Jobs table and their folded form
 (docs/todos/todo-agents-compact-top-rows.md, Design 2): ⭐ prioritized,
-🔗 chains, 🫓 flat / grouped, 📥 queues, and the 💾 save / ⏏️ load boxes at
-the right edge; boxes sized in cells; the chain and load emoji drawn as
-overlays past ncurses.
+🔗 chains, 🫓 flat / grouped, 📥 queues, and the 💾 save / 📂 load boxes at
+the right edge; boxes sized in cells.
 
 Run directly:  python3 tests/sb-agents/test_dash_view_chips.py
 """
