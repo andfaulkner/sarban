@@ -74,14 +74,15 @@ def view_block_boxes(rule_len, sort_name, group_name, flat_value):
         # left-side overflow does not prevent them from appearing.
         right = [box(*d) for d in _view_right_defs(folded)]
         right_used = sum(b[4] + 3 for b in right)
-        # Shrink the right side until at least sort + group still fit in
-        # the left budget (their combined width is roughly 40 at most).
-        MIN_LEFT = 40
-        while right and 1 + right_used + MIN_LEFT > rule_len:
+        defs = _view_left_defs(sort_name, group_name, flat_value, folded)
+        # Shrink the right side until sort + group still fit in the left
+        # budget: 41 cells as before, or what the two boxes really need
+        # when that is more (long names).
+        min_left = max(41, 1 + box(*defs[0])[4] + 3 + box(*defs[1])[4] + 2)
+        while right and right_used + min_left > rule_len:
             right_used -= right.pop()[4] + 3
         # Left-side boxes by priority: the first that does not fit in the
         # budget left over and every one after it are skipped.
-        defs = _view_left_defs(sort_name, group_name, flat_value, folded)
         left = []
         used = 1
         budget = rule_len - right_used
