@@ -285,18 +285,14 @@ def prepare_rows(
             [j for j in shown if j["_id"] not in hidden_ids]
         )
 
-    # A queue is as recently opened as the newest job inside it, and the
-    # opened sort places it by that time alone (see queue_untiered_ids).
+    # A queue is as recently opened as the newest job inside it.
     queue_opened = queue_opened_times(
         queue, held_jobs, queue_clusters if nests else None,
     )
-    untiered = queue_untiered_ids(enriched, queue, sort_key)
-    if queue_opened or untiered:
+    if queue_opened:
         for e in enriched:
             if e["id"] in queue_opened:
                 e["queue_opened"] = queue_opened[e["id"]]
-            if e["id"] in untiered:
-                e["untiered"] = True
         enriched = _sort_enriched(enriched, sort_key, manual_order)
 
     pnames = pending_chain_names or {}
