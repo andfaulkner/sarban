@@ -533,11 +533,10 @@ class PickerKeepRowTests(unittest.TestCase):
                               keep=self.KEEP)
         self.assertEqual(out, (SONNET, "high"))
 
-    def test_a_long_keep_label_keeps_the_marker_clear_of_it(self):
+    def test_the_marker_sits_left_of_the_row_even_with_a_long_keep_label(self):
         self.run_picker([ord("q")], keep=("keep claude-opus-4-6[1m]", "keep medium"))
-        marks = [(x, t) for _, x, t in self.puts if t == " ◂"]
-        self.assertEqual(marks, [(6 + len("keep claude-opus-4-6[1m]"), " ◂"),
-                                 (6 + len("keep medium"), " ◂")])
+        marks = [(x, t) for _, x, t in self.puts if t == "◂"]
+        self.assertEqual(marks, [(3, "◂"), (3, "◂")])
 
     def test_without_keep_nothing_changed(self):
         out = self.run_picker([self.ENTER])

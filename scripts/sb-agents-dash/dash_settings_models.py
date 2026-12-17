@@ -698,7 +698,7 @@ class DashSettingsModelsMixin:
             cur_effort = cur_effort or _get_effort_level()
         model_w = max(16, *(display_width(alias) for _, alias in models))
         effort_w = max(8, *(display_width(label) for _, label in efforts))
-        mode_x = 14 + model_w  # 6 blank cells between the model marker and Mode
+        mode_x = 12 + model_w  # 6 blank cells between the models and the Mode marker
         own_mode = _get_default_mode() if modes else ""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         fields = 3 if modes else 2
@@ -734,14 +734,14 @@ class DashSettingsModelsMixin:
                 y = 4 + i
                 is_sel = (field == 0 and i == model_sel)
                 attr = curses.A_REVERSE if is_sel else 0
-                marker = " ◂" if mid == chosen_model else ""
+                marker = "◂" if mid == chosen_model else ""
                 cp = model_color(mid)
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
                 put(y, 4, " " + _cell_pad(alias, model_w), attr | label_attr)
                 if marker:
-                    put(y, 6 + model_w, marker, dim)
+                    put(y, 3, marker, dim)
 
             # Effort section
             effort_y = 4 + len(models) + 1
@@ -751,14 +751,14 @@ class DashSettingsModelsMixin:
                 y = effort_y + 1 + i
                 is_sel = (field == 1 and i == effort_sel)
                 attr = curses.A_REVERSE if is_sel else 0
-                marker = " ◂" if lvl == chosen_effort else ""
+                marker = "◂" if lvl == chosen_effort else ""
                 cp = EFFORT_COLORS.get(lvl, C_DIM)
                 label_attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     label_attr |= curses.A_BOLD
                 put(y, 4, " " + _cell_pad(label, effort_w), attr | label_attr)
                 if marker:
-                    put(y, 6 + effort_w, marker, dim)
+                    put(y, 3, marker, dim)
 
             # Mode section, beside the models
             if modes:
@@ -771,7 +771,7 @@ class DashSettingsModelsMixin:
                     put(y, mode_x, " " + _cell_pad(m or job_mode_label(m), 18),
                         attr | _job_mode_attr(m))
                     if m == chosen_mode:
-                        put(y, mode_x + 20, " ◂", dim)
+                        put(y, mode_x - 1, "◂", dim)
                 about_m, about = modes[mode_sel if field == 2 else next(
                     (i for i, (m, _) in enumerate(modes) if m == chosen_mode),
                     mode_sel)]
