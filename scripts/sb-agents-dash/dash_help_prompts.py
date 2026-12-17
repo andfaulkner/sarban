@@ -889,9 +889,9 @@ class DashHelpPromptsMixin:
                     scroll += 1
                 elif ch in (curses.KEY_UP, ord("k")):
                     scroll -= 1
-                elif ch == curses.KEY_SF:
+                elif ch in (4, curses.KEY_SF):
                     scroll += JUMP_ROWS
-                elif ch == curses.KEY_SR:
+                elif ch in (21, curses.KEY_SR):
                     scroll -= JUMP_ROWS
                 elif ch in (curses.KEY_NPAGE, ord(" ")):
                     scroll += visible
