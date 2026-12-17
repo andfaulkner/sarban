@@ -209,26 +209,29 @@ class DashKeysMouseMixin:
                 return True
             self._tab_focus = None
 
-        # ── A focused tabs-row button: folder, stuck chip, RAM, Stay Awake ──
+        # ── A focused tabs-row button: folder, branch, stuck chip, RAM, … ──
         # (→ from the last tab, ← from the first, ↑ from the Models row).
-        # The folder name is on the line under the chip and RAM: ↑ from it
-        # goes up to them, ↓ from them comes back, → skips them.
+        # The folder and branch names are on the line under the chip and
+        # RAM: ↑ from them goes up, ↓ from those comes back, → skips them.
         focused = next((b for b in Dashboard.TABS_ROW_BUTTONS
                         if getattr(self, b[0], False)), None)
         if focused is not None and not getattr(self, "zombie_mode", False):
             flag, action = focused[0], focused[2]
+            on_title = flag in Dashboard.TITLE_LINE_STOPS
+            below = (self._down_to_title(flag)
+                     if ch in (curses.KEY_DOWN, ord("j")) else None)
             if ch in (10, curses.KEY_ENTER, ord(" ")):
                 getattr(self, action)()
                 return True
-            elif flag == "_scope_focus" and ch == curses.KEY_UP:
-                self._scope_up()
+            elif on_title and ch == curses.KEY_UP:
+                self._title_up(flag)
                 return True
-            elif flag == "_scope_focus" and ch == curses.KEY_RIGHT:
-                self._scope_right()
+            elif on_title and ch == curses.KEY_RIGHT:
+                self._title_right()
                 return True
-            elif ch in (curses.KEY_DOWN, ord("j")) and self._down_to_scope(flag):
+            elif below:
                 setattr(self, flag, False)
-                self._scope_focus = True
+                setattr(self, below, True)
                 return True
             elif ch in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 self._tabs_row_step(1 if ch == curses.KEY_RIGHT else -1)
@@ -614,10 +617,12 @@ class DashKeysMouseMixin:
             if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
                 self._awake_menu()
                 return
-            span = getattr(self, "_scope_span", None)
-            if my == TABS_BASE_Y and span and span[0] <= mx < span[1]:
-                self._show_project_path()
-                return
+            for span_attr, act in (("_scope_span", "_show_project_path"),
+                                   ("_branch_span", "_action_branch_modal")):
+                span = getattr(self, span_attr, None)
+                if my == TABS_BASE_Y and span and span[0] <= mx < span[1]:
+                    getattr(self, act)()
+                    return
             span = getattr(self, "_ram_span", None)
             ram_y = getattr(self, "_ram_y", TABS_Y)
             if my == ram_y and span and span[0] <= mx < span[1]:
