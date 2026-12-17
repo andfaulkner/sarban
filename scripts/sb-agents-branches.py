@@ -591,6 +591,46 @@ def pull_branch(cwd, name):
     return _pull_result(rc == 0, name, _message(rc, out, err), before, after, cwd)
 
 
+@_safe(lambda exc, cwd, name, *a, **k: {
+    "ok": False, "branch": _name_of(name), "message": f"delete failed: {exc}", "unmerged": False})
+def delete_local_branch(cwd, name, force=False):
+    """Delete a local branch. `force` uses -D (even when the branch is not fully merged).
+
+    Returns {"ok", "branch", "message", "unmerged"}: `unmerged` is True when `-d` failed
+    because git says the branch is not fully merged.
+    """
+    name = _name_of(name)
+    if not name:
+        return {"ok": False, "branch": "", "message": "No branch given", "unmerged": False}
+    if current_branch(cwd) == name:
+        return {"ok": False, "branch": name,
+                "message": "Cannot delete the checked-out branch", "unmerged": False}
+    if not _is_local_branch(cwd, name):
+        return {"ok": False, "branch": name,
+                "message": f"{name} is not a local branch", "unmerged": False}
+    flag = "-D" if force else "-d"
+    rc, out, err = _write(cwd, "branch", flag, name)
+    msg = _message(rc, out, err)
+    unmerged = rc != 0 and "not fully merged" in msg.lower()
+    return {"ok": rc == 0, "branch": name, "message": msg, "unmerged": unmerged}
+
+
+@_safe(lambda exc, cwd, remote, branch, *a, **k: {
+    "ok": False, "remote": remote or "", "branch": branch or "",
+    "message": f"delete failed: {exc}"})
+def delete_remote_branch(cwd, remote, branch):
+    """Delete a branch from a remote: `git push <remote> --delete <branch>`.
+
+    Returns {"ok", "remote", "branch", "message"}.
+    """
+    if not remote or not branch:
+        return {"ok": False, "remote": remote or "", "branch": branch or "",
+                "message": "No remote or branch given"}
+    rc, out, err = _write(cwd, "push", remote, "--delete", branch)
+    return {"ok": rc == 0, "remote": remote, "branch": branch,
+            "message": _message(rc, out, err)}
+
+
 @_safe(lambda exc, cwd, back_to, *a, **k: {"ok": False, "message": f"abort failed: {exc}"})
 def abort_merge(cwd, back_to):
     """`git merge --abort`, then `git switch <back_to>`. Returns {"ok", "message"}."""
