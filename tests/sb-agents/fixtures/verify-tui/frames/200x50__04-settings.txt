@@ -3,9 +3,9 @@
 ─╯        ╰─┴───────┴─┴───────│ Settings                                                                                                                                 │──────────────────────────────
  Claude mode: default   Devin │────────────────────────────────────────                                                                                                  │        Setup   ⛓ Chains   ≡
                               │ >                                                                                                                                        │
- ╭──────────────╮ ╭───────────│  ── Filters ──                                                                                                                           │      ╭─────────╮ ╭─────────╮
- │ sort: name s │ │ group: non│   Jobs shown: this project only / all projects (*)  all projects                                                                         │      │ save ^S │ │ load ^L │
-─┴──────────────┴─┴───────────│   Filter: show only chain jobs  off                                                                                                      │──────┴─────────┴─┴─────────┴
+ ╭──────────────╮ ╭───────────│  ── Filters ──                                                                                                                           │╭────────────╮ ╭────────────╮
+ │ sort: name s │ │ group: non│   Jobs shown: this project only / all projects (*)  all projects                                                                         ││ 💾 save ^S │ │ ⏏️  load ^L │
+─┴──────────────┴─┴───────────│   Filter: show only chain jobs  off                                                                                                      │┴────────────┴─┴────────────┴
 ✓  I  Sel   ID        Pin  Sta│   Filter: show only queues  off                                                                                                          │
 ──────────────────────────────│   Filter: show only grouped jobs  off                                                                                                    │─────────────────────────────
    🔀       a1000002  📌   sta│                                                                                                                                          │
