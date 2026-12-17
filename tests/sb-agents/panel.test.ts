@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { join } from "path";
 import { PYTHON } from "../python-bin";
 
+process.env.SB_DEVIN = "1";
+
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
 const PANEL = join(SCRIPTS_DIR, "sb-agents-panel.py");
 const UNIT = join(__dirname, "test_panel.py");
