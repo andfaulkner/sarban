@@ -5359,6 +5359,12 @@ def ask_trust(cwd=None, argv=None, config_path=None):
     cwd = os.path.realpath(cwd or os.getcwd())
     if dir_trusted(cwd, config_path):
         return ""
+    # Keys typed before the prompt is up must not answer it: its first
+    # choice is "No, exit", and Enter takes it.
+    with contextlib.suppress(Exception):
+        if sys.stdin.isatty():
+            import termios
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
     try:
         proc = subprocess.Popen(list(argv or TRUST_PROMPT_ARGV), cwd=cwd)
     except OSError as exc:

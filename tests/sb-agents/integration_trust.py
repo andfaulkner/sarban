@@ -65,10 +65,8 @@ try:
 except OSError:
     projects = {{}}
 if args == ["/exit"]:
-    tty = open("/dev/tty", "r+")
-    tty.write("{QUESTION} %s? [y/N] " % cwd)
-    tty.flush()
-    if tty.readline().strip() != "y":
+    print("{QUESTION} %s? [y/N] " % cwd, end="", flush=True)
+    if open("/dev/tty").readline().strip() != "y":
         sys.exit(1)
     projects.setdefault(cwd, {{}})["hasTrustDialogAccepted"] = True
     json.dump({{"projects": projects}}, open(config, "w"))
