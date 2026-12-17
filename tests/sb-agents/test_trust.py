@@ -102,6 +102,46 @@ class ConfigFileTests(unittest.TestCase):
             Path("/y.json"))
 
 
+class WriteTrustTests(_Temp):
+    def test_creates_config_when_missing(self):
+        self.assertEqual(helper.write_trust(self.project, self.config), "")
+        self.assertTrue(helper.dir_trusted(self.project, self.config))
+
+    def test_preserves_existing_config_keys(self):
+        self.config.write_text(json.dumps({"foo": "bar"}))
+        self.assertEqual(helper.write_trust(self.project, self.config), "")
+        data = json.loads(self.config.read_text())
+        self.assertEqual(data["foo"], "bar")
+        self.assertTrue(helper.dir_trusted(self.project, self.config))
+
+    def test_preserves_other_trusted_folders(self):
+        self.trust(self.project / "other")
+        self.assertEqual(helper.write_trust(self.project, self.config), "")
+        self.assertTrue(helper.dir_trusted(self.project, self.config))
+        self.assertTrue(helper.dir_trusted(self.project / "other", self.config))
+
+    def test_preserves_existing_project_entry_keys(self):
+        self.config.write_text(json.dumps(
+            {"projects": {str(self.project): {"custom": 42}}}))
+        self.assertEqual(helper.write_trust(self.project, self.config), "")
+        data = json.loads(self.config.read_text())
+        entry = data["projects"][str(self.project)]
+        self.assertTrue(entry["hasTrustDialogAccepted"])
+        self.assertEqual(entry["custom"], 42)
+
+    def test_malformed_config_is_the_error(self):
+        self.config.write_text("{not json")
+        self.assertNotEqual(helper.write_trust(self.project, self.config), "")
+
+    def test_read_only_dir_is_the_error(self):
+        ro = self.tmp / "ro"
+        ro.mkdir()
+        ro.chmod(0o555)
+        self.addCleanup(lambda: ro.chmod(0o755))
+        err = helper.write_trust(self.project, ro / "claude.json")
+        self.assertNotEqual(err, "")
+
+
 class AskTrustTests(_Temp):
     def ask(self, mode, folder=None):
         return helper.ask_trust(
