@@ -69,6 +69,11 @@ prefs.write_text(json.dumps({"sort_mode": "date", "group_mode": "none"}))
 roster_path = root / "home/.claude/daemon/roster.json"
 roster_path.write_text(json.dumps({"workers": {}}))
 cwd = str(proj)
+# Claude Code trusts the project, as it would any folder a job runs in: in an
+# untrusted one the dashboard opens Claude Code's trust prompt before a chain
+# is queued or started (integration_trust.py covers that).
+(root / "home/.claude.json").write_text(json.dumps(
+    {"projects": {os.path.realpath(cwd): {"hasTrustDialogAccepted": True}}}))
 results = []
 
 DEMO = proj / "docs/prompts/demo-2026-01-02-prompt.md"
