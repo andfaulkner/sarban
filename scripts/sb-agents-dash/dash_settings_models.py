@@ -723,7 +723,7 @@ class DashSettingsModelsMixin:
                 " Job model, effort & mode (one-time override)" if modes
                 else " Job model & effort (one-time override)"),
                 curses.A_BOLD)
-            put(1, 0, "─" * min(w, 50), curses.A_DIM)
+            put(1, 0, "─" * min(w, mode_x + 24 if modes else 50), curses.A_DIM)
 
             # Model section
             section_attr = curses.A_BOLD if field == 0 else dim
