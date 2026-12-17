@@ -351,7 +351,7 @@ class OverlayTests(unittest.TestCase):
         d, calls = self.full_draw(True)
         self.assertEqual(calls[0], "refresh")
         self.assertEqual(calls[1][0], "overlays")
-        self.assertEqual([o[2] for o in calls[1][1]], [LOAD])
+        self.assertEqual(calls[1][1], [])
 
     def test_backdrop_draw_writes_no_overlay(self):
         # A modal paints the dashboard with flush=False: no emoji over it.
