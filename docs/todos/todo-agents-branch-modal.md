@@ -300,3 +300,29 @@ For the next step:
 
 - The auto-commit hook committed this step's code and tests in several small commits (`9d6ac943` … `fee7bf94`).
 - In the modal, `m` on the Tags tab and `r` there do nothing. The e2e test can find the merge picker by its title `Merge <current> into…` and the confirm by `Merge <current> into <target>?`.
+
+## Status — 2026-12-17 — step 4: End-to-end test and docs
+
+Done:
+
+- `tests/sb-agents/integration_branch_modal.py` (32 checks) and `tests/sb-agents/branch-modal.test.ts`. The real dashboard runs under `ht` at 150x40 with a temp `HOME`, jobs dir and prefs, started in a temp git repo made with `git init`: `main` (two commits, tags `v1.0` annotated and `v1.1`), `feature/login` (one commit), a diverged commit on `main`, and `origin/release/2.0` on a bare `origin`. It drives: the folder name's own modal (Up×4, →×3, Enter), then → and Enter on the branch name; the modal's title, ● and footer; `s` three times (prefs `branch_sort` = created, name, opened); `r` twice (`branch_show_remotes`); Tab to Tags (header `Latest tag in history: v1.1 (1 commit before HEAD)`, `◆ v1.1`) and back; `/feat` and Esc; Down + Enter to switch; then `m`, the picker, the confirm, Enter to merge. After the switch and the merge it checks the repo with `git` (branch, a merge commit, both files, a clean tree, nothing pushed). It also checks the workspace repo stayed on `sarban-setup`, and that stderr is empty. Prints `ALL PASS`, or `SKIP` without `ht`.
+- Bug found by the run and fixed: the merge target picker showed `_fuzzy_pick`'s default footer `Enter=toggle link`. It now passes `footer=" Type to filter  ↑/↓=move  Enter=merge into this one  Esc=cancel"` (`dash_branch.py`). Unit test: `test_the_picker_footer_names_the_merge_keys_not_the_default_link_hint` in `test_dash_branch_modal.py`; the e2e run checks it too.
+- Docs: three rows in the Dashboard section of `HELP_JOBS_SECTIONS` (`dash_help_prompts.py`, 914 lines): the label `click branch name` plus two label-less rows for the modal keys and the Tags tab; three rows in "Dashboard" of `docs/reference/sb-agents-guide.html`; `docs/reference/sb-agents-code-map.md`: a `scripts/sb-agents-branches.py` row, a "Branch name and branch modal" row, `dash_branch.py` in the parts table, and the part count (57 → 59: the old count was one short before this chain, 58 files plus `dash_branch.py`).
+- `verify_tui.py` was already failing before this chain (checked on an archive of the commit before the chain: 33 of 33 frames changed). Causes, none of them this chain: the keep-awake mask no longer matched the `⚙` button that now follows Stay Awake (fixed in `tests/sb-agents/ht_frames.py`: `AWAKE_RE`); the title row now reads `─ 📂 <scope>` instead of `· <scope>` (earlier commits `16830a2b`, `de68d45f`, `a5ac9ab5`); the help overlay got `Hotkeys` / `Buttons` tabs and a `Tab=Buttons` footer hint (another job). My three help rows are in the same help frames, so I could not split them out. After the mask fix, every non-help frame differed only by that title row (17 cells). I read the diff, then ran `--update --force` and committed the 26 goldens in a commit of their own (`93932d21`). A run with no `--expect` now prints `PASS`, 33 of 33 frames match.
+
+Checked (sandbox disabled for the PTY runs):
+
+- `python3 tests/sb-agents/integration_branch_modal.py`: `ALL PASS (32 checks)`; `npx vitest run --project sb-agents tests/sb-agents/branch-modal.test.ts`: 1 passed.
+- `test_dash_help_search.py` 83 OK; `test_dash_branch_modal.py` 81 OK; `test_branches.py` 89 OK; `test_stuck_answers.py` 101 OK; `test_dash_restart.py` 27 OK.
+- `test_dash_parts.py`: only the known `dash_help_memory.py` (1138 lines) failure.
+- `verify_tui.py`: PASS.
+- No switch, merge or tag ran in this checkout.
+
+Not fixed (not from this chain):
+
+- `tests/sb-agents/test_dash_jira_frames.py` fails on the golden `board__80x24__cl2__07-help-p1.txt`: the Jira help frame has the same new `Hotkeys` / `Buttons` tabs and `Tab=Buttons` hint. It needs its own golden update by whoever owns that help change. Step 5's `npx vitest run --project sb-agents` will show it next to the known size failure.
+
+For the next step:
+
+- The help overlay's golden frames changed twice in this step (mine and the other job's), so a rerun of `verify_tui.py` should match exactly.
+- The e2e script keeps its temp root on failure and prints the path; a pass removes it.
