@@ -254,10 +254,6 @@ class AttributeTests(unittest.TestCase):
 
 
 class OverlayTests(unittest.TestCase):
-    def chains_box(self, d):
-        return next(i for i in d._view_items
-                    if i[2] == "_action_toggle_only_chains")
-
     def test_chain_emoji_is_drawn_by_curses_not_overlaid(self):
         # 🔗 is two cells to ncurses and the terminal alike: no overlay.
         for w in (FULL_W, FOLDED_W):
@@ -278,12 +274,14 @@ class OverlayTests(unittest.TestCase):
         d, _, _ = draw(FOLDED_W, _view_focus=len(ALL_ACTIONS) - 1)
         self.assertEqual(d._overlays[-1][2:], (LOAD, curses.A_BOLD))
 
-    def test_overlay_attribute_follows_lit_and_focus(self):
-        d, _, _ = draw(FULL_W, only_chains=True)
-        self.assertEqual(d._overlays[0][3], LIT)
+    def test_chain_emoji_attribute_follows_lit_and_focus(self):
+        def chain_attr(writes):
+            return [t[3] for t in writes if CHAIN in t[2]]
+        _, writes, _ = draw(FULL_W, only_chains=True)
+        self.assertEqual(chain_attr(writes), [LIT])
         i = ALL_ACTIONS.index("_action_toggle_only_chains")
-        d, _, _ = draw(FOLDED_W, _view_focus=i)
-        self.assertEqual(d._overlays[0][3], curses.A_BOLD)
+        _, writes, _ = draw(FOLDED_W, _view_focus=i)
+        self.assertEqual(chain_attr(writes), [curses.A_BOLD])
 
     def test_no_overlay_when_the_chip_is_not_drawn(self):
         d, _, _ = draw(60)
