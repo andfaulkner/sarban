@@ -765,6 +765,10 @@ class DashHelpPromptsMixin:
                     cursor = min(cursor + 1, len(entries) - 1)
                 elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
                     cursor = max(cursor - 1, 0)
+                elif ch in (4, curses.KEY_SF):
+                    cursor = min(cursor + JUMP_ROWS, len(entries) - 1)
+                elif ch in (curses.KEY_SR,):
+                    cursor = max(cursor - JUMP_ROWS, 0)
                 elif ch == curses.KEY_NPAGE:
                     page = max(1, avail // BLOCK_H)
                     cursor = min(cursor + page, len(entries) - 1)
