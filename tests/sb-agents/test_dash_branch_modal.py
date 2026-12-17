@@ -1029,14 +1029,13 @@ class ModalTags(ModalBase):
 class PureHelpers(unittest.TestCase):
     def test_footer_drops_hints_to_fit(self):
         full = dash.branch_footer("branches", 200)
-        self.assertEqual(full, " Enter=switch  m=merge into…  s=sort  r=remotes  Tab=tags"
-                               "  /=filter  c=copy  Esc=close")
+        self.assertEqual(full, " Enter=switch  m=merge into…  d=delete  s=sort  r=remotes"
+                               "  Tab=tags  /=filter  c=copy  Esc=close")
         for w in (20, 40, 60):
             line = dash.branch_footer("branches", w)
             self.assertLessEqual(dash.display_width(line), w)
             self.assertIn("Enter=switch", line)
         self.assertIn("Esc=close", dash.branch_footer("branches", 40))
-        # The plan's order: merge is dropped after sort, remotes, Tab, filter and copy.
         narrow = dash.branch_footer("branches", 60)
         self.assertIn("m=merge into…", narrow)
         self.assertNotIn("c=copy", narrow)
