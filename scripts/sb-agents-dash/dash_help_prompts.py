@@ -176,7 +176,7 @@ class DashHelpPromptsMixin:
         ]),
         ("Prompt editor", [
             ("Ctrl-T", "Insert a saved prompt template (pick from the list, or add a new one on the spot)"),
-            ("Ctrl-O", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
+            ("Ctrl-O", "Pick model, effort level and mode for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults; the mode list starts on the one M set, and bypassPermissions asks first). Also when editing a queued prompt"),
             ("Ctrl-V", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y", "Copy the whole prompt to the clipboard"),
             ("↑ (when empty)", "Recall prior prompts (↓ back toward newest)"),

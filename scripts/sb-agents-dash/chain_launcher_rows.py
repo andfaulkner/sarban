@@ -253,7 +253,7 @@ def job_action_entries(row, n_selected):
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
             ("View queued prompt", "v", "_peek_job", ()),
             ("Edit queued prompt…", "i", "_action_view_prompt", ()),
-            ("Model & effort…", "Ctrl-O", "_action_queued_model_effort", ()),
+            ("Model, effort & mode…", "Ctrl-O", "_action_queued_model_effort", ()),
             ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
             ("Pause / resume", "p / Ctrl-P", "_action_pin", ()),
             *([("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ())]
