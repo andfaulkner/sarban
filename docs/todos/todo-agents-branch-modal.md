@@ -212,3 +212,29 @@ One chain step each. Every step: read this doc, check what is already done (`git
 - **If the plan is unclear**, pick the most reasonable reading, record it in your status section and carry on. A step cannot ask anyone.
 
 ## Status
+
+## Status — 2026-12-17 — step 1: Data layer
+
+Done:
+
+- `scripts/sb-agents-branches.py`: the `git()` runner (codes 124 on timeout, 127 when git or the folder is missing; reads pass `--no-optional-locks`, writes pass `readonly=False`), the constants, every read and write function in the plan's two tables, and the CLI (`--dir`, `--sort`, `--remotes`, `--tags`). Also `age_text`, `render_branches` and `render_tags`, which the CLI uses and the modal can reuse. Public functions never raise (a `_safe` wrapper).
+- `scripts/sb-agents-dash.py` loads it as `_branches` and lists it in `CODE_FILES`. Because of that, `tests/sb-agents/test_dash_restart.py` (exact file set, `12 + len(parts)`) and `tests/sb-agents/test_dash_parts.py` (`HELPERS`) now name it too.
+- `tests/sb-agents/test_branches.py` (89 tests, real temp repos, fixed git env, write helpers refuse a folder outside the temp dir), registered in `tests/sb-agents/unit.test.ts`.
+
+Checked:
+
+- `python3 tests/sb-agents/test_branches.py`: 89 OK.
+- `python3 -m py_compile scripts/sb-agents-branches.py scripts/sb-agents-dash.py`: OK.
+- `python3 scripts/sb-agents-branches.py` and `--tags` print this repo's listing (read-only).
+- `python3 tests/sb-agents/test_dash_restart.py`: 27 OK.
+- `python3 tests/sb-agents/test_dash_parts.py`: only the known `dash_help_memory.py` size failure.
+- No switch, merge or tag was run in this checkout.
+
+For the next step:
+
+- Assumptions: `opened_at` and `created_at` are `0` (not `None`) when git has no record. `default_branch` returns `""` for none. `merge_target_default`'s `cursor` is a branch dict or a name. A remote branch under the cursor is never the default target.
+- `merge_into` reads `already` / `fast_forward` by comparing commit ids before and after the merge, not git's English output. A conflict result also has `conflicts` (the files). `abort_merge(cwd, back_to)` takes a name or a branch dict.
+- `switch_branch` returns `branch` as the local name switched to (the short name for a remote branch).
+- `list_branches` costs one `for-each-ref`, one `reflog show HEAD` and one small file read per branch: fine to call when the modal opens and after `r`, not per frame.
+- The module's `dirty_files` reads `git status` with `-z`; a rename lists its new path once.
+- An auto-commit already committed my module, test and entry-file edits in several small commits; this status section is the last commit of the step.
