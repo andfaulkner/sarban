@@ -43,6 +43,7 @@ SORT_LABELS = {
 TAG_SORT_NEWEST = "newest"
 TAG_SORT_MODES = (TAG_SORT_NEWEST, SORT_NAME)
 TAG_SORT_LABELS = {TAG_SORT_NEWEST: "newest", SORT_NAME: "alphabetical"}
+MERGE_BASES = ("main", "master")   # the branch "merged" is judged against, first found
 
 READ_TIMEOUT = 15
 WRITE_TIMEOUT = 120
@@ -203,8 +204,10 @@ def list_branches(cwd, remotes=False):
     """Every local branch, plus every remote branch when `remotes`. No cap.
 
     Each is a dict: name (`main`, `origin/main`), short (the name without the remote),
-    remote, current, sha, commit_at, author, subject, upstream, opened_at, created_at.
-    `<remote>/HEAD` is never listed. opened_at / created_at are 0 when git has no record.
+    remote, current, sha, commit_at, author, subject, upstream, opened_at, created_at,
+    merged. `<remote>/HEAD` is never listed. opened_at / created_at are 0 when git has no
+    record. merged is True when the branch's tip is in the history of the merge base
+    (`merge_base`), False when not, None for the base itself or when there is no base.
     """
     refs = ["refs/heads"] + (["refs/remotes"] if remotes else [])
     fmt = _FS.join(("%(refname)", "%(HEAD)", "%(objectname)", "%(committerdate:unix)",
@@ -235,15 +238,55 @@ def list_branches(cwd, remotes=False):
             "name": name, "short": short, "remote": is_remote,
             "current": head.strip() == "*" and not is_remote,
             "sha": sha, "commit_at": _int(stamp), "author": author, "subject": subject,
-            "upstream": upstream, "opened_at": 0, "created_at": 0,
+            "upstream": upstream, "opened_at": 0, "created_at": 0, "merged": None,
         })
     opened = checkout_times(cwd)
     created = created_times(cwd, found)
+    base = merge_base(cwd)
+    merged = merged_names(cwd, base["ref"], remotes=remotes) if base else set()
     for b in found:
         if not b["remote"]:
             b["opened_at"] = opened.get(b["name"], 0)
         b["created_at"] = created.get(b["name"], 0)
+        if base and b["name"] != base["name"]:
+            b["merged"] = b["name"] in merged
     return found
+
+
+@_safe(lambda exc, *a, **k: None)
+def merge_base(cwd):
+    """The branch "merged" is judged against: {"name", "ref"}, or None.
+
+    The first of MERGE_BASES (`main`, then `master`) that exists, as a local branch, else
+    as `origin/<name>`. So a repo with only `master` is judged against `master`.
+    """
+    for short in MERGE_BASES:
+        for ref, name in ((f"refs/heads/{short}", short),
+                          (f"refs/remotes/origin/{short}", f"origin/{short}")):
+            rc, _, _ = git(cwd, "show-ref", "--verify", "--quiet", ref)
+            if rc == 0:
+                return {"name": name, "ref": ref}
+    return None
+
+
+@_safe(lambda exc, *a, **k: set())
+def merged_names(cwd, base_ref, remotes=False):
+    """Names (as list_branches gives them) of the branches whose tip is in the history of
+    `base_ref`, i.e. `git branch --merged`. A branch merged by squash or rebase has new
+    commits, so git cannot see it as merged."""
+    if not base_ref:
+        return set()
+    refs = ["refs/heads"] + (["refs/remotes"] if remotes else [])
+    rc, out, _ = git(cwd, "for-each-ref", f"--merged={base_ref}", "--format=%(refname)",
+                     *refs)
+    if rc != 0:
+        return set()
+    names = set()
+    for ref in out.splitlines():
+        for prefix in ("refs/heads/", "refs/remotes/"):
+            if ref.startswith(prefix):
+                names.add(ref[len(prefix):])
+    return names
 
 
 def sort_branches(branches, mode):
