@@ -6,18 +6,21 @@
 # Enter, Space or a click on the branch name after `🌿` on the Jobs title
 # line opens a box over the dashboard with two tabs. Branches lists every
 # branch of the repo the dash runs in (the _branches data layer, read when
-# the box opens and after `r`), in one of three sorts, and Enter switches to
-# the one under the cursor. Tags lists the tags. Nothing is fetched or pushed.
+# the box opens and after `r`), in one of three sorts; Enter switches to the
+# one under the cursor and `m` merges the current branch into another, then
+# leaves that one checked out. Tags lists the tags and marks the latest one
+# in the history of HEAD. Nothing is fetched or pushed.
 
 BRANCH_TAB_BRANCHES, BRANCH_TAB_TAGS = "branches", "tags"
 BRANCH_TABS = (BRANCH_TAB_BRANCHES, BRANCH_TAB_TAGS)
 BRANCH_TAB_LABELS = {BRANCH_TAB_BRANCHES: "Branches", BRANCH_TAB_TAGS: "Tags"}
 BRANCH_PREF_SORT = "branch_sort"
 BRANCH_PREF_REMOTES = "branch_show_remotes"
+BRANCH_PREF_TAG_SORT = "branch_tag_sort"
 BRANCH_AUTHOR_CELLS = 16
 BRANCH_LIST_TOP = 3          # title, rule, count / filter line, then the list
-BRANCH_TAGS_PLACEHOLDER = "Tags are not listed yet."
-BRANCH_MERGE_NOT_BUILT = "Merge is not built yet"
+BRANCH_TAG_LIST_TOP = 4      # title, rule, latest-tag header, count / filter line
+BRANCH_CONFLICT_FILES = 5    # conflicted files named in the conflict question
 
 
 def branch_tab_segments(tab):
@@ -38,6 +41,12 @@ def branch_prefs(prefs):
     return sort, bool((prefs or {}).get(BRANCH_PREF_REMOTES, False))
 
 
+def branch_tag_pref(prefs):
+    """The Tags tab's sort mode from the dash prefs (newest by default)."""
+    sort = (prefs or {}).get(BRANCH_PREF_TAG_SORT)
+    return sort if sort in _branches.TAG_SORT_MODES else _branches.TAG_SORT_MODES[0]
+
+
 def branch_when(branch, mode):
     """The unix time the sort `mode` orders `branch` by (the last commit for
     alphabetical)."""
@@ -50,7 +59,7 @@ def branch_when(branch, mode):
 
 
 def branch_filter(branches, query):
-    """The branches whose name fuzzy-matches `query`, in their order."""
+    """The branches (or tags) whose name fuzzy-matches `query`, in their order."""
     query = (query or "").strip()
     if not query:
         return list(branches)
@@ -70,6 +79,21 @@ def _branch_pad(text, cells):
     return text + " " * max(0, cells - display_width(text))
 
 
+def _branch_fit_row(cells, width):
+    """Cut [(text, kind)] so the texts together are `width` cells; the last
+    cell is padded to fill the rest."""
+    used = sum(display_width(t) for t, _ in cells[:-1])
+    last_text, last_kind = cells[-1]
+    cells = cells[:-1] + [(_branch_pad(last_text, max(0, width - used)), last_kind)]
+    out, left = [], width
+    for text, kind in cells:
+        text = fit_cells(text, left)
+        if text:
+            out.append((text, kind))
+        left -= display_width(text)
+    return out
+
+
 def branch_row_cells(branch, mode, name_w, author_w, width, now=None):
     """One list row as [(text, kind)], kinds mark / name / age / author /
     subject; the texts together are exactly `width` cells."""
@@ -80,22 +104,38 @@ def branch_row_cells(branch, mode, name_w, author_w, width, now=None):
     ]
     if author_w:
         cells.append(("  " + _branch_pad(branch.get("author", ""), author_w), "author"))
-    used = sum(display_width(t) for t, _ in cells)
-    rest = max(0, width - used)
-    cells.append((_branch_pad("  " + (branch.get("subject") or ""), rest), "subject"))
-    out, left = [], width
-    for text, kind in cells:
-        text = fit_cells(text, left)
-        if text:
-            out.append((text, kind))
-        left -= display_width(text)
-    return out
+    cells.append(("  " + (branch.get("subject") or ""), "subject"))
+    return _branch_fit_row(cells, width)
 
 
-def branch_count_text(shown, total):
-    """`12 branches`, or `3 of 12` while a filter hides some."""
+def tag_row_cells(tag, latest_name, name_w, width, now=None):
+    """One Tags row as [(text, kind)], kinds mark / name / age / subject;
+    `◆` marks the latest tag in the history of HEAD."""
+    cells = [
+        (" ◆ " if latest_name and tag.get("name") == latest_name else "   ", "mark"),
+        (_branch_pad(tag.get("name", ""), name_w), "name"),
+        ("  " + f"{_branches.age_text(tag.get('at'), now):>4}", "age"),
+        ("  " + (tag.get("subject") or ""), "subject"),
+    ]
+    return _branch_fit_row(cells, width)
+
+
+def tag_header(latest):
+    """The line above the tag list naming the latest tag in the history of HEAD."""
+    if not latest:
+        return "No tag in the history of HEAD"
+    n = latest.get("distance") or 0
+    if not n:
+        return f"Latest tag in history: {latest['name']} (at HEAD)"
+    return (f"Latest tag in history: {latest['name']} "
+            f"({n} commit{'s' if n != 1 else ''} before HEAD)")
+
+
+def branch_count_text(shown, total, noun="branch"):
+    """`12 branches` (or `12 tags`), or `3 of 12` while a filter hides some."""
     if shown == total:
-        return f"{total} branch" + ("" if total == 1 else "es")
+        plural = noun + ("es" if noun.endswith(("s", "sh", "ch", "x")) else "s")
+        return f"{total} " + (noun if total == 1 else plural)
     return f"{shown} of {total}"
 
 
@@ -105,12 +145,28 @@ def branch_footer(tab, width, filtering=False):
         parts = [("type to filter", 0), ("Enter=done", 1), ("Esc=clear", 2),
                  ("↑/↓=move", 3)]
     elif tab == BRANCH_TAB_TAGS:
-        parts = [("Tab=branches", 1), ("Esc=close", 0)]
+        parts = [("s=sort", 1), ("Tab=branches", 2), ("/=filter", 3), ("c=copy", 4),
+                 ("Esc=close", 0)]
     else:
         parts = [("Enter=switch", 0), ("m=merge into…", 6), ("s=sort", 2),
                  ("r=remotes", 3), ("Tab=tags", 5), ("/=filter", 4),
                  ("c=copy", 7), ("Esc=close", 1)]
     return fit_hint(parts, width)
+
+
+def branch_merge_done_text(res):
+    """The flash after a merge that worked."""
+    how = ""
+    if res.get("already"):
+        how = " (already up to date)"
+    elif res.get("fast_forward"):
+        how = " (fast-forward)"
+    return (f"Merged {res.get('source')} into {res.get('target')}{how};"
+            f" now on {res.get('target')}")
+
+
+def _plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
 
 
 class DashBranchMixin:
@@ -146,10 +202,10 @@ class DashBranchMixin:
         if dirty or working:
             lines = []
             if dirty:
-                lines.append(f"{len(dirty)} tracked file{'s' if len(dirty) != 1 else ''}"
+                lines.append(f"{_plural(len(dirty), 'tracked file', 'tracked files')}"
                              " with uncommitted changes.")
             if working:
-                lines.append(f"{working} job{'s' if working != 1 else ''} in this folder"
+                lines.append(f"{_plural(working, 'job', 'jobs')} in this folder"
                              f" {'are' if working != 1 else 'is'} working.")
             lines.append("Git refuses a switch that would overwrite changes.")
             pick = self._choice_dialog(
@@ -171,40 +227,176 @@ class DashBranchMixin:
         )
         return ""
 
+    def _branch_cannot_merge(self, lines):
+        self._choice_dialog("Cannot merge", lines, [("ok", "OK", "")])
+
+    def _branch_merge(self, cwd, every, sort, under, redraw):
+        """`m`: merge the current branch into a picked local branch, then
+        leave that one checked out. Returns True when the repo changed
+        branch (the modal then closes), else a note for the count line."""
+        current = _branches.current_branch(cwd)
+        if not current:
+            self._branch_cannot_merge(["Not on a branch (detached HEAD).",
+                                       "Check out a branch first."])
+            return ""
+        dirty = _branches.dirty_files(cwd) or []
+        if dirty:
+            self._branch_cannot_merge([
+                f"{_plural(len(dirty), 'tracked file has', 'tracked files have')}"
+                " uncommitted changes.",
+                "Commit or discard them first; a merge never stashes."])
+            return ""
+        targets = [b for b in _branches.sort_branches(every, sort)
+                   if not b.get("remote") and b.get("name") != current]
+        if not targets:
+            return "No other local branch to merge into"
+        default = _branches.default_branch(cwd, every)
+        start_name = _branches.merge_target_default(current, every, default, cursor=under)
+        start = next((b for b in targets if b.get("name") == start_name), None)
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+
+        def label(b):
+            segs = [(b.get("name", ""), 0)]
+            if b.get("name") == default:
+                segs.append(("  default", dim))
+            return segs
+
+        target = self._fuzzy_pick(
+            f"Merge {current} into…", targets, label, lambda b: b.get("name", ""),
+            empty_hint="No branch matches", start=start)
+        if target is None:
+            return ""
+        tname = target.get("name", "")
+        working = self._branch_working_jobs()
+        lines = [f"Then {tname} is checked out. Nothing is pushed."]
+        if working:
+            lines.append(f"{_plural(working, 'job', 'jobs')} in this folder"
+                         f" {'are' if working != 1 else 'is'} working:"
+                         " their files change under them.")
+        pick = self._choice_dialog(
+            f"Merge {current} into {tname}?", lines,
+            [("merge", "Merge", ""), ("cancel", "Cancel", "")],
+            default=1 if working else 0,
+        )
+        if pick != "merge":
+            return ""
+        redraw(f"Merging {current} into {tname}…")
+        res = _branches.merge_into(cwd, tname) or {}
+        stage = res.get("stage")
+        if stage == "done":
+            self._branch_cache = (0.0, "")
+            self.flash_msg = branch_merge_done_text(res)
+            return True
+        if stage == "conflict":
+            self._branch_cache = (0.0, "")
+            self._branch_conflict(cwd, res)
+            return True
+        self._show_text_modal(
+            f"Could not merge {current} into {tname}",
+            [("git", res.get("message") or "git merge failed"),
+             ("now", f"The repo is on {res.get('source') or current}.")],
+        )
+        return ""
+
+    def _branch_conflict(self, cwd, res):
+        """A merge stopped with conflicts: abort and go back (the default, and
+        what Esc does), or leave it for the user to resolve."""
+        source, target = res.get("source", ""), res.get("target", "")
+        files = res.get("conflicts") or []
+        lines = [f"Merging {source} into {target} stopped with conflicts"
+                 + (f" in {_plural(len(files), 'file', 'files')}:" if files else ".")]
+        lines += [f"  {f}" for f in files[:BRANCH_CONFLICT_FILES]]
+        if len(files) > BRANCH_CONFLICT_FILES:
+            lines.append(f"  … and {len(files) - BRANCH_CONFLICT_FILES} more")
+        pick = self._choice_dialog(
+            "Merge conflict", lines,
+            [("abort", "Abort", f"Abort the merge and go back to {source}"),
+             ("leave", "Leave it",
+              f"Resolve the conflicts by hand (now on {target}, merge in progress)")],
+            default=0,
+        )
+        if pick == "leave":
+            self.flash_msg = (f"Merge in progress on {target}: resolve the conflicts,"
+                              " then commit")
+            return
+        out = _branches.abort_merge(cwd, source) or {}
+        if out.get("ok"):
+            self.flash_msg = f"Merge aborted; back on {source}"
+            return
+        self.flash_msg = "Could not abort the merge: see git status"
+        self._show_text_modal("Could not abort the merge",
+                              [("git", out.get("message") or "git merge --abort failed")])
+
     def _action_branch_modal(self):
         """The branch modal: Branches and Tags tabs over the live dashboard.
 
         Branches: every branch (●  on the current one), sorted by `s`
         (last opened, date created, alphabetical; dash pref branch_sort),
-        remote branches shown with `r` (branch_show_remotes), `/` filters
-        by name, `c` copies the name, Enter or a double click switches.
-        Tab / Shift-Tab or a click on the switch flip the tab. Esc clears
-        the filter, then closes; q closes."""
+        remote branches shown with `r` (branch_show_remotes), Enter or a
+        double click switches, `m` merges the current branch into a picked
+        one. Tags: every tag (◆ on the latest in the history of HEAD, named
+        in the header), sorted by `s` (branch_tag_sort). On both, `/`
+        filters by name and `c` copies the name. Tab / Shift-Tab or a click
+        on the switch flip the tab. Esc clears the filter, then closes; q
+        closes."""
         cwd = self._project_dir()
         if not _branches.is_repo(cwd):
             self.flash_msg = "Not a git repository"
             return
-        sort, remotes = branch_prefs(_load_dash_prefs())
+        prefs = _load_dash_prefs()
+        sort, remotes = branch_prefs(prefs)
+        tag_sort = branch_tag_pref(prefs)
         tab = BRANCH_TAB_BRANCHES
-        query, filtering = "", False
-        cursor, scroll, note = 0, 0, ""
-        keep = None              # name the cursor stays on across a re-read
+        filtering, note = False, ""
+        # Per tab: cursor, scroll, the name the cursor stays on across a
+        # re-sort or re-read, and the filter text.
+        st = {t: {"cursor": 0, "scroll": 0, "keep": None, "query": ""} for t in BRANCH_TABS}
         click_mask = (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
                       | curses.BUTTON1_DOUBLE_CLICKED)
         dim = curses.color_pair(C_DIM) | curses.A_DIM
+        mark_attr = curses.color_pair(C_GREEN) | curses.A_BOLD
 
         def read():
             return _branches.list_branches(cwd, remotes=remotes) or []
 
         every = read()
-        listed, spans, list_h = [], [], 1
+        tags, latest = None, None    # read on the first visit to the Tags tab
+        listed, spans, list_h, top = [], [], 1, BRANCH_LIST_TOP
+        # The cursor opens on the current branch.
+        st[BRANCH_TAB_BRANCHES]["keep"] = next(
+            (b.get("name") for b in every if b.get("current")), None)
+
+        def load_tags():
+            nonlocal tags, latest
+            tags = _branches.list_tags(cwd) or []
+            latest = _branches.latest_tag(cwd)
+            st[BRANCH_TAB_TAGS].update(cursor=0, scroll=0,
+                                       keep=latest.get("name") if latest else None)
+
+        def place(items):
+            s = st[tab]
+            if s["keep"] is not None:
+                names = [i.get("name") for i in items]
+                if s["keep"] in names:
+                    s["cursor"] = names.index(s["keep"])
+            s["cursor"] = max(0, min(s["cursor"], len(items) - 1))
+            if s["cursor"] < s["scroll"]:
+                s["scroll"] = s["cursor"]
+            if s["cursor"] >= s["scroll"] + list_h:
+                s["scroll"] = s["cursor"] - list_h + 1
+            s["scroll"] = max(0, min(s["scroll"], max(0, len(items) - list_h)))
 
         def draw(line_note):
-            nonlocal listed, spans, list_h, cursor, scroll
+            nonlocal listed, spans, list_h, top
+            if tab == BRANCH_TAB_TAGS and tags is None:
+                load_tags()
             sh, sw = self.scr.getmaxyx()
             h, w, put = self._menu_frame(rows=sh, cols=sw)
-            list_h = max(1, h - BRANCH_LIST_TOP - 2)
-            # Title row: " Git", the tab switch, the sort and remotes.
+            on_tags = tab == BRANCH_TAB_TAGS
+            top = BRANCH_TAG_LIST_TOP if on_tags else BRANCH_LIST_TOP
+            list_h = max(1, h - top - 2)
+            s = st[tab]
+            # Title row: " Git", the tab switch, the sort and (Branches) remotes.
             spans = []
             x = 0
             put(0, x, " Git  ", curses.A_BOLD)
@@ -213,83 +405,76 @@ class DashBranchMixin:
                 put(0, x, text, curses.A_REVERSE | curses.A_BOLD if active else 0)
                 spans.append((x, x + display_width(text), ("tab", seg_tab)))
                 x += display_width(text) + 1
-            if tab == BRANCH_TAB_BRANCHES:
-                for text, what in ((f" sort: {_branches.SORT_LABELS[sort]}", "sort"),
-                                   (f" remotes: {'on' if remotes else 'off'}", "remotes")):
-                    put(0, x + 1, text, dim)
-                    spans.append((x + 1, x + 1 + display_width(text), (what, None)))
-                    x += 1 + display_width(text)
+            extras = [(f" sort: {_branches.TAG_SORT_LABELS[tag_sort]}", "sort")] if on_tags \
+                else [(f" sort: {_branches.SORT_LABELS[sort]}", "sort"),
+                      (f" remotes: {'on' if remotes else 'off'}", "remotes")]
+            for text, what in extras:
+                put(0, x + 1, text, dim)
+                spans.append((x + 1, x + 1 + display_width(text), (what, None)))
+                x += 1 + display_width(text)
             put(1, 0, "─" * w, curses.A_DIM)
             put(h - 2, 0, "─" * w, curses.A_DIM)
             put(h - 1, 0, branch_footer(tab, w, filtering), dim)
-            if tab == BRANCH_TAB_TAGS:
-                listed = []
-                put(BRANCH_LIST_TOP, 1, BRANCH_TAGS_PLACEHOLDER, dim)
-                if line_note:
-                    put(2, 1, line_note, curses.color_pair(C_GREEN) | curses.A_BOLD)
-                self.scr.refresh()
-                return
-            listed = branch_filter(_branches.sort_branches(every, sort), query)
-            if keep is not None:
-                names = [b.get("name") for b in listed]
-                if keep in names:
-                    cursor = names.index(keep)
-            cursor = max(0, min(cursor, len(listed) - 1))
-            if cursor < scroll:
-                scroll = cursor
-            if cursor >= scroll + list_h:
-                scroll = cursor - list_h + 1
-            scroll = max(0, min(scroll, max(0, len(listed) - list_h)))
-            count = branch_count_text(len(listed), len(every))
-            if filtering or query:
-                head = f" /{query}" + ("▏" if filtering else "")
-                put(2, 0, head, curses.color_pair(C_CYAN) if filtering else 0)
-                put(2, display_width(head) + 2, count, dim)
+            if on_tags:
+                put(2, 0, " " + tag_header(latest), 0 if latest else dim)
+                listed = branch_filter(_branches.sort_tags(tags, tag_sort), s["query"])
+                count = branch_count_text(len(listed), len(tags), "tag")
             else:
-                put(2, 0, " " + count, dim)
+                listed = branch_filter(_branches.sort_branches(every, sort), s["query"])
+                count = branch_count_text(len(listed), len(every))
+            place(listed)
+            cy = top - 1
+            if filtering or s["query"]:
+                head = f" /{s['query']}" + ("▏" if filtering else "")
+                put(cy, 0, head, curses.color_pair(C_CYAN) if filtering else 0)
+                put(cy, display_width(head) + 2, count, dim)
+            else:
+                put(cy, 0, " " + count, dim)
             if line_note:
-                put(2, max(0, w - display_width(line_note) - 1), line_note,
-                    curses.color_pair(C_GREEN) | curses.A_BOLD)
-            name_w, author_w = branch_columns(listed, w)
+                put(cy, max(0, w - display_width(line_note) - 1), line_note, mark_attr)
             now = time.time()
-            for i in range(list_h):
-                ri = scroll + i
-                if ri >= len(listed):
-                    break
-                b = listed[ri]
-                is_cur = ri == cursor
+            if on_tags:
+                name_w = branch_columns(listed, w)[0]
+                latest_name = latest.get("name") if latest else ""
+                rows = [tag_row_cells(t, latest_name, name_w, w, now) for t in
+                        listed[s["scroll"]:s["scroll"] + list_h]]
+            else:
+                name_w, author_w = branch_columns(listed, w)
+                rows = [branch_row_cells(b, sort, name_w, author_w, w, now) for b in
+                        listed[s["scroll"]:s["scroll"] + list_h]]
+            for i, cells in enumerate(rows):
+                item = listed[s["scroll"] + i]
+                is_cur = s["scroll"] + i == s["cursor"]
                 bx = 0
-                for text, kind in branch_row_cells(b, sort, name_w, author_w, w, now):
+                for text, kind in cells:
                     attr = 0
                     if kind == "mark":
-                        attr = curses.color_pair(C_GREEN) | curses.A_BOLD
-                    elif kind == "name" and b.get("remote"):
+                        attr = mark_attr
+                    elif kind == "name" and item.get("remote"):
                         attr = dim
                     elif kind in ("age", "author", "subject"):
                         attr = dim
                     if is_cur:
                         attr = curses.A_REVERSE | (attr & curses.A_BOLD)
-                    put(BRANCH_LIST_TOP + i, bx, text, attr)
+                    put(top + i, bx, text, attr)
                     bx += display_width(text)
             if not listed:
-                put(BRANCH_LIST_TOP, 1, "No branch matches" if query else "No branches", dim)
+                if on_tags:
+                    empty = "No tag matches" if s["query"] else "No tags"
+                else:
+                    empty = "No branch matches" if s["query"] else "No branches"
+                put(top, 1, empty, dim)
             self.scr.refresh()
 
-        # The cursor opens on the current branch.
-        start = _branches.sort_branches(every, sort)
-        for i, b in enumerate(start):
-            if b.get("current"):
-                cursor = i
-                break
-
-        def cur_branch():
-            return listed[cursor] if 0 <= cursor < len(listed) else None
+        def cur_item():
+            c = st[tab]["cursor"]
+            return listed[c] if 0 <= c < len(listed) else None
 
         def move(to):
-            nonlocal cursor, keep
-            cursor = max(0, min(to, len(listed) - 1)) if listed else 0
-            b = cur_branch()
-            keep = b.get("name") if b else None
+            s = st[tab]
+            s["cursor"] = max(0, min(to, len(listed) - 1)) if listed else 0
+            item = cur_item()
+            s["keep"] = item.get("name") if item else None
 
         while True:
             draw(note)
@@ -297,29 +482,30 @@ class DashBranchMixin:
             if ch == -1:
                 continue
             note = ""
-            b = cur_branch()
-            keep = b.get("name") if b else None
+            s = st[tab]
+            item = cur_item()
+            s["keep"] = item.get("name") if item else None
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == "[Z":
                     ch = curses.KEY_BTAB
                 elif seq != "":
                     continue
-                elif filtering or query:
-                    query, filtering = "", False
+                elif filtering or s["query"]:
+                    s["query"], filtering = "", False
                     continue
                 else:
                     return
-            if filtering and tab == BRANCH_TAB_BRANCHES:
+            if filtering:
                 if ch in (10, 13, curses.KEY_ENTER):
                     filtering = False
                     continue
                 if ch in (127, 8, curses.KEY_BACKSPACE):
-                    query = query[:-1]
+                    s["query"] = s["query"][:-1]
                     continue
                 if 32 <= ch < 127:
-                    query += chr(ch)
-                    cursor, scroll, keep = 0, 0, None
+                    s["query"] += chr(ch)
+                    s.update(cursor=0, scroll=0, keep=None)
                     continue
             if ch in (9, curses.KEY_BTAB):
                 tab = BRANCH_TABS[(BRANCH_TABS.index(tab) + 1) % len(BRANCH_TABS)]
@@ -333,47 +519,55 @@ class DashBranchMixin:
                 except curses.error:
                     continue
                 if bstate & curses.BUTTON4_PRESSED:
-                    move(cursor - 3)
+                    move(s["cursor"] - 3)
                     continue
                 if self._is_wheel_down(bstate):
-                    move(cursor + 3)
+                    move(s["cursor"] + 3)
                     continue
                 if not bstate & click_mask:
                     continue
                 if my == 0:
                     hit = next((what for x0, x1, what in spans if x0 <= mx < x1), None)
                     if hit and hit[0] == "tab":
-                        tab = hit[1]
+                        tab, filtering = hit[1], False
                     elif hit and hit[0] == "sort":
                         ch = ord("s")
                     elif hit and hit[0] == "remotes":
                         ch = ord("r")
                     if ch == curses.KEY_MOUSE:
                         continue
-                elif (tab == BRANCH_TAB_BRANCHES
-                        and BRANCH_LIST_TOP <= my < BRANCH_LIST_TOP + list_h
-                        and scroll + my - BRANCH_LIST_TOP < len(listed)):
-                    move(scroll + my - BRANCH_LIST_TOP)
+                elif (top <= my < top + list_h
+                        and s["scroll"] + my - top < len(listed)):
+                    move(s["scroll"] + my - top)
                     if not bstate & curses.BUTTON1_DOUBLE_CLICKED:
                         continue
                     ch = 10
                 else:
                     continue
-            if tab != BRANCH_TAB_BRANCHES:
-                continue
-            b = cur_branch()         # a click may have moved the cursor
+            item = cur_item()        # a click may have moved the cursor
             if ch in (curses.KEY_UP, ord("k")):
-                move(cursor - 1)
+                move(s["cursor"] - 1)
             elif ch in (curses.KEY_DOWN, ord("j")):
-                move(cursor + 1)
+                move(s["cursor"] + 1)
             elif ch == curses.KEY_PPAGE:
-                move(cursor - list_h)
+                move(s["cursor"] - list_h)
             elif ch == curses.KEY_NPAGE:
-                move(cursor + list_h)
+                move(s["cursor"] + list_h)
             elif ch == curses.KEY_HOME:
                 move(0)
             elif ch == curses.KEY_END:
                 move(len(listed) - 1)
+            elif ch == ord("/"):
+                filtering = True
+            elif ch == ord("c") and item:
+                ok = _copy_to_clipboard(item.get("name", ""))
+                note = f"Copied {item.get('name')}" if ok else "Could not copy"
+            elif ch == ord("s") and tab == BRANCH_TAB_TAGS:
+                modes = _branches.TAG_SORT_MODES
+                tag_sort = modes[(modes.index(tag_sort) + 1) % len(modes)]
+                self._branch_save_pref(BRANCH_PREF_TAG_SORT, tag_sort)
+            elif tab != BRANCH_TAB_BRANCHES:
+                continue
             elif ch == ord("s"):
                 sort = _branches.SORT_MODES[
                     (_branches.SORT_MODES.index(sort) + 1) % len(_branches.SORT_MODES)]
@@ -382,15 +576,14 @@ class DashBranchMixin:
                 remotes = not remotes
                 self._branch_save_pref(BRANCH_PREF_REMOTES, remotes)
                 every = read()
-            elif ch == ord("/"):
-                filtering = True
-            elif ch == ord("c") and b:
-                ok = _copy_to_clipboard(b.get("name", ""))
-                note = f"Copied {b.get('name')}" if ok else "Could not copy"
             elif ch == ord("m"):
-                note = BRANCH_MERGE_NOT_BUILT
-            elif ch in (10, 13, curses.KEY_ENTER) and b:
-                done = self._branch_switch(cwd, b, draw)
+                done = self._branch_merge(cwd, every, sort, item, draw)
+                if done is True:
+                    return
+                note = done
+                every, tags = read(), None
+            elif ch in (10, 13, curses.KEY_ENTER) and item:
+                done = self._branch_switch(cwd, item, draw)
                 if done is True:
                     return
                 note = done
