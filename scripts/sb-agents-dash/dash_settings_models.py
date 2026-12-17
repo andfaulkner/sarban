@@ -648,7 +648,7 @@ class DashSettingsModelsMixin:
         _save_job_mode(mode)
         self.flash_msg = job_mode_message(mode)
 
-    def _action_pick_job_model_effort(self, title=None, keep=None):
+    def _action_pick_job_model_effort(self, title=None, keep=None, mode=None):
         """Modal for picking per-job model + effort override. Returns
         (model, effort) or (None, None) on cancel. Used by the prompt
         editor's Ctrl-O hotkey (Claude jobs; Devin sessions use
@@ -656,9 +656,13 @@ class DashSettingsModelsMixin:
         `keep` = (model label, effort label) puts a first row in each list
         that means "leave it as it is": it is returned as '' and is where
         the cursor starts unless an override is set (a parked job, whose
-        own model need not be in the list)."""
+        own model need not be in the list).
+        `mode` (a JOB_MODES value, '' included) adds a Mode list beside the
+        models, starting on that mode, and the return becomes (model,
+        effort, mode), or (None, None, None) on cancel."""
         models = list(CLAUDE_MODELS)
         efforts = [(lvl, lvl) for lvl in EFFORT_LEVELS]
+        modes = list(JOB_MODES) if mode is not None else []
         cur_model = getattr(self, "_job_model_override", "")
         cur_effort = getattr(self, "_job_effort_override", "")
         if keep:
@@ -669,8 +673,11 @@ class DashSettingsModelsMixin:
             cur_effort = cur_effort or _get_effort_level()
         model_w = max(16, *(display_width(alias) for _, alias in models))
         effort_w = max(8, *(display_width(label) for _, label in efforts))
+        mode_x = 10 + model_w
+        own_mode = _get_default_mode() if modes else ""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
-        field = 0  # 0=model, 1=effort
+        fields = 3 if modes else 2
+        field = 0  # 0=model, 1=effort, 2=mode
         model_sel = 0
         for i, (mid, _) in enumerate(models):
             if mid == cur_model:
@@ -681,11 +688,17 @@ class DashSettingsModelsMixin:
             if lvl == cur_effort:
                 effort_sel = i
                 break
+        mode_sel = next(
+            (i for i, (m, _) in enumerate(modes) if m == mode), 0)
         chosen_model = cur_model
         chosen_effort = cur_effort
+        chosen_mode = mode
+        cancel = (None, None, None) if modes else (None, None)
         while True:
             h, w, put = self._menu_frame()
-            put(0, 0, title or " Job model & effort (one-time override)",
+            put(0, 0, title or (
+                " Job model, effort & mode (one-time override)" if modes
+                else " Job model & effort (one-time override)"),
                 curses.A_BOLD)
             put(1, 0, "─" * min(w, 50), curses.A_DIM)
 
@@ -722,6 +735,25 @@ class DashSettingsModelsMixin:
                 if marker:
                     put(y, 6 + effort_w, marker, dim)
 
+            # Mode section, beside the models
+            if modes:
+                section_attr = curses.A_BOLD if field == 2 else dim
+                put(3, mode_x - 2, "Mode:", section_attr)
+                for i, (m, _text) in enumerate(modes):
+                    y = 4 + i
+                    is_sel = (field == 2 and i == mode_sel)
+                    attr = curses.A_REVERSE if is_sel else 0
+                    put(y, mode_x, " " + _cell_pad(m or job_mode_label(m), 18),
+                        attr | _job_mode_attr(m))
+                    if m == chosen_mode:
+                        put(y, mode_x + 20, " ◂", dim)
+                about_m, about = modes[mode_sel if field == 2 else next(
+                    (i for i, (m, _) in enumerate(modes) if m == chosen_mode),
+                    mode_sel)]
+                if not about_m and own_mode:
+                    about = f"{about} (now {own_mode})"
+                put(4 + len(modes) + 1, mode_x, about, dim)
+
             put(
                 h - 1, 0,
                 " ↑/↓=move  Tab=switch section  Enter=confirm  Esc/q=cancel",
@@ -734,32 +766,44 @@ class DashSettingsModelsMixin:
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == "":
-                    return None, None
+                    return cancel
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
+            if modes and ch in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                # ← / → move between the two columns (models, effort | mode)
+                ch = 9 if (ch == curses.KEY_RIGHT) != (field == 2) else -1
+                if ch == -1:
+                    continue
             if ch == 9:  # Tab
                 if field == 0:
                     chosen_model = models[model_sel][0]
-                    field = 1
-                else:
+                elif field == 1:
                     chosen_effort = efforts[effort_sel][0]
-                    field = 0
+                else:
+                    chosen_mode = modes[mode_sel][0]
+                field = (field + 1) % fields
             elif (nav := (
                 menu_nav(ch, model_sel, len(models), len(models), vi=True)
                 if field == 0 else
                 menu_nav(ch, effort_sel, len(efforts), len(efforts), vi=True)
+                if field == 1 else
+                menu_nav(ch, mode_sel, len(modes), len(modes), vi=True)
             )) is not None:
                 if field == 0:
                     model_sel = nav
-                else:
+                elif field == 1:
                     effort_sel = nav
+                else:
+                    mode_sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 chosen_model = models[model_sel][0]
                 chosen_effort = efforts[effort_sel][0]
+                if modes:
+                    return chosen_model, chosen_effort, modes[mode_sel][0]
                 return chosen_model, chosen_effort
             elif ch == ord("q"):
-                return None, None
+                return cancel
 
     def _action_pick_job_devin_model(self):
         """Per-launch Devin model override. Returns a model slug/UID or
