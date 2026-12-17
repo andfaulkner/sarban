@@ -482,9 +482,9 @@ class ModalOpen(ModalBase):
         self.assertIn("  base  ", rows["main"])
         self.assertIn("  not merged  ", rows["feat/a"])
         self.assertRegex(rows["old-thing"], r"  merged {6}")
-        merged_attr = next(a for x, t, a in self.screen.frames[-1][3]
-                           if t.strip() == "base")
-        self.assertTrue(merged_attr & curses.A_DIM)
+        # feat/a, under no cursor: "not merged" is dim like the age.
+        attr = next(a for _x, t, a in self.screen.frames[-1][4] if t.strip() == "not merged")
+        self.assertTrue(attr & curses.A_DIM)
 
     def test_no_base_no_merged_column(self):
         self.base = None
