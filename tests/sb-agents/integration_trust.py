@@ -49,7 +49,7 @@ if shutil.which("ht") is None:
 
 HARD_LIMIT_SECS = 200
 STARTED = time.time()
-QUESTION = "FAKE CLAUDE CODE: trust"
+TRUST_DIALOG = "Trust this folder?"
 
 root = Path(tempfile.mkdtemp(prefix="sb-trust-")).resolve()
 for d in ("home/.claude", "jobs", "state", "logs", "bin", "turns"):
