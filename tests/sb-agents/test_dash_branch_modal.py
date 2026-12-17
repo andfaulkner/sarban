@@ -283,8 +283,7 @@ class Drawing(unittest.TestCase):
         d = DrawDash()
         calls = draw(d)
         line = [c for c in calls if c[0] == dash.TABS_BASE_Y and "jobs" in c[2]]
-        self.assertIn("📂 me/projects", line[0][2].replace("home/me/projects", "me/projects")
-                      if False else "📂 me/projects")
+        self.assertIn("📂 projects/app ─ 🌿 feat/login", line[0][2])
         self.assertTrue(line[0][2].rstrip().endswith("─ 🌿 feat/login"))
 
     def test_no_branch_no_span_and_the_focus_is_dropped(self):
@@ -612,7 +611,7 @@ class ModalMouse(ModalBase):
                  (0, 5, 5, 0, curses.BUTTON4_PRESSED)]
         with mock.patch.object(dash.Dashboard, "_is_wheel_down",
                                side_effect=lambda b: b == curses.REPORT_MOUSE_POSITION):
-            self.run_modal([curses.KEY_MOUSE, ENTER - 0 and curses.KEY_MOUSE, ord("j"), ENTER],
+            self.run_modal([curses.KEY_MOUSE, curses.KEY_MOUSE, ord("j"), ENTER],
                            mouse=mouse)
         self.assertEqual(self.switched, ["feat/a"])   # down 3, up 3, then j
 
