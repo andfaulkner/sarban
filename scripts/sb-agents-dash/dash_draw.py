@@ -137,6 +137,7 @@ class DashDrawMixin:
         self._restart_span = None
         self._stuck_span = None
         self._scope_span = None
+        self._branch_span = None
         self._view_items = ()
         self._cursor_y = None
         lay = self._layout()
@@ -172,7 +173,12 @@ class DashDrawMixin:
             elif self.tab == TAB_DOCKER:
                 counts = self._docker_title_counts()
             else:
-                counts = f" {vis}/{self.total_jobs} jobs · {self._scope_label()}"
+                scope = self._scope_label()
+                branch = self._git_branch() if not self._all_projects() else ""
+                if branch:
+                    counts = f" {vis}/{self.total_jobs} jobs · 📂 {scope} · 🌿 {branch}"
+                else:
+                    counts = f" {vis}/{self.total_jobs} jobs · 📂 {scope}"
         if sel:
             counts += f"  [{sel} selected]"
         base_line = "─" * w
