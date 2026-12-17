@@ -368,9 +368,6 @@ class DashQueueOpenMixin:
         self._job_effort_override = entry.get("effort") or ""
         claude = self._job_backend == "claude"
         self._job_mode_override = (entry.get("mode") or "") if claude else None
-        if claude and not self._job_mode_override:
-            # No mode on the entry: the title names none until one is picked
-            self._job_mode_override = None
         self._job_editor_modes = claude
         self._job_editor_base = "Edit queued prompt"
         try:

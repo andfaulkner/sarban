@@ -425,6 +425,9 @@ class DashEditorMixin:
                             self._job_effort_override = e
                             dn = model_display_name(m)
                             self.flash_msg = f"Job override: {dn} {e}"
+                    if getattr(self, "_job_editor_base", None) is not None:
+                        # A job's prompt: the title names its new picks
+                        label = self._job_editor_label(self._job_editor_base)
                     curses.curs_set(1)
                     self._disable_mouse()
                     curses.nonl()

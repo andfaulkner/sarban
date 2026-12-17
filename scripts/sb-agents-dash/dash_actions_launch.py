@@ -766,8 +766,8 @@ class DashActionsLaunchMixin:
     def _job_editor_label(self, base):
         """`base` and what the job in the prompt editor launches with:
         [model effort] when overridden and, for a Claude job, [<mode> mode]
-        when it starts in one or one was picked for it. Ctrl-O redraws the
-        editor title with it (_job_editor_base)."""
+        when it starts in one, or in Claude Code's own while M names one.
+        Ctrl-O redraws the editor title with it (_job_editor_base)."""
         tag = ""
         mo = getattr(self, "_job_model_override", "")
         eo = getattr(self, "_job_effort_override", "")
@@ -775,8 +775,9 @@ class DashActionsLaunchMixin:
         if parts:
             tag = f" [{' '.join(parts)}]"
         mode = self._job_launch_mode()
-        picked = getattr(self, "_job_mode_override", None) is not None
-        if getattr(self, "_job_backend", "claude") == "claude" and (mode or picked):
+        m_mode = getattr(self, "job_mode", JOB_MODE_DEFAULT)
+        if getattr(self, "_job_backend", "claude") == "claude" and (
+                mode or mode != m_mode):
             tag += f" [{job_mode_label(mode)} mode]"
         return base + tag
 
