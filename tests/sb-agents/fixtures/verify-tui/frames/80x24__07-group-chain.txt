@@ -4,7 +4,7 @@
  Claude mode: default   Devin not set                     Setup   ⛓ Chains   ≡
  Grouped by chain
  ╭──────────────╮ ╭────────────────╮ ╭────────╮ ╭────╮ ╭────╮     ╭────╮ ╭────╮
- │ sort: name s │ │ group: chain g │ │ active │ │ ⭐ │ │ ⛓️  │     │ 💾 │ │ ⏏️  │
+ │ sort: name s │ │ group: chain g │ │ active │ │ ⭐ │ │ 🔗 │     │ 💾 │ │ ⏏️  │
 ─┴──────────────┴─┴────────────────┴─┴────────┴─┴────┴─┴────┴─────┴────┴─┴────┴
 ✓  I  Sel   ID        Pin  State     Date/Time        Age   Run    Mem  PRs
 ───────────────────────────────────────────────────────────────────────────────
