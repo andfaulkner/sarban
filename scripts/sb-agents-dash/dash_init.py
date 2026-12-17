@@ -54,6 +54,8 @@ class DashInitMixin:
     # Folder name in the title row (project scope): click / Enter shows its path.
     _scope_span = None
     _scope_focus = False
+    _branch_span = None
+    _branch_cache = (0.0, "")
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _tooltip_sticky = False  # when True, tooltip stays visible across navigation
     _cursor_y = None  # screen row of the selected table row, set by draw
