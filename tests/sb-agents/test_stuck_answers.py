@@ -1144,5 +1144,81 @@ class Keys(unittest.TestCase):
         self.assertEqual(d._tooltip_anchor(), (dash.TABS_Y, 60, 72))
 
 
+class FolderKeys(unittest.TestCase):
+    """The folder name on the title line under the tabs row: ↑ reaches the
+    chip or RAM drawn above it, ↓ from them comes back, and → skips them."""
+
+    make = Keys.make
+    LAST_TAB = Keys.LAST_TAB
+
+    def on_screen(self, stuck=None, ram=(62, 86), awake=(137, 150), ram_y=None):
+        """As the real Jobs tab draws it: RAM over the folder name."""
+        d = Keys.on_tabs_row(self, stuck=stuck, ram=ram, awake=awake)
+        d._scope_span = (64, 80)
+        d._ram_y = dash.TABS_Y if ram_y is None else ram_y
+        return d
+
+    def focus(self, d):
+        return (d._tab_focus, d._scope_focus, d._stuck_focus,
+                d._ram_focus, d._awake_focus)
+
+    def test_up_from_the_folder_is_ram_and_down_comes_back(self):
+        d = self.on_screen()
+        d._scope_focus = True
+        self.assertTrue(d._handle_key(dash.curses.KEY_UP))
+        self.assertEqual(self.focus(d), (None, False, False, True, False))
+        self.assertTrue(d._handle_key(dash.curses.KEY_DOWN))
+        self.assertEqual(self.focus(d), (None, True, False, False, False))
+
+    def test_right_from_the_folder_skips_ram(self):
+        d = self.on_screen()
+        d._scope_focus = True
+        self.assertTrue(d._handle_key(dash.curses.KEY_RIGHT))
+        self.assertEqual(self.focus(d), (None, False, False, False, True))
+        d = self.on_screen(awake=None)
+        d._scope_focus = True
+        d._handle_key(dash.curses.KEY_RIGHT)   # nothing else: round to the first tab
+        self.assertEqual(self.focus(d), (0, False, False, False, False))
+
+    def test_left_from_the_folder_and_down_to_the_models_row_are_unchanged(self):
+        d = self.on_screen()
+        d._scope_focus = True
+        d._handle_key(dash.curses.KEY_LEFT)
+        self.assertEqual(self.focus(d), (self.LAST_TAB, False, False, False, False))
+        d = self.on_screen()
+        d._scope_focus = True
+        d._handle_key(dash.curses.KEY_DOWN)
+        self.assertEqual(self.focus(d), (None, False, False, False, False))
+        self.assertIsNotNone(d._topbar_focus)
+
+    def test_with_the_chip_up_goes_to_whichever_sits_over_the_folder(self):
+        d = self.on_screen(stuck=(60, 72), ram=(74, 98))
+        d._scope_focus = True
+        d._handle_key(dash.curses.KEY_UP)
+        self.assertEqual(self.focus(d), (None, False, True, False, False))
+        d._handle_key(dash.curses.KEY_RIGHT)
+        d._handle_key(dash.curses.KEY_DOWN)   # RAM overlaps the folder too
+        self.assertEqual(self.focus(d), (None, True, False, False, False))
+        d._handle_key(dash.curses.KEY_RIGHT)   # past the chip and RAM
+        self.assertEqual(self.focus(d), (None, False, False, False, True))
+
+    def test_down_from_ram_not_over_the_folder_goes_to_the_models_row(self):
+        d = self.on_screen(ram=(120, 144))
+        d._ram_focus = True
+        d._handle_key(dash.curses.KEY_DOWN)
+        self.assertFalse(d._scope_focus)
+        self.assertEqual(d._topbar_focus, 2)
+
+    def test_ram_wrapped_onto_the_folder_line_is_to_its_right(self):
+        d = self.on_screen(ram=(140, 165), awake=(166, 180), ram_y=dash.TABS_BASE_Y)
+        d._scope_focus = True
+        d._handle_key(dash.curses.KEY_RIGHT)
+        self.assertEqual(self.focus(d), (None, False, False, True, False))
+        d = self.on_screen(ram=(140, 165), ram_y=dash.TABS_BASE_Y)
+        d._scope_focus = True
+        d._handle_key(dash.curses.KEY_UP)      # nothing above: the current tab
+        self.assertEqual(self.focus(d), (0, False, False, False, False))
+
+
 if __name__ == "__main__":
     unittest.main()
