@@ -687,11 +687,11 @@ class TestTags(RepoTestBase):
 class WriteTestBase(RepoTestBase):
     """Write functions only ever run on a repo under the temp dir."""
 
-    def w(self, func, cwd, *args):
+    def w(self, func, cwd, *args, **kwargs):
         resolved = Path(cwd).resolve()
         self.assertTrue(str(resolved).startswith(str(self.root)), f"refusing to write in {cwd}")
         self.assertFalse((resolved / "sb").exists(), "this looks like the Sarban checkout")
-        return func(cwd, *args)
+        return func(cwd, *args, **kwargs)
 
     def two_branches(self):
         """main (a.txt) and feat (a.txt + feat.txt), one commit ahead; on feat."""
