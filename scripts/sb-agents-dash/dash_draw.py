@@ -176,9 +176,9 @@ class DashDrawMixin:
                 scope = self._scope_label()
                 branch = self._git_branch() if not self._all_projects() else ""
                 if branch:
-                    counts = f" {vis}/{self.total_jobs} jobs · 📂 {scope} · 🌿 {branch}"
+                    counts = f" {vis}/{self.total_jobs} jobs ─ 📂 {scope} ─ 🌿 {branch}"
                 else:
-                    counts = f" {vis}/{self.total_jobs} jobs · 📂 {scope}"
+                    counts = f" {vis}/{self.total_jobs} jobs ─ 📂 {scope}"
         if sel:
             counts += f"  [{sel} selected]"
         base_line = "─" * w
