@@ -3029,8 +3029,8 @@ import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${SB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-# n delegates to _edit_and_launch (shared with d/duplicate); inspect both
-src = inspect.getsource(mod.Dashboard._action_new_job) + inspect.getsource(mod.Dashboard._edit_and_launch)
+# n delegates to _edit_and_launch (shared with d/duplicate); inspect all three
+src = inspect.getsource(mod.Dashboard._action_new_job) + inspect.getsource(mod.Dashboard._edit_and_launch) + inspect.getsource(mod.Dashboard._edit_job_prompt)
 launch = inspect.getsource(mod.Dashboard._launch_job)
 print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
 print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
