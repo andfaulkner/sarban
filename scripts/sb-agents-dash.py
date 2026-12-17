@@ -187,6 +187,7 @@ PARTS = (
     "dash_undo.py",
     "dash_rename_stop.py",
     "dash_stuck.py",
+    "dash_branch.py",
     "dash_setup.py",
     "dash_help_prompts.py",
     "dash_help_memory.py",
