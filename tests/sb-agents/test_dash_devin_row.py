@@ -52,7 +52,7 @@ class Case(unittest.TestCase):
             lambda y, x, n: d.screen.line(y)[x:x + n].encode("utf-8"))
         return d
 
-    def draw(self, d, w=None):
+    def draw(self, d, w=None, rate=("5h 12%", dash.C_DIM)):
         if w is not None:
             d.scr.getmaxyx.return_value = (H, w)
             d.screen = tp.Screen(H, w)
@@ -66,8 +66,7 @@ class Case(unittest.TestCase):
                 mock.patch.object(dash, "_get_model", return_value="claude-fable-5-2"), \
                 mock.patch.object(dash, "_get_effort",
                                   return_value=[("high", dash.C_CYAN)]), \
-                mock.patch.object(dash, "_get_rate_limits",
-                                  return_value=[("5h 12%", dash.C_DIM)]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[rate]), \
                 mock.patch.object(dash, "_get_devin_model", return_value="swe-1"):
             d.draw()
         return d.screen
@@ -170,28 +169,14 @@ class NarrowTests(Case):
         self.assertNotIn("hello", scr.line(dash.MSG_Y))
 
     def test_view_chip_overlay_moves_with_the_row(self):
-        d = self.dash_at(WIDE_W)
-        self.draw(d)
-        self.assertTrue(d._overlays)
-        self.assertEqual({y for y, *_ in d._overlays}, {dash.VIEW_Y})
-        d = self.dash_at(130)   # folded chips, chains chip still drawn
-        d.scr.getmaxyx.return_value = (H, 130)
-        with mock.patch.object(dash, "_get_rate_limits",
-                               return_value=[("5h 12%  7d 40%  " + "x" * 60, 0)]):
-            pass
+        # 120 columns: the chips are folded and the chains chip is drawn.
+        d = self.dash_at(120)
         self.draw(d)
         self.assertEqual(d._models_extra, 0)
-        # Force a wrap with a long Devin name: the overlay row follows.
-        with mock.patch.object(curses, "color_pair", return_value=0), \
-                mock.patch.object(dash, "_get_system_ram", return_value=""), \
-                mock.patch.object(dash, "_get_model", return_value="claude-fable-5-2"), \
-                mock.patch.object(dash, "_get_effort", return_value=[("high", dash.C_CYAN)]), \
-                mock.patch.object(dash, "_get_rate_limits",
-                                  return_value=[("r" * 60, dash.C_DIM)]), \
-                mock.patch.object(dash, "_get_devin_model", return_value="swe-1"):
-            d.draw()
+        self.assertEqual({y for y, *_ in d._overlays}, {dash.VIEW_Y})
+        # Long rate limits leave Devin no room: the overlay row follows.
+        self.draw(d, rate=("r" * 60, dash.C_DIM))
         self.assertEqual(d._models_extra, 1)
-        self.assertTrue(d._overlays)
         self.assertEqual({y for y, *_ in d._overlays}, {dash.VIEW_Y + 1})
 
     def test_resize_moves_devin_back(self):
