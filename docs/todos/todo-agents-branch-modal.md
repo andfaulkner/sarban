@@ -352,4 +352,4 @@ Not checked, or not working:
 - The `<End>` key name of `ht` has no effect in the dashboard (`ht` sends a sequence curses does not map); `ESC O F` works. Not a dashboard bug.
 - The 14 failing sb-agents tests above stay red.
 
-Commits of the chain: 51 commits from `42567e6a` to `0be4a4ec` (data layer, focus stop, modal, merge and tags, tests, docs, golden update, this fix).
+Commits of the chain: 43 commits from `42567e6a` to `0be4a4ec` (data layer, focus stop, modal, merge and tags, tests, docs, golden update, this fix).
