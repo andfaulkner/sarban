@@ -127,6 +127,7 @@ class DashAwakeMixin:
         )
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         cols = max(30, min(self.MENU_MAX_COLS, len(path) + 6))
+        note = ""
         while True:
             h, w, put = self._menu_frame(rows=7, cols=cols)
             put(0, 0, " Project folder", curses.A_BOLD)
@@ -135,7 +136,7 @@ class DashAwakeMixin:
                     textwrap.wrap(path, max(10, w - 2), break_long_words=True,
                                   break_on_hyphens=False)[:2]):
                 put(2 + i, 1, line)
-            put(h - 1, 0, " Enter/Esc/q=close", dim)
+            put(h - 1, 0, note or " y=copy path  Enter/Esc/q=close", dim)
             self.scr.refresh()
             ch = self._getch()
             if ch == -1:
@@ -143,6 +144,10 @@ class DashAwakeMixin:
             if ch == 27:
                 if self._read_escape_seq() == "":
                     return
+                continue
+            if ch == ord("y"):
+                note = (" Copied" if _copy_to_clipboard(path)
+                        else " Copy failed (pbcopy unavailable)")
                 continue
             if ch in (10, 13, curses.KEY_ENTER, ord("q"), ord(" ")):
                 return
