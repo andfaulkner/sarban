@@ -121,9 +121,7 @@ class DashSetupMixin:
         When the folder is already set up, the button is not shown — rerun is
         in the ≡ menu only."""
         self._setup_span = None
-        if setup_is_done(self._setup_state):
-            return None
-        label = self._setup_label()
+        label = self._setup_button_label()
         if label is None:
             return None
         sx0 = chains_x0 - 1 - display_width(label)

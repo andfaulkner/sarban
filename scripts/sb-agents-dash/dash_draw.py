@@ -274,10 +274,59 @@ class DashDrawMixin:
         if self._view_focus is not None and self._view_focus >= len(items):
             self._view_focus = len(items) - 1 if items else None
 
+    def _models_row_parts(self, w):
+        """What the Models row holds, read once per draw(): the Claude chips
+        `(text, colour pair, action)`, the rate-limit segments, where they
+        end, Devin `(name, colour pair)` or None, the right-edge button
+        widths, and whether Devin wraps onto the row under it."""
+        model_segs = format_model(_get_model())
+        effort_segs = _get_effort()
+        rate_segs = _get_rate_limits()
+        chips = []
+        if model_segs:
+            chips.append((*model_segs[0], "_action_pick_claude_model"))
+        if effort_segs:
+            chips.append((*effort_segs[0], "_action_pick_effort"))
+        job_mode = getattr(self, "job_mode", JOB_MODE_DEFAULT)
+        chips.append((
+            job_mode_chip(job_mode), JOB_MODE_COLORS.get(job_mode, C_DIM),
+            "_action_pick_job_mode",
+        ))
+        # Same advance as the drawing below: "Claude ", chips two apart,
+        # then two blanks and the rate limits.
+        claude_end = 1 + len("Claude ") + sum(len(c[0]) for c in chips)
+        claude_end += 2 * (len(chips) - 1)
+        if rate_segs:
+            claude_end += 2 + sum(len(t) for t, _cp in rate_segs)
+        devin = None
+        if devin_available():
+            devin_model = _get_devin_model()
+            if devin_model:
+                devin = (model_display_name(devin_model), model_color(devin_model))
+            else:
+                devin = ("not set", C_DIM)
+        setup_label = self._setup_button_label()
+        buttons = (
+            display_width(self.MENU_LABEL), display_width(self.CHAINS_LABEL),
+            display_width(setup_label) if setup_label else None,
+        )
+        wraps = devin is not None and devin_wraps(
+            w, claude_end,
+            DEVIN_GAP + len(DEVIN_PREFIX) + display_width(devin[0]), buttons,
+        )
+        return {
+            "chips": chips, "rate_segs": rate_segs, "claude_end": claude_end,
+            "devin": devin, "wraps": wraps,
+        }
+
     def draw(self, flush=True):
         self.scr.erase()
         self._sticky_y = None
         h, w = self.scr.getmaxyx()
+        # The Models row decides first: a Devin row under it moves every
+        # row below down one, and _layout() / _row_y() read that.
+        models = self._models_row_parts(w) if self.tab == TAB_JOBS else None
+        self._models_extra = 1 if models and models["wraps"] else 0
         self._tab_spans = []
         self._awake_span = None
         self._cog_span = None
