@@ -602,3 +602,101 @@ Done. **The overlay shipped** (not the fallback): `⛓️` is never passed to
 - Note: as in step 1, something in the shared tree committed most of this
   step's edits as soon as they were made (`64266739` … `88d82f5f`). The
   content is this step's, and HEAD matches the tested working copy.
+
+## Status — 2026-12-17 — step 3: Devin on its own row
+
+Done.
+
+- `dash_draw.py`: two module-level pure functions. `models_row_buttons(w, rx,
+  widths)` counts the right-edge buttons (≡, ⛓ Chains, Setup) that today's
+  rules draw when the left content ends at `rx`. `devin_wraps(w, claude_end,
+  devin_cells, right_buttons)` says whether Devin moves (Assumption 5).
+  `_models_row_parts(w)` reads the getters once and returns the chips, the
+  rate limits, where they end, Devin `(name, colour)` and `wraps`. `draw()`
+  calls it first and sets `self._models_extra` (0 or 1, class default 0 in
+  `dash_init.py`) before it reads `_layout()`. It is 0 on any other tab. When
+  Devin wraps, the Devin row is `MODELS_Y + 1`: `Devin ` dim at x = 1, then
+  the name in today's colour.
+- `_topbar_items` keeps its shape and order. The new parallel
+  `_topbar_rows` records each item's row. The focus highlight, the click loop
+  (`dash_keys_mouse.py`), `_tooltip_text` and `_tooltip_anchor` (through
+  the new `_topbar_y(idx)` in `dash_input.py`) use it. A click on the Devin
+  row outside Devin does nothing.
+- `dash_expand.py`: `_layout()` adds `_models_extra` on the Jobs tab and
+  returns `JOBS_LAYOUT` / `PLAIN_LAYOUT` themselves when it is 0. The new
+  `_row_y(y)` shifts a row under `MODELS_Y`. The new `_has_view_block()`
+  replaces both `lay is JOBS_LAYOUT` checks.
+- `_row_y` is used for:
+  - `MSG_Y` in `draw()` and the Jira `my < MSG_Y` test (always 0 there);
+  - `VIEW_TOP_Y`, `VIEW_Y` and `TABLE_TOP_Y` in `_draw_view_block`, so the
+    chain emoji overlay follows the shift;
+  - the view-block click test;
+  - the view-chip tooltip anchor.
+- Uses of the row constants that were left alone, by the grep:
+  - `HEADER_Y`, `SEP_Y`, `ROWS_Y` and the layouts are only read through
+    `_layout()`.
+  - `_right_click`, the wheel, Docker and Jira already use `lay.*`.
+  - `dash_jira_modal.py`'s `MSG_Y` is on the Jira tab only.
+  - The ≡ right-click stays on `MODELS_Y` (≡ never moves).
+- `dash_setup.py`: the new `_setup_button_label()` holds the "is the Setup
+  button wanted" rule once. `_draw_setup_button` and the wrap rule both
+  use it.
+- The zombie view draws the Models row too (`tab == TAB_JOBS`). Its plain
+  table therefore moves with the Devin row, and it has no view block.
+  Assumption: this is the "not shifted wrongly" case. The PRs, Jira and
+  Docker tabs never shift.
+- Small fix on the way: the tooltip text of a focused view chip used to read
+  its label from the Models row. It now reads the chip's own (shifted) row.
+- Tests: the new `tests/sb-agents/test_dash_devin_row.py` (27 tests,
+  registered in `unit.test.ts`) covers:
+  - the wrap rule at its edges;
+  - wide (200, 78): nothing moves;
+  - narrow (77, 70): Devin on `MODELS_Y + 1`; the search bar, view block,
+    overlay, header and rows each one row lower; ⛓ Chains and ≡ still on
+    the Models row;
+  - a resize back;
+  - Devin off (CLI missing or pref off): no shift from 40 to 200 columns;
+  - clicks on Devin, on the Devin row outside it, on the same x on the
+    Models row, on a shifted view chip, header and job row, and a
+    right-click;
+  - ← / → reaching Devin, the focus highlight and the tooltip anchor and
+    text on the Devin row;
+  - other tabs, the PRs tab draw and the zombie view.
+- Two existing tests broke here only because the `devin` CLI is installed on
+  this machine, so Devin showed and wrapped at their 60 columns:
+  - `test_dash_panel.py`: the header row and `row_y` now read `_layout()`.
+  - `test_dash_full_name.py`: its 18-row draw test turns Devin off.
+- Checked:
+  - Every Step 3 check script passes, plus `test_dash_view_chips`,
+    `test_dash_awake` and `test_dash_full_name`.
+  - Outside the sandbox, `test_dash_devin`, `test_dash_editor_copy`,
+    `test_dash_jira_frames` and `test_dash_sgr_mouse` also pass.
+  - `py_compile` passes on every part. `dash_draw.py` is 842 lines.
+  - `test_dash_sort_picker`, `test_dash_tooltip` and `test_jira_client`
+    fail in the sandbox the same way on `2fbce669`, before this step.
+- Real dashboard, in the panel host on a private socket (temp root and HOME,
+  `integration_saved_views.Dash`). Resized with `TIOCSWINSZ` + `SIGWINCH`
+  to the tmux client.
+  - The default fixture (`Claude mode: default   Devin not set`): Devin
+    stays on the Models row down to 63 columns and wraps at 62.
+  - With a Claude model, effort and Devin model `swe-1.7-lightning`
+    (`Claude Opus 5 5[1M]  effort: high  mode: default   Devin SWE-1.7
+    Lightning`): at 200 and 120 (and down to 101) Devin is on the Models
+    row as before. At 100 and 80 it is on row 4 at x = 1, and Setup,
+    ⛓ Chains and ≡ stay on row 3.
+  - Moved down one row: the flash line (5), view block (6–8), header (9)
+    and rows (11+). The `⛓️` overlay sits in its chip and the boxes line up.
+  - Resizing 200 → 90 → 140 → 85 → 120 → 80 moved Devin each time.
+  - At 80 columns (wrapped), each click hit the right target:
+    - Devin opened the Devin model picker.
+    - The sort chip opened "Sort by".
+    - `Age` in the shifted header sorted by age ("Sorted by age" on row 5).
+    - A job row opened the job.
+- Note: as in steps 1 and 2, something in the shared tree committed this
+  step's edits as soon as they were made (`1ab6ad56` … `4f4d62a7`). The
+  content is this step's, and HEAD matches the tested working copy. I made
+  only `e11a0314` (test registration) and this status commit myself.
+- Left for Step 4: docs (code map "Devin on / off", runtime-state paragraph)
+  and the `/verify-tui` goldens. The goldens run at 80 columns with the
+  `devin` shim, so they may now show the Devin row there if the seed's
+  Models row is long enough.
