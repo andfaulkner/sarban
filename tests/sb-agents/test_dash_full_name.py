@@ -323,8 +323,10 @@ class DrawTests(unittest.TestCase):
         self.assertEqual(len(footer), 1)
         self.assertTrue(footer[0].startswith(" 1/2=tabs"))
         ys = {y for y, _ in calls}
-        self.assertIn(dash.ROWS_Y + 1 + n, ys)
-        below = [t for y, t in calls if y == dash.ROWS_Y + 1 + n]
+        # _layout() follows the Devin row's shift when Devin is shown.
+        rows_y = d._layout().rows_y
+        self.assertIn(rows_y + 1 + n, ys)
+        below = [t for y, t in calls if y == rows_y + 1 + n]
         self.assertTrue(any(d.rows[2]["id"] in t for t in below))
 
 
