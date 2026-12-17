@@ -321,6 +321,15 @@ class LaunchPathTests(unittest.TestCase):
         self.refused(d, lambda d: d._launch_queued_chain_now(row))
         self.assertEqual(d.flash_msg, "Chain not started: folder not trusted")
 
+    def test_a_chain_put_in_a_queue(self):
+        d = make_dash()
+        target = {"root": "j1", "name": "queue", "root_name": "job"}
+        d._move_targets = lambda skip: [target]
+        d._fuzzy_pick = mock.Mock(return_value=target)
+        chain = {"title": "X", "path": "/nowhere/x-prompt.md"}
+        self.refused(d, lambda d: self.assertFalse(d._enqueue_chain(chain)))
+        self.assertEqual(d.flash_msg, "Not queued: folder not trusted")
+
     def test_a_chain_file(self):
         d = make_dash()
         d._confirm = mock.Mock(return_value=True)
