@@ -636,6 +636,8 @@ class DashActionsLaunchMixin:
             real = devin_session_to_job(
                 session, pending=signals[0], ignored=signals[1]
             )
+            if not real.get("intent") and placeholder.get("intent"):
+                real["intent"] = placeholder["intent"]
             self._seed_activity(real)
             idx = next(
                 (i for i, j in enumerate(self.jobs)
