@@ -120,7 +120,7 @@ class FoldTests(unittest.TestCase):
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_queues"), "│ 📥 │")
         self.assertEqual(box_text(d, rows, "_action_save_view"), "│ 💾 │")
-        self.assertEqual(box_text(d, rows, "_action_load_view"), "│    │")
+        self.assertEqual(box_text(d, rows, "_action_load_view"), "│ 📂 │")
         for word in ("prioritized", "chains", "grouped", "queues",
                      "save", "load", "^S", "^L"):
             self.assertNotIn(word, rows[dash.VIEW_Y])
