@@ -92,6 +92,7 @@ class ButtonLabelTests(unittest.TestCase):
     def view_row(self, hide_done, focus=None):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.hide_done = hide_done
+        d.prioritize = False  # its chip fits too, folded: keep it unlit
         d._view_focus = focus
         cells = []
         d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, x, text, attr))

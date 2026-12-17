@@ -202,11 +202,12 @@ class ChainsFilterChipTests(unittest.TestCase):
 
     def test_chip_is_lit_while_on(self):
         def chip_attrs(d):
-            x0, _, _ = next(
+            # At 120 columns the chip is folded to its emoji, which curses
+            # holds as blank cells: read every write inside the box.
+            x0, x1, _ = next(
                 i for i in d._view_items if i[2] == "_action_toggle_only_chains")
             return [c.args[4] for c in d.scr.addnstr.call_args_list
-                    if c.args[0] == dash.VIEW_Y and c.args[1] >= x0
-                    and "chains" in c.args[2]]
+                    if c.args[0] == dash.VIEW_Y and x0 < c.args[1] < x1 - 1]
         off = draw_jobs()
         self.assertTrue(chip_attrs(off))
         self.assertFalse(any(a & curses.A_REVERSE for a in chip_attrs(off)))
