@@ -777,7 +777,8 @@ class DashActionsLaunchMixin:
                     parts.append(eo)
                 override_tag = f" [{' '.join(parts)}]"
             mode = self._job_launch_mode()
-            if mode and backend == "claude":
+            picked = getattr(self, "_job_mode_override", None) is not None
+            if backend == "claude" and (mode or picked):
                 override_tag += f" [{job_mode_label(mode)} mode]"
             prompt = self._edit_text(
                 label + override_tag, multiline=True, required=True,

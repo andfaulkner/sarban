@@ -361,19 +361,30 @@ class DashQueueOpenMixin:
         if self._refuse_held_edit(entry) or self._refuse_chain_edit(entry):
             return False
         # Seed the Ctrl-O override from the entry so the edit keeps (or
-        # changes) the model/effort it was queued with.
+        # changes) the model/effort, and a Claude job's mode, it was queued
+        # with.
         self._job_backend = entry.get("backend") or "claude"
         self._job_model_override = entry.get("model") or ""
         self._job_effort_override = entry.get("effort") or ""
+        claude = self._job_backend == "claude"
+        self._job_mode_override = (entry.get("mode") or "") if claude else None
         tag = _queued_model_text(
             {"model": self._job_model_override, "effort": self._job_effort_override}
         )
-        prompt = self._edit_text(
-            "Edit queued prompt" + (f" [{tag}]" if tag else ""),
-            multiline=True, required=True,
-            confirm_cancel=True, complete_slash=True, allow_images=True,
-            initial=entry["prompt"], hint=self.JOB_EDITOR_HINT,
-        )
+        if claude and self._job_mode_override:
+            tag = f"{tag} {job_mode_label(self._job_mode_override)} mode".strip()
+        self._job_editor_modes = claude
+        try:
+            prompt = self._edit_text(
+                "Edit queued prompt" + (f" [{tag}]" if tag else ""),
+                multiline=True, required=True,
+                confirm_cancel=True, complete_slash=True, allow_images=True,
+                initial=entry["prompt"], hint=self.JOB_EDITOR_HINT,
+            )
+        finally:
+            self._job_editor_modes = False
+        mode = self._job_mode_override
+        self._job_mode_override = None
         if prompt is None:
             return False
         cat, _ = split_category(name_from_prompt(prompt))
@@ -385,6 +396,8 @@ class DashQueueOpenMixin:
             "model": self._job_model_override,
             "effort": self._job_effort_override,
         }
+        if claude:
+            fields["mode"] = mode
         if cat:
             fields["category"] = cat
         _helper.update_queue_entry(self.jobs_dir, entry["id"], **fields)
@@ -411,13 +424,30 @@ class DashQueueOpenMixin:
         if self._job_backend == "devin":
             m = self._action_pick_job_devin_model()
             e = ""
-        else:
-            m, e = self._action_pick_job_model_effort()
-        if m is None:
+            if m is None:
+                return
+            _helper.update_queue_entry(self.jobs_dir, entry["id"], model=m, effort=e)
+            tag = _queued_model_text({"model": m, "effort": e})
+            self.flash_msg = "Queued job model → " + (tag or "default")
+            self._queued_reload_to(row["id"])
             return
-        _helper.update_queue_entry(self.jobs_dir, entry["id"], model=m, effort=e)
+        # A Claude entry: the picker has its mode too
+        self._job_mode_override = entry.get("mode") or ""
+        try:
+            m, e, mode = self._action_pick_job_model_effort(
+                mode=self._job_mode_override)
+            if m is None:
+                return
+            self._pick_job_launch_mode(mode)
+            mode = self._job_mode_override
+        finally:
+            self._job_mode_override = None
+        _helper.update_queue_entry(
+            self.jobs_dir, entry["id"], model=m, effort=e, mode=mode)
         tag = _queued_model_text({"model": m, "effort": e})
-        self.flash_msg = "Queued job model → " + (tag or "default")
+        self.flash_msg = (
+            "Queued job model → " + (tag or "default")
+            + f", {job_mode_label(mode)} mode")
         self._queued_reload_to(row["id"])
 
     def _parked_model_effort(self, row, entry):

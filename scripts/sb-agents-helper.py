@@ -5019,7 +5019,7 @@ def queue_needs_watcher(entries):
 
 
 QUEUE_EDITABLE_FIELDS = ("name", "prompt", "backend", "category", "paused", "after",
-                         "model", "effort")
+                         "model", "effort", "mode")
 
 
 def update_queue_entry(jobs_dir, qid, **fields):
@@ -5036,7 +5036,7 @@ def update_queue_entry(jobs_dir, qid, **fields):
             if key == "after":
                 value = [value] if isinstance(value, str) else list(value)
                 entry.pop("error", None)
-            if key in ("paused", "model", "effort") and not value:
+            if key in ("paused", "model", "effort", "mode") and not value:
                 entry.pop(key, None)
                 continue
             entry[key] = value
