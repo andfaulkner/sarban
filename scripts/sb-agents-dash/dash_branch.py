@@ -18,6 +18,7 @@ BRANCH_PREF_SORT = "branch_sort"
 BRANCH_PREF_REMOTES = "branch_show_remotes"
 BRANCH_PREF_TAG_SORT = "branch_tag_sort"
 BRANCH_AUTHOR_CELLS = 16
+BRANCH_MERGED_CELLS = 10     # "not merged", the widest text of the merged column
 BRANCH_LIST_TOP = 3          # title, rule, count / filter line, then the list
 BRANCH_TAG_LIST_TOP = 4      # title, rule, latest-tag header, count / filter line
 BRANCH_CONFLICT_FILES = 5    # conflicted files named in the conflict question
@@ -74,6 +75,22 @@ def branch_columns(branches, width):
             min(authors, BRANCH_AUTHOR_CELLS))
 
 
+def branch_merged_text(branch):
+    """The merged column: `merged` / `not merged` into the merge base, `base`
+    on the base itself (its `merged` is None)."""
+    merged = branch.get("merged")
+    if merged is None:
+        return "base"
+    return "merged" if merged else "not merged"
+
+
+def branch_base_text(base):
+    """What the count line says about the merged column's base branch."""
+    if not base:
+        return "no main or master: merged not shown"
+    return f"merged = in {base.get('name')}"
+
+
 def _branch_pad(text, cells):
     text = fit_cells(text or "", cells)
     return text + " " * max(0, cells - display_width(text))
@@ -94,14 +111,17 @@ def _branch_fit_row(cells, width):
     return out
 
 
-def branch_row_cells(branch, mode, name_w, author_w, width, now=None):
-    """One list row as [(text, kind)], kinds mark / name / age / author /
-    subject; the texts together are exactly `width` cells."""
+def branch_row_cells(branch, mode, name_w, author_w, width, now=None, merged_w=0):
+    """One list row as [(text, kind)], kinds mark / name / age / merged /
+    author / subject; the texts together are exactly `width` cells. The
+    merged column is left out when `merged_w` is 0 (no merge base)."""
     cells = [
         (" ● " if branch.get("current") else "   ", "mark"),
         (_branch_pad(branch.get("name", ""), name_w), "name"),
         ("  " + f"{_branches.age_text(branch_when(branch, mode), now):>4}", "age"),
     ]
+    if merged_w:
+        cells.append(("  " + _branch_pad(branch_merged_text(branch), merged_w), "merged"))
     if author_w:
         cells.append(("  " + _branch_pad(branch.get("author", ""), author_w), "author"))
     cells.append(("  " + (branch.get("subject") or ""), "subject"))
@@ -331,7 +351,8 @@ class DashBranchMixin:
     def _action_branch_modal(self):
         """The branch modal: Branches and Tags tabs over the live dashboard.
 
-        Branches: every branch (●  on the current one), sorted by `s`
+        Branches: every branch (●  on the current one) and whether it is
+        merged into main (else master; named on the count line), sorted by `s`
         (last opened, date created, alphabetical; dash pref branch_sort),
         remote branches shown with `r` (branch_show_remotes), Enter or a
         double click switches, `m` merges the current branch into a picked
@@ -357,7 +378,11 @@ class DashBranchMixin:
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         mark_attr = curses.color_pair(C_GREEN) | curses.A_BOLD
 
+        base = None                  # the merge base; read with the list
+
         def read():
+            nonlocal base
+            base = _branches.merge_base(cwd)
             return _branches.list_branches(cwd, remotes=remotes) or []
 
         every = read()
@@ -422,7 +447,8 @@ class DashBranchMixin:
                 count = branch_count_text(len(listed), len(tags), "tag")
             else:
                 listed = branch_filter(_branches.sort_branches(every, sort), s["query"])
-                count = branch_count_text(len(listed), len(every))
+                count = (branch_count_text(len(listed), len(every)) + "  ·  "
+                         + branch_base_text(base))
             place(listed)
             cy = top - 1
             if filtering or s["query"]:
@@ -441,8 +467,9 @@ class DashBranchMixin:
                         listed[s["scroll"]:s["scroll"] + list_h]]
             else:
                 name_w, author_w = branch_columns(listed, w)
-                rows = [branch_row_cells(b, sort, name_w, author_w, w, now) for b in
-                        listed[s["scroll"]:s["scroll"] + list_h]]
+                merged_w = BRANCH_MERGED_CELLS if base else 0
+                rows = [branch_row_cells(b, sort, name_w, author_w, w, now, merged_w)
+                        for b in listed[s["scroll"]:s["scroll"] + list_h]]
             for i, cells in enumerate(rows):
                 item = listed[s["scroll"] + i]
                 is_cur = s["scroll"] + i == s["cursor"]
@@ -453,7 +480,9 @@ class DashBranchMixin:
                         attr = mark_attr
                     elif kind == "name" and item.get("remote"):
                         attr = dim
-                    elif kind in ("age", "author", "subject"):
+                    elif kind == "merged" and item.get("merged"):
+                        attr = curses.color_pair(C_GREEN)
+                    elif kind in ("age", "merged", "author", "subject"):
                         attr = dim
                     if is_cur:
                         attr = curses.A_REVERSE | (attr & curses.A_BOLD)
