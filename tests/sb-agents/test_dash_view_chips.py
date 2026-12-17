@@ -273,14 +273,10 @@ class OverlayTests(unittest.TestCase):
         _, writes, _ = draw(FOLDED_W, _view_focus=i)
         self.assertEqual(chain_attr(writes), [curses.A_BOLD])
 
-    def test_no_overlay_when_the_chip_is_not_drawn(self):
-        d, _, _ = draw(60)
-        self.assertNotIn("_action_toggle_only_chains",
-                         [a for _, _, a in d._view_items])
-        self.assertEqual([o[2] for o in d._overlays], [LOAD])
-        # 50 columns: no chains chip and no load box.
-        d, _, _ = draw(50)
-        self.assertEqual(d._overlays, [])
+    def test_no_overlay_at_any_width(self):
+        for w in (FULL_W, FOLDED_W, 60, 50):
+            d, _, _ = draw(w)
+            self.assertEqual(d._overlays, [], f"w={w}")
 
     def test_overlay_sgr(self):
         self.assertEqual(dash.overlay_sgr(0), "")
