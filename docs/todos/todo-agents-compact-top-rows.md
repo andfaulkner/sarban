@@ -806,3 +806,47 @@ Notes:
   Assumption 7 says.
 - Not checked: colour of the overlay in the panel host in this step (step 2
   checked its SGR with `capture-pane -e`); nothing in this step changed it.
+
+## Status — 2026-12-17 — follow-up: icons on the save and load boxes
+
+Asked for after the chain was launched, done directly once it finished:
+
+> In the `./sb agents` jobs tab, the save and load buttons above the data
+> table should have icons. Save: 💾. Load: ⏏️
+>
+> Make them only show the icons when the panel size is too small
+
+Done.
+
+- `dash_draw.py`: `VIEW_RIGHT_BOXES` holds the two boxes (emoji, word, key
+  hint, action). Full form `💾 save ^S` and `⏏️ load ^L`; folded form `💾`
+  and `⏏️`. They fold together with the four chips, by the same rule: full
+  labels only when every box of the view block fits (Assumption 2).
+- `⏏️` is U+23CF plus VS16, the same width problem as `⛓️` (libc 1 cell,
+  tmux 2), so it is in `OVERLAY_GLYPHS` and drawn by the overlay. `💾` is a
+  plain wide emoji.
+- The folded right boxes are small, so they would have pushed out the group
+  box on a narrow row with long names (50 columns, `category` /
+  `category`). The space held back for sort + group is now 41 cells as
+  before, or what the two boxes really need when that is more.
+- New thresholds (sort `date`, group `none`): full labels from 145 columns
+  with `grouped` and 142 with `flat` (153 / 150 with `category` /
+  `category`). Folded, the two right boxes take 14 cells instead of 24, so a
+  narrow row keeps more chips: at 80 columns `⭐` and `⛓️` both show, and
+  both right boxes stay down to 56 columns (`💾` alone down to 49).
+- Assumption: the `^S` / `^L` hints go when the box folds, like the words.
+  The `?` help row for Ctrl-S / Ctrl-L is unchanged.
+- Tests: `test_dash_view_chips.py` (the two boxes full and folded, the load
+  overlay and its focus attribute, the new widths, sort + group ahead of
+  the right boxes) and `test_dash_saved_views.py` (the boxes at the right
+  edge in both forms; its row helper now counts cells).
+- Checked in the real dashboard, in the panel host on a private socket
+  (temp root and HOME): at 187 columns full labels; at 120, 100 and 80 only
+  the icons; one `💾` and one `⏏️` on the row at each width, before and
+  after the Load box opens and closes; the last box ends in the last
+  column and every `│` sits under a box corner. At 100 columns a click on
+  `💾` opens the Save picker and a click on `⏏️` opens the Load box.
+- `integration_saved_views.py`: ALL PASS. `verify_tui.py`: 20 frames
+  changed, all on rows 5–7 (the view block), goldens updated.
+- Docs: code map (the saved-views row and the runtime-state paragraph),
+  guide, curses-tui skill.
