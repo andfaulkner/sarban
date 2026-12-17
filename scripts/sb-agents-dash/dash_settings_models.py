@@ -789,8 +789,6 @@ class DashSettingsModelsMixin:
                 else:
                     chosen_mode = modes[mode_sel][0]
                 field = to_field
-            if to_field is not None:
-                pass
             elif (nav := (
                 menu_nav(ch, model_sel, len(models), len(models), vi=True)
                 if field == 0 else
