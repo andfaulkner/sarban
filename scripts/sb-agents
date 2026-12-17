@@ -101,6 +101,7 @@ show_help() {
   _row "turn-hooks install"        "Install it in ~/.claude/settings.json, for every project (uninstall removes it)"
   _row "sidekick [status]"         "Whether the sidekick (a cheaper helper agent and its rule) is installed for every project"
   _row "sidekick install"          "Copy it to ~/.claude/agents and ~/.claude/rules, for every project (uninstall removes it)"
+  _row "trust [--check] [DIR]"     "Exit 0 when Claude Code trusts the folder; if not, open its trust prompt (--check: only say)"
   _row "why [<id>...]"             "The state each live job shows and what it was worked out from (--json)"
   _row "stuck"                     "List stuck jobs (waiting on a background command in which nothing runs) (--json)"
   _row "stuck stop <id>..."        "Stop the background command: the job is told and carries on"
