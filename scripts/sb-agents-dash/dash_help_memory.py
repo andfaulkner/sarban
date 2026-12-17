@@ -2,7 +2,7 @@
 # Not a module. sb-agents-dash.py runs this file in its own namespace (see
 # PARTS there), so imports and names from earlier parts are in scope.
 # Multi-select helpers (MEM_SEL_MARK, _mem_sel_key, _mem_sel_line,
-# _mem_batch_plan, _mem_batch_confirm) are in dash_memory_batch.py.
+# _mem_batch_plan, _mem_batch_confirm) are in mem_batch.py.
 
 
 class DashHelpMemoryMixin:

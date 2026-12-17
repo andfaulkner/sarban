@@ -190,7 +190,7 @@ PARTS = (
     "dash_branch.py",
     "dash_setup.py",
     "dash_help_prompts.py",
-    "dash_memory_batch.py",
+    "mem_batch.py",
     "dash_help_memory.py",
     "dash_settings_models.py",
     "dash_settings_tags_slack.py",
