@@ -262,8 +262,8 @@ class DashDrawMixin:
         if clock_x > x + 2:
             self._safe_addstr(TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
             # Settings cog, left of the clock; awake button left of the cog.
-            cog_edge = self._draw_cog_button(clock_x, x)
-            self._draw_awake_button(cog_edge, x)
+            # Both drop words, then the awake button, as the row narrows.
+            self._draw_top_right(clock_x, x)
         if self._cog_focus and not self._cog_span:
             self._cog_focus = False
         if self._awake_focus and not self._awake_span:

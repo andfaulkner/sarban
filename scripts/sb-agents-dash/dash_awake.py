@@ -2,23 +2,61 @@
 # Not a module. sb-agents-dash.py runs this file in its own namespace (see
 # PARTS there), so imports and names from earlier parts are in scope.
 
-class DashAwakeMixin:
-    # ── Settings cog (between the awake button and the clock) ─────────
+# Row 0, between the tabs and the clock: the Stay Awake button, then the
+# Settings cog. Each has a long and a short label; the row drops words first.
+COG_LABEL = " ⚙ "
+COG_SETTINGS_LABEL = " ⚙ Settings "
+AWAKE_IDLE_LABEL = " ☕ Stay Awake "
+AWAKE_ICON_LABEL = " ☕ "
 
-    # Full-brightness bold (the neighbouring buttons stay dim).
-    COG_LABEL = " ⚙ "
+
+def top_right_labels(room, awake_on, countdown=""):
+    """(cog label, awake label) for row 0; None for a button that is dropped.
+
+    room is clock_x - tabs_end. Two blank cells sit between the tabs and the
+    first button, between the buttons and between the cog and the clock. The
+    first level that fits is drawn: Settings + Stay Awake, cog + Stay Awake,
+    cog + ☕ with the countdown, cog + bare ☕, cog alone, neither."""
+    on = bool(awake_on and countdown)
+    long_awake = f" ☕ Stay Awake {countdown} " if on else AWAKE_IDLE_LABEL
+    short_awake = f" ☕ {countdown} " if on else AWAKE_ICON_LABEL
+    for cog, awake in ((COG_SETTINGS_LABEL, long_awake), (COG_LABEL, long_awake),
+                       (COG_LABEL, short_awake), (COG_LABEL, AWAKE_ICON_LABEL),
+                       (COG_LABEL, None)):
+        need = 2 + display_width(cog)
+        if awake:
+            need += 2 + display_width(awake)
+        if room - need > 2:
+            return cog, awake
+    return None, None
+
+
+class DashAwakeMixin:
+    # ── Settings cog and Stay Awake button, row 0 left of the clock ───
+
+    COG_LABEL = COG_LABEL
+    COG_SETTINGS_LABEL = COG_SETTINGS_LABEL
     COG_FOCUS_MARKS = BUTTON_FOCUS_MARKS
 
-    def _draw_cog_button(self, clock_x, tabs_end):
-        """Cog button two spaces left of the clock. Returns the x the
-        awake button should treat as its right boundary (cog's left edge,
-        or clock_x when the cog does not fit)."""
-        label = self.COG_LABEL
+    def _draw_top_right(self, clock_x, tabs_end):
+        """Cog and awake button between the tabs (ending at tabs_end) and
+        the clock (at clock_x), with the labels top_right_labels picks."""
+        state = self._awake_state()
+        on = bool(state.get("active"))
+        countdown = _awake.format_remaining(self._awake_left(state)) if on else ""
+        cog, awake = top_right_labels(clock_x - tabs_end, on, countdown)
+        if cog is None:
+            return
+        cog_x = self._draw_cog_button(clock_x, cog)
+        if awake:
+            self._draw_awake_button(cog_x, awake, on)
+
+    def _draw_cog_button(self, clock_x, label):
+        """Cog button two cells left of the clock. Returns its left edge."""
         bx = clock_x - 2 - display_width(label)
-        if bx <= tabs_end + 2:
-            return clock_x
         end = bx + display_width(label)
         if self._cog_focus:
+            # Full-brightness bold (the neighbouring buttons stay dim).
             focus = curses.color_pair(C_CYAN) | curses.A_BOLD
             attr = focus | curses.A_REVERSE
             self._safe_addstr(TABS_TOP_Y, bx - 1, self.COG_FOCUS_MARKS[0], focus)
@@ -32,7 +70,7 @@ class DashAwakeMixin:
     # ── Keep-awake button, menu and first-run check ────────────────────
     # Logic lives in sb-agents-awake.py; this is only the UI around it.
 
-    AWAKE_IDLE_LABEL = " ☕ Stay Awake "
+    AWAKE_IDLE_LABEL = AWAKE_IDLE_LABEL
     AWAKE_FOCUS_MARKS = BUTTON_FOCUS_MARKS
     AWAKE_POLL_SECS = 1.0
     AWAKE_CUSTOM_PROMPT = "Keep awake for (90m, 3h, 2h30m)"
@@ -54,19 +92,9 @@ class DashAwakeMixin:
     def _awake_left(state):
         return max(0, state.get("ends_at", 0) - time.time())
 
-    def _awake_label(self):
-        """Button text and whether keep-awake is on."""
-        state = self._awake_state()
-        if state.get("active"):
-            return f" ☕ Stay Awake {_awake.format_remaining(self._awake_left(state))} ", True
-        return self.AWAKE_IDLE_LABEL, False
-
-    def _draw_awake_button(self, clock_x, tabs_end):
-        """Button two spaces left of the clock; dropped when it will not fit."""
-        label, on = self._awake_label()
-        bx = clock_x - 2 - display_width(label)
-        if bx <= tabs_end + 2:
-            return
+    def _draw_awake_button(self, right_x, label, on):
+        """Awake button two cells left of right_x (the cog's left edge)."""
+        bx = right_x - 2 - display_width(label)
         end = bx + display_width(label)
         if self._awake_focus:
             # Focus: the cyan fill the Models-row buttons use, plus a pointer
