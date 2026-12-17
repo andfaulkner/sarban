@@ -648,6 +648,29 @@ class DashSettingsModelsMixin:
         _save_job_mode(mode)
         self.flash_msg = job_mode_message(mode)
 
+    def _job_launch_mode(self):
+        """The mode the job in the prompt editor will start in: the one
+        picked for it with Ctrl-O (_job_mode_override, '' = no flag), else
+        the one new jobs start in (M)."""
+        picked = getattr(self, "_job_mode_override", None)
+        if picked is None:
+            return getattr(self, "job_mode", JOB_MODE_DEFAULT)
+        return picked
+
+    def _pick_job_launch_mode(self, mode):
+        """Use `mode`, picked with Ctrl-O, for this one job only; M stays
+        as it is. Turning every permission check off is asked about first:
+        False when that was declined (the mode is then unchanged)."""
+        if mode == self._job_launch_mode():
+            return True
+        if mode == JOB_MODE_UNCHECKED and not self._confirm(
+            "Start this job with every permission check off?",
+            ["It will run any command without asking."],
+        ):
+            return False
+        self._job_mode_override = mode
+        return True
+
     def _action_pick_job_model_effort(self, title=None, keep=None, mode=None):
         """Modal for picking per-job model + effort override. Returns
         (model, effort) or (None, None) on cancel. Used by the prompt

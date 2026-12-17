@@ -405,6 +405,19 @@ class DashEditorMixin:
                             self._job_model_override = m
                             self._job_effort_override = ""
                             self.flash_msg = f"Session override: {model_display_name(m)}"
+                    elif getattr(self, "_job_editor_modes", False):
+                        # A Claude job's prompt: the picker has a Mode list too
+                        m, e, mode = self._action_pick_job_model_effort(
+                            mode=self._job_launch_mode())
+                        if m is not None:
+                            self._job_model_override = m
+                            self._job_effort_override = e
+                            kept = self._pick_job_launch_mode(mode)
+                            dn = model_display_name(m)
+                            self.flash_msg = (
+                                f"Job override: {dn} {e}, "
+                                f"{job_mode_label(self._job_launch_mode())} mode"
+                                + ("" if kept else " (bypass declined)"))
                     else:
                         m, e = self._action_pick_job_model_effort()
                         if m is not None:
