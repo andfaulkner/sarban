@@ -4,9 +4,30 @@
 
 class DashExpandMixin:
     def _layout(self):
-        if getattr(self, "tab", TAB_JOBS) == TAB_JOBS and not getattr(self, "zombie_mode", False):
-            return JOBS_LAYOUT
-        return PLAIN_LAYOUT
+        """The table's rows, moved down by the Devin row when the last
+        draw() put Devin under the Models row (Jobs tab only). Unmoved, it
+        is JOBS_LAYOUT / PLAIN_LAYOUT itself."""
+        jobs = getattr(self, "tab", TAB_JOBS) == TAB_JOBS
+        base = (JOBS_LAYOUT if jobs and not getattr(self, "zombie_mode", False)
+                else PLAIN_LAYOUT)
+        extra = getattr(self, "_models_extra", 0) if jobs else 0
+        if not extra:
+            return base
+        return TableLayout(base.header_y + extra, base.sep_y + extra,
+                           base.rows_y + extra)
+
+    def _has_view_block(self):
+        """True when the view block (sort, group, chips) is drawn."""
+        return (getattr(self, "tab", TAB_JOBS) == TAB_JOBS
+                and not getattr(self, "zombie_mode", False))
+
+    def _row_y(self, y):
+        """Screen row of `y`, a row constant under the Models row
+        (MSG_Y, VIEW_TOP_Y, VIEW_Y, TABLE_TOP_Y), after the Devin row's
+        shift. Rows at or above the Models row never move."""
+        if y <= MODELS_Y or getattr(self, "tab", TAB_JOBS) != TAB_JOBS:
+            return y
+        return y + getattr(self, "_models_extra", 0)
 
     def _page_step(self):
         return max(1, self.scr.getmaxyx()[0] - self._layout().rows_y - 2)
