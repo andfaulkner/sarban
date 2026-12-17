@@ -222,7 +222,7 @@ def list_branches(cwd, remotes=False):
             continue
         ref, head, sha, stamp, author, subject, upstream = parts[:7]
         if ref.startswith("refs/heads/"):
-            name, is_remote, short = ref[len("refs/heads/"):], False, None
+            name, is_remote = ref[len("refs/heads/"):], False
             short = name
         elif ref.startswith("refs/remotes/"):
             name, is_remote = ref[len("refs/remotes/"):], True

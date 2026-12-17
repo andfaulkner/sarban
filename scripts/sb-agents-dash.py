@@ -113,6 +113,13 @@ _views_spec = importlib.util.spec_from_file_location(
 _views = importlib.util.module_from_spec(_views_spec)
 _views_spec.loader.exec_module(_views)
 
+# Git branches and tags for the branch modal (docs/todos/todo-agents-branch-modal.md): curses-free.
+_branches_spec = importlib.util.spec_from_file_location(
+    "branches_data", SCRIPT_DIR / "sb-agents-branches.py"
+)
+_branches = importlib.util.module_from_spec(_branches_spec)
+_branches_spec.loader.exec_module(_branches)
+
 _awake_spec = importlib.util.spec_from_file_location(
     "awake", SCRIPT_DIR / "sb-agents-awake.py"
 )
@@ -202,7 +209,7 @@ PART_FILES = tuple((PARTS_DIR / name).resolve() for name in PARTS)
 # then shows RESTART_LABEL and a click (or the Actions menu) relaunches it.
 CODE_FILES = (Path(__file__).resolve(),) + PART_FILES + tuple(
     Path(m.__file__).resolve()
-    for m in (_helper, _jira, _docker, _chains, _views, _awake, _panel,
+    for m in (_helper, _jira, _docker, _chains, _views, _branches, _awake, _panel,
               _helper._turns_module(), _helper._sidekick_module(),
               _helper._setup_module())
 )
