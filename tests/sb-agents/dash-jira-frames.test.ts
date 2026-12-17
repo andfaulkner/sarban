@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { join } from "path";
 import { PYTHON } from "../python-bin";
 
+process.env.SB_DEVIN = "1";
+
 const DASH_JIRA_FRAMES_TESTS = join(__dirname, "test_dash_jira_frames.py");
 
 describe("sb-agents Jira frame goldens", () => {
