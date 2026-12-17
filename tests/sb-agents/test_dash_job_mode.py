@@ -389,6 +389,172 @@ class EditorTitleTests(unittest.TestCase):
         self.assertEqual(self.title("plan", backend="devin"), "New job — prompt")
 
 
+class PerJobModeTests(unittest.TestCase):
+    """Ctrl-O in a job's prompt picks the mode of that one job."""
+
+    def picker(self, keys, mode="plan"):
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        drawn = []
+        d._menu_frame = lambda: (30, 76, lambda y, x, t, a=0: drawn.append(
+            (y, x, t)))
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        d._read_escape_seq = lambda: ""
+        with mock.patch.object(dash, "_get_model", return_value="sonnet"), \
+                mock.patch.object(dash, "_get_effort_level", return_value="low"), \
+                mock.patch.object(dash, "_get_default_mode", return_value=""):
+            got = d._action_pick_job_model_effort(mode=mode)
+        return got, drawn
+
+    def test_the_picker_lists_the_modes_beside_the_models(self):
+        got, drawn = self.picker([9, 9, curses.KEY_DOWN, 10])
+        self.assertEqual(got, ("sonnet", "low", "auto"))
+        texts = [t.strip() for _, _, t in drawn]
+        for m in dash.helper.PERMISSION_MODES if hasattr(dash, "helper") else \
+                helper.PERMISSION_MODES:
+            self.assertIn(m, texts)
+        self.assertIn("Mode:", texts)
+        self.assertIn("default", texts)
+        self.assertEqual(drawn[0][2],
+                         " Job model, effort & mode (one-time override)")
+
+    def test_right_goes_to_the_modes_and_left_back(self):
+        got, _ = self.picker([curses.KEY_RIGHT, curses.KEY_UP, 10])
+        self.assertEqual(got, ("sonnet", "low", ""))
+        got, _ = self.picker(
+            [curses.KEY_RIGHT, curses.KEY_LEFT, curses.KEY_DOWN, 10])
+        self.assertEqual(got[2], "plan")
+        self.assertNotEqual(got[0], "sonnet")
+
+    def test_it_starts_on_the_mode_given(self):
+        self.assertEqual(self.picker([10], mode="dontAsk")[0][2], "dontAsk")
+        self.assertEqual(self.picker([10], mode="")[0][2], "")
+
+    def test_esc_cancels_all_three(self):
+        self.assertEqual(self.picker([27])[0], (None, None, None))
+
+    def edit(self, job_mode, picked=None, backend="claude", after=None):
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d.job_mode = job_mode
+        d._group_id_at_cursor = lambda: None
+        seen = {}
+
+        def edit_text(label, **kw):
+            seen["modes"] = d._job_editor_modes
+            if picked is not None:
+                d._job_mode_override = picked
+            return "do it"
+
+        d._edit_text = edit_text
+        d._launch_job = mock.Mock()
+        d._launch_devin = mock.Mock()
+        d._enqueue_after = mock.Mock()
+        with mock.patch.object(dash, "load_prompt_history", return_value=[]), \
+                mock.patch.object(dash, "record_prompt_history"):
+            d._edit_and_launch("New job — prompt", backend=backend, after=after,
+                               seen_tail="")
+        self.assertFalse(d._job_editor_modes)
+        return d, seen
+
+    def test_the_pick_is_the_mode_the_job_launches_in(self):
+        d, seen = self.edit("plan", picked="acceptEdits")
+        self.assertTrue(seen["modes"])
+        self.assertEqual(d._launch_job.call_args.kwargs["mode"], "acceptEdits")
+
+    def test_no_pick_launches_in_the_m_mode(self):
+        d, _ = self.edit("plan")
+        self.assertEqual(d._launch_job.call_args.kwargs["mode"], "plan")
+
+    def test_picking_the_default_drops_the_m_mode_for_this_job(self):
+        d, _ = self.edit("plan", picked="")
+        self.assertEqual(d._launch_job.call_args.kwargs["mode"], "")
+
+    def test_a_queued_job_keeps_the_pick(self):
+        d, _ = self.edit("plan", picked="auto", after=["j1"])
+        self.assertEqual(d._enqueue_after.call_args.kwargs["mode"], "auto")
+
+    def test_a_devin_prompt_has_no_mode_list(self):
+        _, seen = self.edit("plan", backend="devin")
+        self.assertFalse(seen["modes"])
+
+    def test_a_new_prompt_forgets_the_last_pick(self):
+        d, _ = self.edit("plan", picked="auto")
+        d._edit_text = mock.Mock(return_value=None)
+        with mock.patch.object(dash, "load_prompt_history", return_value=[]):
+            d._edit_and_launch("New job — prompt")
+        self.assertEqual(d._edit_text.call_args.args[0],
+                         "New job — prompt [plan mode]")
+
+    def test_the_title_names_a_picked_default(self):
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d.job_mode = "plan"
+        d._job_backend = "claude"
+        d._job_mode_override = ""
+        d._edit_text = mock.Mock(return_value=None)
+        d._edit_job_prompt("New job — prompt", "", [])
+        self.assertEqual(d._edit_text.call_args.args[0],
+                         "New job — prompt [default mode]")
+
+    def test_launch_and_queue_take_the_mode_over_m(self):
+        launch = LaunchTests()
+        _, argv = launch.launch("plan", mode="auto")
+        self.assertEqual(argv, [
+            "claude", "--bg", "--name", "go", "--permission-mode", "auto", "body"])
+        _, argv = launch.launch("plan", mode="")
+        self.assertEqual(argv, ["claude", "--bg", "--name", "go", "body"])
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d.job_mode = "plan"
+        d.reload = mock.Mock()
+        d._select_by_id = mock.Mock()
+        d._row_name = lambda rid: "parent"
+        with mock.patch.object(dash._helper, "enqueue",
+                               side_effect=lambda jobs_dir, entry, **k: entry) as enq:
+            d._enqueue_after(["j1"], "claude", "", "next", "do it", None,
+                             mode="dontAsk")
+        self.assertEqual(enq.call_args.args[1]["mode"], "dontAsk")
+
+    def test_editing_a_queued_prompt_keeps_or_changes_its_mode(self):
+        for picked, want in ((None, "plan"), ("auto", "auto"), ("", "")):
+            with self.subTest(picked=picked):
+                d = tj.make_dash(tab=dash.TAB_JOBS)
+                d.job_mode = ""
+                seen = {}
+
+                def edit_text(label, **kw):
+                    seen.update(label=label, modes=d._job_editor_modes,
+                                mode=d._job_launch_mode())
+                    if picked is not None:
+                        d._job_mode_override = picked
+                    return "new prompt"
+
+                d._edit_text = edit_text
+                with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+                    d._queued_edit_prompt(queue_entry(mode="plan"))
+                self.assertTrue(seen["modes"])
+                self.assertEqual(seen["mode"], "plan")
+                self.assertEqual(seen["label"], "Edit queued prompt [plan mode]")
+                self.assertEqual(upd.call_args.kwargs["mode"], want)
+                self.assertIsNone(d._job_mode_override)
+                self.assertFalse(d._job_editor_modes)
+
+    def test_a_queued_devin_prompt_sets_no_mode(self):
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d._edit_text = mock.Mock(return_value="new prompt")
+        with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+            d._queued_edit_prompt(queue_entry(backend="devin"))
+        self.assertNotIn("mode", upd.call_args.kwargs)
+
+    def test_the_helper_stores_and_drops_the_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            jobs_dir = Path(tmp)
+            with mock.patch.object(helper, "ensure_queue_watcher"):
+                helper.enqueue(jobs_dir, queue_entry(mode="plan"))
+            helper.update_queue_entry(jobs_dir, "q1", mode="auto")
+            self.assertEqual(helper.read_queue(jobs_dir)[0]["mode"], "auto")
+            helper.update_queue_entry(jobs_dir, "q1", mode="")
+            self.assertNotIn("mode", helper.read_queue(jobs_dir)[0])
+
+
 def draw_jobs(mode="", w=120, effort=(), model="claude-fable-5-2"):
     d = tj.make_dash(tab=dash.TAB_JOBS)
     d.job_mode = mode
