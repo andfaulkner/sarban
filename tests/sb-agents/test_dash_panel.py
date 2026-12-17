@@ -1161,7 +1161,10 @@ class AutoHiddenColumnsTests(unittest.TestCase):
     def test_rows_header_and_clicks_share_the_set(self):
         d = frame_dash(w=60)
         scr = draw_frame(d)
-        header = scr.line(dash.HEADER_Y)
+        # The header row follows the Devin row's shift (Devin wraps at 60
+        # columns when it is shown).
+        header_y = d._layout().header_y
+        header = scr.line(header_y)
         self.assertNotIn("ID", header)
         self.assertNotIn("Date/Time", header)
         self.assertIn("State", header)
@@ -1171,7 +1174,7 @@ class AutoHiddenColumnsTests(unittest.TestCase):
         x = header.index("Age")
         self.assertEqual(dash.sort_key_at_x(x, d._hidden_cols(), False), "age")
         with mock.patch.object(d, "_set_sort_mode") as sm:
-            d._on_mouse(x, dash.HEADER_Y, dash.curses.BUTTON1_CLICKED)
+            d._on_mouse(x, header_y, dash.curses.BUTTON1_CLICKED)
         sm.assert_called_once_with("age")
 
     def test_prs_cell_hit_test_uses_the_effective_set(self):
