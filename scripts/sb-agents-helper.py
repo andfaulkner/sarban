@@ -5305,9 +5305,19 @@ def _launch_queued_devin(entry, cwd, env_override=None):
         time.sleep(1)
 
 
-CLAUDE_CONFIG_FILE = Path(
-    os.environ.get("SB_AGENTS_CLAUDE_CONFIG") or Path.home() / ".claude.json"
-)
+def _claude_config_file():
+    """Claude Code's own config file (the one that holds the trusted
+    folders): $SB_AGENTS_CLAUDE_CONFIG, else .claude.json in
+    $CLAUDE_CONFIG_DIR when Claude Code is told to keep its files there,
+    else ~/.claude.json."""
+    override = os.environ.get("SB_AGENTS_CLAUDE_CONFIG")
+    if override:
+        return Path(override)
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(config_dir) if config_dir else Path.home()) / ".claude.json"
+
+
+CLAUDE_CONFIG_FILE = _claude_config_file()
 
 
 def dir_trusted(cwd, config_path=None):
@@ -5328,27 +5338,52 @@ def dir_trusted(cwd, config_path=None):
     return False
 
 
-def trust_dir(cwd, config_path=None):
-    """Mark `cwd` trusted in Claude Code's config (what its trust dialog
-    does). Returns an error string, or "" on success."""
-    path = Path(config_path or CLAUDE_CONFIG_FILE)
-    key = os.path.realpath(cwd or os.getcwd())
+# Claude Code started with this asks its own "Is this a project you trust?"
+# question in an untrusted folder. On "Yes" it saves the answer and goes on
+# to the prompt it was given, `/exit`, so it closes by itself; on "No" it
+# exits at once.
+TRUST_PROMPT_ARGV = ("claude", "/exit")
+# How long Claude Code may stay open after it saved the answer before it is
+# closed from here (a version that does not take `/exit` as a first prompt).
+TRUST_CLOSE_SECS = 5.0
+TRUST_POLL_SECS = 0.25
+TRUST_NOT_TRUSTED = "folder not trusted"
+
+
+def ask_trust(cwd=None, argv=None, config_path=None):
+    """Open Claude Code in `cwd` on this terminal so the user can answer its
+    trust prompt there, and wait for it to close. Returns "" when the folder
+    is trusted afterwards, else why not. Nothing is opened when the folder
+    is trusted already. The caller owns the terminal: a curses program
+    releases it first."""
+    cwd = os.path.realpath(cwd or os.getcwd())
+    if dir_trusted(cwd, config_path):
+        return ""
     try:
-        with open(path.with_name(path.name + ".lock"), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        proc = subprocess.Popen(list(argv or TRUST_PROMPT_ARGV), cwd=cwd)
+    except OSError as exc:
+        return _first_line(str(exc)) or "could not run claude"
+    trusted_at = None
+    while True:
+        try:
+            proc.wait(timeout=TRUST_POLL_SECS)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        except KeyboardInterrupt:
+            continue  # Ctrl-C went to Claude Code too: wait for it to end
+        if trusted_at is None:
+            if dir_trusted(cwd, config_path):
+                trusted_at = time.monotonic()
+        elif time.monotonic() - trusted_at >= TRUST_CLOSE_SECS:
+            proc.terminate()
             try:
-                data = json.loads(path.read_text())
-            except FileNotFoundError:
-                data = {}
-            data.setdefault("projects", {}).setdefault(key, {})[
-                "hasTrustDialogAccepted"
-            ] = True
-            tmp = path.with_name(path.name + ".sb-tmp")
-            tmp.write_text(json.dumps(data, indent=2))
-            os.replace(tmp, path)
-    except (OSError, ValueError) as exc:
-        return str(exc)
-    return ""
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            break
+    return "" if dir_trusted(cwd, config_path) else TRUST_NOT_TRUSTED
 
 
 # ── Chains as queue steps ───────────────────────────────────────────────────
@@ -7080,6 +7115,29 @@ def cmd_where(args):
         print(f"{key + ':':<{width + 1}} {'-' if value is None else value}")
 
 
+def cmd_trust(args):
+    """trust [--check] [DIR]: exit 0 when Claude Code trusts DIR (default:
+    the current folder). When it does not, open Claude Code there so its own
+    trust prompt can be answered (not with --check, and only on a terminal),
+    then exit 0 if the answer was yes, else 1."""
+    cwd = os.path.realpath(args.dir or os.getcwd())
+    if dir_trusted(cwd):
+        return
+    if args.check:
+        sys.exit(1)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print(f"Claude Code does not trust {cwd} yet. Run this on a terminal "
+              "to answer its trust prompt.", file=sys.stderr)
+        sys.exit(1)
+    print(f"Claude Code does not trust {cwd} yet. Opening it so you can "
+          "answer its trust prompt; it closes once you have.", flush=True)
+    err = ask_trust(cwd)
+    if err:
+        print(f"Not trusted: {err}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Claude Code now trusts {cwd}")
+
+
 def cmd_turn_hooks(args):
     """turn-hooks status | install | uninstall: the Claude Code hook that
     tells the dashboard when a turn starts and ends (sb-agents-turn-hook.py),
@@ -7498,6 +7556,11 @@ def build_parser():
                          choices=["list", "stop", "wait", "leave", "clear"])
     p_stuck.add_argument("job_id", nargs="*")
     p_stuck.add_argument("--json", dest="json_output", action="store_true")
+
+    # trust: is this folder trusted by Claude Code; if not, open its prompt
+    p_trust = sub.add_parser("trust")
+    p_trust.add_argument("dir", nargs="?")
+    p_trust.add_argument("--check", action="store_true")
 
     # where: what this run resolved (code root, mode, env file, project, ...)
     p_where = sub.add_parser("where")
