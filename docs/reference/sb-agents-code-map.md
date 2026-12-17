@@ -114,7 +114,7 @@ In load order:
 | `pr_rows.py` | PR cache and pins, PR rows, chain tree, queued row cells |
 | `pr_review.py` | diff parsing, review threads, approve / reply / resolve |
 | `pr_links.py` | PR <-> job links, repo labels, opening URLs, review / fix prompts, chain launch command |
-| `chain_launcher_rows.py` | chain launcher rows, job_action_entries |
+| `chain_launcher_rows.py` | chain launcher rows, job_action_entries (the Jobs tab `.` / right-click menu: every row kind lists its entries in the group order in that function's docstring, so a new entry goes in its group, not at the end) |
 | `side_panel.py` | panel helpers, global / docker / PR / Jira action entries |
 | `undo.py` | undo helpers, _undoable |
 | `dash_init.py` | class defaults, __init__, terminal modes, pins writers |
