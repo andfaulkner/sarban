@@ -23,7 +23,7 @@ dash = tj.dash
 FULL_W = 145
 FOLDED_W = 144
 CHAIN = "🔗"
-LOAD = "\u23cf\ufe0f"   # ⏏️
+LOAD = "📂"
 CHIPS = ("_toggle_prioritize", "_action_toggle_only_chains",
          "_toggle_flat_view", "_action_toggle_only_queues")
 ALL_ACTIONS = [
