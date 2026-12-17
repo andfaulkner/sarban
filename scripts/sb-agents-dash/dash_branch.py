@@ -671,13 +671,17 @@ class DashBranchMixin:
                 seq = self._read_escape_seq()
                 if seq == "[Z":
                     ch = curses.KEY_BTAB
-                elif seq != "":
-                    continue
-                elif filtering or s["query"]:
-                    s["query"], filtering = "", False
-                    continue
+                elif seq == "":
+                    if filtering or s["query"]:
+                        s["query"], filtering = "", False
+                        continue
+                    else:
+                        return
                 else:
-                    return
+                    decoded = self.decode_escape_key(seq)
+                    if decoded is None:
+                        continue
+                    ch = decoded
             if filtering:
                 if ch in (10, 13, curses.KEY_ENTER):
                     filtering = False
