@@ -987,5 +987,129 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(self.head(), "feature")
 
 
+
+class RealMerge(unittest.TestCase):
+    """m against a real repo: main and feature, each with a commit to f.txt."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = os.path.realpath(os.path.join(self.tmp.name, "repo"))
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+                        GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com",
+                        GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.com")
+        os.makedirs(self.repo)
+        self.assertTrue(self.repo.startswith(os.path.realpath(tempfile.gettempdir())))
+        self.git("init", "-q", "-b", "main")
+        self.commit("f.txt", "base\n", "base")
+        self.git("tag", "v1")
+        self.git("switch", "-q", "-c", "feature")
+        self.commit("g.txt", "feature\n", "feature work")
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, name, text, msg):
+        Path(self.repo, name).write_text(text)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", msg)
+
+    def head(self):
+        return self.git("symbolic-ref", "--short", "HEAD")
+
+    def merging(self):
+        return os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD"))
+
+    def run_modal(self, keys, picks=("merge",)):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (30, 100)
+        d.flash_msg, d.project_dir = "", self.repo
+        d.jobs, d.activity_map, d.job_scope = [], {}, dash.JOB_SCOPE_PROJECT
+        self.screen = Screen()
+        d._menu_frame = self.screen.frame
+        d._fuzzy_pick = pick_start()
+        d._choice_dialog = mock.Mock(side_effect=list(picks))
+        d._show_text_modal = mock.Mock()
+        d._read_escape_seq = lambda: ""
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        prefs = Path(self.tmp.name) / "prefs.json"
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(dash, "DASH_PREFS_FILE", prefs), \
+                mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_branch_modal()
+        return d
+
+    def test_fast_forward_into_main(self):
+        d = self.run_modal([ord("m")])
+        self.assertEqual(d._fuzzy_pick.call_args.kwargs["start"]["name"], "main")
+        self.assertEqual(self.head(), "main")
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "feature work")
+        self.assertEqual(d.flash_msg,
+                         "Merged feature into main (fast-forward); now on main")
+
+    def test_a_true_merge(self):
+        self.git("switch", "-q", "main")
+        self.commit("h.txt", "main\n", "main work")
+        self.git("switch", "-q", "feature")
+        d = self.run_modal([ord("m")])
+        self.assertEqual(self.head(), "main")
+        self.assertEqual(len(self.git("log", "-1", "--format=%p").split()), 2)
+        self.assertEqual(d.flash_msg, "Merged feature into main; now on main")
+
+    def make_conflict(self):
+        self.commit("f.txt", "feature side\n", "feature f")
+        self.git("switch", "-q", "main")
+        self.commit("f.txt", "main side\n", "main f")
+        self.git("switch", "-q", "feature")
+
+    def test_a_conflict_aborted(self):
+        self.make_conflict()
+        d = self.run_modal([ord("m")], picks=["merge", "abort"])
+        self.assertIn("  f.txt", d._choice_dialog.call_args.args[1])
+        self.assertEqual(self.head(), "feature")
+        self.assertFalse(self.merging())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(d.flash_msg, "Merge aborted; back on feature")
+
+    def test_a_conflict_left(self):
+        self.make_conflict()
+        d = self.run_modal([ord("m")], picks=["merge", "leave"])
+        self.assertEqual(self.head(), "main")
+        self.assertTrue(self.merging())
+        self.assertIn("Merge in progress on main", d.flash_msg)
+
+    def test_changed_files_refuse_before_anything(self):
+        Path(self.repo, "g.txt").write_text("changed\n")
+        d = self.run_modal([ord("m"), ESC], picks=["ok"])
+        self.assertEqual(d._choice_dialog.call_args.args[0], "Cannot merge")
+        d._fuzzy_pick.assert_not_called()
+        self.assertEqual(self.head(), "feature")
+
+    def test_a_switch_git_refuses_stays_on_the_source(self):
+        # An untracked file main would overwrite: git switch main refuses.
+        self.git("switch", "-q", "main")
+        self.commit("u.txt", "main\n", "add u")
+        self.git("switch", "-q", "feature")
+        Path(self.repo, "u.txt").write_text("untracked\n")
+        d = self.run_modal([ord("m"), ESC])
+        title, sections = d._show_text_modal.call_args.args
+        self.assertEqual(title, "Could not merge feature into main")
+        self.assertIn("u.txt", sections[0][1])
+        self.assertEqual(sections[1][1], "The repo is on feature.")
+        self.assertEqual(self.head(), "feature")
+
+    def test_the_tags_tab(self):
+        self.git("tag", "-a", "v2", "-m", "second")
+        self.commit("k.txt", "k\n", "after v2")
+        self.run_modal([TAB, ESC])
+        self.assertEqual(self.screen.line(2),
+                         " Latest tag in history: v2 (1 commit before HEAD)")
+        self.assertEqual(self.screen.cursor_name(), "v2")
+        self.assertIn(" ◆ v2", self.screen.text())
+        self.assertIn("2 tags", self.screen.line(3))
+
 if __name__ == "__main__":
     unittest.main()
