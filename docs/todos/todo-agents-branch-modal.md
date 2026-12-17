@@ -273,3 +273,30 @@ For the next step:
 - The Tags tab draws in the `if tab == BRANCH_TAB_TAGS:` block of `draw()`; keys on that tab are skipped by `if tab != BRANCH_TAB_BRANCHES: continue` near the end of the loop. `branch_footer("tags", …)` has only `Tab=branches  Esc=close` now; add `s`, `/`, `c` there.
 - `Screen` in the test file records `put` calls per frame (`line`, `text`, `cursor_name`); `ModalBase` patches `_branches` and the prefs file.
 - An auto-commit hook in this tree commits edits as they are made, so this step's work landed in several small commits.
+
+## Status — 2026-12-17 — step 3: Merge and the Tags tab
+
+Done:
+
+- `m` in `dash_branch.py` (`_branch_merge`, `_branch_conflict`, `_branch_cannot_merge`). Detached `HEAD` or changed tracked files: a "Cannot merge" dialog, nothing else runs. No other local branch: a note on the count line. Else `_fuzzy_pick` titled `Merge <current> into…` over the local branches other than the current one, in the list's sort order (unfiltered), `start=` the dict named by `merge_target_default(current, every, default_branch(cwd, every), cursor=<row under the cursor>)`; the default branch has a dim `default` after its name. Then the confirm (`Then <target> is checked out. Nothing is pushed.` plus the working-jobs line; Cancel is the default when jobs are working), a `Merging…` note, `merge_into`.
+- Outcomes: `done` closes, resets the branch cache, flashes `Merged A into B; now on B` with ` (fast-forward)` / ` (already up to date)`. `conflict` resets the cache, asks Abort (default) / Leave it, names up to 5 conflicted files, then closes with a flash saying the state. `refused`, `switch`, `merge` show git's message and `The repo is on <source>.` in `_show_text_modal` and stay in the modal; the branch list is read again.
+- Tags tab: header ` Latest tag in history: <name> (N commit(s) before HEAD)` / `(at HEAD)` / `No tag in the history of HEAD` on row 2, count / filter line on row 3, rows from row 4 (`BRANCH_TAG_LIST_TOP`) with `◆` on the latest tag, name, age, subject. Cursor opens on the latest tag. `s` cycles `TAG_SORT_MODES` (pref `branch_tag_sort`), `/`, `c`, mouse, wheel, Home/End/PgUp/PgDn. `No tags` / `No tag matches`. Footer `s=sort  Tab=branches  /=filter  c=copy  Esc=close`. The title row shows `sort: <label>` on Tags too (clickable), without `remotes`.
+- Filter text, cursor and scroll are now kept per tab (`st[tab]`). Tags are read on the first visit to the Tags tab, and again after a merge attempt.
+- New module helpers: `branch_tag_pref`, `tag_row_cells`, `tag_header`, `branch_merge_done_text`, `_branch_fit_row`; `branch_count_text` takes a noun (`tag`). `dash_branch.py` is 589 lines.
+
+Choices made:
+
+- Esc in the conflict question aborts the merge (the default), so the repo is never left mid-merge by accident.
+- The Tags header says `1 commit` in the singular (the data layer's CLI says `1 commits`).
+- The merge picker lists targets in the Branches tab's current sort, ignoring the filter.
+
+Checked:
+
+- `python3 tests/sb-agents/test_dash_branch_modal.py`: 80 OK. New: `ModalMerge` (13, patched data layer), `ModalTags` (8), `RealMerge` (7, real temp repos: fast-forward, true merge, conflict aborted, conflict left, changed files refused, `git switch` refused by an untracked file = the `switch` outcome, Tags tab header / `◆` / cursor). The `refused` and `merge` outcomes are covered with the patched layer (and in `test_branches.py` against real repos).
+- `test_branches.py` 89 OK; `test_stuck_answers.py` 101 OK; `test_dash_parts.py`: only the known `dash_help_memory.py` failure; `py_compile` OK on both changed files.
+- Not driven under `ht` in this step; step 4's end-to-end test covers it. No switch, merge or tag ran in this checkout.
+
+For the next step:
+
+- The auto-commit hook committed this step's code and tests in several small commits (`9d6ac943` … `fee7bf94`).
+- In the modal, `m` on the Tags tab and `r` there do nothing. The e2e test can find the merge picker by its title `Merge <current> into…` and the confirm by `Merge <current> into <target>?`.
