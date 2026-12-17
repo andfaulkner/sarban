@@ -403,9 +403,6 @@ class TestSortBranches(unittest.TestCase):
         self.assertEqual(br.sort_branches(None, br.SORT_NAME), [])
         self.assertEqual(self.names(br.sort_branches([fake("b"), fake("a")], "bogus")), ["a", "b"])
 
-    def test_sorts_against_a_real_repo(self):
-        self.skipTest("covered by TestCheckoutAndCreatedTimes and TestRealSorts")
-
 
 class TestRealSorts(RepoTestBase):
     def test_the_three_orders(self):
@@ -611,18 +608,7 @@ class TestSwitch(WriteTestBase):
         self.assertTrue(res["message"])
 
     def test_git_refuses_a_switch_that_would_lose_changes(self):
-        self.two_branches()  # feat has feat.txt, main has a.txt only
-        self.commit("a.txt", "feat edit\n", "edit a on feat", T0 + 2 * DAY)
-        (self.repo / "a.txt").write_text("my uncommitted edit\n")
-        res = self.w(br.switch_branch, self.repo, "main")
-        self.assertTrue(res["ok"], "a switch with no conflict carries the edit along")
-        self.sh("checkout", "-q", "--", "a.txt")
-        self.sh("switch", "-q", "feat")
-        (self.repo / "a.txt").write_text("my uncommitted edit\n")
-        self.sh("switch", "-q", "main", check=False)  # carried (no conflict)
-        self.sh("checkout", "-q", "--", "a.txt")
-        self.sh("switch", "-q", "feat")
-        # Now make main differ on a.txt so the switch conflicts with the local edit.
+        self.two_branches()
         self.sh("switch", "-q", "main")
         self.commit("a.txt", "main edit\n", "edit a on main", T0 + 3 * DAY)
         self.sh("switch", "-q", "feat")
@@ -631,6 +617,13 @@ class TestSwitch(WriteTestBase):
         self.assertFalse(res["ok"])
         self.assertIn("a.txt", res["message"])
         self.assertEqual(self.current(), "feat")
+        self.assertEqual((self.repo / "a.txt").read_text(), "my uncommitted edit\n")
+
+    def test_an_edit_that_does_not_clash_goes_along(self):
+        self.two_branches()
+        (self.repo / "a.txt").write_text("my uncommitted edit\n")
+        res = self.w(br.switch_branch, self.repo, "main")
+        self.assertTrue(res["ok"], res)
         self.assertEqual((self.repo / "a.txt").read_text(), "my uncommitted edit\n")
 
     def test_a_switch_never_stashes(self):
@@ -856,7 +849,7 @@ class TestCli(RepoTestBase):
         self.repo = self.clone
         code, out = self.run_cli("--sort", "name", "--remotes")
         self.assertEqual(code, 0)
-        self.assertEqual([l.split()[-0 - 1 - 4] if False else l.split()[1] for l in out.splitlines()],
+        self.assertEqual([l.replace("\u25cf", " ").split()[0] for l in out.splitlines()],
                          ["main", "origin/feat", "origin/main"])
 
     def test_tags(self):
