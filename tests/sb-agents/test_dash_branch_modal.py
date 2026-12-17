@@ -447,9 +447,6 @@ class ModalOpen(ModalBase):
         self.run_modal([ord("q"), ord("x")])
         self.assertEqual(next(self.left), ord("x"))
 
-    def test_m_says_merge_is_not_built_yet(self):
-        self.run_modal([ord("m"), ESC])
-        self.assertIn("Merge is not built yet", self.screen.line(2))
 
 
 class ModalSwitch(ModalBase):
@@ -636,15 +633,17 @@ class ModalMouse(ModalBase):
 
 
 class ModalTabs(ModalBase):
-    def test_tab_flips_to_the_tags_placeholder_and_back(self):
-        self.run_modal([TAB, ENTER, ord("s"), ord("j"), curses.KEY_BTAB, ord("j"), ENTER])
+    def test_tab_flips_to_tags_and_back(self):
+        self.run_modal([TAB, ENTER, ord("r"), ord("m"), curses.KEY_BTAB, ord("j"), ENTER])
         texts = [Screen.text(self.screen, i) for i in range(len(self.screen.frames))]
         tags_frame = texts[1]
         self.assertIn("[Tags]", tags_frame)
-        self.assertIn(dash.BRANCH_TAGS_PLACEHOLDER, tags_frame)
-        self.assertNotIn("sort:", tags_frame.splitlines()[0])
+        self.assertIn("sort: newest", tags_frame.splitlines()[0])
+        self.assertNotIn("remotes:", tags_frame.splitlines()[0])
         self.assertIn("Tab=branches", tags_frame)
-        self.assertNotIn("branch_sort", self.prefs())     # s did nothing there
+        self.assertEqual(self.prefs(), {})                # r did nothing there
+        self.assertEqual(self.lists, [False])
+        self.merge_into.assert_not_called()               # nor m
         self.assertIn("[Branches]", texts[-1])
         self.assertEqual(self.switched, ["feat/a"])       # j and Enter after Shift-Tab
 
@@ -666,7 +665,9 @@ class PureHelpers(unittest.TestCase):
             self.assertLessEqual(dash.display_width(line), w)
             self.assertIn("Enter=switch", line)
         self.assertIn("Esc=close", dash.branch_footer("branches", 40))
-        self.assertEqual(dash.branch_footer("tags", 80), " Tab=branches  Esc=close")
+        self.assertEqual(dash.branch_footer("tags", 80),
+                         " s=sort  Tab=branches  /=filter  c=copy  Esc=close")
+        self.assertEqual(dash.branch_footer("tags", 30), " s=sort  Tab=branches  Esc=close")
 
     def test_count_text(self):
         self.assertEqual(dash.branch_count_text(1, 1), "1 branch")
