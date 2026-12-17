@@ -1273,7 +1273,7 @@ def scenario_dash_help_wheel(root):
         check("help wheel: off outside the help", opt() == ["0", "1"], opt())
         h.type(b"?", 0.6)
         check("help wheel: help open at the top", _wait(lambda: _help_top(h) == 1, 4), h.screen()[:200])
-        check("help wheel: mouse off, wheel keys on", opt() == ["1", "0"], opt())
+        check("help wheel: mouse stays on", opt() == ["0", "1"], opt())
         check("help wheel: footer names the wheel", "wheel scroll" in h.screen(), h.screen()[-200:])
         down, up = b"\x1b[<65;10;10M", b"\x1b[<64;10;10M"
         h.type(down, 0.3)
