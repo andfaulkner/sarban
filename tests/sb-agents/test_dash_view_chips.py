@@ -272,6 +272,38 @@ class OverlayTests(unittest.TestCase):
             data.decode(),
             f"\x1b7\x1b[{dash.VIEW_Y + 1};51H\x1b[0;1;7m⛓️\x1b[0m\x1b8")
 
+    def test_same_overlays_are_not_written_again_at_once(self):
+        # draw() runs every 100 ms: the same glyphs at the same cells go out
+        # once, then again only after OVERLAY_REFRESH_SECS, a change, a
+        # modal or a resize, so the terminal is not kept busy.
+        d = make()
+        d._overlay_tty = True
+        d._overlays = [(dash.VIEW_Y, 50, "⛓️", LIT)]
+        with mock.patch.object(dash.os, "write") as write, \
+                mock.patch.object(dash.time, "monotonic", return_value=100.0) as now:
+            d._write_overlays()
+            d._write_overlays()
+            self.assertEqual(write.call_count, 1)
+            d._overlays = [(dash.VIEW_Y, 50, "⛓️", 0)]  # the chip went unlit
+            d._write_overlays()
+            self.assertEqual(write.call_count, 2)
+            now.return_value = 100.0 + d.OVERLAY_REFRESH_SECS
+            d._write_overlays()
+            self.assertEqual(write.call_count, 3)
+            d._overlays_sent = None  # what a modal or a resize does
+            d._write_overlays()
+            self.assertEqual(write.call_count, 4)
+
+    def test_backdrop_draw_forgets_what_was_sent(self):
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d.scr.getmaxyx.return_value = (40, FULL_W)
+        d._overlays_sent = ((), 0.0)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+            d.draw(flush=False)
+        self.assertIsNone(d._overlays_sent)
+
     def full_draw(self, flush, w=FULL_W, tab=None):
         d = tj.make_dash(tab=dash.TAB_JOBS if tab is None else tab)
         d.scr.getmaxyx.return_value = (40, w)
