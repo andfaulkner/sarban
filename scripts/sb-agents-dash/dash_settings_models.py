@@ -775,7 +775,7 @@ class DashSettingsModelsMixin:
                     mode_sel)]
                 if not about_m and own_mode:
                     about = f"{about} (now {own_mode})"
-                put(4 + len(modes) + 1, mode_x, about, dim)
+                put(4 + len(modes) + 1, mode_x + 1, about, dim)
 
             put(
                 h - 1, 0,
