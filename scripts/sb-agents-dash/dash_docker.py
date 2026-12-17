@@ -294,6 +294,10 @@ class DashDockerMixin:
                     follow, scroll = False, scroll - 1
                 elif ch in (curses.KEY_DOWN, ord("j")):
                     scroll += 1
+                elif ch in (4, curses.KEY_SF):
+                    scroll += JUMP_ROWS
+                elif ch in (21, curses.KEY_SR):
+                    follow, scroll = False, scroll - JUMP_ROWS
                 elif ch == curses.KEY_PPAGE:
                     follow, scroll = False, scroll - visible
                 elif ch in (curses.KEY_NPAGE, ord(" ")):

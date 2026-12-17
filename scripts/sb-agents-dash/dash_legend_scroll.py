@@ -119,6 +119,10 @@ class DashLegendScrollMixin:
                 scroll += 1
             elif ch == curses.KEY_UP or ch == ord("k"):
                 scroll -= 1
+            elif ch in (4, curses.KEY_SF):
+                scroll += JUMP_ROWS
+            elif ch in (21, curses.KEY_SR):
+                scroll -= JUMP_ROWS
             elif ch in (curses.KEY_NPAGE, ord(" ")):
                 scroll += visible
             elif ch in (curses.KEY_PPAGE,):
