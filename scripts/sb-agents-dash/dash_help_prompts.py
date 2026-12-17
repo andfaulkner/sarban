@@ -305,7 +305,7 @@ class DashHelpPromptsMixin:
             ("S", "Settings, by category: Filters, Sort & group, Columns & tags, Opening jobs, Prompt editor, Model, Account; type to filter"),
             ("m", "Memory by process, or by app (Tab)"),
             ("click branch name", "Git modal for this folder's repo: the 🌿 branch on the title line is a focus stop, → from the folder name, then Enter, Space or a click. Branches tab: every branch, ● on the current one; Enter switches (asks first when tracked files changed or jobs here are working)"),
-            ("", "In the git modal: s sort (last opened / date created / alphabetical), r remote branches, m merge the current branch into another (default main) and check that one out, / filter, c copy the name, Tab / Shift-Tab flip Branches and Tags, Esc closes"),
+            ("", "In the git modal: s sort (last opened / date created / alphabetical), r remote branches, m merge the current branch into another (default main) and check that one out, d delete the branch under the cursor (local or remote, never both; warns when unmerged), / filter, c copy the name, Tab / Shift-Tab flip Branches and Tags, Esc closes"),
             ("", "Tags tab: every tag, ◆ on the latest tag in the history of HEAD (named in the header), s newest / alphabetical. Read-only; nothing is fetched, pushed or stashed"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
