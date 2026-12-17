@@ -240,6 +240,19 @@ class AttributeTests(unittest.TestCase):
                                  _view_focus=i, flat_view=True)
         self.assertEqual([(t, a) for _, t, a in ws], [(" 🫓 ", LIT)])
 
+    def test_focused_chip_has_pointer_marks(self):
+        L, R = dash.BUTTON_FOCUS_MARKS
+        focus_bold = curses.A_BOLD
+        for w in (FULL_W, FOLDED_W):
+            i = ALL_ACTIONS.index("_toggle_prioritize")
+            d, writes, _ = draw(w, _view_focus=i)
+            x0, x1, _ = d._view_items[i]
+            marks = [(x, t, a) for y, x, t, a in writes
+                     if y == dash.VIEW_Y and t in (L, R)]
+            self.assertEqual(len(marks), 2, f"w={w}")
+            self.assertEqual(marks[0], (x0 - 1, L, focus_bold))
+            self.assertEqual(marks[1], (x1, R, focus_bold))
+
 
 class OverlayTests(unittest.TestCase):
     def chains_box(self, d):
