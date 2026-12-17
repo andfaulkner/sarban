@@ -375,6 +375,7 @@ class ModalBase(unittest.TestCase):
             mock.patch.object(B, "is_repo", return_value=True),
             mock.patch.object(B, "list_branches", side_effect=self.list_branches),
             mock.patch.object(B, "merge_base", side_effect=lambda cwd: self.base),
+            mock.patch.object(B, "pull_source", side_effect=lambda cwd, name: self.source),
             mock.patch.object(B, "dirty_files", side_effect=lambda cwd: list(self.dirty)),
             mock.patch.object(B, "switch_branch", side_effect=self.switch_branch),
             mock.patch.object(B, "current_branch",
@@ -386,12 +387,17 @@ class ModalBase(unittest.TestCase):
         ]
         self.tags, self.latest = list(TAGS), dict(LATEST)
         self.base = dict(MAIN_BASE)
+        self.source = None
+        self.pull_branch = mock.Mock(side_effect=lambda cwd, name: dict(
+            self.pull_result, branch=name))
+        self.pull_result = {"ok": True, "message": "", "updated": True, "commits": 2}
         self.merge_into = mock.Mock(side_effect=lambda cwd, target: dict(
             self.merge_result, target=target))
         self.merge_result = {"ok": True, "stage": "done", "source": "feat/a",
                              "message": "", "fast_forward": True, "already": False}
         self.abort_merge = mock.Mock(return_value={"ok": True, "message": ""})
         patches += [mock.patch.object(B, "merge_into", self.merge_into),
+                    mock.patch.object(B, "pull_branch", self.pull_branch),
                     mock.patch.object(B, "abort_merge", self.abort_merge)]
         for p in patches:
             p.start()
@@ -493,6 +499,49 @@ class ModalOpen(ModalBase):
         text = "\n".join(self.screen.line(y) for y in range(3, 7))
         self.assertNotIn("merged", text)
         self.assertNotIn("base", text)
+
+    def test_p_pulls_main_and_reads_the_list_again(self):
+        d = self.run_modal([ord("p"), ESC])
+        self.pull_branch.assert_called_once_with("/repo", "main")
+        self.assertIn("Pulled main: 2 new commits", self.screen.line(2))
+        self.assertIn("Pulling main…", self.screen.text(-2))
+        self.assertEqual(self.lists, [False, False])
+        d._choice_dialog.assert_not_called()      # no jobs working
+        self.assertIn("p=pull main", self.screen.line(25))
+
+    def test_p_says_up_to_date(self):
+        self.pull_result = {"ok": True, "message": "", "updated": False, "commits": 0}
+        self.run_modal([ord("p"), ESC])
+        self.assertIn("main is already up to date", self.screen.line(2))
+
+    def test_p_with_no_base(self):
+        self.base = None
+        self.run_modal([ord("p"), ESC])
+        self.pull_branch.assert_not_called()
+        self.assertIn("No main or master to pull", self.screen.line(2))
+        self.assertNotIn("p=pull", self.screen.line(25))
+
+    def test_p_asks_when_main_is_checked_out_and_jobs_work(self):
+        d = self.dash([ord("p"), ESC])
+        d._branch_working_jobs = lambda: 1
+        d._choice_dialog = mock.Mock(return_value="cancel")
+        d._action_branch_modal()
+        title, lines, choices = d._choice_dialog.call_args.args
+        self.assertEqual(title, "Pull main?")
+        self.assertIn("1 job in this folder is working", lines[0])
+        self.assertEqual(d._choice_dialog.call_args.kwargs["default"], 1)
+        self.pull_branch.assert_not_called()
+
+    def test_a_failed_pull_shows_git(self):
+        self.pull_result = {"ok": False, "message": "! [rejected] (non-fast-forward)"}
+        d = self.run_modal([ord("p"), ESC])
+        title, rows = d._show_text_modal.call_args.args
+        self.assertEqual(title, "Could not pull main")
+        self.assertIn("non-fast-forward", rows[0][1])
+
+    def test_p_does_nothing_on_tags(self):
+        self.run_modal([9, ord("p"), ESC])
+        self.pull_branch.assert_not_called()
 
     def test_q_closes(self):
         self.run_modal([ord("q"), ord("x")])
@@ -772,6 +821,44 @@ class ModalMerge(ModalBase):
         self.assertEqual(next(self.left), ord("x"))               # the modal closed
         self.assertIn("Merging feat/a into main…", self.screen.text())
 
+    def test_with_a_remote_it_asks_whether_to_pull_first(self):
+        self.source = ("origin", "main")
+        d = self.merge(picks=["pull"])
+        title, lines, choices = d._choice_dialog.call_args.args
+        self.assertEqual(title, "Merge feat/a into main?")
+        self.assertEqual(lines[0], "Pull main from origin/main first?")
+        self.assertEqual([c[0] for c in choices], ["pull", "merge", "cancel"])
+        self.assertEqual(d._choice_dialog.call_args.kwargs["default"], 0)
+        self.pull_branch.assert_called_once_with("/repo", "main")
+        self.merge_into.assert_called_once_with("/repo", "main")
+        self.assertEqual(d.flash_msg, "Merged feat/a into main (fast-forward); now on main"
+                                      " (Pulled main: 2 new commits)")
+        self.assertIn("Pulling main…", self.screen.text())
+
+    def test_merge_without_pulling(self):
+        self.source = ("origin", "main")
+        self.merge(picks=["merge"])
+        self.pull_branch.assert_not_called()
+        self.merge_into.assert_called_once_with("/repo", "main")
+
+    def test_a_failed_pull_merges_nothing(self):
+        self.source = ("origin", "main")
+        self.pull_result = {"ok": False, "message": "fatal: no network"}
+        d = self.merge(keys=[ord("m"), ESC], picks=["pull"])
+        self.merge_into.assert_not_called()
+        title, rows = d._show_text_modal.call_args.args
+        self.assertEqual(title, "Could not pull main")
+        self.assertIn("fatal: no network", rows[0][1])
+        self.assertIn("Nothing was merged", rows[1][1])
+
+    def test_working_jobs_make_cancel_the_default_with_three_choices(self):
+        self.source = ("origin", "main")
+        d = self.merge(keys=[ord("m"), ESC], picks=["cancel"],
+                       _branch_working_jobs=lambda: 1)
+        self.assertEqual(d._choice_dialog.call_args.kwargs["default"], 2)
+        self.pull_branch.assert_not_called()
+        self.merge_into.assert_not_called()
+
     def test_working_jobs_are_named_and_cancel_is_the_default(self):
         d = self.merge(keys=[ord("m"), ESC], picks=["cancel"],
                        _branch_working_jobs=lambda: 2)
@@ -957,6 +1044,19 @@ class PureHelpers(unittest.TestCase):
         self.assertEqual(dash.branch_footer("tags", 80),
                          " s=sort  Tab=branches  /=filter  c=copy  Esc=close")
         self.assertEqual(dash.branch_footer("tags", 32), " s=sort  Tab=branches  Esc=close")
+
+    def test_footer_names_the_pull(self):
+        self.assertIn("p=pull main", dash.branch_footer("branches", 120, base_name="main"))
+        self.assertIn("p=pull master", dash.branch_footer("branches", 120, base_name="master"))
+        narrow = dash.branch_footer("branches", 78, base_name="main")
+        self.assertIn("m=merge into…", narrow)
+        self.assertNotIn("p=pull", dash.branch_footer("tags", 120, base_name="main"))
+
+    def test_pull_done_text(self):
+        self.assertEqual(dash.branch_pull_done_text(
+            {"branch": "main", "updated": True, "commits": 1}), "Pulled main: 1 new commit")
+        self.assertEqual(dash.branch_pull_done_text(
+            {"branch": "main", "updated": False}), "main is already up to date")
 
     def test_count_text(self):
         self.assertEqual(dash.branch_count_text(1, 1), "1 branch")

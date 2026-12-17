@@ -475,6 +475,84 @@ class TestMerged(RepoTestBase):
         self.assertIsNone(br.merge_base(self.root / "missing"))
 
 
+class TestPull(RepoTestBase):
+    def setUp(self):
+        super().setUp()
+        self.with_origin()
+
+    def advance_origin(self, branch="main", stamp=T0 + 2 * DAY, n=1):
+        """n new commits on `branch` in self.repo, pushed to origin."""
+        self.sh("switch", "-q", branch)
+        for i in range(n):
+            self.commit(f"up{i}.txt", f"{i}\n", f"upstream {i}", stamp + i)
+        self.sh("push", "-q", "origin", branch)
+
+    def tip(self, ref, cwd=None):
+        return self.sh("rev-parse", ref, cwd=cwd or self.clone)
+
+    def test_pull_source(self):
+        self.assertEqual(br.pull_source(self.clone, "main"), ("origin", "main"))
+        self.sh("branch", "feat", "origin/feat", "--no-track", cwd=self.clone)
+        self.assertEqual(br.pull_source(self.clone, "feat"), ("origin", "feat"))
+        self.sh("branch", "lonely", cwd=self.clone)
+        self.assertIsNone(br.pull_source(self.clone, "lonely"))
+        self.assertIsNone(br.pull_source(self.clone, ""))
+
+    def test_pull_the_checked_out_branch(self):
+        self.advance_origin(n=2)
+        res = br.pull_branch(self.clone, "main")
+        self.assertTrue(res["ok"], res)
+        self.assertTrue(res["updated"])
+        self.assertEqual(res["commits"], 2)
+        self.assertEqual(self.tip("main"), self.tip("main", cwd=self.repo))
+        self.assertTrue((self.clone / "up1.txt").exists())
+
+    def test_pull_a_branch_that_is_not_checked_out(self):
+        self.advance_origin()
+        self.sh("switch", "-q", "-c", "work", cwd=self.clone)
+        res = br.pull_branch(self.clone, "main")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["commits"], 1)
+        self.assertEqual(self.tip("main"), self.tip("main", cwd=self.repo))
+        self.assertEqual(self.current_in(self.clone), "work")
+        self.assertFalse((self.clone / "up0.txt").exists())
+
+    def test_already_up_to_date(self):
+        res = br.pull_branch(self.clone, "main")
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(res["updated"])
+        self.assertEqual(res["commits"], 0)
+
+    def test_a_branch_that_went_its_own_way_is_refused(self):
+        self.advance_origin()
+        self.sh("switch", "-q", "-c", "work", cwd=self.clone)
+        self.sh("switch", "-q", "main", cwd=self.clone)
+        self.commit("mine.txt", "m\n", "local only", T0 + 3 * DAY, cwd=self.clone)
+        self.sh("switch", "-q", "work", cwd=self.clone)
+        before = self.tip("main")
+        res = br.pull_branch(self.clone, "main")
+        self.assertFalse(res["ok"])
+        self.assertIn("rejected", res["message"])
+        self.assertEqual(self.tip("main"), before)
+
+    def test_no_remote_branch(self):
+        self.sh("branch", "lonely", cwd=self.clone)
+        res = br.pull_branch(self.clone, "lonely")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["message"], "lonely has no remote branch to pull from")
+        self.assertFalse(br.pull_branch(self.clone, "nope")["ok"])
+
+    def test_a_remote_branch_is_fetched(self):
+        self.advance_origin("feat")
+        res = br.pull_branch(self.clone, "origin/feat")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["commits"], 1)
+        self.assertEqual(self.tip("origin/feat"), self.tip("feat", cwd=self.repo))
+
+    def current_in(self, cwd):
+        return self.sh("symbolic-ref", "--short", "HEAD", cwd=cwd)
+
+
 class TestDefaultAndMergeTarget(RepoTestBase):
     def test_main_wins(self):
         self.sh("branch", "master")
