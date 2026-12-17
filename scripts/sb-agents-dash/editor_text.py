@@ -78,6 +78,18 @@ def display_width(s):
     return sum(char_width(c) for c in s)
 
 
+def glyph_cells(s):
+    """Cells the terminal draws `s` in: display_width, plus one for each
+    narrow (N- or A-class) character followed by VS16, which terminals
+    draw two cells wide (`⛓️` is 2). Such a glyph never goes through
+    addstr (ncurses counts it 1): see Dashboard._write_overlays."""
+    extra = sum(
+        1 for i, c in enumerate(s[:-1])
+        if s[i + 1] == "\ufe0f" and char_width(c) == 1
+    )
+    return display_width(s) + extra
+
+
 def fit_cells(s, cells):
     """
     Longest prefix of `s` that fits in `cells` terminal columns. Slicing
