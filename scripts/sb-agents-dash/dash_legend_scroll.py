@@ -97,7 +97,17 @@ class DashLegendScrollMixin:
             put(h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM)
             self.scr.refresh()
             ch = self._getch()
-            if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+            if ch == -1 or ch == curses.KEY_RESIZE:
+                continue
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _, mx, my, _, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & curses.BUTTON4_PRESSED:
+                    scroll -= 3
+                elif self._is_wheel_down(bstate):
+                    scroll += 3
                 continue
             if ch == 27:
                 ch = self._escape_key()
