@@ -61,6 +61,7 @@ const DOCKER_DATA_TESTS = join(__dirname, "test_docker_data.py");
 const CHAINS_DATA_TESTS = join(__dirname, "test_chains.py");
 const LAUNCHED_BY_TESTS = join(__dirname, "test_launched_by.py");
 const VIEWS_DATA_TESTS = join(__dirname, "test_views.py");
+const BRANCHES_DATA_TESTS = join(__dirname, "test_branches.py");
 const DASH_SAVED_VIEWS_TESTS = join(__dirname, "test_dash_saved_views.py");
 const DASH_UNDO_TESTS = join(__dirname, "test_dash_undo.py");
 const DASH_RESTART_TESTS = join(__dirname, "test_dash_restart.py");
@@ -1348,6 +1349,12 @@ describe("dash", () => {
   it("saved views data layer unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [VIEWS_DATA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("branch data layer (git branches, tags, switch, merge) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [BRANCHES_DATA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
