@@ -232,11 +232,13 @@ class DashDrawMixin:
         placed, _folded = view_block_boxes(
             len(rule), sort_name, group_name, flat_value)
         dim = curses.color_pair(C_DIM) | curses.A_DIM
+        top_y = Dashboard._row_y(self, VIEW_TOP_Y)
+        view_y = Dashboard._row_y(self, VIEW_Y)
         items = []
         for i, (x, (prefix, value, hint, action, inner)) in enumerate(placed):
-            self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
-            self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
-            self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
+            self._safe_addstr(top_y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
+            self._safe_addstr(view_y, x, "│", curses.A_DIM)
+            self._safe_addstr(view_y, x + inner + 1, "│", curses.A_DIM)
             cprefix = _curses_text(prefix)
             if self._view_focus == i:
                 if action in lit:
@@ -245,30 +247,30 @@ class DashDrawMixin:
                 else:
                     prefix_attr = (curses.color_pair(C_CYAN) | curses.A_BOLD)
                 self._safe_addstr(
-                    VIEW_Y, x + 1, f" {cprefix}{value}{hint} ", prefix_attr,
+                    view_y, x + 1, f" {cprefix}{value}{hint} ", prefix_attr,
                 )
             elif action in lit:
                 prefix_attr = curses.A_REVERSE | curses.A_BOLD
                 self._safe_addstr(
-                    VIEW_Y, x + 1, f" {cprefix}{value} ", prefix_attr,
+                    view_y, x + 1, f" {cprefix}{value} ", prefix_attr,
                 )
             else:
                 prefix_attr = dim
-                self._safe_addstr(VIEW_Y, x + 1, " " + cprefix, dim)
+                self._safe_addstr(view_y, x + 1, " " + cprefix, dim)
                 vx = x + 2 + glyph_cells(prefix)
-                self._safe_addstr(VIEW_Y, vx, value, 0)
+                self._safe_addstr(view_y, vx, value, 0)
                 if hint:
                     self._safe_addstr(
-                        VIEW_Y, vx + glyph_cells(value), hint, curses.A_BOLD | curses.A_DIM
+                        view_y, vx + glyph_cells(value), hint, curses.A_BOLD | curses.A_DIM
                     )
             for g in OVERLAY_GLYPHS:
                 at = prefix.find(g)
                 if at >= 0:
                     self._overlay(
-                        VIEW_Y, x + 2 + glyph_cells(prefix[:at]), g, prefix_attr)
+                        view_y, x + 2 + glyph_cells(prefix[:at]), g, prefix_attr)
             rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
             items.append((x, x + inner + 2, action))
-        self._safe_addstr(TABLE_TOP_Y, 0, "".join(rule), curses.A_DIM)
+        self._safe_addstr(Dashboard._row_y(self, TABLE_TOP_Y), 0, "".join(rule), curses.A_DIM)
         self._view_items = tuple(items)
         # A narrower redraw may drop boxes: keep keyboard focus on a real one.
         if self._view_focus is not None and self._view_focus >= len(items):
