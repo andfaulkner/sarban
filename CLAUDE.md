@@ -223,21 +223,12 @@ Use it whenever a ticket, Slack thread, PR or code identifier uses a domain term
 
 ## Git Workflow (for Child Repos)
 
-- Each repo has its own base branch (commonly `dev` or `main`) — see "Base Branch Per Repo" below
 - Feature branches: `feature/JIRA-123-description` or `feat/JIRA-123-description`
 - Fix branches: `fix/JIRA-456-description` (some teams use `defect/JIRA-456-description`)
 
 ### Base Branch Per Repo
 
-**When creating a new feature or fix branch, always branch from the correct base branch for that repo.** Read `.claude/base-branches.txt` to determine which branch a repo uses as its base. Repos differ (for example `dev` in one, `main` in another) — do NOT assume one or the other.
-
-```bash
-# Example: .claude/base-branches.txt
-my-backend	dev        # → branch from dev
-my-frontend	main       # → branch from main
-```
-
-This applies to worktrees, manual branch creation, and PR base branches.
+**Always branch from the repo's own base branch.** Repos differ (for example `dev` in one, `main` in another), so do NOT assume: read `.claude/base-branches.txt`, which has one `<repo><TAB><branch>` line per repo. This applies to worktrees, manual branch creation, and PR base branches.
 
 ### Commit Messages
 ```
@@ -253,10 +244,6 @@ Essential rules for commit messages:
 ### Pull Request Creation
 
 **Always use the `/create-pr` skill** when creating or updating pull requests.
-The `/create-pr` skill:
-- Follows the correct title and body format
-- Handles the `gh pr edit` GraphQL bug via REST API
-- Uses the correct base branch per repo
 
 ### Git Safety
 
