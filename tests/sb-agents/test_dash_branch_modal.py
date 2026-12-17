@@ -722,6 +722,15 @@ class ModalMerge(ModalBase):
         self.assertEqual(label[0][0], "main")
         self.assertIn("default", label[1][0])
 
+    def test_the_picker_footer_names_the_merge_keys_not_the_default_link_hint(self):
+        # Found by the end-to-end run: the picker's default footer says
+        # "Enter=toggle link", which is wrong for a target picker.
+        d = self.merge()
+        footer = d._fuzzy_pick.call_args.kwargs.get("footer") or ""
+        self.assertIn("Enter=merge into", footer)
+        self.assertIn("Esc=cancel", footer)
+        self.assertNotIn("link", footer)
+
     def test_on_main_the_picker_starts_on_the_branch_under_the_cursor(self):
         self.branches = list(LOCAL)
         d = self.merge(keys=[ord("j"), ord("j"), ord("m"), ord("x")])
