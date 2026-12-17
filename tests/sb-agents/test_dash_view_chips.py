@@ -83,8 +83,7 @@ class GlyphCellsTests(unittest.TestCase):
         self.assertEqual(dash.glyph_cells("⭐ prioritized"), 14)
         self.assertEqual(dash.glyph_cells("🫓"), 2)
         self.assertEqual(dash.glyph_cells("📥 queues"), 9)
-        # N/A-class base + VS16 is drawn two cells wide.
-        self.assertEqual(dash.glyph_cells("⏏️"), 2)
+        self.assertEqual(dash.glyph_cells("📂"), 2)
         self.assertEqual(dash.glyph_cells("🔗 chains"), 9)
         self.assertEqual(dash.glyph_cells("⛓"), 1)
         self.assertEqual(dash.glyph_cells("save ^S"), 7)
@@ -259,18 +258,11 @@ class OverlayTests(unittest.TestCase):
             self.assertFalse([o for o in d._overlays if o[2] == CHAIN])
             self.assertTrue([t for t in writes if CHAIN in t[2]])
 
-    def test_overlay_holds_the_load_emoji_at_its_cell(self):
+    def test_load_emoji_is_drawn_by_curses_not_overlaid(self):
         for w in (FULL_W, FOLDED_W, 60):
             d, writes, _ = draw(w)
-            x0, x1, _ = next(i for i in d._view_items
-                             if i[2] == "_action_load_view")
-            self.assertEqual(x1, w - 1)
-            self.assertEqual([o for o in d._overlays if o[2] == LOAD],
-                             [(dash.VIEW_Y, x0 + 2, LOAD, curses.A_DIM)])
-            self.assertFalse([w for w in writes if "\u23cf" in w[2]])
-        # Focused, it takes the focus attribute.
-        d, _, _ = draw(FOLDED_W, _view_focus=len(ALL_ACTIONS) - 1)
-        self.assertEqual(d._overlays[-1][2:], (LOAD, curses.A_BOLD))
+            self.assertFalse([o for o in d._overlays if o[2] == LOAD])
+            self.assertTrue([t for t in writes if LOAD in t[2]])
 
     def test_chain_emoji_attribute_follows_lit_and_focus(self):
         def chain_attr(writes):
