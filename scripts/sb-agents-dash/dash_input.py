@@ -400,6 +400,8 @@ class DashInputMixin:
             return f"Tab: {TABS[self._tab_focus]} — Enter to open"
         if getattr(self, "_scope_focus", False):
             return "Project folder — Enter to show the full path"
+        if getattr(self, "_branch_focus", False):
+            return "Git branch — Enter to switch branch, merge or see tags"
         if getattr(self, "_stuck_focus", False):
             return ("Stuck jobs: each waits on a background command in which "
                     "nothing runs — Enter to list them")
@@ -436,6 +438,9 @@ class DashInputMixin:
             return None
         if getattr(self, "_scope_focus", False):
             sp = getattr(self, "_scope_span", None)
+            return (TABS_BASE_Y, sp[0], sp[1]) if sp else None
+        if getattr(self, "_branch_focus", False):
+            sp = getattr(self, "_branch_span", None)
             return (TABS_BASE_Y, sp[0], sp[1]) if sp else None
         if getattr(self, "_stuck_focus", False):
             sp = getattr(self, "_stuck_span", None)
@@ -621,6 +626,7 @@ class DashInputMixin:
     # drawn against the right edge of the rows below (_match_stop).
     TABS_ROW_BUTTONS = (
         ("_scope_focus", "_scope_span", "_show_project_path", False),
+        ("_branch_focus", "_branch_span", "_action_branch_modal", False),
         ("_stuck_focus", "_stuck_span", "_action_stuck_list", False),
         ("_ram_focus", "_ram_span", "_show_top_memory", True),
         ("_awake_focus", "_awake_span", "_awake_menu", True),
@@ -671,10 +677,18 @@ class DashInputMixin:
         at = self._tabs_row_at(buttons) or 0
         self._tabs_row_set(at + step, buttons)
 
-    # The folder name sits on the title line under the tabs row, so the
-    # tabs-row stops drawn on the line above it (the stuck chip, RAM) are
-    # reached from it with ↑, not →.
+    # The folder name and the branch name sit on the title line under the
+    # tabs row (TITLE_LINE_STOPS), so the tabs-row stops drawn on the line
+    # above them (the stuck chip, RAM) are reached from them with ↑, not →.
     ABOVE_SCOPE = ("_stuck_focus", "_ram_focus")
+    TITLE_LINE_STOPS = ("_scope_focus", "_branch_focus")
+
+    def _title_span(self, flag):
+        """The span a title-line stop was last drawn at, or None."""
+        for button in Dashboard.TABS_ROW_BUTTONS:
+            if button[0] == flag:
+                return getattr(self, button[1], None)
+        return None
 
     def _above_scope_stops(self):
         """(button, span) of each ABOVE_SCOPE stop drawn on TABS_Y now."""
@@ -689,31 +703,44 @@ class DashInputMixin:
             out.append((button, at))
         return out
 
-    def _scope_up_target(self):
-        """The ABOVE_SCOPE button over the folder name: the one it overlaps
-        most, then the nearest; None when none is drawn."""
-        stops = self._above_scope_stops()
-        sp = getattr(self, "_scope_span", None)
-        if not stops or not sp:
-            return None
+    @staticmethod
+    def _most_overlap(items, sp):
+        """The item of (key, span) pairs whose span overlaps `sp` most, then
+        the nearest by centre."""
         mid = (sp[0] + sp[1]) / 2
         def score(item):
             a, b = item[1][0], item[1][1]
             return (-max(0, min(b, sp[1]) - max(a, sp[0])), abs((a + b) / 2 - mid))
-        return min(stops, key=score)[0]
+        return min(items, key=score)[0]
 
-    def _scope_up(self):
-        """↑ from the folder name: the stop above it, else the current tab."""
-        target = self._scope_up_target()
-        self._scope_focus = False
+    def _title_up_target(self, flag="_scope_focus"):
+        """The ABOVE_SCOPE button over title-line stop `flag`: the one it
+        overlaps most, then the nearest; None when none is drawn."""
+        stops = self._above_scope_stops()
+        sp = self._title_span(flag)
+        if not stops or not sp:
+            return None
+        return self._most_overlap(stops, sp)
+
+    def _scope_up_target(self):
+        return self._title_up_target("_scope_focus")
+
+    def _title_up(self, flag="_scope_focus"):
+        """↑ from a title-line stop: the stop above it, else the current tab."""
+        target = self._title_up_target(flag)
+        setattr(self, flag, False)
         if target is None:
             self._focus_tabs_row(None)
         else:
             setattr(self, target[0], True)
 
-    def _scope_right(self):
-        """→ from the folder name: the next tabs-row stop that is not on the
-        line above it (Stay Awake, …), wrapping to the first tab."""
+    def _scope_up(self):
+        self._title_up("_scope_focus")
+
+    def _title_right(self):
+        """→ from a title-line stop: the next tabs-row stop that is not on the
+        line above it (the branch name after the folder; then Stay Awake,
+        …), wrapping to the first tab."""
         buttons = self._tabs_row_buttons()
         above = {b[0] for b, _ in self._above_scope_stops()}
         total = len(TABS) + len(buttons)
@@ -725,13 +752,24 @@ class DashInputMixin:
             self._tabs_row_set(nxt, buttons)
             return
 
-    def _down_to_scope(self, flag):
-        """True when ↓ from tabs-row stop `flag` lands on the folder name:
-        it is drawn on the line above the folder and overlaps its columns."""
-        sp = getattr(self, "_scope_span", None)
-        if not sp:
-            return False
+    _scope_right = _title_right
+
+    def _down_to_title(self, flag):
+        """The title-line stop ↓ from tabs-row stop `flag` lands on: the one
+        drawn under it that it overlaps most; None when it overlaps none."""
+        here = None
         for button, at in self._above_scope_stops():
             if button[0] == flag:
-                return min(at[1], sp[1]) > max(at[0], sp[0])
-        return False
+                here = at
+        if not here:
+            return None
+        below = []
+        for stop in Dashboard.TITLE_LINE_STOPS:
+            sp = self._title_span(stop)
+            if sp and min(here[1], sp[1]) > max(here[0], sp[0]):
+                below.append((stop, sp))
+        return self._most_overlap(below, here) if below else None
+
+    def _down_to_scope(self, flag):
+        """True when ↓ from tabs-row stop `flag` lands on the folder name."""
+        return self._down_to_title(flag) == "_scope_focus"
