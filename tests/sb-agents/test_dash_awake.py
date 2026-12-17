@@ -451,23 +451,27 @@ class OpenMenuTests(Base):
         self.assertEqual(d._tab_focus, LAST_TAB)
         self.assertFalse(d._awake_focus)
 
-    def test_right_on_button_wraps_to_first_tab(self):
+    def test_right_on_button_goes_to_cog_then_first_tab(self):
         # It used to drop the header focus and open the job under the cursor.
         d = make_dash(120)
         draw_header(d)
         d._enter_job = mock.Mock()
         d._awake_focus = True
+        self.assertTrue(d._handle_key(curses.KEY_RIGHT))  # to the cog, the last stop
+        self.assertEqual((d._awake_focus, d._cog_focus), (False, True))
         self.assertTrue(d._handle_key(curses.KEY_RIGHT))
-        self.assertEqual((d._awake_focus, d._tab_focus), (False, 0))
+        self.assertEqual((d._cog_focus, d._tab_focus), (False, 0))
         d._enter_job.assert_not_called()
         self.menu.assert_not_called()
 
-    def test_left_on_first_tab_wraps_to_button(self):
+    def test_left_on_first_tab_wraps_to_cog_then_button(self):
         d = make_dash(120)
         draw_header(d)
         d._tab_focus = 0
+        d._handle_key(curses.KEY_LEFT)  # to the cog, then the button
+        self.assertEqual((d._cog_focus, d._tab_focus), (True, None))
         d._handle_key(curses.KEY_LEFT)
-        self.assertEqual((d._awake_focus, d._tab_focus), (True, None))
+        self.assertEqual((d._awake_focus, d._cog_focus), (True, False))
 
     def test_left_goes_back_and_esc_clears(self):
         d = make_dash(120)
