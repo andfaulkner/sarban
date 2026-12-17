@@ -403,8 +403,8 @@ describe('setup-single.sh: CLAUDE.md and temp files', () => {
   it('does not ask when no is the answer, with --no-ai, or with a CLAUDE.md', () => {
     claudeWrites('# x');
     const repo = sb.gitRepo('repo');
-    // Settings: yes to all; branch; three groups; then no to CLAUDE.md.
-    const no = sb.run(SINGLE, [], { cwd: repo, input: 'a\n\n\n\n\nn\n' });
+    // Settings: yes to all; four groups (sidekick, chains, pr, devin); then no to CLAUDE.md.
+    const no = sb.run(SINGLE, [], { cwd: repo, input: 'a\n\n\n\n\n\nn\n' });
     expect(no.status, no.out).toBe(0);
     expect(existsSync(path.join(repo, 'CLAUDE.md'))).toBe(false);
     expect(sb.calls()).not.toMatch(/^claude -p/m);
