@@ -204,12 +204,14 @@ class OpenedSortMarkedQueueTests(unittest.TestCase):
         self.assertEqual(got, ["queuehdr:r", "d", "old"])
 
     def test_marked_jobs_with_a_queue_in_their_tier(self):
+        # Both p and r are pinned. r was opened more recently so it leads
+        # the tier; d is unpinned below the separator.
         jobs = [job("p", 1), job("r", 2, "working"), job("d", 3)]
         got = rows(jobs, queue=[entry("q1", "r")], pins={"p", "r"})
-        self.assertEqual(order(got), ["p", "queuehdr:r", "r", "d"])
+        self.assertEqual(order(got), ["queuehdr:r", "r", "p", "d"])
         self.assertEqual(
             [k for k in kinds(got) if k != dash.ROW_BLOCK_END],
-            ["p", "queuehdr:r", "r", dash.ROW_SEPARATOR, "d"],
+            ["queuehdr:r", "r", "p", dash.ROW_SEPARATOR, "d"],
         )
 
     def test_the_queue_header_keeps_its_mark(self):
