@@ -5338,6 +5338,37 @@ def dir_trusted(cwd, config_path=None):
     return False
 
 
+def write_trust(cwd, config_path=None):
+    """Set the trust flag for `cwd` in Claude Code's config.
+    Returns "" on success, else why not."""
+    path = Path(config_path or CLAUDE_CONFIG_FILE)
+    cwd_str = str(Path(os.path.realpath(cwd or os.getcwd())))
+    try:
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict):
+            data = {}
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError):
+        return "could not read config"
+    projects = data.setdefault("projects", {})
+    if not isinstance(projects, dict):
+        projects = {}
+        data["projects"] = projects
+    entry = projects.setdefault(cwd_str, {})
+    if not isinstance(entry, dict):
+        entry = {}
+        projects[cwd_str] = entry
+    entry["hasTrustDialogAccepted"] = True
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n")
+        tmp.rename(path)
+    except OSError as exc:
+        return str(exc)
+    return ""
+
+
 # Claude Code started with this asks its own "Is this a project you trust?"
 # question in an untrusted folder. On "Yes" it saves the answer and goes on
 # to the prompt it was given, `/exit`, so it closes by itself; on "No" it
