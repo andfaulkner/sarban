@@ -475,10 +475,12 @@ class ParkedModelDashTests(th.HeldDashBase):
 
     def test_a_fresh_queued_row_is_untouched_by_all_this(self):
         d = self.d
-        d._action_pick_job_model_effort = mock.Mock(return_value=(SONNET, "high"))
+        d._action_pick_job_model_effort = mock.Mock(
+            return_value=(SONNET, "high", ""))
         d.goto(dash.ROW_QUEUED, qid="q2")
         d._handle_key(15)
-        d._action_pick_job_model_effort.assert_called_once_with()
+        # A queued Claude row's picker has its mode list too
+        d._action_pick_job_model_effort.assert_called_once_with(mode="")
         e = self.entry("q2")
         self.assertEqual((e["model"], e["effort"]), (SONNET, "high"))
         self.assertNotIn("model_pending", d.rows[d.cursor])
