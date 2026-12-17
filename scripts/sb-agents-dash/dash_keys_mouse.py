@@ -657,9 +657,13 @@ class DashKeysMouseMixin:
                               | curses.BUTTON3_PRESSED)):
             self._global_menu()
             return
-        if my == MODELS_Y and bstate & tab_click_mask:
+        # Topbar items sit on the Models row, Devin maybe on the row under
+        # it (_topbar_rows). A click on that row outside Devin does nothing.
+        topbar_rows = getattr(self, "_topbar_rows", ()) or ()
+        if (my == MODELS_Y or my in topbar_rows) and bstate & tab_click_mask:
             for i, (x0, x1, action) in enumerate(getattr(self, "_topbar_items", ())):
-                if x0 <= mx < x1:
+                row = topbar_rows[i] if i < len(topbar_rows) else MODELS_Y
+                if row == my and x0 <= mx < x1:
                     Dashboard._clear_button_focus(self)
                     getattr(self, action)()
                     if i < len(getattr(self, "_topbar_items", ())):
@@ -691,7 +695,9 @@ class DashKeysMouseMixin:
         if not bstate & click_mask:
             return
         lay = self._layout()
-        if my in (VIEW_TOP_Y, VIEW_Y, TABLE_TOP_Y) and lay is JOBS_LAYOUT:
+        view_rows = tuple(
+            Dashboard._row_y(self, y) for y in (VIEW_TOP_Y, VIEW_Y, TABLE_TOP_Y))
+        if my in view_rows and Dashboard._has_view_block(self):
             for i, (x0, x1, action) in enumerate(self._view_items):
                 if x0 <= mx < x1:
                     Dashboard._clear_button_focus(self)
@@ -802,7 +808,7 @@ class DashKeysMouseMixin:
         tab = getattr(self, "tab", TAB_JOBS)
         lay = self._layout()
         if tab == TAB_JIRA:
-            if my < MSG_Y:
+            if my < Dashboard._row_y(self, MSG_Y):
                 return
             for y0, y1, x0, x1, kind, payload in self.jira_hits or ():
                 if y0 <= my < y1 and x0 <= mx < x1:
