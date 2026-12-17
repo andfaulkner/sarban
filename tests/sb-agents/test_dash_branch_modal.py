@@ -680,6 +680,231 @@ class ModalTabs(ModalBase):
         self.assertIn("[Branches]", self.screen.line(0, -1))
 
 
+def on_feat_a():
+    """LOCAL with feat/a as the current branch."""
+    return [dict(b, current=b["name"] == "feat/a") for b in LOCAL]
+
+
+def pick_start():
+    """A _fuzzy_pick stand-in that picks the entry its cursor opens on."""
+    return mock.Mock(side_effect=lambda *a, **k: k.get("start"))
+
+
+class ModalMerge(ModalBase):
+    def setUp(self):
+        super().setUp()
+        self.branches = on_feat_a()
+
+    def merge(self, keys=(ord("m"), ord("x")), picks=("merge",), pick=None, **kw):
+        d = self.dash(list(keys))
+        d._fuzzy_pick = pick or pick_start()
+        d._choice_dialog = mock.Mock(side_effect=list(picks))
+        for k, v in kw.items():
+            setattr(d, k, v)
+        d._action_branch_modal()
+        return d
+
+    def test_the_picker_lists_other_local_branches_and_starts_on_main(self):
+        self.prefs_file.write_text(json.dumps({"branch_show_remotes": True}))
+        d = self.merge()
+        args, kw = d._fuzzy_pick.call_args
+        self.assertEqual(args[0], "Merge feat/a into…")
+        names = [b["name"] for b in args[1]]
+        self.assertEqual(names, ["main", "zeta", "old-thing"])   # list order, local only
+        self.assertEqual(kw["start"]["name"], "main")
+        self.assertIs(kw["start"], args[1][0])
+        self.assertEqual(args[3](args[1][1]), "zeta")             # haystack is the name
+        label = args[2](args[1][0])
+        self.assertEqual(label[0][0], "main")
+        self.assertIn("default", label[1][0])
+
+    def test_on_main_the_picker_starts_on_the_branch_under_the_cursor(self):
+        self.branches = list(LOCAL)
+        d = self.merge(keys=[ord("j"), ord("j"), ord("m"), ord("x")])
+        self.assertEqual(d._fuzzy_pick.call_args.kwargs["start"]["name"], "zeta")
+        self.merge_into.assert_called_once_with("/repo", "zeta")
+
+    def test_confirm_then_done_closes_and_flashes(self):
+        d = self.merge()
+        title, lines, choices = d._choice_dialog.call_args.args
+        self.assertEqual(title, "Merge feat/a into main?")
+        self.assertEqual(lines, ["Then main is checked out. Nothing is pushed."])
+        self.assertEqual([c[0] for c in choices], ["merge", "cancel"])
+        self.assertEqual(d._choice_dialog.call_args.kwargs["default"], 0)
+        self.merge_into.assert_called_once_with("/repo", "main")
+        self.assertEqual(d.flash_msg, "Merged feat/a into main (fast-forward); now on main")
+        self.assertEqual(d._branch_cache, (0.0, ""))
+        self.assertEqual(next(self.left), ord("x"))               # the modal closed
+        self.assertIn("Merging feat/a into main…", self.screen.text())
+
+    def test_working_jobs_are_named_and_cancel_is_the_default(self):
+        d = self.merge(keys=[ord("m"), ESC], picks=["cancel"],
+                       _branch_working_jobs=lambda: 2)
+        lines = d._choice_dialog.call_args.args[1]
+        self.assertIn("2 jobs in this folder are working", lines[1])
+        self.assertEqual(d._choice_dialog.call_args.kwargs["default"], 1)
+        self.merge_into.assert_not_called()
+
+    def test_esc_in_the_picker_or_the_confirm_does_nothing(self):
+        d = self.merge(keys=[ord("m"), ESC], pick=mock.Mock(return_value=None))
+        d._choice_dialog.assert_not_called()
+        self.merge = self.merge
+        self.merge(keys=[ord("m"), ESC], picks=[None])
+        self.merge_into.assert_not_called()
+
+    def test_detached_head_is_refused(self):
+        self.branches = [dict(b, current=False) for b in LOCAL]
+        d = self.merge(keys=[ord("m"), ESC], picks=["ok"])
+        title, lines = d._choice_dialog.call_args.args[:2]
+        self.assertEqual(title, "Cannot merge")
+        self.assertIn("Not on a branch (detached HEAD).", lines)
+        d._fuzzy_pick.assert_not_called()
+        self.merge_into.assert_not_called()
+
+    def test_changed_files_are_refused(self):
+        self.dirty = ["a.py", "b.py"]
+        d = self.merge(keys=[ord("m"), ESC], picks=["ok"])
+        lines = d._choice_dialog.call_args.args[1]
+        self.assertEqual(lines[0], "2 tracked files have uncommitted changes.")
+        d._fuzzy_pick.assert_not_called()
+
+    def test_no_other_local_branch(self):
+        self.branches = [br("main", current=True)]
+        d = self.merge(keys=[ord("m"), ESC])
+        d._fuzzy_pick.assert_not_called()
+        self.assertIn("No other local branch to merge into", self.screen.line(2))
+
+    def test_already_up_to_date(self):
+        self.merge_result.update(fast_forward=False, already=True)
+        d = self.merge()
+        self.assertEqual(d.flash_msg,
+                         "Merged feat/a into main (already up to date); now on main")
+
+    def test_conflict_abort_is_the_default(self):
+        self.merge_result = {"ok": False, "stage": "conflict", "source": "feat/a",
+                             "message": "CONFLICT", "conflicts": [f"f{i}" for i in range(7)]}
+        d = self.merge(picks=["merge", "abort"])
+        title, lines, choices = d._choice_dialog.call_args.args
+        self.assertEqual(title, "Merge conflict")
+        self.assertIn("in 7 files:", lines[0])
+        self.assertIn("  f0", lines)
+        self.assertNotIn("  f5", lines)
+        self.assertEqual(lines[-1], "  … and 2 more")
+        self.assertEqual(choices[0][2], "Abort the merge and go back to feat/a")
+        self.assertIn("now on main, merge in progress", choices[1][2])
+        self.assertEqual(d._choice_dialog.call_args.kwargs["default"], 0)
+        self.abort_merge.assert_called_once_with("/repo", "feat/a")
+        self.assertEqual(d.flash_msg, "Merge aborted; back on feat/a")
+        self.assertEqual(d._branch_cache, (0.0, ""))
+        self.assertEqual(next(self.left), ord("x"))
+
+    def test_conflict_esc_aborts_and_leave_does_not(self):
+        self.merge_result = {"ok": False, "stage": "conflict", "source": "feat/a",
+                             "message": "CONFLICT", "conflicts": ["a.py"]}
+        self.merge(picks=["merge", None])
+        self.abort_merge.assert_called_once()
+        self.abort_merge.reset_mock()
+        d = self.merge(picks=["merge", "leave"])
+        self.abort_merge.assert_not_called()
+        self.assertEqual(d.flash_msg,
+                         "Merge in progress on main: resolve the conflicts, then commit")
+
+    def test_a_failed_abort_shows_git(self):
+        self.merge_result = {"ok": False, "stage": "conflict", "source": "feat/a",
+                             "message": "CONFLICT", "conflicts": []}
+        self.abort_merge.return_value = {"ok": False, "message": "fatal: nope"}
+        d = self.merge(picks=["merge", "abort"])
+        d._show_text_modal.assert_called_once()
+        self.assertIn("fatal: nope", d._show_text_modal.call_args.args[1][0][1])
+        self.assertIn("Could not abort", d.flash_msg)
+
+    def test_refused_switch_and_merge_show_the_message_and_stay(self):
+        for stage in ("refused", "switch", "merge"):
+            self.lists = []
+            self.merge_result = {"ok": False, "stage": stage, "source": "feat/a",
+                                 "message": f"{stage} said no"}
+            d = self.merge(keys=[ord("m"), ord("j"), ENTER])
+            title, sections = d._show_text_modal.call_args.args
+            self.assertEqual(title, "Could not merge feat/a into main")
+            self.assertEqual(sections[0][1], f"{stage} said no")
+            self.assertEqual(sections[1][1], "The repo is on feat/a.")
+            self.assertEqual(d.flash_msg, "")
+            self.assertEqual(self.lists, [False, False])           # re-read after it
+            self.assertEqual(self.switched[-1], "zeta")            # still in the modal
+
+
+class ModalTags(ModalBase):
+    def test_the_tags_tab_header_rows_and_cursor(self):
+        self.run_modal([TAB, ESC])
+        self.assertEqual(self.screen.line(2), " Latest tag in history: v1.1"
+                                              " (3 commits before HEAD)")
+        self.assertIn("3 tags", self.screen.line(3))
+        rows = [self.screen.line(y) for y in range(4, 7)]
+        self.assertTrue(rows[0].startswith("   alpha"))          # newest first
+        self.assertTrue(rows[1].startswith(" ◆ v1.1"))
+        self.assertTrue(rows[2].startswith("   v1.0"))
+        self.assertEqual(self.screen.cursor_name(), "v1.1")
+        for r in rows:
+            self.assertEqual(dash.display_width(r), 100)
+        self.assertIn("s=sort  Tab=branches  /=filter  c=copy  Esc=close",
+                      self.screen.line(25))
+
+    def test_tags_are_read_only_when_the_tab_opens(self):
+        with mock.patch.object(B, "list_tags", return_value=[]) as lt:
+            self.run_modal([ESC])
+            lt.assert_not_called()
+            self.run_modal([TAB, TAB, TAB, ESC])
+            lt.assert_called_once()
+
+    def test_s_cycles_the_tag_sort_and_saves_it(self):
+        self.run_modal([TAB, ord("s"), ESC])
+        self.assertEqual(self.prefs(), {"branch_tag_sort": "name"})
+        self.assertIn("sort: alphabetical", self.screen.line(0))
+        names = [self.screen.line(y).split()[0] for y in range(4, 7)]
+        self.assertEqual(names, ["alpha", "v1.0", "◆"])
+        self.assertEqual(self.screen.cursor_name(), "v1.1")        # stayed on it
+        self.run_modal([TAB, ESC])                                 # opens from the pref
+        self.assertIn("sort: alphabetical", self.screen.line(0))
+        self.run_modal([TAB, ord("s"), ESC])
+        self.assertEqual(self.prefs(), {"branch_tag_sort": "newest"})
+        self.assertEqual(dash.branch_tag_pref({"branch_tag_sort": "x"}), "newest")
+
+    def test_filter_and_copy(self):
+        with mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as cp:
+            self.run_modal([TAB, ord("/"), ord("1"), ord("0"), ENTER, ord("c"), ESC, ESC])
+        cp.assert_called_once_with("v1.0")
+        self.assertTrue(any("1 of 3" in self.screen.line(3, i)
+                            for i in range(len(self.screen.frames))))
+        self.assertIn("3 tags", self.screen.line(3))               # cleared by Esc
+        self.assertIn("Copied v1.0", self.screen.text(-2))
+
+    def test_movement_and_enter_does_nothing(self):
+        with mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as cp:
+            self.run_modal([TAB, curses.KEY_HOME, ENTER, ord("c"), ESC])
+        cp.assert_called_once_with("alpha")
+        self.assertEqual(self.switched, [])
+
+    def test_no_tags_and_no_tag_in_history(self):
+        self.tags, self.latest = [], None
+        self.run_modal([TAB, ESC])
+        self.assertEqual(self.screen.line(2), " No tag in the history of HEAD")
+        self.assertIn("0 tags", self.screen.line(3))
+        self.assertEqual(self.screen.line(4), " No tags")
+
+    def test_a_click_on_a_tag_row(self):
+        mouse = [(0, 5, dash.BRANCH_TAG_LIST_TOP + 2, 0, curses.BUTTON1_CLICKED)]
+        self.run_modal([TAB, curses.KEY_MOUSE, ESC], mouse=mouse)
+        self.assertEqual(self.screen.cursor_name(), "v1.0")
+
+    def test_header_text(self):
+        self.assertEqual(dash.tag_header({"name": "v2", "distance": 0}),
+                         "Latest tag in history: v2 (at HEAD)")
+        self.assertEqual(dash.tag_header({"name": "v2", "distance": 1}),
+                         "Latest tag in history: v2 (1 commit before HEAD)")
+        self.assertEqual(dash.tag_header(None), "No tag in the history of HEAD")
+        self.assertEqual(dash.branch_count_text(1, 1, "tag"), "1 tag")
+
+
 class PureHelpers(unittest.TestCase):
     def test_footer_drops_hints_to_fit(self):
         full = dash.branch_footer("branches", 200)
