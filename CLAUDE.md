@@ -358,3 +358,7 @@ A Stop hook, `scripts/hooks/auto-commit-check.sh`, backs this for Claude jobs: i
 - If the user asks for a list or plan, write the list and stop. Do not start implementing.
 - Never fold unrelated uncommitted changes into your commit. Commit only your own files and mention the other changes to the user.
 
+## Before building a feature
+- First search the keybindings, menus, help text, and tests to check whether the feature already exists (examples so far: `i` edits a queued prompt, `p` pauses a queued job, dayMark already handled catch-up days). If it exists, tell the user how to use it instead of building it again.
+- For keybinding changes, update actions, menus, help text, the queue editor, tests, and docs together, then check the result in a headless run of the real curses UI.
+

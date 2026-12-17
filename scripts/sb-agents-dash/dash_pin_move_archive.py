@@ -92,9 +92,7 @@ class DashPinMoveArchiveMixin:
         elif to_pin and chain_steps:
             self.flash_msg = f"Pinned chain ({chain_steps} steps)"
         elif to_pin:
-            self.flash_msg = f"Pinned {len(to_pin)} job(s)" + (
-                self._queue_mark_note(to_pin) or " — moved to top"
-            )
+            self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
         elif chain_steps:
             self.flash_msg = f"Unpinned chain ({chain_steps} steps)"
         else:
