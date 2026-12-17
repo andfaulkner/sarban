@@ -282,10 +282,10 @@ class PickerTests(PrefsCase):
 
 
 class LaunchTests(unittest.TestCase):
-    def launch(self, mode=None, **kw):
+    def launch(self, job_mode=None, **kw):
         d = tj.make_dash(tab=dash.TAB_JOBS)
-        if mode is not None:
-            d.job_mode = mode
+        if job_mode is not None:
+            d.job_mode = job_mode
         d.sidecar_path = d.jobs_dir / "meta.json"
         d.sidecar = {}
         d.reload = mock.Mock()
@@ -400,7 +400,8 @@ class PerJobModeTests(unittest.TestCase):
         it = iter(keys)
         d._getch = lambda: next(it)
         d._read_escape_seq = lambda: ""
-        with mock.patch.object(dash, "_get_model", return_value="sonnet"), \
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_model", return_value="sonnet"), \
                 mock.patch.object(dash, "_get_effort_level", return_value="low"), \
                 mock.patch.object(dash, "_get_default_mode", return_value=""):
             got = d._action_pick_job_model_effort(mode=mode)
@@ -408,10 +409,9 @@ class PerJobModeTests(unittest.TestCase):
 
     def test_the_picker_lists_the_modes_beside_the_models(self):
         got, drawn = self.picker([9, 9, curses.KEY_DOWN, 10])
-        self.assertEqual(got, ("sonnet", "low", "auto"))
+        self.assertEqual(got, ("sonnet", "low", "acceptEdits"))
         texts = [t.strip() for _, _, t in drawn]
-        for m in dash.helper.PERMISSION_MODES if hasattr(dash, "helper") else \
-                helper.PERMISSION_MODES:
+        for m in helper.PERMISSION_MODES:
             self.assertIn(m, texts)
         self.assertIn("Mode:", texts)
         self.assertIn("default", texts)
