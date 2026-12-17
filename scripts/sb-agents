@@ -26,6 +26,7 @@
 #   sb agents-cli queue --park <id> --after <id>  Park a job (paused) at the end of that job's queue
 #   sb agents-cli turn-hooks [install|uninstall|status]  The Claude Code hook that reports turn starts and ends
 #   sb agents-cli sidekick [install|uninstall|status]  The sidekick agent and rule, for every project
+#   sb agents-cli trust [--check] [DIR]  Is the folder trusted by Claude Code; if not, open its trust prompt
 #   sb agents-cli why [<id>...]    The state each live job shows and what it was worked out from
 #   sb agents-cli stuck [stop|wait|leave|clear <id>...]  List stuck jobs; stop, or mark, their background command
 #   sb agents-cli help             Show this help message

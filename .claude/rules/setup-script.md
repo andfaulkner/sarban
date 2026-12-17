@@ -11,28 +11,29 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 2. **setup_env** — Configure `.env` (developer name, email, GitHub username)
 3. **setup_coworkers** — Run `setup-coworkers.sh` to record teammates (writes `.claude/coworkers-common.md`; renames an old `squad-members.md`). Non-interactive runs only fill in an existing file. `setup-squad.sh` is the old name and still works
 4. **check_dependencies** — Verify git, gh CLI availability
-5. **resolve_github_org** — Read `GITHUB_ORG` from `.env` (or prompt and save it); the org/user used for repo listing and cloning
-6. **install_pinchtab** — Install PinchTab CLI for browser automation
-7. **setup_plugins** — Install Claude Code plugins
-8. **discover_repos** — Find repos in `repos/` and any other `REPO_SOURCES`
-9. **verify_github_repos** — Cross-reference against the configured `GITHUB_ORG` repo list (cached for 10 min)
-10. **detect_backups** — Identify duplicate/backup repo directories
-11. **load_previous_selections** — Restore selections from last run
-12. **interactive_select** — Let user choose which repos to include
-13. **prompt_custom_repos** — Allow adding repos by directory name
-14. **clone_additional_repos** — Browse and clone more repos from the configured org/user
-15. **integrate_cloned_repos** — Add newly cloned repos to selections
-16. **setup_git_credentials** — Configure git credential helper for GitHub token caching
-17. **generate_missing_claude_md** — Use Claude to generate CLAUDE.md for repos that lack one
-18. **generate_context_file** — Write `.claude/local-repos.md`
-19. **generate_repo_list** — Write `.claude/selected-repos.txt`
-20. **generate_base_branches** — Write `.claude/base-branches.txt` (`dev` if the repo has `origin/dev`, else `main`, or `master` when only that exists)
-21. **generate_skills** — Remove old per-repo `/repo-expert-*` skills and make sure the single `/repo-expert` skill exists
-22. **generate_repo_details** — Use Claude to write `.claude/repo-details.md`
-23. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
-24. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
-25. **generate_additional_directories** — Add repos that live outside `repos/` to `permissions.additionalDirectories` in `.claude/settings.local.json`
-26. **setup_statusline** — Configure Claude Code status line
+5. **setup_trust_folder** — When Claude Code does not trust the workspace folder yet, open it (`claude /exit`, through the helper's `trust` command) so its own trust prompt can be answered; `claude --bg` starts no job in an untrusted folder. Opens nothing with `--defaults` / `--all` or without a terminal, and never stops setup
+6. **resolve_github_org** — Read `GITHUB_ORG` from `.env` (or prompt and save it); the org/user used for repo listing and cloning
+7. **install_pinchtab** — Install PinchTab CLI for browser automation
+8. **setup_plugins** — Install Claude Code plugins
+9. **discover_repos** — Find repos in `repos/` and any other `REPO_SOURCES`
+10. **verify_github_repos** — Cross-reference against the configured `GITHUB_ORG` repo list (cached for 10 min)
+11. **detect_backups** — Identify duplicate/backup repo directories
+12. **load_previous_selections** — Restore selections from last run
+13. **interactive_select** — Let user choose which repos to include
+14. **prompt_custom_repos** — Allow adding repos by directory name
+15. **clone_additional_repos** — Browse and clone more repos from the configured org/user
+16. **integrate_cloned_repos** — Add newly cloned repos to selections
+17. **setup_git_credentials** — Configure git credential helper for GitHub token caching
+18. **generate_missing_claude_md** — Use Claude to generate CLAUDE.md for repos that lack one
+19. **generate_context_file** — Write `.claude/local-repos.md`
+20. **generate_repo_list** — Write `.claude/selected-repos.txt`
+21. **generate_base_branches** — Write `.claude/base-branches.txt` (`dev` if the repo has `origin/dev`, else `main`, or `master` when only that exists)
+22. **generate_skills** — Remove old per-repo `/repo-expert-*` skills and make sure the single `/repo-expert` skill exists
+23. **generate_repo_details** — Use Claude to write `.claude/repo-details.md`
+24. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
+25. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
+26. **generate_additional_directories** — Add repos that live outside `repos/` to `permissions.additionalDirectories` in `.claude/settings.local.json`
+27. **setup_statusline** — Configure Claude Code status line
 
 ## Where the functions live
 
@@ -43,7 +44,7 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 | `scripts/setup/_defaults.sh` | the default of every variable below; each library sources it at its top |
 | `scripts/setup/_ui.sh` | colours, `info` / `warn` / `error` / `ok`, `prompt_env_value`, `ask_yes_no`, `ask_line` |
 | `scripts/setup/_settings.sh` | `setup_env`; for a set-up folder `reuse_settings`, `settings_get`, `settings_lists` |
-| `scripts/setup/_deps.sh` | `check_dependencies`, `install_pinchtab`, `parse_remote` |
+| `scripts/setup/_deps.sh` | `check_dependencies`, `install_pinchtab`, `parse_remote`, `setup_trust_folder` |
 | `scripts/setup/_env-utils.sh` | `env_get`, `env_set` |
 | `scripts/setup/_github-utils.sh` | `resolve_github_org`, the org repo list and its cache |
 | `scripts/setup/_repo-utils.sh` | `is_git_repo`, `parse_external_row`, `derive_worktree_id`, `display_path` |
@@ -65,8 +66,8 @@ Tests cut functions out of these files by name or by section comment (`tests/set
 
 `scripts/setup/setup-project.sh` is the entry point for a folder that is not a Sarban checkout (`sarban setup`, the dashboard's Setup button). In a checkout it execs that checkout's `setup.sh`; otherwise it picks the type (a rerun keeps it) and execs `setup-single.sh` or `setup-polyrepo.sh` with `--type T --root R`. Those two source `_project-common.sh` first, call `project_parse_args` and `project_init` (which sets `WORKSPACE` to the root, `SB_ENV_FILE` and `SB_TMP_DIR` under `<root>/.sarban/`, `SB_SETUP_CMD="sarban setup"`, the clean-up traps, and `cd`s there), and only then source the libraries above. They never call `setup_coworkers`, `maybe_migrate_repos`, `setup_git_credentials`, `generate_skills` or `setup_statusline`. Their `main` runs, in order:
 
-- `setup-single.sh`: `project_banner` → `project_settings` → `check_dependencies` → `single_base_branch` → `project_kit` → `single_claude_md` → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
-- `setup-polyrepo.sh`: `project_banner` → `_project_made` and `mkdir` `repos/ .claude/ .sarban/` → `project_settings` → `check_dependencies` → `GITHUB_ORG` from `settings_get`, `resolve_github_org` → `project_kit` → `polyrepo_discover` (`discover_repos` with `REPO_SOURCES=repos`, repos in place, `verify_github_repos`, `detect_backups`, `load_previous_selections`, `interactive_select`) → `polyrepo_clone` (`clone_repo_urls`, `clone_additional_repos`, `integrate_cloned_repos`) → `polyrepo_generate` (`generate_repo_list`, `generate_missing_claude_md`, `generate_context_file`, `generate_base_branches`, repo details, one-liners, integration map, `generate_additional_directories`; each Claude step asks first) → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
+- `setup-single.sh`: `project_banner` → `project_settings` → `check_dependencies` → `setup_trust_folder` → `single_base_branch` → `project_kit` → `single_claude_md` → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
+- `setup-polyrepo.sh`: `project_banner` → `_project_made` and `mkdir` `repos/ .claude/ .sarban/` → `project_settings` → `check_dependencies` → `setup_trust_folder` → `GITHUB_ORG` from `settings_get`, `resolve_github_org` → `project_kit` → `polyrepo_discover` (`discover_repos` with `REPO_SOURCES=repos`, repos in place, `verify_github_repos`, `detect_backups`, `load_previous_selections`, `interactive_select`) → `polyrepo_clone` (`clone_repo_urls`, `clone_additional_repos`, `integrate_cloned_repos`) → `polyrepo_generate` (`generate_repo_list`, `generate_missing_claude_md`, `generate_context_file`, `generate_base_branches`, repo details, one-liners, integration map, `generate_additional_directories`; each Claude step asks first) → `project_git_exclude` → `project_machine_tools` → `project_record` → `project_summary`.
 
 A first run that ends before `project_record` takes back what it made. Note a path with `_project_made <path>` before you create it (`_project_folder_file` already does for `.sarban/`, `.sarban/.gitignore` and `.sarban/.env`). The `EXIT` trap, `_project_cleanup`, then calls `_project_undo`: unless the record was written or this is a rerun, it walks that list backwards, `rmdir`s each folder (so only an empty one goes) and removes a file only when `_project_unused_file` says it holds nothing (`.env`: comments and blank lines; `.gitignore`: only `*`). Never `rm -r`, never a glob. The trap must use builtins only: after a SIGINT, bash 5.2 on Linux was seen to fail `$(…)` command substitutions in it. Tests: `tests/setup-project/interrupt.test.ts`.
 

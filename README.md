@@ -441,12 +441,13 @@ From the command line, run `sarban setup` in the folder. It asks the same questi
 
 1. **Settings.** Which of Sarban's settings to use here (see [Settings in a set-up folder](#settings-in-a-set-up-folder)).
 2. **Checks** for `git` and `gh`.
-3. **Base branch.** `dev` if the repo has `origin/dev`, else `main`, or `master` when only that exists. You confirm or type another.
-4. **Claude Code tools.** It asks about each optional group, then copies the files (the kit).
-5. **CLAUDE.md.** When the repo has none and `claude` is on `PATH`, it offers to have Claude write one.
-6. **git status.** Offers to list Sarban's files in the repo's `.git/info/exclude`, so they stay out of `git status`. That file is local; nothing is committed.
-7. **Machine tools.** The turn hook (exact working / idle states in the dashboard), PinchTab, and the Claude Code plugins (off by default for a single repo).
-8. **The record** and a summary of what was written.
+3. **Trust.** Claude Code starts no background job in a folder it does not trust. When it does not trust this one yet, setup opens Claude Code so you can answer its own trust question; it closes once you have. With `--defaults`, or without a terminal, nothing opens: the dashboard asks when you start the first job.
+4. **Base branch.** `dev` if the repo has `origin/dev`, else `main`, or `master` when only that exists. You confirm or type another.
+5. **Claude Code tools.** It asks about each optional group, then copies the files (the kit).
+6. **CLAUDE.md.** When the repo has none and `claude` is on `PATH`, it offers to have Claude write one.
+7. **git status.** Offers to list Sarban's files in the repo's `.git/info/exclude`, so they stay out of `git status`. That file is local; nothing is committed.
+8. **Machine tools.** The turn hook (exact working / idle states in the dashboard), PinchTab, and the Claude Code plugins (off by default for a single repo).
+9. **The record** and a summary of what was written.
 
 It writes into the folder:
 
@@ -465,7 +466,7 @@ An existing `CLAUDE.md` is never edited. Claude Code loads `.claude/rules/*.md` 
 
 ### Polyrepo workspace, step by step
 
-1. **Start.** Makes `repos/`, `.claude/` and `.sarban/`. Settings, checks, the GitHub org (`GITHUB_ORG`, when set or typed), then the Claude Code tools, which here also include the polyrepo group and the specialist agents.
+1. **Start.** Makes `repos/`, `.claude/` and `.sarban/`. Settings, checks, Claude Code's trust question for the folder (as in a single repo), the GitHub org (`GITHUB_ORG`, when set or typed), then the Claude Code tools, which here also include the polyrepo group and the specialist agents.
 2. **Find repos.** Scans `repos/`. Git repos that sit directly in the folder can be used where they are (one question for all; a repo with no `origin` is skipped and listed). Then the repo selector, or `--select`. With no repos found yet, the selector is skipped.
 3. **Clone.** Asks for git URLs to clone into `repos/`. In an interactive run with an org and a signed-in `gh`, the clone browser opens; it asks ssh or https once first.
 4. **Context files.** Writes the repo lists and base branches. It asks before each Claude step: a `CLAUDE.md` for repos that lack one, `repo-details.md`, `repo-oneliners.txt` and the integration map (that one can take minutes). Without Claude the one-liners are written from each repo's files.
