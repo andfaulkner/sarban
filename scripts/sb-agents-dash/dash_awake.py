@@ -5,9 +5,8 @@
 class DashAwakeMixin:
     # ── Settings cog (between the awake button and the clock) ─────────
 
-    # A terminal cannot scale one glyph, so the cog gets a wider chip and
-    # full-brightness bold (the neighbouring buttons stay dim).
-    COG_LABEL = "  ⚙  "
+    # Full-brightness bold (the neighbouring buttons stay dim).
+    COG_LABEL = " ⚙ "
     COG_FOCUS_MARKS = BUTTON_FOCUS_MARKS
 
     def _draw_cog_button(self, clock_x, tabs_end):
