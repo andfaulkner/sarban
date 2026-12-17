@@ -78,6 +78,7 @@ const DASH_QUEUED_CHAIN_TESTS = join(__dirname, "test_dash_queued_chain.py");
 const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
 const AWAKE_TESTS = join(__dirname, "test_awake.py");
 const DASH_AWAKE_TESTS = join(__dirname, "test_dash_awake.py");
+const DASH_VIEW_CHIPS_TESTS = join(__dirname, "test_dash_view_chips.py");
 const DASH_SLACK_THREAD_TESTS = join(__dirname, "test_dash_slack_thread.py");
 const DASH_PR_DIFF_TESTS = join(__dirname, "test_dash_pr_diff.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
@@ -1479,6 +1480,12 @@ describe("dash", () => {
   it("keep-awake button and menu unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_AWAKE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("view chips (emoji, folded form, chain emoji overlay) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_VIEW_CHIPS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
