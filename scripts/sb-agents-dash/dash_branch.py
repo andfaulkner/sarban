@@ -7,9 +7,10 @@
 # line opens a box over the dashboard with two tabs. Branches lists every
 # branch of the repo the dash runs in (the _branches data layer, read when
 # the box opens and after `r`), in one of three sorts; Enter switches to the
-# one under the cursor and `m` merges the current branch into another, then
-# leaves that one checked out. Tags lists the tags and marks the latest one
-# in the history of HEAD. Nothing is fetched or pushed.
+# one under the cursor, `m` merges the current branch into another (asking
+# first whether to pull that one), then leaves it checked out, and `p` pulls
+# main (else master). Tags lists the tags and marks the latest one in the
+# history of HEAD. A pull only fast-forwards; nothing is pushed.
 
 BRANCH_TAB_BRANCHES, BRANCH_TAB_TAGS = "branches", "tags"
 BRANCH_TABS = (BRANCH_TAB_BRANCHES, BRANCH_TAB_TAGS)
@@ -159,8 +160,9 @@ def branch_count_text(shown, total, noun="branch"):
     return f"{shown} of {total}"
 
 
-def branch_footer(tab, width, filtering=False):
-    """The footer hint for the open tab, most important parts kept."""
+def branch_footer(tab, width, filtering=False, base_name=None):
+    """The footer hint for the open tab, most important parts kept.
+    `base_name` (the merge base) adds `p=pull <base>` on Branches."""
     if filtering:
         parts = [("type to filter", 0), ("Enter=done", 1), ("Esc=clear", 2),
                  ("↑/↓=move", 3)]
@@ -171,6 +173,8 @@ def branch_footer(tab, width, filtering=False):
         parts = [("Enter=switch", 0), ("m=merge into…", 2), ("s=sort", 3),
                  ("r=remotes", 4), ("Tab=tags", 5), ("/=filter", 6),
                  ("c=copy", 7), ("Esc=close", 1)]
+        if base_name:
+            parts.insert(2, (f"p=pull {base_name}", 2.5))
     return fit_hint(parts, width)
 
 
@@ -183,6 +187,15 @@ def branch_merge_done_text(res):
         how = " (fast-forward)"
     return (f"Merged {res.get('source')} into {res.get('target')}{how};"
             f" now on {res.get('target')}")
+
+
+def branch_pull_done_text(res):
+    """What a pull that worked says: the new commits, or up to date."""
+    name = res.get("branch", "")
+    if not res.get("updated"):
+        return f"{name} is already up to date"
+    n = res.get("commits") or 0
+    return f"Pulled {name}: {n} new commit{'s' if n != 1 else ''}" if n else f"Pulled {name}"
 
 
 def _plural(n, one, many):
@@ -247,6 +260,32 @@ class DashBranchMixin:
         )
         return ""
 
+    def _branch_pull(self, cwd, base, redraw):
+        """`p`: pull the merge base (main, else master), fast-forward only.
+        Returns a note for the count line."""
+        if not base:
+            return "No main or master to pull"
+        name = base.get("name", "")
+        if name == _branches.current_branch(cwd):
+            working = self._branch_working_jobs()
+            if working:
+                pick = self._choice_dialog(
+                    f"Pull {name}?",
+                    [f"{name} is checked out and"
+                     f" {_plural(working, 'job', 'jobs')} in this folder"
+                     f" {'are' if working != 1 else 'is'} working:"
+                     " their files change under them."],
+                    [("pull", "Pull", ""), ("cancel", "Cancel", "")], default=1)
+                if pick != "pull":
+                    return ""
+        redraw(f"Pulling {name}…")
+        res = _branches.pull_branch(cwd, name) or {}
+        if res.get("ok"):
+            return branch_pull_done_text(res)
+        self._show_text_modal(f"Could not pull {name}",
+                              [("git", res.get("message") or "git pull failed")])
+        return ""
+
     def _branch_cannot_merge(self, lines):
         self._choice_dialog("Cannot merge", lines, [("ok", "OK", "")])
 
@@ -289,24 +328,43 @@ class DashBranchMixin:
             return ""
         tname = target.get("name", "")
         working = self._branch_working_jobs()
+        source = _branches.pull_source(cwd, tname)
         lines = [f"Then {tname} is checked out. Nothing is pushed."]
         if working:
             lines.append(f"{_plural(working, 'job', 'jobs')} in this folder"
                          f" {'are' if working != 1 else 'is'} working:"
                          " their files change under them.")
+        choices = [("merge", "Merge", ""), ("cancel", "Cancel", "")]
+        if source:
+            # Ask whether to bring the target up to date first.
+            lines.insert(0, f"Pull {tname} from {source[0]}/{source[1]} first?")
+            choices = [("pull", "Pull, then merge",
+                        f"Fast-forward {tname} from {source[0]}/{source[1]}, then merge"),
+                       ("merge", "Merge without pulling", ""),
+                       ("cancel", "Cancel", "")]
         pick = self._choice_dialog(
-            f"Merge {current} into {tname}?", lines,
-            [("merge", "Merge", ""), ("cancel", "Cancel", "")],
-            default=1 if working else 0,
+            f"Merge {current} into {tname}?", lines, choices,
+            default=len(choices) - 1 if working else 0,
         )
-        if pick != "merge":
+        if pick not in ("merge", "pull"):
             return ""
+        pulled = ""
+        if pick == "pull":
+            redraw(f"Pulling {tname}…")
+            got = _branches.pull_branch(cwd, tname) or {}
+            if not got.get("ok"):
+                self._show_text_modal(
+                    f"Could not pull {tname}",
+                    [("git", got.get("message") or "git fetch failed"),
+                     ("now", f"Nothing was merged. The repo is on {current}.")])
+                return ""
+            pulled = branch_pull_done_text(got)
         redraw(f"Merging {current} into {tname}…")
         res = _branches.merge_into(cwd, tname) or {}
         stage = res.get("stage")
         if stage == "done":
             self._branch_cache = (0.0, "")
-            self.flash_msg = branch_merge_done_text(res)
+            self.flash_msg = branch_merge_done_text(res) + (f" ({pulled})" if pulled else "")
             return True
         if stage == "conflict":
             self._branch_cache = (0.0, "")
@@ -356,7 +414,7 @@ class DashBranchMixin:
         (last opened, date created, alphabetical; dash pref branch_sort),
         remote branches shown with `r` (branch_show_remotes), Enter or a
         double click switches, `m` merges the current branch into a picked
-        one. Tags: every tag (◆ on the latest in the history of HEAD, named
+        one (offering to pull it first), `p` pulls main (else master). Tags: every tag (◆ on the latest in the history of HEAD, named
         in the header), sorted by `s` (branch_tag_sort). On both, `/`
         filters by name and `c` copies the name. Tab / Shift-Tab or a click
         on the switch flip the tab. Esc clears the filter, then closes; q
@@ -440,7 +498,8 @@ class DashBranchMixin:
                 x += 1 + display_width(text)
             put(1, 0, "─" * w, curses.A_DIM)
             put(h - 2, 0, "─" * w, curses.A_DIM)
-            put(h - 1, 0, branch_footer(tab, w, filtering), dim)
+            put(h - 1, 0, branch_footer(tab, w, filtering,
+                                        base.get("name") if base else None), dim)
             if on_tags:
                 put(2, 0, " " + tag_header(latest), 0 if latest else dim)
                 listed = branch_filter(_branches.sort_tags(tags, tag_sort), s["query"])
@@ -605,6 +664,9 @@ class DashBranchMixin:
             elif ch == ord("r"):
                 remotes = not remotes
                 self._branch_save_pref(BRANCH_PREF_REMOTES, remotes)
+                every = read()
+            elif ch == ord("p"):
+                note = self._branch_pull(cwd, base, draw)
                 every = read()
             elif ch == ord("m"):
                 done = self._branch_merge(cwd, every, sort, item, draw)
