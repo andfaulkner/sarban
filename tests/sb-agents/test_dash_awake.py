@@ -124,13 +124,17 @@ def tabs_end():
 
 
 def draw_header(d, state=IDLE):
-    """Draw the clock and the button the way draw() does on row 0."""
+    """Draw the clock, the cog and the awake button the way draw() does on
+    row 0."""
     clock = dash.format_clock()
     clock_x = d.scr.w - 1 - len(clock)
     with mock.patch.object(awake, "status", return_value=state):
         d._awake_span = None
+        d._cog_span = None
+        d._awake_cache = None
+        d.scr.cells[0] = [" "] * d.scr.w
         d._safe_addstr(dash.TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
-        d._draw_awake_button(clock_x, tabs_end())
+        d._draw_top_right(clock_x, tabs_end())
     return clock_x
 
 
@@ -148,13 +152,17 @@ class Base(unittest.TestCase):
 
 
 class ButtonDrawTests(Base):
-    def test_button_sits_left_of_clock_with_a_one_space_gap(self):
+    def test_button_sits_left_of_the_cog_and_the_cog_left_of_the_clock(self):
         d = make_dash(120)
         clock_x = draw_header(d)
         x0, x1 = d._awake_span
+        c0, c1 = d._cog_span
         self.assertEqual(d.scr.span(dash.TABS_TOP_Y, x0, x1), " ☕ Stay Awake ")
-        self.assertEqual(x1 + 2, clock_x)
-        self.assertEqual(d.scr.span(dash.TABS_TOP_Y, x1, x1 + 2), "  ")
+        self.assertEqual(d.scr.span(dash.TABS_TOP_Y, c0, c1), " ⚙ Settings ")
+        self.assertEqual(x1 + 2, c0)
+        self.assertEqual(c1 + 2, clock_x)
+        self.assertEqual(d.scr.span(dash.TABS_TOP_Y, x1, c0), "  ")
+        self.assertEqual(d.scr.span(dash.TABS_TOP_Y, c1, clock_x), "  ")
 
     def test_idle_label_is_dim_and_active_is_bold_green(self):
         d = make_dash(120)
@@ -207,8 +215,8 @@ class ButtonDrawTests(Base):
         for x in (x0 - 1, x1):
             attr = d.scr.attrs[(0, x)]
             self.assertEqual(attr, (dash.C_CYAN << 8) | curses.A_BOLD)
-        # One blank cell still separates the right pointer from the clock.
-        self.assertEqual(d.scr.span(0, x1 + 1, clock_x), " ")
+        # One blank cell still separates the right pointer from the cog.
+        self.assertEqual(d.scr.span(0, x1 + 1, d._cog_span[0]), " ")
 
     def test_focus_does_not_move_or_resize_the_button(self):
         d = make_dash(120)
@@ -237,13 +245,159 @@ class ButtonDrawTests(Base):
         self.assertNotIn("Stay Awake", d.scr.row(0))
 
     def test_header_row_at_80_and_120_columns(self):
-        for w in (80, 120):
+        for w, tail in ((80, r" ☕ \d+h\d{2}m    ⚙   "),
+                        (120, r" ☕ Stay Awake \d+h\d{2}m    ⚙ Settings   ")):
             d = make_dash(w)
             draw_header(d, active_state())
             row = d.scr.row(0)
             self.assertEqual(dash.display_width(row), w)
-            self.assertRegex(row.rstrip(), r"☕ Stay Awake \d+h\d{2}m   \d{2}:\d{2}:\d{2}$")
+            self.assertRegex(row.rstrip(), tail + r"\d{2}:\d{2}:\d{2}$")
             self.assertEqual(row[:tabs_end()].strip().strip("╭─╮ "), "")
+
+
+# The six levels of row 0, widest first. tabs_end() is 45 and the clock
+# takes 8 cells plus the right margin, so room = w - 54.
+COUNTDOWN = "3h12m"
+LEVELS_ON = (  # (width, cog label, awake label)
+    (100, " ⚙ Settings ", " ☕ Stay Awake 3h12m "),
+    (90, " ⚙ ", " ☕ Stay Awake 3h12m "),
+    (76, " ⚙ ", " ☕ 3h12m "),
+    (70, " ⚙ ", " ☕ "),
+    (64, " ⚙ ", None),
+    (60, None, None),
+)
+LEVELS_OFF = (  # off there is no countdown, so levels 3 and 4 are the same
+    (100, " ⚙ Settings ", " ☕ Stay Awake "),
+    (80, " ⚙ ", " ☕ Stay Awake "),
+    (72, " ⚙ ", " ☕ "),
+    (70, " ⚙ ", " ☕ "),
+    (64, " ⚙ ", None),
+    (60, None, None),
+)
+
+
+class TopRightLevelTests(Base):
+    """Row 0 drops words in the order of Assumption 1 of
+    docs/todos/todo-agents-compact-top-rows.md."""
+
+    def test_pure_function_at_each_level(self):
+        for on, levels in ((True, LEVELS_ON), (False, LEVELS_OFF)):
+            for w, cog, aw in levels:
+                with self.subTest(on=on, w=w):
+                    room = (w - 1 - 8) - tabs_end()
+                    got = dash.top_right_labels(room, on, COUNTDOWN if on else "")
+                    self.assertEqual(got, (cog, aw))
+
+    def test_pure_function_edges(self):
+        """Each level is used down to the last room where it fits."""
+        f = dash.top_right_labels
+        # need = 2 + cog [+ 2 + awake]; it fits when room - need > 2.
+        self.assertEqual(f(33, False), (" ⚙ Settings ", " ☕ Stay Awake "))
+        self.assertEqual(f(32, False), (" ⚙ ", " ☕ Stay Awake "))
+        self.assertEqual(f(24, False), (" ⚙ ", " ☕ Stay Awake "))
+        self.assertEqual(f(23, False), (" ⚙ ", " ☕ "))
+        self.assertEqual(f(14, False), (" ⚙ ", " ☕ "))
+        self.assertEqual(f(13, False), (" ⚙ ", None))
+        self.assertEqual(f(8, False), (" ⚙ ", None))
+        self.assertEqual(f(7, False), (None, None))
+        self.assertEqual(f(39, True, "3h12m"), (" ⚙ Settings ", " ☕ Stay Awake 3h12m "))
+        self.assertEqual(f(38, True, "3h12m"), (" ⚙ ", " ☕ Stay Awake 3h12m "))
+        self.assertEqual(f(30, True, "3h12m"), (" ⚙ ", " ☕ Stay Awake 3h12m "))
+        self.assertEqual(f(29, True, "3h12m"), (" ⚙ ", " ☕ 3h12m "))
+        self.assertEqual(f(20, True, "3h12m"), (" ⚙ ", " ☕ 3h12m "))
+        self.assertEqual(f(19, True, "3h12m"), (" ⚙ ", " ☕ "))
+        self.assertEqual(f(13, True, "3h12m"), (" ⚙ ", None))
+        self.assertEqual(f(7, True, "3h12m"), (None, None))
+
+    def test_pure_function_uses_cells_not_len(self):
+        # ☕ is two cells: with len() " ☕ " would fit one room sooner.
+        self.assertEqual(dash.top_right_labels(13, False), (" ⚙ ", None))
+
+    def test_drawn_labels_and_spans_at_each_level(self):
+        for on, levels in ((True, LEVELS_ON), (False, LEVELS_OFF)):
+            state = active_state() if on else IDLE
+            for w, cog, aw in levels:
+                with self.subTest(on=on, w=w):
+                    d = make_dash(w)
+                    clock_x = draw_header(d, state)
+                    row = d.scr.row(0)
+                    if cog is None:
+                        self.assertIsNone(d._cog_span)
+                        self.assertNotIn("⚙", row)
+                    else:
+                        c0, c1 = d._cog_span
+                        self.assertEqual(d.scr.span(0, c0, c1), cog)
+                        self.assertEqual(c1 - c0, dash.display_width(cog))
+                        self.assertEqual(c1 + 2, clock_x)
+                    if aw is None:
+                        self.assertIsNone(d._awake_span)
+                        self.assertNotIn("☕", row)
+                    else:
+                        a0, a1 = d._awake_span
+                        # Grid stores "" for the right half of a wide char.
+                        self.assertEqual(d.scr.span(0, a0, a1), aw)
+                        self.assertEqual(a1 - a0, dash.display_width(aw))
+                        self.assertEqual(a1 + 2, d._cog_span[0])
+                        self.assertGreater(a0, tabs_end() + 2)
+                    if "Settings" not in (cog or ""):
+                        self.assertNotIn("Settings", row)
+                    self.assertEqual(dash.display_width(row), w)
+
+    def test_click_on_short_cog_opens_settings(self):
+        d = make_dash(80)
+        draw_header(d)
+        c0, c1 = d._cog_span
+        self.assertEqual(d.scr.span(0, c0, c1), " ⚙ ")
+        d._action_settings = mock.Mock()
+        d._awake_menu = mock.Mock()
+        d._on_mouse(c0, dash.TABS_TOP_Y, CLICK)
+        d._on_mouse(c1 - 1, dash.TABS_TOP_Y, CLICK)
+        self.assertEqual(d._action_settings.call_count, 2)
+        d._on_mouse(c1, dash.TABS_TOP_Y, CLICK)
+        self.assertEqual(d._action_settings.call_count, 2)
+        d._awake_menu.assert_not_called()
+
+    def test_click_on_long_cog_opens_settings(self):
+        d = make_dash(120)
+        draw_header(d)
+        c0, c1 = d._cog_span
+        d._action_settings = mock.Mock()
+        d._on_mouse(c1 - 2, dash.TABS_TOP_Y, CLICK)  # on the "s" of Settings
+        d._action_settings.assert_called_once()
+
+    def test_click_on_short_awake_opens_menu(self):
+        d = make_dash(70)
+        draw_header(d)
+        a0, a1 = d._awake_span
+        self.assertEqual(d.scr.span(0, a0, a1), " ☕ ")
+        d._awake_menu = mock.Mock()
+        d._on_mouse(a0 + 1, dash.TABS_TOP_Y, CLICK)
+        d._awake_menu.assert_called_once()
+
+    def test_focus_marks_beside_the_short_forms(self):
+        d = make_dash(70)
+        d._cog_focus = True
+        draw_header(d)
+        c0, c1 = d._cog_span
+        self.assertEqual(d.scr.span(0, c0 - 1, c1 + 1), "▸ ⚙ ◂")
+        d = make_dash(70)
+        d._awake_focus = True
+        draw_header(d)
+        a0, a1 = d._awake_span
+        self.assertEqual(d.scr.span(0, a0 - 1, a1 + 1), "▸ ☕ ◂")
+        d = make_dash(76)
+        d._awake_focus = True
+        draw_header(d, active_state())
+        a0, a1 = d._awake_span
+        self.assertEqual(d.scr.span(0, a0 - 1, a1 + 1), "▸ ☕ 3h12m ◂")
+
+    def test_focus_marks_beside_the_long_cog(self):
+        d = make_dash(120)
+        d._cog_focus = True
+        clock_x = draw_header(d)
+        c0, c1 = d._cog_span
+        self.assertEqual(d.scr.span(0, c0 - 1, c1 + 1), "▸ ⚙ Settings ◂")
+        self.assertEqual(d.scr.span(0, c1 + 1, clock_x), " ")
 
 
 class OpenMenuTests(Base):
