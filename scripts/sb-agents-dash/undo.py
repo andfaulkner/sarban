@@ -12,7 +12,7 @@ UNDO_MAX = 100
 UNDO_ID_STORES = ("pins", "current", "active")
 UNDO_VIEW_KEYS = ("sort", "expanded_groups", "expanded_chains")
 # Sidecar keys other writers own: a step never records or changes them.
-UNDO_SIDECAR_SKIP = frozenset({"opened_at", "launchedBy"})
+UNDO_SIDECAR_SKIP = frozenset({"opened_at", "launchedBy", "launch_intent"})
 # (from, to) indexes into a step's [before, after] pairs.
 UNDO_DIRECTION = (1, 0)
 REDO_DIRECTION = (0, 1)
