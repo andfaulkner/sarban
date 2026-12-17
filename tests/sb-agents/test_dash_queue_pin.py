@@ -170,7 +170,8 @@ class QueueMarkOpenedSortTests(tq.DashBase):
         self.assertEqual(self.top_level()[0], "queuehdr:j1")
         self.mark_header("_action_active")
         self.assertNotIn("j1", self.d.active_set)
-        self.assertEqual(self.top_level()[-1], "queuehdr:j1")
+        top = self.top_level()
+        self.assertEqual(top[-2:], ["queuehdr:j1", "j1"])
 
     def test_a_job_with_no_queue_still_moves(self):
         self.sort_by("opened")
