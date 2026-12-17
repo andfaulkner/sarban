@@ -91,6 +91,7 @@ main() {
   project_banner single
   project_settings single
   check_dependencies
+  setup_trust_folder
   single_base_branch
   project_kit single
   single_claude_md

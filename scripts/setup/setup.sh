@@ -119,6 +119,7 @@ main() {
   setup_env
   setup_coworkers "$mode"
   check_dependencies
+  setup_trust_folder "$mode"
   resolve_github_org "$mode"
   install_pinchtab
   setup_plugins

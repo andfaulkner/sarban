@@ -69,3 +69,34 @@ parse_remote() {
   local url="$1"
   echo "$url" | sed -E 's|.*github\.com[:/]||; s|\.git$||'
 }
+
+# ─── Claude Code trust ──────────────────────────────────────────────────────
+
+# setup_trust_folder [MODE] — make sure Claude Code trusts the folder being
+# set up ($WORKSPACE): `claude --bg` starts no job in a folder it does not
+# trust. When it does not, Claude Code is opened there so its own trust
+# prompt can be answered, and closes once that is done (the helper's `trust`
+# command). Never stops setup. Nothing is opened when MODE is not
+# "interactive" (the default), with SB_SETUP_DEFAULTS=1, without a terminal
+# or without claude: the dashboard asks when the first job is started.
+setup_trust_folder() {
+  local mode="${1:-interactive}"
+  local helper="${SB_HELPER:-$SB_CODE_ROOT/scripts/sb-agents-helper.py}"
+  if python3 "$helper" trust --check "$WORKSPACE" 2>/dev/null; then
+    ok "Claude Code trusts this folder"
+    return 0
+  fi
+  if ! command -v claude &>/dev/null; then
+    info "claude not found — skipping Claude Code's trust prompt"
+    return 0
+  fi
+  if [[ "$mode" != interactive || "${SB_SETUP_DEFAULTS:-}" == 1 || ! -t 0 || ! -t 1 ]]; then
+    info "Claude Code does not trust this folder yet — the dashboard asks when you start a job"
+    return 0
+  fi
+  if python3 "$helper" trust "$WORKSPACE"; then
+    ok "Claude Code trusts this folder"
+  else
+    warn "Claude Code does not trust this folder — no job can start here until it does (the dashboard asks again)"
+  fi
+}

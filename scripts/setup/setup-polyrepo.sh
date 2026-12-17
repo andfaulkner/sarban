@@ -295,6 +295,7 @@ main() {
   mkdir -p "$WORKSPACE/repos" "$CLAUDE_DIR" "$WORKSPACE/.sarban"
   project_settings polyrepo
   check_dependencies
+  setup_trust_folder
 
   # GITHUB_ORG as this folder sees it (its own value, else the base file's).
   local org

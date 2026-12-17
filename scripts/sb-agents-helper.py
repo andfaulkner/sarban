@@ -7135,7 +7135,6 @@ def cmd_trust(args):
     if err:
         print(f"Not trusted: {err}", file=sys.stderr)
         sys.exit(1)
-    print(f"Claude Code now trusts {cwd}")
 
 
 def cmd_turn_hooks(args):
