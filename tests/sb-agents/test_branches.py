@@ -98,6 +98,7 @@ class RepoTestBase(unittest.TestCase):
         self.branch_from_main("feat", T0 + DAY)
         self.sh("switch", "-q", "main")
         self.sh("push", "-q", "origin", "main", "feat")
+        self.at(T0 - 100)  # the clone's own reflog is older than every commit above
         self.clone = self.root / "clone"
         subprocess.run(["git", "clone", "-q", str(origin), str(self.clone)], check=True)
         return origin
@@ -316,9 +317,10 @@ class TestCheckoutAndCreatedTimes(RepoTestBase):
         self.assertEqual(got, {"main": T0})
 
     def test_created_times_for_a_remote_branch(self):
-        self.with_origin()
-        got = br.created_times(self.clone, [{"name": "origin/feat", "remote": True}])
-        self.assertIn("origin/feat", got)
+        self.with_origin()  # the push leaves a reflog for origin/feat here, not in the clone
+        got = br.created_times(self.repo, [{"name": "origin/feat", "remote": True}])
+        self.assertEqual(got, {"origin/feat": T0 + DAY})
+        self.assertEqual(br.created_times(self.clone, [{"name": "origin/feat", "remote": True}]), {})
 
     def test_created_times_work_from_a_linked_worktree(self):
         self.sh("branch", "x", stamp=T0 + DAY)
