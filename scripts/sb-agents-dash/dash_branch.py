@@ -406,6 +406,96 @@ class DashBranchMixin:
         self._show_text_modal("Could not abort the merge",
                               [("git", out.get("message") or "git merge --abort failed")])
 
+    def _branch_delete(self, cwd, branch, redraw):
+        """`d`: delete the branch under the cursor. Local branches are
+        deleted locally only; remote branches from the remote only. Never
+        both at once. Returns a note for the count line."""
+        name = branch.get("name", "")
+        is_remote = branch.get("remote", False)
+
+        if not is_remote and branch.get("current"):
+            return f"Cannot delete {name}: it is checked out"
+
+        if is_remote:
+            remote, _, short = name.partition("/")
+            if not short:
+                return f"Cannot parse remote branch: {name}"
+            lines = [
+                f"This removes {short} from the remote ({remote}).",
+                "Local branches are not affected.",
+            ]
+            pick = self._choice_dialog(
+                f"Delete remote branch {name}?", lines,
+                [("delete", "Delete from remote", ""), ("cancel", "Cancel", "")],
+                default=1,
+            )
+            if pick != "delete":
+                return ""
+            redraw(f"Deleting {name} from {remote}…")
+            res = _branches.delete_remote_branch(cwd, remote, short)
+            if res.get("ok"):
+                return f"Deleted {name} from {remote}"
+            self._show_text_modal(
+                f"Could not delete {name}",
+                [("git", res.get("message") or "git push --delete failed")],
+            )
+            return ""
+
+        # Local branch
+        merged = branch.get("merged")
+        unmerged = merged is False
+        source = _branches.pull_source(cwd, name)
+        lines = ["This only removes the local branch."]
+        if source:
+            lines.append(f"The remote branch ({source[0]}/{source[1]}) is not affected.")
+
+        if unmerged:
+            lines.insert(0, "WARNING: this branch has not been merged."
+                         " Deleting it may lose work.")
+            pick = self._choice_dialog(
+                f"Delete unmerged local branch {name}?", lines,
+                [("force", "Delete anyway", "Force-delete the unmerged branch"),
+                 ("cancel", "Cancel", "")],
+                default=1,
+            )
+            if pick != "force":
+                return ""
+            redraw(f"Deleting {name}…")
+            res = _branches.delete_local_branch(cwd, name, force=True)
+        else:
+            pick = self._choice_dialog(
+                f"Delete local branch {name}?", lines,
+                [("delete", "Delete", ""), ("cancel", "Cancel", "")],
+                default=1,
+            )
+            if pick != "delete":
+                return ""
+            redraw(f"Deleting {name}…")
+            res = _branches.delete_local_branch(cwd, name)
+            if not res.get("ok") and res.get("unmerged"):
+                pick2 = self._choice_dialog(
+                    f"{name} is not fully merged",
+                    ["Git says this branch has commits not in its upstream"
+                     " or HEAD.", "Deleting it may lose work."],
+                    [("force", "Delete anyway", ""), ("cancel", "Cancel", "")],
+                    default=1,
+                )
+                if pick2 != "force":
+                    return ""
+                redraw(f"Deleting {name}…")
+                res = _branches.delete_local_branch(cwd, name, force=True)
+
+        if res.get("ok"):
+            note = f"Deleted local branch {name}"
+            if source:
+                note += f" (remote still exists)"
+            return note
+        self._show_text_modal(
+            f"Could not delete {name}",
+            [("git", res.get("message") or "git branch -d failed")],
+        )
+        return ""
+
     def _action_branch_modal(self):
         """The branch modal: Branches and Tags tabs over the live dashboard.
 
