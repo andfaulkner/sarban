@@ -251,8 +251,9 @@ class DashPrDiffMixin:
         if thread is None:
             self.flash_msg = self.PR_DIFF_NO_THREAD_MSG
             return
-        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
-            self.flash_msg = "devin CLI not found"
+        refusal = backend == "devin" and devin_refusal()
+        if refusal:
+            self.flash_msg = refusal
             return
         cat = fix_job_category(_helper.load_categories())
         prompt = thread_job_prompt(st.url, st.data, thread)
@@ -279,8 +280,9 @@ class DashPrDiffMixin:
     def _pr_diff_fix_loop(self, st):
         """U: launch /fix-pr-loop for the whole PR (not the thread under the cursor)."""
         backend = loop_fix_backend(self._skills())
-        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
-            self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
+        refusal = backend == "devin" and devin_refusal("devin CLI not found — /fix-pr-loop runs as a Devin session")
+        if refusal:
+            self.flash_msg = refusal
             return
         if backend == "devin" and not loop_fix_devin_skill_installed():
             self.flash_msg = LOOP_FIX_MISSING_MSG

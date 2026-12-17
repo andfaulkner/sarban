@@ -20,11 +20,42 @@ DEVIN_LAUNCH_POLL_SECS = 0.3
 DEVIN_LATEST = "devin:latest"
 
 _devin_available_cache = None
+# Devin shut off by the user (dash pref `devin_off`, Settings › Model). The
+# dashboard reads the pref once at start (Dashboard.__init__); nothing reads
+# it lazily, so a Dashboard built by hand in a test is never off by accident.
+_devin_off = False
+DEVIN_OFF_MSG = "Devin is off (turn it on in Settings › Model)"
+DEVIN_MISSING_MSG = "devin CLI not found"
+
+
+def devin_off():
+    """True when Devin is shut off in Settings. Off wins over SB_DEVIN=1."""
+    return _devin_off
+
+
+def set_devin_off(off):
+    global _devin_off
+    _devin_off = bool(off)
+
+
+def devin_refusal(missing=DEVIN_MISSING_MSG):
+    """Why a Devin session cannot be started now, '' when it can: Devin is
+    off, or the CLI is not installed (`missing` is the text for that)."""
+    if devin_off():
+        return DEVIN_OFF_MSG
+    if shutil.which(DEVIN_BIN) is None:
+        return missing
+    return ""
+
 
 def devin_available():
-    """True when the devin CLI is on PATH (or forced via SB_DEVIN=1).
-    Cached for the session. Set _devin_available_cache directly in tests."""
+    """True when Devin is not shut off (devin_off) and the devin CLI is on
+    PATH (or forced via SB_DEVIN=1). Everything that offers Devin asks this:
+    the Models row, the keys, the menus, the help. The CLI check is cached
+    for the session. Set _devin_available_cache directly in tests."""
     global _devin_available_cache
+    if _devin_off:
+        return False
     if _devin_available_cache is None:
         force = os.environ.get("SB_DEVIN")
         if force is not None:

@@ -544,8 +544,9 @@ class DashActionsLaunchMixin:
 
     def _action_new_devin(self):
         """N / Ctrl-Alt-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
-        if shutil.which(DEVIN_BIN) is None:
-            self.flash_msg = "devin CLI not found"
+        refusal = devin_refusal()
+        if refusal:
+            self.flash_msg = refusal
             return
         if self._cursor_on_queued():
             self._action_queue_after("devin")
@@ -837,7 +838,8 @@ class DashActionsLaunchMixin:
 
     def _action_queue_after_devin(self):
         """Ctrl-Alt-A: like A, as a Devin session."""
-        if shutil.which(DEVIN_BIN) is None:
-            self.flash_msg = "devin CLI not found"
+        refusal = devin_refusal()
+        if refusal:
+            self.flash_msg = refusal
             return
         self._action_queue_after("devin")

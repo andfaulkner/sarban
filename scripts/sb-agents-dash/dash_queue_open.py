@@ -508,8 +508,9 @@ class DashQueueOpenMixin:
         if self._refuse_chain_edit(entry):
             return False
         backend = "claude" if entry.get("backend") == "devin" else "devin"
-        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
-            self.flash_msg = "devin CLI not found"
+        refusal = backend == "devin" and devin_refusal()
+        if refusal:
+            self.flash_msg = refusal
             return False
         # Model ids and effort levels differ per backend: drop the override.
         _helper.update_queue_entry(
@@ -631,8 +632,9 @@ class DashQueueOpenMixin:
 
     def _queue_editor_add(self, node, devin):
         """Queue a new step after `node`; returns its node id (or None)."""
-        if devin and shutil.which(DEVIN_BIN) is None:
-            self.flash_msg = "devin CLI not found"
+        refusal = devin and devin_refusal()
+        if refusal:
+            self.flash_msg = refusal
             return None
         queue = _helper.read_queue(self.jobs_dir)
         before = {e["id"] for e in queue}
