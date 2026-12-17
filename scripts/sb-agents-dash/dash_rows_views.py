@@ -186,8 +186,9 @@ class DashRowsViewsMixin:
     def _scope_label(self):
         if self._all_projects():
             return "all projects"
-        root = self._project_dir()
-        return os.path.basename(root.rstrip("/")) or root
+        root = self._project_dir().rstrip("/")
+        parts = [p for p in root.split("/") if p]
+        return "/".join(parts[-2:]) or root or "/"
 
     def _scoped_jobs(self):
         """self.jobs narrowed to this project (cwd = the current directory or

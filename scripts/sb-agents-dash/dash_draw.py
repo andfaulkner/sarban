@@ -136,6 +136,7 @@ class DashDrawMixin:
         self._cog_span = None
         self._restart_span = None
         self._stuck_span = None
+        self._scope_span = None
         self._view_items = ()
         self._cursor_y = None
         lay = self._layout()
@@ -217,6 +218,22 @@ class DashDrawMixin:
         self._safe_addstr(
             TABS_BASE_Y, counts_x, counts_text, curses.color_pair(C_DIM)
         )
+        # The folder name is a button: Enter / click shows its full path.
+        if (self.tab == TAB_JOBS and not self.zombie_mode
+                and not self._all_projects()):
+            label = self._scope_label()
+            at = counts_text.find(" · " + label)
+            if at >= 0:
+                lx = counts_x + display_width(counts_text[:at + 3])
+                lw = display_width(label)
+                if lx + lw <= w:
+                    attr = curses.color_pair(C_DIM) | curses.A_UNDERLINE
+                    if self._scope_focus:
+                        attr = curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD
+                    self._safe_addstr(TABS_BASE_Y, lx, label, attr)
+                    self._scope_span = (lx, lx + lw)
+        if self._scope_focus and not self._scope_span:
+            self._scope_focus = False
         # Digital 24-hour clock, top right (row 0 is empty right of the tab tops).
         clock = format_clock()
         clock_x = w - 1 - len(clock)

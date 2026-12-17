@@ -602,6 +602,10 @@ class DashKeysMouseMixin:
             if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
                 self._awake_menu()
                 return
+            span = getattr(self, "_scope_span", None)
+            if my == TABS_BASE_Y and span and span[0] <= mx < span[1]:
+                self._show_project_path()
+                return
             span = getattr(self, "_ram_span", None)
             ram_y = getattr(self, "_ram_y", TABS_Y)
             if my == ram_y and span and span[0] <= mx < span[1]:

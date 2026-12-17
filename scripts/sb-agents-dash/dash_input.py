@@ -398,6 +398,8 @@ class DashInputMixin:
             return f"{label or action.strip('_')} ({action.strip('_').replace('_', ' ')}) — Enter to use"
         if self._tab_focus is not None:
             return f"Tab: {TABS[self._tab_focus]} — Enter to open"
+        if getattr(self, "_scope_focus", False):
+            return "Project folder — Enter to show the full path"
         if getattr(self, "_stuck_focus", False):
             return ("Stuck jobs: each waits on a background command in which "
                     "nothing runs — Enter to list them")
@@ -432,6 +434,9 @@ class DashInputMixin:
             if self._tab_focus < len(spans):
                 return (TABS_Y, spans[self._tab_focus][0], spans[self._tab_focus][1])
             return None
+        if getattr(self, "_scope_focus", False):
+            sp = getattr(self, "_scope_span", None)
+            return (TABS_BASE_Y, sp[0], sp[1]) if sp else None
         if getattr(self, "_stuck_focus", False):
             sp = getattr(self, "_stuck_span", None)
             return (TABS_Y, sp[0], sp[1]) if sp else None
@@ -615,6 +620,7 @@ class DashInputMixin:
     # what Enter / Space does, and whether ↑ / ↓ pair it with the buttons
     # drawn against the right edge of the rows below (_match_stop).
     TABS_ROW_BUTTONS = (
+        ("_scope_focus", "_scope_span", "_show_project_path", False),
         ("_stuck_focus", "_stuck_span", "_action_stuck_list", False),
         ("_ram_focus", "_ram_span", "_show_top_memory", True),
         ("_awake_focus", "_awake_span", "_awake_menu", True),
