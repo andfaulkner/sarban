@@ -1,4 +1,4 @@
- Keyboard shortcuts                                                                                                                                                                            1-46/238
+ Keyboard shortcuts   Hotkeys   Buttons                                                                                                                                                        1-46/209
 ──────────────────────────────────────────────────
 
   Tabs
@@ -22,21 +22,13 @@
     *                     Show jobs from all projects / only this project's. By default the table lists the jobs and Devin sessions launched from the current directory or a directory below it (jobs
                           with no recorded directory always show); the job count in the title row names the scope. Remembered in the dash prefs (job_scope); also in Settings › Filters and the . menu
     z                     Zombie view: idle / blocked / stuck / stale jobs (workers not producing output)
-    click ⛓ chains        Toggle the chains filter: when lit, only chain steps and the jobs that launched them are shown; turns the groups filter off (Settings has both)
-    click queues          Show only the jobs that have a queue behind them, with their queued rows (turns off chains and groups filters; click again to restore)
 
   Sort & group
     s                     Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any
                           are pinned (Settings, or p in the Sort-by picker)
-    click the sort box    Sort-by picker (also ↑ at the top row, then Enter): choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)
     g                     Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker
     b / click group box   Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)
                           Group by pr: one collapsible header per linked PR (open jobs first), jobs without a PR under "No PR"; collapsed headers are remembered
-    click prioritized     Toggle priority clustering: when lit, jobs are sorted into current / pinned / active tiers before the chosen sort applies; when off, only the chosen sort is used. Under
-                          sort: opened a queue is not kept in a tier: it is listed by when its newest job was opened, among the unmarked jobs, so a job opened later goes above it; its ⭐ / 🔥 / 📌 sti
-                          shows and counts again in every other sort
-    click ≣ grouped/flat  Toggle flat view (or Settings): no job groups, chain or PR grouping, just a plain list with a Group column (hide it in Settings → Hide/show columns); the category, date and
-                          state groupings keep their foldable section titles
                           Settings › Sort & group › Cluster jobs by their group: off lists members flat with a Group column in every grouping mode
     Ctrl-S / Ctrl-L       Saved views (also click save / load on the tabs row): save stores the sort, group, hidden columns, active, prioritized, chains, groups, flat view and clustering under a name
                           (pick ＋ New view… or type the new name in the box; picking an existing view asks before overwriting); load applies one. The load box always starts with the default views
@@ -47,4 +39,12 @@
   Expand & collapse
     Enter / → / e         On a chain, queue, job group or section header: expand / collapse it
     ←                     Collapse the chain, queue, group or section (never expands); on a row inside one, collapses it and lands on its header
- / search · K find a key · ↑/↓/wheel scroll · ←/→ page · Esc/q close · Shift+drag to copy
+    E                     Expand / collapse every section, chain and group (toggles)
+                          What is expanded or folded is remembered between sessions
+
+  Open a job
+    Enter / → / click     Open the job: in the side panel inside the host (see Side panel), else full screen in Claude (← returns here)
+    O / o                 Inside the host: open full screen / go to the open job's row
+                          On a Devin row (⛅ in the left margin): resume it with `devin --resume`
+                          Inside a Devin job: wheel / PgUp scroll the output (also after it finished — reopening replays the transcript); wheel-down or PgDn back to the bottom, ← or q return to the
+ / search · K find a key · Tab=Buttons · ↑/↓/wheel scroll · ←/→ page · Esc/q close · Shift+drag to copy

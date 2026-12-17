@@ -1,4 +1,4 @@
- Keyboard shortcuts
+ Keyboard shortcuts   Hotkeys   Buttons
 ──────────────────────────────────────────────────
  filter: key:x  4 shortcuts
   Manage jobs
@@ -37,4 +37,4 @@
 
 
 
- / search · K find a key · Esc clear filter · q close · Shift+drag to copy
+ / search · K find a key · Tab=Buttons · Esc clear filter · q close · Shift+drag to copy
