@@ -269,14 +269,19 @@ class DashDrawMixin:
             self._safe_addstr(view_y, x + inner + 1, "│", curses.A_DIM)
             cprefix = _curses_text(prefix)
             if self._view_focus == i:
+                focus = curses.color_pair(C_CYAN) | curses.A_BOLD
                 if action in lit:
-                    prefix_attr = (curses.color_pair(C_CYAN)
-                                   | curses.A_REVERSE | curses.A_BOLD)
+                    prefix_attr = focus | curses.A_REVERSE
                 else:
-                    prefix_attr = (curses.color_pair(C_CYAN) | curses.A_BOLD)
+                    prefix_attr = focus
                 self._safe_addstr(
                     view_y, x + 1, f" {cprefix}{value}{hint} ", prefix_attr,
                 )
+                if x > 0:
+                    self._safe_addstr(
+                        view_y, x - 1, BUTTON_FOCUS_MARKS[0], focus)
+                self._safe_addstr(
+                    view_y, x + inner + 2, BUTTON_FOCUS_MARKS[1], focus)
             elif action in lit:
                 prefix_attr = curses.A_REVERSE | curses.A_BOLD
                 self._safe_addstr(
