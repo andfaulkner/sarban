@@ -361,6 +361,7 @@ class DashBranchMixin:
                     continue
             if tab != BRANCH_TAB_BRANCHES:
                 continue
+            b = cur_branch()         # a click may have moved the cursor
             if ch in (curses.KEY_UP, ord("k")):
                 move(cursor - 1)
             elif ch in (curses.KEY_DOWN, ord("j")):

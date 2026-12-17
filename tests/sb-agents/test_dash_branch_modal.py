@@ -330,7 +330,11 @@ class Screen:
         return 26, 100, put
 
     def line(self, y, frame=-1):
-        return "".join(t for _x, t, _a in sorted(self.frames[frame].get(y, [])))
+        """Row `y` as text, each piece at its own x (gaps as spaces)."""
+        out = ""
+        for x, t, _a in sorted(self.frames[frame].get(y, []), key=lambda p: p[0]):
+            out = out[:x].ljust(x) + t + out[x + dash.display_width(t):]
+        return out
 
     def text(self, frame=-1):
         return "\n".join(self.line(y, frame) for y in sorted(self.frames[frame]))
@@ -603,7 +607,7 @@ class ModalMouse(ModalBase):
                  (0, 5, dash.BRANCH_LIST_TOP + 1, 0, curses.BUTTON1_DOUBLE_CLICKED)]
         self.run_modal([curses.KEY_MOUSE, ESC], mouse=mouse[:1])
         self.assertEqual(self.switched, [])
-        self.assertEqual(self.screen.cursor_name(), "old-thing")
+        self.assertEqual(self.screen.cursor_name(), "zeta")
         self.run_modal([curses.KEY_MOUSE, curses.KEY_MOUSE], mouse=mouse)
         self.assertEqual(self.switched, ["feat/a"])
 
