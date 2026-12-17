@@ -93,7 +93,7 @@ class DashLegendScrollMixin:
                     pad = " " * max(0, icon_col - display_width(icon))
                     put(y, 3, icon, curses.A_BOLD)
                     put(y, 3 + display_width(icon), pad + line[2])
-            footer = " ↑/↓ scroll · Esc/q close"
+            footer = " ↑/↓/wheel scroll · Esc/q close"
             put(h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM)
             self.scr.refresh()
             ch = self._getch()
