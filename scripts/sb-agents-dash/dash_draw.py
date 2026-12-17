@@ -228,9 +228,10 @@ class DashDrawMixin:
         if (self.tab == TAB_JOBS and not self.zombie_mode
                 and not self._all_projects()):
             label = self._scope_label()
-            at = counts_text.find(" · " + label)
+            folder_marker = "📂 " + label
+            at = counts_text.find(folder_marker)
             if at >= 0:
-                lx = counts_x + display_width(counts_text[:at + 3])
+                lx = counts_x + display_width(counts_text[:at]) + display_width("📂 ")
                 lw = display_width(label)
                 if lx + lw <= w:
                     attr = curses.color_pair(C_DIM) | curses.A_UNDERLINE
