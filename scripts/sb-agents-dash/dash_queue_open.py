@@ -701,7 +701,15 @@ class DashQueueOpenMixin:
             return
         row = self.rows[self.cursor]
         if is_pending_id(row["id"]):
-            self.flash_msg = PENDING_ROW_MSG
+            intent = (row.get("intent") or "").strip()
+            if intent:
+                self._show_text_modal(
+                    f" Original prompt — starting",
+                    [("Original prompt", intent)],
+                    copy_text=intent,
+                )
+            else:
+                self.flash_msg = PENDING_ROW_MSG
             return
         if row.get("_pending"):
             self.flash_msg = "This step hasn't started yet — the chain will launch it"
