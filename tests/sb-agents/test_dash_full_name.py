@@ -316,17 +316,18 @@ class DrawTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0), \
                 mock.patch.object(dash, "_get_system_ram", return_value=""), \
                 mock.patch.object(dash, "_get_effort", return_value=[]), \
-                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]), \
+                mock.patch.object(dash, "_devin_off", True):
+            # Devin off: on this 60-column screen it would take a row of
+            # its own (test_dash_devin_row.py covers that).
             d.draw()
         calls = [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
         footer = [t for y, t in calls if y == H - 1]
         self.assertEqual(len(footer), 1)
         self.assertTrue(footer[0].startswith(" 1/2=tabs"))
         ys = {y for y, _ in calls}
-        # _layout() follows the Devin row's shift when Devin is shown.
-        rows_y = d._layout().rows_y
-        self.assertIn(rows_y + 1 + n, ys)
-        below = [t for y, t in calls if y == rows_y + 1 + n]
+        self.assertIn(dash.ROWS_Y + 1 + n, ys)
+        below = [t for y, t in calls if y == dash.ROWS_Y + 1 + n]
         self.assertTrue(any(d.rows[2]["id"] in t for t in below))
 
 
