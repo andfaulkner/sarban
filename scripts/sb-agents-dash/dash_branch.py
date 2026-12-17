@@ -263,7 +263,8 @@ class DashBranchMixin:
 
         target = self._fuzzy_pick(
             f"Merge {current} into…", targets, label, lambda b: b.get("name", ""),
-            empty_hint="No branch matches", start=start)
+            empty_hint="No branch matches", start=start,
+            footer=" Type to filter  ↑/↓=move  Enter=merge into this one  Esc=cancel")
         if target is None:
             return ""
         tname = target.get("name", "")

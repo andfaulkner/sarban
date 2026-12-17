@@ -88,7 +88,9 @@ def commit(name, text, when):
 # more commit after the branch point, so the merge is a true merge. Start on main.
 git("init", "-q", "-b", "main")
 commit("first.txt", "1\n", "2026-01-01T10:00:00")
+GIT_ENV["GIT_COMMITTER_DATE"] = "2026-01-01T10:05:00"
 git("tag", "-a", "v1.0", "-m", "release one")
+GIT_ENV.pop("GIT_COMMITTER_DATE")
 commit("second.txt", "2\n", "2026-01-02T10:00:00")
 git("tag", "v1.1")
 git("switch", "-q", "-c", "feature/login")
@@ -190,8 +192,7 @@ try:
     check("C the title row shows the sort and remotes switches",
           "sort: last opened" in frame and "remotes: off" in frame)
     row_main = line_of(frame, "main")
-    check("C the current branch is marked ●", "●" in line_of(frame, "● main") or "● " in row_main,
-          row_main)
+    check("C the current branch is marked ●", "● main" in frame, row_main)
     check("C the other local branch is listed, the remote one is not",
           "feature/login" in frame and "origin/release/2.0" not in frame)
     check("C the footer lists the keys",
@@ -256,13 +257,9 @@ try:
           "[Branches]" in frame and " main" in frame)
 
     # Switch to feature/login with Enter.
-    for _ in range(4):
-        if "feature/login" in line_of(view(), "▸") or "feature/login" in line_of(view(), "›"):
-            break
-        break
     lines = view().splitlines()
     top = next(i for i, line in enumerate(lines) if "feature/login" in line)
-    mine = next(i for i, line in enumerate(lines) if "● main" in line or "● " in line)
+    mine = next(i for i, line in enumerate(lines) if "● main" in line)
     steps = top - mine
     send(*(["<Down>"] * steps if steps > 0 else ["<Up>"] * -steps))
     send("<Enter>")
@@ -298,6 +295,9 @@ try:
     show("merge picker", frame)
     check("I m opens the target picker titled with the current branch",
           "Merge feature/login into…" in frame and "main" in frame)
+    check("I the picker's footer names its own keys, not the link hint",
+          "Enter=merge into this one" in frame and "toggle link" not in frame,
+          line_of(frame, "Esc=cancel"))
     send("<Enter>")
     frame = wait_view("Merge feature/login into main?")
     show("merge confirm", frame)
