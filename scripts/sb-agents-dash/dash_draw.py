@@ -131,6 +131,39 @@ def overlay_sgr(attr):
     return ";".join(params)
 
 
+DEVIN_PREFIX = "Devin "
+DEVIN_GAP = 3   # blank cells between the rate limits and Devin on the Models row
+
+
+def models_row_buttons(w, rx, widths):
+    """How many right-edge buttons of the Models row are drawn when its
+    left content ends at `rx`. `widths` are the button widths in the order
+    they are placed from the right edge (≡, ⛓ Chains, Setup); None ends the
+    list. Each needs a blank cell to its right (≡: the last column) and
+    must start right of rx + 2; the first one that does not fit ends it."""
+    n, edge = 0, w - 1
+    for i, width in enumerate(widths):
+        if width is None:
+            break
+        x0 = edge - width - (1 if i else 0)
+        if x0 <= rx + 2:
+            break
+        n, edge = n + 1, x0
+    return n
+
+
+def devin_wraps(w, claude_end, devin_cells, right_buttons):
+    """True when the Devin entry (`devin_cells` wide, its leading gap
+    included) goes on its own row under the Models row: it stays only when
+    it fits whole after `claude_end` and costs the row no right-edge
+    button (docs/todos/todo-agents-compact-top-rows.md, Assumption 5)."""
+    end = claude_end + devin_cells
+    if end > w - 1:
+        return True
+    return (models_row_buttons(w, end, right_buttons)
+            != models_row_buttons(w, claude_end, right_buttons))
+
+
 class DashDrawMixin:
     # ── Drawing ────────────────────────────────────────────────────────
 
