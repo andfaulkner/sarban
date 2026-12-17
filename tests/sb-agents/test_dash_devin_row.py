@@ -340,18 +340,20 @@ class UnmovedViewsTests(Case):
             self.assertEqual(d._row_y(dash.MSG_Y), dash.MSG_Y, tab)
 
     def test_prs_tab_draws_no_devin_and_resets_the_shift(self):
-        d = self.dash_at(NARROW_W)
-        self.draw(d)
-        pr = tj.make_dash(tab=dash.TAB_PRS)
+        # test_dash_jira loads its own copy of the dashboard: use it whole.
+        jd = tj.dash
+        pr = tj.make_dash(tab=jd.TAB_PRS)
         pr.scr.getmaxyx.return_value = (H, NARROW_W)
-        pr._models_extra = 1
+        pr._models_extra = 1   # left by a Jobs tab draw before the switch
         screen = tp.Screen(H, NARROW_W)
         pr.scr.addnstr.side_effect = screen.put
         with mock.patch.object(curses, "color_pair", return_value=0), \
-                mock.patch.object(dash, "_get_system_ram", return_value=""):
+                mock.patch.object(jd, "_devin_available_cache", True), \
+                mock.patch.object(jd, "_devin_off", False), \
+                mock.patch.object(jd, "_get_system_ram", return_value=""):
             pr.draw()
         self.assertEqual(pr._models_extra, 0)
-        self.assertIs(pr._layout(), dash.PLAIN_LAYOUT)
+        self.assertIs(pr._layout(), jd.PLAIN_LAYOUT)
         self.assertEqual(pr._topbar_rows, ())
         self.assertNotIn("Devin", "".join(screen.line(y) for y in range(H)))
 
