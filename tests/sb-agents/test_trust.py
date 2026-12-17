@@ -232,13 +232,15 @@ def make_dash():
 
 
 def untrusted(answer):
-    """Patches for a folder Claude Code does not trust, where the user's
-    answer to its prompt gives `answer` ("" for yes) from ask_trust."""
+    """Patches for a folder Claude Code does not trust.  answer="" means the
+    user trusts it (dialog returns "yes", write_trust succeeds); anything
+    else means decline (dialog returns None)."""
+    dialog_return = "yes" if answer == "" else None
     return (
         mock.patch.object(dash._helper, "dir_trusted", return_value=False),
-        mock.patch.object(dash._helper, "ask_trust", return_value=answer),
-        mock.patch.object(dash.curses, "flushinp"),
-        mock.patch("builtins.print"),
+        mock.patch.object(dash._helper, "write_trust", return_value=""),
+        mock.patch.object(dash.Dashboard, "_choice_dialog",
+                          return_value=dialog_return),
     )
 
 
@@ -246,28 +248,37 @@ class EnsureTrustedTests(unittest.TestCase):
     def test_a_trusted_folder_opens_nothing(self):
         d = make_dash()
         with mock.patch.object(dash._helper, "dir_trusted", return_value=True), \
-                mock.patch.object(dash._helper, "ask_trust") as ask:
+                mock.patch.object(dash._helper, "write_trust") as write:
             self.assertTrue(d._ensure_trusted("/some/where"))
-        ask.assert_not_called()
-        self.assertEqual(d._terminal_released.count, 0)
+        write.assert_not_called()
 
-    def test_claude_code_asks_on_the_released_terminal(self):
+    def test_yes_writes_the_trust_flag(self):
         d = make_dash()
-        trusted, ask, flush, out = untrusted("")
-        with trusted, ask as ask_mock, flush as flush_mock, out as print_mock:
+        trusted, write, dialog = untrusted("")
+        with trusted, write as write_mock, dialog as dialog_mock:
             self.assertTrue(d._ensure_trusted("/some/where", "Launch cancelled"))
-        ask_mock.assert_called_once_with("/some/where")
-        self.assertEqual(d._terminal_released.count, 1)
-        flush_mock.assert_called_once()
-        self.assertIn("/some/where", print_mock.call_args.args[0])
+        dialog_mock.assert_called_once()
+        write_mock.assert_called_once_with("/some/where")
         self.assertEqual(d.flash_msg, "")
 
     def test_no_is_the_flash(self):
         d = make_dash()
-        trusted, ask, flush, out = untrusted(helper.TRUST_NOT_TRUSTED)
-        with trusted, ask, flush, out:
+        trusted, write, dialog = untrusted(helper.TRUST_NOT_TRUSTED)
+        with trusted, write as write_mock, dialog:
             self.assertFalse(d._ensure_trusted("/some/where", "Launch cancelled"))
+        write_mock.assert_not_called()
         self.assertEqual(d.flash_msg, "Launch cancelled: folder not trusted")
+
+    def test_write_failure_is_the_flash(self):
+        d = make_dash()
+        with mock.patch.object(dash._helper, "dir_trusted", return_value=False), \
+                mock.patch.object(dash._helper, "write_trust",
+                                  return_value="permission denied") as write, \
+                mock.patch.object(dash.Dashboard, "_choice_dialog",
+                                  return_value="yes"):
+            self.assertFalse(d._ensure_trusted("/some/where", "Launch cancelled"))
+        write.assert_called_once()
+        self.assertEqual(d.flash_msg, "Launch cancelled: permission denied")
 
 
 class LaunchPathTests(unittest.TestCase):
