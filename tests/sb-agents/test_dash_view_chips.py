@@ -102,9 +102,8 @@ class FoldTests(unittest.TestCase):
                          "│ 🫓 grouped │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_queues"),
                          "│ 📥 queues │")
-        # The load emoji is held as two blanks too.
         self.assertEqual(box_text(d, rows, "_action_save_view"), "│ 💾 save ^S │")
-        self.assertEqual(box_text(d, rows, "_action_load_view"), "│    load ^L │")
+        self.assertEqual(box_text(d, rows, "_action_load_view"), "│ 📂 load ^L │")
         placed, folded = dash.view_block_boxes(FULL_W - 1, "date", "none", "grouped")
         self.assertFalse(folded)
         self.assertEqual(len(placed), len(ALL_ACTIONS))
