@@ -326,3 +326,30 @@ For the next step:
 
 - The help overlay's golden frames changed twice in this step (mine and the other job's), so a rerun of `verify_tui.py` should match exactly.
 - The e2e script keeps its temp root on failure and prints the path; a pass removes it.
+
+## Status — 2026-12-17 — step 5: Check the whole feature
+
+Done:
+
+- Ran every check (sandbox off for Vitest and PTY runs), read the chain's work against the plan, and drove the real dashboard under `ht` at 80x24 and 200x50.
+- One small gap fixed: the modal footer ranked `m=merge into…` as the first hint to drop (rank 6), though the plan lists it second. Ranks now follow the plan (Enter, Esc, m, s, r, Tab, /, c); at 80 columns the footer keeps `m=merge into…` and drops `/=filter` and `c=copy`. Test added in `test_dash_branch_modal.py`. The auto-commit hook committed it as `0be4a4ec`.
+
+Checked:
+
+- `python3 -m py_compile` on every `.py` file the chain changed: OK.
+- `python3 tests/sb-agents/integration_branch_modal.py`: ALL PASS (32 checks). `python3 tests/sb-agents/verify_tui.py`: PASS, 33 of 33 frames.
+- `npx vitest run --project sbagents`: 48 passed.
+- `test_branches.py` OK, `test_dash_branch_modal.py` 81 OK, `test_stuck_answers.py` OK.
+- `npx vitest run --project sb-agents`: **14 failed, 258 passed. This is not the "only the known failure" the plan expected.** I ran the same project on a `git archive` of `42567e6a` (the commit before the chain): 17 failed. Every one of the 14 also fails there. They are: Jira frame goldens, panel host, setup-integration, setup-state, and unit.test.ts groups (actions menu, part layout = the known `dash_help_memory.py` 1138-line failure, Jira, Jira bridge, job mode, PR diff review, run-chain, Ctrl-V, new job, help overlay scroll). The chain fixed three that failed at the base (`anywhere`, restart notice, `verify-tui`). I did not investigate the 14; they are not from this chain, and the setup and panel ones may need a real `~` or tmux.
+- Driven under `ht` in temp repos under `/tmp` (41 branches, a remote, a tag, a long commit subject with `✓` and `ü`): at 80x24 and 200x50 the branch name is drawn on the title line, → from the folder name then Enter opens the modal; the list scrolls to the last branch (`End` as `ESC O F`; 45 Down presses reach `feature/branch-39`); `s` and `r` change the title row and list (`origin/main` appears); Tab shows the Tags tab with `Latest tag in history: v1.0 (at HEAD)` and `◆`; Tab returns; Esc closes. No row overflows the box, no character is cut in half, stderr is empty. The footer drops hints to fit (80 columns: `Enter=switch  m=merge into…  s=sort  r=remotes  Tab=tags  Esc=close`).
+- Plan items present in the code: focus stop, tooltip, help rows, guide page, code map rows, `_branches` loader and `dash_branch.py` in `PARTS`. No file under `scripts/sb-agents-dash/` is over 1000 lines except the known `dash_help_memory.py`.
+- Workspace repo: on `sarban-setup`, no `MERGE_HEAD`, `git status --short` is empty. No switch, merge or tag was made in it.
+
+Not checked, or not working:
+
+- Focus on the branch name is drawn as colour and underline only, so the text view of `ht` cannot show it; I confirmed it by the Enter opening the Git modal, not by reading the colour.
+- A 100-plus-branch repo was not driven under `ht` (41 branches were); `test_branches.py` covers the no-cap rule.
+- The `<End>` key name of `ht` has no effect in the dashboard (`ht` sends a sequence curses does not map); `ESC O F` works. Not a dashboard bug.
+- The 14 failing sb-agents tests above stay red.
+
+Commits of the chain: 51 commits from `42567e6a` to `0be4a4ec` (data layer, focus stop, modal, merge and tags, tests, docs, golden update, this fix).
