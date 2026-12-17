@@ -314,6 +314,14 @@ LOCAL = [
 REMOTE = LOCAL + [br("origin/main", remote=True, commit=5000),
                   br("origin/wip", remote=True, commit=30)]
 
+TAGS = [
+    {"name": "v1.0", "at": NOW - 86400 * 30, "sha": "a", "subject": "first", "annotated": True},
+    {"name": "v1.1", "at": NOW - 86400 * 2, "sha": "b", "subject": "second",
+     "annotated": True},
+    {"name": "alpha", "at": NOW - 3600, "sha": "c", "subject": "", "annotated": False},
+]
+LATEST = {"name": "v1.1", "distance": 3}
+
 
 class Screen:
     """What _menu_frame's put wrote this frame: {y: [(x, text, attr)]}."""
@@ -363,11 +371,28 @@ class ModalBase(unittest.TestCase):
             mock.patch.object(B, "list_branches", side_effect=self.list_branches),
             mock.patch.object(B, "dirty_files", side_effect=lambda cwd: list(self.dirty)),
             mock.patch.object(B, "switch_branch", side_effect=self.switch_branch),
+            mock.patch.object(B, "current_branch",
+                              side_effect=lambda cwd: next(
+                                  (b["name"] for b in self.branches if b["current"]), "")),
+            mock.patch.object(B, "default_branch", side_effect=self.default_branch),
+            mock.patch.object(B, "list_tags", side_effect=lambda cwd: list(self.tags)),
+            mock.patch.object(B, "latest_tag", side_effect=lambda cwd: self.latest),
         ]
+        self.tags, self.latest = list(TAGS), dict(LATEST)
+        self.merge_into = mock.Mock(side_effect=lambda cwd, target: dict(
+            self.merge_result, target=target))
+        self.merge_result = {"ok": True, "stage": "done", "source": "feat/a",
+                             "message": "", "fast_forward": True, "already": False}
+        self.abort_merge = mock.Mock(return_value={"ok": True, "message": ""})
+        patches += [mock.patch.object(B, "merge_into", self.merge_into),
+                    mock.patch.object(B, "abort_merge", self.abort_merge)]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self.tmp.cleanup)
+
+    def default_branch(self, cwd, branches=None):
+        return "main"
 
     def list_branches(self, cwd, remotes=False):
         self.lists.append(remotes)
@@ -667,7 +692,7 @@ class PureHelpers(unittest.TestCase):
         self.assertIn("Esc=close", dash.branch_footer("branches", 40))
         self.assertEqual(dash.branch_footer("tags", 80),
                          " s=sort  Tab=branches  /=filter  c=copy  Esc=close")
-        self.assertEqual(dash.branch_footer("tags", 30), " s=sort  Tab=branches  Esc=close")
+        self.assertEqual(dash.branch_footer("tags", 32), " s=sort  Tab=branches  Esc=close")
 
     def test_count_text(self):
         self.assertEqual(dash.branch_count_text(1, 1), "1 branch")
