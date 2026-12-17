@@ -234,6 +234,7 @@ describe('setup-polyrepo.sh: repos already in the folder', () => {
       '', //   kit: sidekick
       '', //   kit: chains
       '', //   kit: commits and PRs
+      '', //   kit: Devin
       '', //   kit: specialists
       'n', //  use the repos in this folder: no
       '', //   git URLs to clone: none
