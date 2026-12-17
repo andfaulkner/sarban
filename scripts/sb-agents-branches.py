@@ -4,7 +4,7 @@ sb-agents-branches — curses-free git data layer for the branch modal in `./sb 
 
 The Jobs tab shows `📂 <folder> ─ 🌿 <branch>`; the branch name opens a modal that lists
 the branches and tags of the repo, switches branch, and merges the current branch into
-another one. Everything git-related lives here, so it can be tested against real temp
+another one, and pulls a branch (fast-forward only). Everything git-related lives here, so it can be tested against real temp
 repos without curses. The dashboard (scripts/sb-agents-dash.py) imports this file via
 importlib, the same way it imports sb-agents-views.py and sb-agents-chains.py.
 
@@ -13,8 +13,9 @@ Rules:
   empty answer (read functions) or `{"ok": False, ...}` with git's own message (writes).
 - Every git call goes through `git()`. Read-only calls pass `--no-optional-locks` so that
   looking never takes the index lock another job may need.
-- Nothing here fetches, pulls, pushes, stashes, creates tags or deletes anything. The
-  write functions take `cwd` with no default: the caller must name the repo.
+- Nothing here pushes, stashes, creates tags or deletes anything; the only network call
+  is `pull_branch`, which fetches and fast-forwards one branch. The write functions take
+  `cwd` with no default: the caller must name the repo.
 
 Design and assumptions: docs/todos/todo-agents-branch-modal.md.
 
@@ -526,6 +527,68 @@ def merge_into(cwd, target):
     if back_rc != 0:
         text += f"\nCould not switch back to {source}: {_message(back_rc, back_out, back_err)}"
     return _merge_result(False, "merge", source, target, text)
+
+
+@_safe(lambda exc, *a, **k: None)
+def pull_source(cwd, name):
+    """(remote, branch on that remote) the local branch `name` pulls from: its upstream,
+    else `origin/<name>` when that exists. None when there is neither."""
+    name = _name_of(name)
+    if not name:
+        return None
+    rc, out, _ = git(cwd, "for-each-ref",
+                     "--format=%(upstream:remotename)" + _FS + "%(upstream:remoteref)",
+                     f"refs/heads/{name}")
+    remote, _, ref = out.rstrip("\n").partition(_FS) if rc == 0 else ("", "", "")
+    if remote and remote != "." and ref.startswith("refs/heads/"):
+        return remote, ref[len("refs/heads/"):]
+    rc, _, _ = git(cwd, "show-ref", "--verify", "--quiet", f"refs/remotes/origin/{name}")
+    return ("origin", name) if rc == 0 else None
+
+
+def _pull_result(ok, branch, message, before="", after="", cwd=None):
+    commits = 0
+    if ok and cwd is not None and before and after and before != after:
+        commits = _int(git(cwd, "rev-list", "--count", f"{before}..{after}")[1])
+    return {"ok": ok, "branch": branch, "message": message,
+            "updated": bool(ok and before != after), "commits": commits}
+
+
+@_safe(lambda exc, cwd, name, *a, **k: _pull_result(False, _name_of(name), f"pull failed: {exc}"))
+def pull_branch(cwd, name):
+    """Bring a branch up to date with its remote, fast-forward only.
+
+    A local branch pulls from `pull_source`: `git pull --ff-only <remote> <branch>` when it
+    is checked out here, else `git fetch <remote> <branch>:<name>` (git refuses that when
+    the branch is not a fast-forward or is checked out in another worktree). A remote
+    branch (`origin/main`, no local one of that name) is fetched. Returns {"ok", "branch",
+    "message", "updated", "commits"}: commits is the number of new commits.
+    """
+    name = _name_of(name)
+    if not name:
+        return _pull_result(False, "", "No branch given")
+    if not _is_local_branch(cwd, name):
+        remote, _, short = name.partition("/")
+        rc, _, _ = git(cwd, "show-ref", "--verify", "--quiet", f"refs/remotes/{name}")
+        if rc != 0 or not short:
+            return _pull_result(False, name, f"{name} is not a branch")
+        ref = f"refs/remotes/{name}"
+        before = _trim(git(cwd, "rev-parse", ref)[1])
+        rc, out, err = _write(cwd, "fetch", remote, short)
+        after = _trim(git(cwd, "rev-parse", ref)[1])
+        return _pull_result(rc == 0, name, _message(rc, out, err), before, after, cwd)
+    source = pull_source(cwd, name)
+    if not source:
+        return _pull_result(False, name, f"{name} has no remote branch to pull from")
+    remote, upstream = source
+    ref = f"refs/heads/{name}"
+    before = _trim(git(cwd, "rev-parse", ref)[1])
+    if current_branch(cwd) == name:
+        rc, out, err = _write(cwd, "pull", "--ff-only", "--no-rebase", remote, upstream)
+    else:
+        rc, out, err = _write(cwd, "fetch", remote, f"refs/heads/{upstream}:{ref}")
+    after = _trim(git(cwd, "rev-parse", ref)[1])
+    return _pull_result(rc == 0, name, _message(rc, out, err), before, after, cwd)
 
 
 @_safe(lambda exc, cwd, back_to, *a, **k: {"ok": False, "message": f"abort failed: {exc}"})
