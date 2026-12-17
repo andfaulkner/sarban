@@ -146,7 +146,7 @@ class DashPrReviewZombieMixin:
         if targets is None:
             return
         backend = "devin" if devin else loop_fix_backend(self._skills())
-        refusal = backend == "devin" and devin_refusal("devin CLI not found — /fix-pr-loop runs as a Devin session")
+        refusal = backend == "devin" and devin_refusal(LOOP_FIX_NO_DEVIN_MSG)
         if refusal:
             self.flash_msg = refusal
             return

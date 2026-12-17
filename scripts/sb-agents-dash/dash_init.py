@@ -223,6 +223,7 @@ class DashInitMixin:
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
         self.job_mode = _load_job_mode()
+        set_devin_off(_load_devin_off())
         self.stuck_auto_stop = _load_stuck_auto()
         self.name_display = _load_name_display()
         self.job_scope = _load_job_scope()

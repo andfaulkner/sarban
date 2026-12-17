@@ -280,7 +280,7 @@ class DashPrDiffMixin:
     def _pr_diff_fix_loop(self, st):
         """U: launch /fix-pr-loop for the whole PR (not the thread under the cursor)."""
         backend = loop_fix_backend(self._skills())
-        refusal = backend == "devin" and devin_refusal("devin CLI not found — /fix-pr-loop runs as a Devin session")
+        refusal = backend == "devin" and devin_refusal(LOOP_FIX_NO_DEVIN_MSG)
         if refusal:
             self.flash_msg = refusal
             return

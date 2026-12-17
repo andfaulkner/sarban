@@ -589,6 +589,7 @@ def loop_fix_backend(skills):
     return "claude" if LOOP_FIX_SKILL in skills else "devin"
 
 
+LOOP_FIX_NO_DEVIN_MSG = "devin CLI not found — /fix-pr-loop runs as a Devin session"
 LOOP_FIX_MISSING_MSG = (
     f"{LOOP_FIX_SKILL} skill is not installed for this project (see the README: sbagents)"
 )

@@ -555,7 +555,11 @@ class DashActionsLaunchMixin:
 
     def _launch_devin(self, cat, prompt, group_id=None, model=""):
         """Start `devin -- <prompt>` in tmux: opened at once when
-        open_new_jobs is on, else detached with the table following it."""
+        open_new_jobs is on, else detached with the table following it.
+        Refused while Devin is off: every Devin launch ends here."""
+        if devin_off():
+            self.flash_msg = DEVIN_OFF_MSG
+            return
         prompt, _images = prompt_with_attachments(prompt)
         model = model or _get_devin_model()
         if getattr(self, "open_new_jobs", False):
@@ -720,6 +724,9 @@ class DashActionsLaunchMixin:
         because the queue may move on to another job while the prompt is
         typed.
         """
+        if backend == "devin" and devin_off():
+            self.flash_msg = DEVIN_OFF_MSG
+            return
         if after and seen_tail is None:
             seen_tail = self._seen_queue_tail(after)
         group_id = self._group_id_at_cursor()

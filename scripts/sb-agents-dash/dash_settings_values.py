@@ -26,6 +26,24 @@ class DashSettingsValuesMixin:
     def _settings_job_mode_value(self):
         return job_mode_label(getattr(self, "job_mode", JOB_MODE_DEFAULT))
 
+    def _settings_devin_off(self):
+        """Settings › Model › Devin: shut Devin off or turn it back on. Off
+        takes the Devin model off the Models row and Devin out of the keys,
+        menus and help, and refuses every new Devin session. Sessions that
+        already exist stay listed and can still be opened."""
+        off = not devin_off()
+        set_devin_off(off)
+        _save_devin_off(off)
+        self.flash_msg = "Devin: " + (
+            "off (hidden, no new Devin sessions)" if off else "on"
+        )
+
+    @staticmethod
+    def _settings_devin_off_value():
+        if devin_off():
+            return "off"
+        return "on" if devin_available() else "on (devin CLI not found)"
+
     def _settings_devin_model(self):
         self._action_pick_devin_model()
 

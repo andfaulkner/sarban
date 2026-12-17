@@ -71,6 +71,8 @@ class DashSettingsModelsMixin:
                  self._settings_claude_effort_value),
                 ("Mode new Claude jobs start in", self._settings_job_mode,
                  self._settings_job_mode_value),
+                ("Devin (off hides it and blocks new Devin sessions)",
+                 self._settings_devin_off, self._settings_devin_off_value),
                 ("Devin model", self._settings_devin_model,
                  self._settings_devin_model_value),
             ]),

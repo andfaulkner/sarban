@@ -281,6 +281,22 @@ def _load_open_new_jobs(prefs=None):
     return stored if isinstance(stored, bool) else False
 
 
+def _load_devin_off(prefs=None):
+    """True when the user shut Devin off (Settings › Model). See devin_off."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    return prefs.get("devin_off") is True
+
+
+def _save_devin_off(off):
+    prefs = _load_dash_prefs()
+    if off:
+        prefs["devin_off"] = True
+    else:
+        prefs.pop("devin_off", None)
+    _save_dash_prefs(prefs)
+
+
 JOB_SCOPE_PROJECT = "project"
 JOB_SCOPE_ALL = "all"
 JOB_SCOPES = (JOB_SCOPE_PROJECT, JOB_SCOPE_ALL)
