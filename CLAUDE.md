@@ -18,40 +18,22 @@ This repo does NOT contain application code. It wraps a dynamic set of child rep
 
 ### `./sb` — Workspace CLI
 
-The primary entry point. Run without arguments for an interactive menu, or pass a subcommand. Key commands:
+The primary entry point. Run it with no arguments for an interactive menu. `./sb help` lists every command (setup, the dashboard, installs, Jira, standup and more). The ones you will use most:
 
 | Command | Description |
 |---------|-------------|
-| `./sb setup` | Configure workspace — migrate/symlink repos, select repos, generate all context |
 | `./sb status` | Git status across all selected repos |
 | `./sb branches` | Current branch in each selected repo |
-| `./sb changes` | Compact view of repos with uncommitted changes |
+| `./sb changes` | Repos with uncommitted changes |
 | `./sb pull` | Pull latest in all selected repos |
-| `./sb git diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
-| `./sb git checkout <branch>` | Checkout a branch in every repo that has it |
 | `./sb git <cmd>` | Any multi-repo git subcommand (status, branches, diff, log, checkout, ...) — use this instead of looping `git -C` over repos |
-| `./sb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
-| `./sb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
-| `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `SB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
-| `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
-| `./sb chain-install` | Link `claude-chain` and `chain-watch` onto `PATH`, and `/create-chain`, `/feature-chain`, `/scrape-site` into `~/.claude/skills`, so chains and global skills work from any repo; replaces the `sarban install` shims of the same names (`--status`, `--uninstall`, `--force`) |
-| `./sb agents-install` | Build `sbagents`, one executable file that opens the dashboard from any folder, copy it to `~/.local/bin`, link `sarban` to it there and write the `claude-chain` and `chain-watch` shims beside it (`--status`, `--uninstall`, `--build-only`, `--bin-dir`, `--release TAG`, `--from-bundle FILE`) |
-| `./sb package` | Build a release into `dist/`: the `sarban` bundle, `install.sh` and `SHA256SUMS` (`--tag`, `--out`); refuses an untracked or changed payload file |
-| `./sb chain-watch` | Launch a chain detached and watch it (`start`, `status`, `wait <chain-file>`); `wait` exits when the chain finishes, fails, or a step blocks or goes quiet. The `/feature-chain` skill drives it (tests: `npx vitest run --project chain-watch`) |
-| `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
-| `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
-| `./sb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `sb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
-| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, launched-by, doctor, `turn-hooks install` for exact working / idle states, `why` to see where a job's state came from, `stuck` to list stuck jobs and stop or mark their background command) |
-| `./sb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
-| `./sb list-repos` | List selected repos with descriptions |
-| `./sb migrate` | Migrate or symlink repos from another location |
-| `./sb scrape-site <url>...` | Save all the text of a website as markdown; picks the scope, retries and renders by fixed rules, writes `result.json` (tests: `npx vitest run --project scrape-site`) |
-| `./sb standup` | Generate the daily standup write-up |
-| `./sb post-pr` | Post a PR to Slack with tagged reviewers |
-| `./sb docker-monitor` | Docker container monitor TUI |
-| `./sb test` | Run workspace tests |
-
-Run `./sb help` for the full command list.
+| `./sb ticket` | Ticket-aware branches (create, switch, status, list, archive) |
+| `./sb worktree` | Multi-repo worktrees (create, enter, list, remove) |
+| `./sb bg` | Launch a background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs Devin in bypass mode) |
+| `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with `--devin`) |
+| `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, rename, `why`, `stuck`, ...; `--help` lists the rest) |
+| `./sb regenerate-context` | Regenerate stale `repo-details.md` and `integration-map/` |
+| `./sb test` | Run workspace tests (takes Vitest args, e.g. `--project sb-agents`) |
 
 ### Where the `./sb agents` code lives
 
