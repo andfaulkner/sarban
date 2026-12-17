@@ -476,7 +476,8 @@ class DashParkLaunchMixin:
         return tail if tail != first else ""
 
     def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
-                       n_images=0, model="", effort="", seen_tail=""):
+                       n_images=0, model="", effort="", seen_tail="",
+                       mode=None):
         entry = _helper.new_queue_entry(
             after, backend, cat, name, prompt, os.getcwd(), group_id or ""
         )
@@ -484,11 +485,12 @@ class DashParkLaunchMixin:
             entry["model"] = model
         if effort:
             entry["effort"] = effort
-        # The mode set now is the one it starts in, whatever M says by the
-        # time its turn comes.
+        # The mode set now (Ctrl-O's pick, else M) is the one it starts in,
+        # whatever M says by the time its turn comes.
+        if mode is None:
+            mode = getattr(self, "job_mode", JOB_MODE_DEFAULT)
         mode_args = (
-            _helper.permission_mode_args(getattr(self, "job_mode", JOB_MODE_DEFAULT))
-            if backend == "claude" else []
+            _helper.permission_mode_args(mode) if backend == "claude" else []
         )
         if mode_args:
             entry["mode"] = mode_args[1]
@@ -574,7 +576,8 @@ class DashParkLaunchMixin:
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None,
-                    link_jira_key=None, open_after=None, model="", effort=""):
+                    link_jira_key=None, open_after=None, model="", effort="",
+                    mode=None):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
@@ -584,8 +587,8 @@ class DashParkLaunchMixin:
         the prompt become "[Image #N]" references plus a footer of paths
         (see prompt_with_attachments). `model` and `effort` are per-job
         overrides passed as --model/--effort to claude. The job starts in
-        the mode picked with M (self.job_mode), passed as --permission-mode;
-        with none picked no flag is passed.
+        `mode` (picked for it with Ctrl-O), else the mode picked with M
+        (self.job_mode), passed as --permission-mode; '' passes no flag.
         """
         full_name = f"[{cat}] {name}" if cat else name
         cwd = os.getcwd()
@@ -608,7 +611,7 @@ class DashParkLaunchMixin:
         if effort:
             cmd += ["--effort", effort]
         mode_args = _helper.permission_mode_args(
-            getattr(self, "job_mode", JOB_MODE_DEFAULT))
+            getattr(self, "job_mode", JOB_MODE_DEFAULT) if mode is None else mode)
         cmd += mode_args
         cmd.append(prompt)
         placeholder = pending_launch_job(

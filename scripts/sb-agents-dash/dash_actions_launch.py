@@ -105,7 +105,7 @@ class DashActionsLaunchMixin:
         return None
 
     JOB_EDITOR_HINT = (
-        "Enter=launch · Shift-Enter=newline · Ctrl-T=template · Ctrl-O=model/effort · Ctrl-V=attach clipboard image · "
+        "Enter=launch · Shift-Enter=newline · Ctrl-T=template · Ctrl-O=model/effort/mode · Ctrl-V=attach clipboard image · "
         "Ctrl-Y=copy prompt · ↑ (empty)=prior prompts · [CAT] prefix sets category · /skill autocompletes · "
         "Esc=cancel"
     )
@@ -724,40 +724,21 @@ class DashActionsLaunchMixin:
             group_id = None
         self._job_model_override = ""
         self._job_effort_override = ""
+        self._job_mode_override = None
         self._job_backend = backend
         history = load_prompt_history()
-        while True:
-            override_tag = ""
-            mo = getattr(self, "_job_model_override", "")
-            eo = getattr(self, "_job_effort_override", "")
-            if mo or eo:
-                parts = []
-                if mo:
-                    parts.append(model_display_name(mo))
-                if eo:
-                    parts.append(eo)
-                override_tag = f" [{' '.join(parts)}]"
-            mode = getattr(self, "job_mode", JOB_MODE_DEFAULT)
-            if mode and backend == "claude":
-                override_tag += f" [{job_mode_label(mode)} mode]"
-            prompt = self._edit_text(
-                label + override_tag, multiline=True, required=True,
-                confirm_cancel=True, complete_slash=True, allow_images=True,
-                initial=initial, hint=self.JOB_EDITOR_HINT, history=history,
-                allow_templates=True,
-            )
-            if prompt is None:
-                return
-            missing = [
-                p for p in find_image_markers(prompt) if not os.path.isfile(p)
-            ]
-            if not missing:
-                break
-            self.flash_msg = f"Image not found: {missing[0]}"
-            initial = prompt
+        # Ctrl-O offers a Mode list only for a Claude job's prompt
+        self._job_editor_modes = backend == "claude"
+        try:
+            prompt = self._edit_job_prompt(label, initial, history)
+        finally:
+            self._job_editor_modes = False
+        if prompt is None:
+            return
         record_prompt_history(prompt)
         job_model = getattr(self, "_job_model_override", "")
         job_effort = getattr(self, "_job_effort_override", "")
+        job_mode = self._job_launch_mode()
         cat, derived = split_category(name_from_prompt(
             apply_template_name(prompt, load_prompt_templates())
         ))
@@ -770,6 +751,7 @@ class DashActionsLaunchMixin:
             self._enqueue_after(
                 after, backend, cat, name, final_prompt, group_id, len(images),
                 model=job_model, effort=job_effort, seen_tail=seen_tail or "",
+                mode=job_mode,
             )
         elif backend == "devin":
             self._launch_devin(cat, stripped_prompt, group_id=group_id,
@@ -777,7 +759,41 @@ class DashActionsLaunchMixin:
         else:
             self._launch_job(cat, name, stripped_prompt, group_id=group_id,
                              link_pr_url=link_pr_url, link_jira_key=link_jira_key,
-                             model=job_model, effort=job_effort)
+                             model=job_model, effort=job_effort, mode=job_mode)
+
+    def _edit_job_prompt(self, label, initial, history):
+        """The prompt editor of _edit_and_launch, reopened while an
+        [image: …] marker names a missing file. None when cancelled."""
+        backend = getattr(self, "_job_backend", "claude")
+        while True:
+            override_tag = ""
+            mo = getattr(self, "_job_model_override", "")
+            eo = getattr(self, "_job_effort_override", "")
+            if mo or eo:
+                parts = []
+                if mo:
+                    parts.append(model_display_name(mo))
+                if eo:
+                    parts.append(eo)
+                override_tag = f" [{' '.join(parts)}]"
+            mode = self._job_launch_mode()
+            if mode and backend == "claude":
+                override_tag += f" [{job_mode_label(mode)} mode]"
+            prompt = self._edit_text(
+                label + override_tag, multiline=True, required=True,
+                confirm_cancel=True, complete_slash=True, allow_images=True,
+                initial=initial, hint=self.JOB_EDITOR_HINT, history=history,
+                allow_templates=True,
+            )
+            if prompt is None:
+                return None
+            missing = [
+                p for p in find_image_markers(prompt) if not os.path.isfile(p)
+            ]
+            if not missing:
+                return prompt
+            self.flash_msg = f"Image not found: {missing[0]}"
+            initial = prompt
 
     def _action_queue_after(self, backend="claude"):
         """A: queue a Claude background job behind the row under the
