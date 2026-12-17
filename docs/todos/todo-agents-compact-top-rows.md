@@ -578,8 +578,10 @@ Done. **The overlay shipped** (not the fallback): `⛓️` is never passed to
   also fail on `dfa07e68` (before this step), the same way: not this
   feature.
 - Panel host (private socket, temp HOME and root, a throwaway script based on
-  `integration_saved_views.Dash`) at 200, 120, 100, 80 and 60 columns, 361
-  checks, all passing:
+  `integration_saved_views.Dash`) at 200, 120, 100, 80 and 60 columns. Every
+  check passed: 200, 120 and 100 in one run, then 80 and 60 in a second run,
+  after the script was fixed. It had expected the chains chip at 80 columns,
+  where today's rules drop it:
   - Full labels at 200. Emoji only at 120 and 100. At 80 and 60 the chips are
     dropped by today's rules.
   - The last right box ends in the `≡` column at every width and after every
