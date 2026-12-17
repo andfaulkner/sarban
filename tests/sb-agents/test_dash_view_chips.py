@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The emoji view chips above the Jobs table and their folded form
 (docs/todos/todo-agents-compact-top-rows.md, Design 2): ⭐ prioritized,
-⛓️ chains, 🫓 flat / grouped, 📥 queues; boxes sized in cells; the chain
-emoji drawn as an overlay past ncurses.
+⛓️ chains, 🫓 flat / grouped, 📥 queues, and the 💾 save / ⏏️ load boxes at
+the right edge; boxes sized in cells; the chain and load emoji drawn as
+overlays past ncurses.
 
 Run directly:  python3 tests/sb-agents/test_dash_view_chips.py
 """
@@ -18,10 +19,12 @@ import test_dash_jira as tj  # noqa: E402
 
 dash = tj.dash
 
-# Short sort / group names: every box fits with full labels from 139
-# columns (grouped) and the chips fold below that.
-FULL_W = 139
-FOLDED_W = 138
+# Short sort / group names: every box fits with full labels from 145
+# columns (grouped) and the chips and the save / load boxes fold below that.
+FULL_W = 145
+FOLDED_W = 144
+CHAIN = "⛓️"
+LOAD = "\u23cf\ufe0f"   # ⏏️
 CHIPS = ("_toggle_prioritize", "_action_toggle_only_chains",
          "_toggle_flat_view", "_action_toggle_only_queues")
 ALL_ACTIONS = [
@@ -101,6 +104,9 @@ class FoldTests(unittest.TestCase):
                          "│ 🫓 grouped │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_queues"),
                          "│ 📥 queues │")
+        # The load emoji is held as two blanks too.
+        self.assertEqual(box_text(d, rows, "_action_save_view"), "│ 💾 save ^S │")
+        self.assertEqual(box_text(d, rows, "_action_load_view"), "│    load ^L │")
         placed, folded = dash.view_block_boxes(FULL_W - 1, "date", "none", "grouped")
         self.assertFalse(folded)
         self.assertEqual(len(placed), len(ALL_ACTIONS))
@@ -116,7 +122,10 @@ class FoldTests(unittest.TestCase):
         self.assertEqual(box_text(d, rows, "_action_toggle_only_chains"), "│    │")
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_queues"), "│ 📥 │")
-        for word in ("prioritized", "chains", "grouped", "queues"):
+        self.assertEqual(box_text(d, rows, "_action_save_view"), "│ 💾 │")
+        self.assertEqual(box_text(d, rows, "_action_load_view"), "│    │")
+        for word in ("prioritized", "chains", "grouped", "queues",
+                     "save", "load", "^S", "^L"):
             self.assertNotIn(word, rows[dash.VIEW_Y])
         # The other boxes keep their labels.
         self.assertIn("│ sort: date s │ │ group: none g │ │ active │",
@@ -125,22 +134,34 @@ class FoldTests(unittest.TestCase):
             FOLDED_W - 1, "date", "none", "grouped")[1])
 
     def test_folded_flat_chip_is_the_emoji_either_way(self):
-        # "flat" is shorter than "grouped": full labels fit from 136.
-        d, _, rows = draw(135, flat_view=True)
+        # "flat" is shorter than "grouped": full labels fit from 142.
+        d, _, rows = draw(141, flat_view=True)
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 │")
-        d, _, rows = draw(136, flat_view=True)
+        d, _, rows = draw(142, flat_view=True)
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 flat │")
 
     def test_todays_drop_rules_after_folding(self):
-        # 104 columns: still folded, the right boxes in, the legend dropped.
-        d, _, rows = draw(104)
+        # 92 columns: still folded, the right boxes in, the legend dropped.
+        d, _, rows = draw(92)
         actions = [a for _, _, a in d._view_items]
         self.assertEqual(actions, ALL_ACTIONS[:7] + ALL_ACTIONS[8:])
         self.assertEqual(box_text(d, rows, "_toggle_prioritize"), "│ ⭐ │")
-        # 60 columns: load is gone, left boxes dropped from the end.
+        # 60 columns: left boxes dropped from the end, both right boxes in.
         d, _, _ = draw(60)
         self.assertEqual([a for _, _, a in d._view_items],
-                         ALL_ACTIONS[:3] + ["_action_save_view"])
+                         ALL_ACTIONS[:2] + ALL_ACTIONS[8:])
+        # 50 columns: load is gone too.
+        d, _, rows = draw(50)
+        self.assertEqual([a for _, _, a in d._view_items],
+                         ALL_ACTIONS[:2] + ["_action_save_view"])
+        self.assertEqual(box_text(d, rows, "_action_save_view"), "│ 💾 │")
+
+    def test_sort_and_group_win_over_the_right_boxes(self):
+        # Long names: sort + group need 43 cells, more than the 41 held
+        # back for them, and the folded right boxes are small enough to fit
+        # beside them otherwise.
+        placed, _ = dash.view_block_boxes(49, "category", "category", "grouped")
+        self.assertEqual([b[3] for _, b in placed], ALL_ACTIONS[:2])
 
     def test_folds_where_only_the_right_side_would_shrink(self):
         # Right boxes shrinking counts as "does not fit": the chips fold.
@@ -229,10 +250,23 @@ class OverlayTests(unittest.TestCase):
         for w in (FULL_W, FOLDED_W):
             d, writes, _ = draw(w)
             x0, _, _ = self.chains_box(d)
-            self.assertEqual(d._overlays,
-                             [(dash.VIEW_Y, x0 + 2, "⛓️", curses.A_DIM)])
+            self.assertEqual([o for o in d._overlays if o[2] == CHAIN],
+                             [(dash.VIEW_Y, x0 + 2, CHAIN, curses.A_DIM)])
             # Nothing curses draws holds the emoji.
             self.assertFalse([w for w in writes if "⛓" in w[2]])
+
+    def test_overlay_holds_the_load_emoji_at_its_cell(self):
+        for w in (FULL_W, FOLDED_W, 60):
+            d, writes, _ = draw(w)
+            x0, x1, _ = next(i for i in d._view_items
+                             if i[2] == "_action_load_view")
+            self.assertEqual(x1, w - 1)
+            self.assertEqual([o for o in d._overlays if o[2] == LOAD],
+                             [(dash.VIEW_Y, x0 + 2, LOAD, curses.A_DIM)])
+            self.assertFalse([w for w in writes if "\u23cf" in w[2]])
+        # Focused, it takes the focus attribute.
+        d, _, _ = draw(FOLDED_W, _view_focus=len(ALL_ACTIONS) - 1)
+        self.assertEqual(d._overlays[-1][2:], (LOAD, curses.A_BOLD))
 
     def test_overlay_attribute_follows_lit_and_focus(self):
         d, _, _ = draw(FULL_W, only_chains=True)
@@ -245,6 +279,9 @@ class OverlayTests(unittest.TestCase):
         d, _, _ = draw(60)
         self.assertNotIn("_action_toggle_only_chains",
                          [a for _, _, a in d._view_items])
+        self.assertEqual([o[2] for o in d._overlays], [LOAD])
+        # 50 columns: no chains chip and no load box.
+        d, _, _ = draw(50)
         self.assertEqual(d._overlays, [])
 
     def test_overlay_sgr(self):
@@ -320,7 +357,7 @@ class OverlayTests(unittest.TestCase):
         d, calls = self.full_draw(True)
         self.assertEqual(calls[0], "refresh")
         self.assertEqual(calls[1][0], "overlays")
-        self.assertEqual([o[2] for o in calls[1][1]], ["⛓️"])
+        self.assertEqual([o[2] for o in calls[1][1]], [CHAIN, LOAD])
 
     def test_backdrop_draw_writes_no_overlay(self):
         # A modal paints the dashboard with flush=False: no emoji over it.

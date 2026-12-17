@@ -501,20 +501,38 @@ class ViewBlockTests(TempFiles):
         cells = []
         d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, x, text, attr))
         d._draw_view_block(w, sort, group)
+        # One character per cell: "\0" fills the second cell of an emoji,
+        # and the emoji written past curses (⏏️) are laid over their blanks.
         rows = {}
-        for y, x, text, _ in cells:
+        overlays = [(y, x, text, 0) for y, x, text, _ in d._overlays or ()]
+        for y, x, text, _ in cells + overlays:
             row = rows.setdefault(y, [" "] * (w + 10))
-            row[x:x + len(text)] = text
+            for c in text:
+                row[x] = c
+                x += 1
+                if dash.char_width(c) == 2:
+                    row[x] = "\0"
+                    x += 1
         return d, {y: "".join(r) for y, r in rows.items()}
 
+    @staticmethod
+    def tail(row, text):
+        """The last cells of a drawn row, as wide as `text`."""
+        row = row.rstrip()
+        return row[len(row) - dash.glyph_cells(text):].replace("\0", "")
+
     def test_save_and_load_sit_at_the_right_end_of_the_row(self):
-        for w in (140, 160):
+        # Full labels from 153 columns with these names; icons only below.
+        for w, want in ((160, "│ 💾 save ^S │ │ ⏏️ load ^L │"),
+                        (180, "│ 💾 save ^S │ │ ⏏️ load ^L │"),
+                        (140, "│ 💾 │ │ ⏏️ │"),
+                        (100, "│ 💾 │ │ ⏏️ │")):
             d, rows = self.draw(w)
-            self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
+            self.assertEqual([a for _, _, a in d._view_items][-2:], VIEW_ACTIONS[-2:])
+            if w >= 140:
+                self.assertEqual([a for _, _, a in d._view_items], VIEW_ACTIONS)
             # The rule is w - 1 columns; load ends on its last one.
-            self.assertEqual(
-                rows[dash.VIEW_Y].rstrip()[-23:], "│ save ^S │ │ load ^L │"
-            )
+            self.assertEqual(self.tail(rows[dash.VIEW_Y], want), want)
             self.assertEqual(len(rows[dash.VIEW_Y].rstrip()), w - 1)
             self.assertEqual(d._view_items[-1][1], w - 1)
             self.assertEqual(d._view_items[-2][1], d._view_items[-1][0] - 1)
@@ -527,13 +545,14 @@ class ViewBlockTests(TempFiles):
                 self.assertEqual(rows[dash.TABLE_TOP_Y][x1 - 1], "┴")
 
     def test_save_alone_still_sits_at_the_right_end(self):
-        # 65 columns with short names: save fits but load does not.
-        d, rows = self.draw(65, sort="date", group="none")
+        # 50 columns with short names: save fits, as its icon, but load
+        # does not.
+        d, rows = self.draw(50, sort="date", group="none")
         actions = [a for _, _, a in d._view_items]
         self.assertEqual(actions[-1], "_action_save_view")
         self.assertNotIn("_action_load_view", actions)
-        self.assertEqual(d._view_items[-1][1], 64)
-        self.assertEqual(rows[dash.VIEW_Y].rstrip()[-11:], "│ save ^S │")
+        self.assertEqual(d._view_items[-1][1], 49)
+        self.assertEqual(self.tail(rows[dash.VIEW_Y], "│ 💾 │"), "│ 💾 │")
         self.assertGreater(d._view_items[-1][0], d._view_items[-2][1])
 
     def test_all_boxes_fit_at_135_columns_with_short_names(self):
@@ -574,7 +593,7 @@ class ViewBlockTests(TempFiles):
         # color_pair is mocked to 0, so the focus attr is just A_BOLD; the
         # real terminal gets C_CYAN added.
         self.assertIn(
-            (dash.VIEW_Y, " save ^S ", curses.A_BOLD), cells
+            (dash.VIEW_Y, " 💾 save ^S ", curses.A_BOLD), cells
         )
 
     def test_click_inside_each_box_calls_its_action(self):
