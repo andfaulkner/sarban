@@ -54,8 +54,9 @@ class DashDrawRowsMixin:
             )
         else:
             foot = (
-                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
-                "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
+                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  "
+                + ("N/^⌥n=devin  " if devin_available() else "")
+                + "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "Q=park in queue  x=delete  u=undo  ^y=redo  r=refresh  *=scope  ?=help  q=quit"
             )
             row = (self.rows[self.cursor]
