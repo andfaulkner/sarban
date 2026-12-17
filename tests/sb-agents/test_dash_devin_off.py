@@ -268,6 +268,29 @@ class LaunchTests(DevinCase):
         read_queue.assert_not_called()
         self.refused()
 
+    def test_a_queued_devin_step_is_not_launched_by_hand(self):
+        row = {"kind": dash.ROW_QUEUED, "id": "queued:q1", "qid": "q1",
+               "name": "Later", "backend": "devin"}
+        self.d._confirm = mock.Mock(return_value=True)
+        with mock.patch.object(dash._helper, "claim_queue_entry") as claim, \
+                mock.patch.object(dash._helper, "launch_queued_paused") as paused:
+            self.d._action_launch_queued_now(row)
+            self.assertEqual(self.d.flash_msg, dash.DEVIN_OFF_MSG)
+            self.d.flash_msg = ""
+            self.d._unqueue_queued(row)
+        claim.assert_not_called()
+        paused.assert_not_called()
+        self.d._confirm.assert_not_called()
+        self.refused()
+
+    def test_a_parked_devin_session_is_still_resumed(self):
+        row = {"kind": dash.ROW_QUEUED, "id": "queued:q1", "qid": "q1",
+               "name": "Parked", "backend": "devin", "held": True}
+        self.d._confirm = mock.Mock(return_value=False)
+        self.d._action_launch_queued_now(row)
+        self.d._confirm.assert_called_once()
+        self.assertNotEqual(self.d.flash_msg, dash.DEVIN_OFF_MSG)
+
     def test_a_claude_job_still_opens_its_editor(self):
         self.d._edit_text = mock.Mock(return_value=None)
         self.d._edit_and_launch("New job — prompt")

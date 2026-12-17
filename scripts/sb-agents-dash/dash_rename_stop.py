@@ -557,6 +557,9 @@ class DashRenameStopMixin:
         """X on a queued row that has not started. It has no job to pause
         yet, so it is launched and paused at once; the steps queued behind
         it go on without it."""
+        if row.get("backend") == "devin" and devin_off():
+            self.flash_msg = DEVIN_OFF_MSG
+            return
         if not self._confirm(
             "Take this job out of the queue and pause it?",
             [row["name"],

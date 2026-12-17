@@ -85,6 +85,10 @@ class DashQueueOpenMixin:
             self._launch_queued_chain_now(row)
             return
         held = bool(row.get("held"))
+        # A parked Devin session is resumed, not started: off does not stop it.
+        if not held and row.get("backend") == "devin" and devin_off():
+            self.flash_msg = DEVIN_OFF_MSG
+            return
         question = (
             "Resume this parked job now, ahead of the queue?" if held
             else "Launch the queued job now, without waiting?"
