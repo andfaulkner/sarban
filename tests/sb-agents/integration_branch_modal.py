@@ -205,11 +205,9 @@ try:
           and saved_prefs().get("branch_sort") == "created", str(saved_prefs()))
     send("s")
     frame = view()
-    names = [line for line in frame.splitlines() if "feature/login" in line or "│ ● main" in line
-             or " main " in line]
     check("D s again: alphabetical, feature/login before main",
           "sort: alphabetical" in frame and saved_prefs().get("branch_sort") == "name"
-          and frame.index("feature/login") < frame.index(" main "), str(names))
+          and frame.index("feature/login") < frame.index("● main"), frame)
     send("s")
     check("D a third s is back to last opened",
           "sort: last opened" in view() and saved_prefs().get("branch_sort") == "opened",
@@ -247,14 +245,12 @@ try:
     send("feat")
     frame = view()
     check("G / filters by name: feature/login stays, main goes",
-          "feature/login" in frame and not any(
-              "│" in line and " main" in line and "sort:" not in line and "merge" not in line
-              and "feature" not in line and "main-only" not in line
-              for line in frame.splitlines()[3:-3]), line_of(frame, "main"))
+          "feature/login" in frame and "● main" not in frame and "1 of 2" in frame,
+          line_of(frame, "of 2"))
     send("<Escape>")
     frame = view()
     check("G Esc clears the filter and keeps the modal open",
-          "[Branches]" in frame and " main" in frame)
+          "[Branches]" in frame and "● main" in frame)
 
     # Switch to feature/login with Enter.
     lines = view().splitlines()
