@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { join } from "path";
 import { PYTHON } from "../python-bin";
 
+process.env.SB_DEVIN = "1";
+
 const INTEGRATION = join(__dirname, "integration_setup.py");
 
 describe("sb-agents setup from the dashboard, end to end", () => {
