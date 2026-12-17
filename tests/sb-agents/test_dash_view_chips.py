@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The emoji view chips above the Jobs table and their folded form
 (docs/todos/todo-agents-compact-top-rows.md, Design 2): ⭐ prioritized,
-⛓️ chains, 🫓 flat / grouped, 📥 queues, and the 💾 save / ⏏️ load boxes at
+🔗 chains, 🫓 flat / grouped, 📥 queues, and the 💾 save / ⏏️ load boxes at
 the right edge; boxes sized in cells; the chain and load emoji drawn as
 overlays past ncurses.
 
@@ -23,7 +23,7 @@ dash = tj.dash
 # columns (grouped) and the chips and the save / load boxes fold below that.
 FULL_W = 145
 FOLDED_W = 144
-CHAIN = "⛓️"
+CHAIN = "🔗"
 LOAD = "\u23cf\ufe0f"   # ⏏️
 CHIPS = ("_toggle_prioritize", "_action_toggle_only_chains",
          "_toggle_flat_view", "_action_toggle_only_queues")
@@ -85,8 +85,8 @@ class GlyphCellsTests(unittest.TestCase):
         self.assertEqual(dash.glyph_cells("🫓"), 2)
         self.assertEqual(dash.glyph_cells("📥 queues"), 9)
         # N/A-class base + VS16 is drawn two cells wide.
-        self.assertEqual(dash.glyph_cells("⛓️"), 2)
-        self.assertEqual(dash.glyph_cells("⛓️ chains"), 9)
+        self.assertEqual(dash.glyph_cells("⏏️"), 2)
+        self.assertEqual(dash.glyph_cells("🔗 chains"), 9)
         self.assertEqual(dash.glyph_cells("⛓"), 1)
         self.assertEqual(dash.glyph_cells("save ^S"), 7)
 
@@ -95,11 +95,10 @@ class FoldTests(unittest.TestCase):
     def test_full_labels_where_everything_fits(self):
         d, _, rows = draw(FULL_W)
         self.assertEqual([a for _, _, a in d._view_items], ALL_ACTIONS)
-        # The chain emoji is held as two blanks in curses.
         self.assertEqual(box_text(d, rows, "_toggle_prioritize"),
                          "│ ⭐ prioritized │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_chains"),
-                         "│    chains │")
+                         "│ 🔗 chains │")
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"),
                          "│ 🫓 grouped │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_queues"),
@@ -119,7 +118,7 @@ class FoldTests(unittest.TestCase):
         d, _, rows = draw(FOLDED_W)
         self.assertEqual([a for _, _, a in d._view_items], ALL_ACTIONS)
         self.assertEqual(box_text(d, rows, "_toggle_prioritize"), "│ ⭐ │")
-        self.assertEqual(box_text(d, rows, "_action_toggle_only_chains"), "│    │")
+        self.assertEqual(box_text(d, rows, "_action_toggle_only_chains"), "│ 🔗 │")
         self.assertEqual(box_text(d, rows, "_toggle_flat_view"), "│ 🫓 │")
         self.assertEqual(box_text(d, rows, "_action_toggle_only_queues"), "│ 📥 │")
         self.assertEqual(box_text(d, rows, "_action_save_view"), "│ 💾 │")
@@ -259,14 +258,12 @@ class OverlayTests(unittest.TestCase):
         return next(i for i in d._view_items
                     if i[2] == "_action_toggle_only_chains")
 
-    def test_overlay_holds_the_chain_emoji_at_its_cell(self):
+    def test_chain_emoji_is_drawn_by_curses_not_overlaid(self):
+        # 🔗 is two cells to ncurses and the terminal alike: no overlay.
         for w in (FULL_W, FOLDED_W):
             d, writes, _ = draw(w)
-            x0, _, _ = self.chains_box(d)
-            self.assertEqual([o for o in d._overlays if o[2] == CHAIN],
-                             [(dash.VIEW_Y, x0 + 2, CHAIN, curses.A_DIM)])
-            # Nothing curses draws holds the emoji.
-            self.assertFalse([w for w in writes if "⛓" in w[2]])
+            self.assertFalse([o for o in d._overlays if o[2] == CHAIN])
+            self.assertTrue([t for t in writes if CHAIN in t[2]])
 
     def test_overlay_holds_the_load_emoji_at_its_cell(self):
         for w in (FULL_W, FOLDED_W, 60):
@@ -305,7 +302,7 @@ class OverlayTests(unittest.TestCase):
     def test_nothing_written_to_fd1_on_a_fake_screen(self):
         d = make()
         d.scr.getmaxyx.return_value = (40, FULL_W)
-        d._overlays = [(dash.VIEW_Y, 50, "⛓️", 0)]
+        d._overlays = [(dash.VIEW_Y, 50, LOAD, 0)]
         with mock.patch.object(dash.os, "write") as write:
             d._write_overlays()
         write.assert_not_called()
@@ -313,14 +310,14 @@ class OverlayTests(unittest.TestCase):
     def test_writes_past_curses_on_a_terminal(self):
         d = make()
         d._overlay_tty = True
-        d._overlays = [(dash.VIEW_Y, 50, "⛓️", LIT)]
+        d._overlays = [(dash.VIEW_Y, 50, LOAD, LIT)]
         with mock.patch.object(dash.os, "write") as write:
             d._write_overlays()
         fd, data = write.call_args.args
         self.assertEqual(fd, 1)
         self.assertEqual(
             data.decode(),
-            f"\x1b7\x1b[{dash.VIEW_Y + 1};51H\x1b[0;1;7m⛓️\x1b[0m\x1b8")
+            f"\x1b7\x1b[{dash.VIEW_Y + 1};51H\x1b[0;1;7m{LOAD}\x1b[0m\x1b8")
 
     def test_same_overlays_are_not_written_again_at_once(self):
         # draw() runs every 100 ms: the same glyphs at the same cells go out
@@ -328,13 +325,13 @@ class OverlayTests(unittest.TestCase):
         # modal or a resize, so the terminal is not kept busy.
         d = make()
         d._overlay_tty = True
-        d._overlays = [(dash.VIEW_Y, 50, "⛓️", LIT)]
+        d._overlays = [(dash.VIEW_Y, 50, LOAD, LIT)]
         with mock.patch.object(dash.os, "write") as write, \
                 mock.patch.object(dash.time, "monotonic", return_value=100.0) as now:
             d._write_overlays()
             d._write_overlays()
             self.assertEqual(write.call_count, 1)
-            d._overlays = [(dash.VIEW_Y, 50, "⛓️", 0)]  # the chip went unlit
+            d._overlays = [(dash.VIEW_Y, 50, LOAD, 0)]  # the chip went unlit
             d._write_overlays()
             self.assertEqual(write.call_count, 2)
             now.return_value = 100.0 + d.OVERLAY_REFRESH_SECS
@@ -370,7 +367,7 @@ class OverlayTests(unittest.TestCase):
         d, calls = self.full_draw(True)
         self.assertEqual(calls[0], "refresh")
         self.assertEqual(calls[1][0], "overlays")
-        self.assertEqual([o[2] for o in calls[1][1]], [CHAIN, LOAD])
+        self.assertEqual([o[2] for o in calls[1][1]], [LOAD])
 
     def test_backdrop_draw_writes_no_overlay(self):
         # A modal paints the dashboard with flush=False: no emoji over it.
