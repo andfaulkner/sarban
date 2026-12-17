@@ -833,7 +833,7 @@ class ModalMerge(ModalBase):
         self.merge_into.assert_called_once_with("/repo", "main")
         self.assertEqual(d.flash_msg, "Merged feat/a into main (fast-forward); now on main"
                                       " (Pulled main: 2 new commits)")
-        self.assertIn("Pulling main…", self.screen.text())
+        self.assertIn("Pulling main…", self.screen.text(-2))
 
     def test_merge_without_pulling(self):
         self.source = ("origin", "main")
