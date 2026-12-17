@@ -158,7 +158,8 @@ class RealKitTests(unittest.TestCase):
         self.assertTrue(claude and claude[0]["if_missing"])
         pr = [f["dest"] for f in single["pr"]["files"]]
         self.assertIn(".claude/skills/fix-pr-loop", pr)
-        self.assertIn(".devin/skills/fix-pr-loop", pr)
+        devin = [f["dest"] for f in single["devin"]["files"]]
+        self.assertIn(".devin/skills/fix-pr-loop", devin)
         agents = [f["dest"] for f in poly["specialists"]["files"]]
         for name in ("sidekick", "integration-finder", "skill-author"):
             self.assertNotIn(f".claude/agents/{name}.md", agents)
