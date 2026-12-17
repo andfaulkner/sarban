@@ -142,6 +142,8 @@ class DashReloadMixin:
                 (j for j in self.jobs if j["_id"] == session["id"]), None
             )
             if landed_job is not None:
+                if not landed_job.get("intent") and launch["job"].get("intent"):
+                    landed_job["intent"] = launch["job"]["intent"]
                 self._seed_activity(landed_job)
             if launch["job"]["_id"] == cursor_id:
                 landed_id = session["id"]
