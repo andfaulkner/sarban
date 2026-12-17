@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for the Claude Code trust check: the helper's dir_trusted,
-ask_trust and `trust` command, and the dashboard's _ensure_trusted with the
-launch, queue and chain paths that call it.
+write_trust, ask_trust and `trust` command, and the dashboard's
+_ensure_trusted with the launch, queue and chain paths that call it.
 
 Run directly:  python3 tests/sb-agents/test_trust.py
 
