@@ -1,4 +1,4 @@
- Keyboard shortcuts                                                    1-20/233
+ Keyboard shortcuts   Hotkeys   Buttons                                1-20/229
 ──────────────────────────────────────────────────
 
   Tabs
@@ -21,4 +21,4 @@
     / or f                Filter by text (key, summary, labels, status,
                           assignee, sprint); tokens: type: pri: label:
                           sprint:active|future|none|<name> proj: pr:any|none
- / search · K find a key · ↑/↓/wheel scroll · ←/→ page · Esc/q close
+ / search · K find a key · Tab=Buttons · ↑/↓/wheel scroll · Esc/q close
