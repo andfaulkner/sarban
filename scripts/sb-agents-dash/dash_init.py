@@ -25,6 +25,10 @@ class DashInitMixin:
     job_mode = ""          # mode new Claude jobs start in ("" = no flag)
     _devin_model_span = None
     _topbar_items = ()
+    # Row of each _topbar_items entry (Devin may sit on MODELS_Y + 1), and
+    # how far that Devin row pushes the rows under the Models row (0 or 1).
+    _topbar_rows = ()
+    _models_extra = 0
     _editor_backdrop = None
     _topbar_focus = None
     _view_items = ()
