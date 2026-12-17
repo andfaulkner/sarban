@@ -13,9 +13,9 @@ Rules:
   empty answer (read functions) or `{"ok": False, ...}` with git's own message (writes).
 - Every git call goes through `git()`. Read-only calls pass `--no-optional-locks` so that
   looking never takes the index lock another job may need.
-- Nothing here pushes, stashes, creates tags or deletes anything; the only network call
-  is `pull_branch`, which fetches and fast-forwards one branch. The write functions take
-  `cwd` with no default: the caller must name the repo.
+- The write functions take `cwd` with no default: the caller must name the repo.
+  `delete_remote_branch` pushes a delete and `pull_branch` fetches; nothing else uses the
+  network. Nothing here stashes or creates tags.
 
 Design and assumptions: docs/todos/todo-agents-branch-modal.md.
 
