@@ -544,9 +544,9 @@ class PickerKeepRowTests(unittest.TestCase):
         rows = self.rows()
         self.assertEqual(rows[0], dash.CLAUDE_MODELS[0][1])
         self.assertEqual(len(rows), len(dash.CLAUDE_MODELS) + len(dash.EFFORT_LEVELS))
-        # Same columns as before the keep rows existed.
-        self.assertIn((22, " ◂"), [(x, t) for _, x, t in self.puts])
-        self.assertIn((14, " ◂"), [(x, t) for _, x, t in self.puts])
+        # The marker sits left of each list.
+        self.assertEqual(
+            [(x, t) for _, x, t in self.puts if t == "◂"], [(3, "◂"), (3, "◂")])
         self.assertEqual(self.puts[0][2], " Job model & effort (one-time override)")
 
     def test_title(self):
