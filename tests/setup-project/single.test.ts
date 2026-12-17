@@ -243,6 +243,41 @@ describe('setup-single.sh: --defaults', () => {
   });
 });
 
+describe('setup-single.sh: Claude Code trust', () => {
+  const trust = (folder: string) =>
+    writeFileSync(
+      path.join(sb.home, '.claude.json'),
+      JSON.stringify({ projects: { [folder]: { hasTrustDialogAccepted: true } } }),
+    );
+
+  it('only says so when the folder is not trusted and there is no terminal', () => {
+    const repo = sb.gitRepo('repo');
+    const r = sb.run(SINGLE, ['--no-ai'], { cwd: repo, input: '' });
+    expect(r.status, r.out).toBe(0);
+    expect(r.stdout).toContain('Claude Code does not trust this folder yet');
+    // Claude Code's prompt needs a terminal: it is never opened without one.
+    expect(sb.calls()).not.toContain('claude /exit');
+  });
+
+  it('opens nothing with --defaults', () => {
+    const repo = sb.gitRepo('repo');
+    const r = defaults(repo);
+    expect(r.status, r.out).toBe(0);
+    expect(r.stdout).toContain('Claude Code does not trust this folder yet');
+    expect(sb.calls()).not.toContain('claude /exit');
+  });
+
+  it('says a trusted folder is trusted, also when a folder above it is', () => {
+    const repo = sb.gitRepo('repo');
+    trust(repo);
+    expect(defaults(repo).stdout).toContain('Claude Code trusts this folder');
+    trust(sb.tmp);
+    const r = defaults(repo);
+    expect(r.stdout).toContain('Claude Code trusts this folder');
+    expect(r.stdout).not.toContain('does not trust');
+  });
+});
+
 describe('setup-single.sh: the base branch', () => {
   it('defaults to dev when origin/dev exists', () => {
     const origin = sb.gitRepo('origin');
