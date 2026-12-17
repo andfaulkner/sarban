@@ -18,6 +18,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import test_dash_jira as tj  # noqa: E402
 import test_dash_panel as tp  # noqa: E402
 
 dash = tp.dash
@@ -122,8 +123,8 @@ class WideTests(Case):
             self.assertIn("╭", scr.line(dash.VIEW_TOP_Y))
             self.assertIn("│", scr.line(dash.VIEW_Y))
             self.assertIn("┴", scr.line(dash.TABLE_TOP_Y))
-            self.assertIn("Name", scr.line(dash.HEADER_Y))
-            self.assertIn("job number", scr.line(dash.ROWS_Y))
+            self.assertIn("State", scr.line(dash.HEADER_Y))
+            self.assertIn(d.rows[0]["id"], scr.line(dash.ROWS_Y))
             self.assertEqual(set(d._topbar_rows), {dash.MODELS_Y})
             self.assertEqual(len(d._topbar_rows), len(d._topbar_items))
             self.assertIn("⛓ Chains", scr.line(dash.MODELS_Y))
@@ -145,8 +146,8 @@ class NarrowTests(Case):
             self.assertNotIn("╭", scr.line(dash.VIEW_TOP_Y))
             self.assertIn("│", scr.line(dash.VIEW_Y + 1))
             self.assertIn("┴", scr.line(dash.TABLE_TOP_Y + 1))
-            self.assertIn("Name", scr.line(dash.HEADER_Y + 1))
-            self.assertIn("job number", scr.line(dash.ROWS_Y + 1))
+            self.assertIn("State", scr.line(dash.HEADER_Y + 1))
+            self.assertIn(d.rows[0]["id"], scr.line(dash.ROWS_Y + 1))
             lay = d._layout()
             self.assertEqual(
                 lay, dash.TableLayout(dash.HEADER_Y + 1, dash.SEP_Y + 1, dash.ROWS_Y + 1))
@@ -202,7 +203,7 @@ class DevinOffTests(Case):
                 self.assertIs(d._layout(), dash.JOBS_LAYOUT)
                 self.assertNotIn("Devin", scr.line(dash.MODELS_Y + 1))
                 self.assertIn("╭", scr.line(dash.VIEW_TOP_Y))
-                self.assertIn("job number", scr.line(dash.ROWS_Y))
+                self.assertIn(d.rows[0]["id"], scr.line(dash.ROWS_Y))
 
 
 class ClickTests(Case):
@@ -222,12 +223,13 @@ class ClickTests(Case):
     def test_same_x_on_the_models_row_does_not_open_devin(self):
         d = self.dash_at(NARROW_W)
         self.draw(d)
-        x0, _x1, _a = d._topbar_items[self.devin_index(d)]
+        x0, x1, _a = d._topbar_items[self.devin_index(d)]
         with mock.patch.object(d, DEVIN, create=True) as pick, \
                 mock.patch.object(d, "_action_pick_claude_model", create=True) as claude:
-            self.click(d, x0, dash.MODELS_Y)
+            for x in range(x0, x1):   # "Claude " ends at 7, "Fable 5.2" follows
+                self.click(d, x, dash.MODELS_Y)
         pick.assert_not_called()
-        claude.assert_called_once()   # "Fable 5.2" starts at x = 8
+        self.assertEqual(claude.call_count, x1 - x0 - 1)
 
     def test_click_on_the_devin_row_outside_devin_does_nothing(self):
         d = self.dash_at(NARROW_W)
@@ -270,7 +272,7 @@ class ClickTests(Case):
         d = self.dash_at(NARROW_W)
         scr = self.draw(d)
         y = dash.ROWS_Y + 1 + 2
-        self.assertIn(d.rows[2]["name"], scr.line(y))
+        self.assertIn(d.rows[2]["id"], scr.line(y))
         with mock.patch.object(d, "_enter_job", create=True) as enter:
             self.click(d, 10, y)
         self.assertEqual(d.cursor, 2)
@@ -340,7 +342,7 @@ class UnmovedViewsTests(Case):
     def test_prs_tab_draws_no_devin_and_resets_the_shift(self):
         d = self.dash_at(NARROW_W)
         self.draw(d)
-        pr = tp.tj.make_dash(tab=dash.TAB_PRS)
+        pr = tj.make_dash(tab=dash.TAB_PRS)
         pr.scr.getmaxyx.return_value = (H, NARROW_W)
         pr._models_extra = 1
         screen = tp.Screen(H, NARROW_W)
@@ -364,7 +366,7 @@ class UnmovedViewsTests(Case):
         self.assertEqual(d._layout(), dash.TableLayout(p.header_y + 1, p.sep_y + 1,
                                                         p.rows_y + 1))
         self.assertFalse(d._view_items)
-        self.assertIn("Name", scr.line(p.header_y + 1))
+        self.assertIn("State", scr.line(p.header_y + 1))
         d = self.dash_at(WIDE_W, zombie=True)
         self.draw(d)
         self.assertIs(d._layout(), dash.PLAIN_LAYOUT)
