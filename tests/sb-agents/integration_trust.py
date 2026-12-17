@@ -18,6 +18,10 @@ In a git repo Claude Code does not trust:
   - the same again with "y": the job starts, and the folder is trusted
   - a third job starts with no question
 
+The same run is then repeated inside the side panel host (the dashboard as
+the left pane of a tmux window, on a private socket), which is how the
+dashboard usually runs; skipped when tmux is missing.
+
 Run directly:  python3 tests/sb-agents/integration_trust.py
 Needs a PTY, so not inside the Bash sandbox. Prints SKIP and exits 0 when `ht`
 is missing. Ends with ALL PASS; exits 1 when a check fails.
@@ -32,14 +36,16 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import ht_frames as hf  # noqa: E402
+from integration_panel import SizedPty  # noqa: E402
 
 if shutil.which("ht") is None:
     print("SKIP: ht not installed: brew install montanaflynn/tap/ht")
     sys.exit(0)
 
-HARD_LIMIT_SECS = 120
+HARD_LIMIT_SECS = 200
 STARTED = time.time()
 QUESTION = "FAKE CLAUDE CODE: trust"
 
@@ -109,31 +115,44 @@ def trusted(folder):
     return bool(projects.get(str(folder), {}).get("hasTrustDialogAccepted"))
 
 
+def dash_env(panel):
+    env = hf.FrameEnv(root, "http://127.0.0.1:9").env()
+    env.update({
+        "SB_AGENTS_DASH_PREFS": str(root / "state/prefs.json"),
+        "SB_AGENTS_PANEL": panel, "SB_AGENTS_USAGE_POLL_SECS": "0",
+        "SB_AGENTS_QUEUE_WATCH_RELOAD": "0",
+        "SB_AGENTS_VIEWS": str(root / "state/views.json"),
+        "SB_AGENTS_TURNS_DIR": str(root / "turns"),
+        "SB_AGENTS_ENV_FILE": str(root / "state/env"),
+        "SB_SETUP_BASE_ENV": str(root / "state/env"),
+        "SB_AGENTS_CLAUDE_SETTINGS": str(root / "home/.claude/settings.json"),
+        "SBAGENTS_CONFIG_DIR": str(root / "home/.config/sarban"),
+        "XDG_CONFIG_HOME": str(root / "home/.config"),
+        "GIT_CONFIG_GLOBAL": str(root / "home/.gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
+        "PATH": f"{root}/bin:" + env["PATH"],
+    })
+    return env
+
+
+DASH_ARGS = ["--jobs-dir", str(root / "jobs"),
+             "--sidecar", str(root / "state/sidecar.json"),
+             "--archive-dir", str(root / "state/archive"),
+             "--archive-log", str(root / "state/archive.log")]
+
+
 class Dash:
+    """The dashboard alone, under ht."""
+
     def __init__(self, cwd, size="120x40"):
-        env = hf.FrameEnv(root, "http://127.0.0.1:9").env()
-        env.update({
-            "SB_AGENTS_DASH_PREFS": str(root / "state/prefs.json"),
-            "SB_AGENTS_PANEL": "0", "SB_AGENTS_USAGE_POLL_SECS": "0",
-            "SB_AGENTS_VIEWS": str(root / "state/views.json"),
-            "SB_AGENTS_TURNS_DIR": str(root / "turns"),
-            "SB_AGENTS_ENV_FILE": str(root / "state/env"),
-            "SB_SETUP_BASE_ENV": str(root / "state/env"),
-            "SB_AGENTS_CLAUDE_SETTINGS": str(root / "home/.claude/settings.json"),
-            "SBAGENTS_CONFIG_DIR": str(root / "home/.config/sarban"),
-            "XDG_CONFIG_HOME": str(root / "home/.config"),
-            "GIT_CONFIG_GLOBAL": str(root / "home/.gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
-            "PATH": f"{root}/bin:" + env["PATH"],
-        })
+        env = dash_env("0")
         envargs = []
         for k, v in env.items():
             envargs += ["--env", f"{k}={v}"]
         cmd = (f"cd {cwd} && env -u JIRA_EMAIL -u JIRA_API_TOKEN -u SLACK_USER_TOKEN "
                f"-u CLAUDE_JOB_DIR -u CLAUDE_CONFIG_DIR -u SB_AGENTS_CLAUDE_CONFIG "
                f"-u TMUX -u TMUX_PANE "
-               f"{sys.executable} {hf.DASH} --jobs-dir {root}/jobs "
-               f"--sidecar {root}/state/sidecar.json --archive-dir {root}/state/archive "
-               f"--archive-log {root}/state/archive.log 2>{root}/logs/dash.stderr")
+               f"{sys.executable} {hf.DASH} {' '.join(DASH_ARGS)} "
+               f"2>{root}/logs/dash.stderr")
         r = hf.sh("ht", "run", "--size", size, *envargs, "bash", "-c", cmd)
         if r.returncode:
             raise RuntimeError(r.stderr)
@@ -162,6 +181,46 @@ class Dash:
         hf.sh("ht", "remove", self.sid)
 
 
+class HostDash:
+    """The dashboard in the side panel host: `sb-agents dash` under its own
+    tmux server, with one PTY client attached."""
+
+    KEYS = {"<Enter>": b"\r"}
+
+    def __init__(self, cwd, cols=120, rows=40):
+        self.sock = f"sb-panel-test-trust-{os.getpid()}"
+        env = dash_env("1")
+        env.pop("NO_COLOR", None)
+        env.update({"SB_AGENTS_PANEL_SOCKET": self.sock,
+                    "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"})
+        self.client = SizedPty(
+            ["bash", str(REPO / "scripts/sb-agents"), "dash", *DASH_ARGS],
+            env, rows, cols, cwd=str(cwd))
+
+    def tmux(self, *args):
+        return subprocess.run(["tmux", "-L", self.sock, *args],
+                              capture_output=True, text=True)
+
+    def send(self, *keys, idle="700ms"):
+        if time.time() - STARTED > HARD_LIMIT_SECS:
+            raise TimeoutError(f"over {HARD_LIMIT_SECS}s")
+        for key in keys:
+            self.client.send(self.KEYS.get(key) or key.encode())
+            time.sleep(0.2)
+        time.sleep(float(idle.rstrip("ms")) / 1000)
+        self.client._drain()
+
+    def view(self):
+        self.client._drain()
+        return self.tmux("capture-pane", "-p").stdout
+
+    wait = Dash.wait
+
+    def stop(self):
+        self.tmux("kill-server")
+        self.client.cleanup()
+
+
 def show(title, text):
     print(f"\n----- {title} -----")
     for line in text.splitlines():
@@ -176,11 +235,16 @@ def new_job(d, prompt):
     d.send("<Enter>", idle="1500ms")
 
 
-def scenario():
-    repo = root / "work" / "my-app"
+def scenario(make_dash, where):
+    """The whole run with the dashboard `make_dash(repo)` starts; `where`
+    names it in the check labels and is the repo's folder name."""
+    global results
+    repo = root / "work" / where
     repo.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
-    d = Dash(repo)
+    calls_log.unlink(missing_ok=True)
+    mark = len(results)
+    d = make_dash(repo)
     try:
         check("the dashboard starts in the untrusted folder", d.wait("Chains"))
         check("nothing asks about trust before a job is started", calls() == [], calls())
@@ -222,16 +286,23 @@ def scenario():
               ok and sum(1 for c in calls() if c == ["/exit"]) == 2, calls())
     finally:
         d.stop()
+        results[mark:] = [(f"{where}: {label}", ok) for label, ok in results[mark:]]
 
 
 try:
-    scenario()
+    scenario(Dash, "alone")
+    if shutil.which("tmux") is None:
+        print("SKIP the side panel host: tmux not installed")
+    else:
+        scenario(HostDash, "panel-host")
     err = (root / "logs/dash.stderr").read_text().strip()
     check("the dashboard wrote nothing to stderr", not err, err[-800:])
 except TimeoutError as exc:
     check("finished in time", False, str(exc))
 finally:
     subprocess.run(["pkill", "-f", f"--jobs-dir {root}/jobs"], capture_output=True)
+    subprocess.run(["tmux", "-L", f"sb-panel-test-trust-{os.getpid()}", "kill-server"],
+                   capture_output=True)
 
 failed = [label for label, ok in results if not ok]
 print()
