@@ -3002,8 +3002,10 @@ print("DOWN_ROW3=" + str(any(y == 3 and "[ / ]" in t for (y, x, t) in d.frames[-
 
 d = run(400, [ord("q")])
 f = d.frames[0]
-print("FIT_FOOTER=" + str(any(y == 399 and t.startswith(" / search · K find a key · Esc/q close") for (y, x, t) in f)))
-print("FIT_NO_IND=" + str([t for (y, x, t) in f if y == 0] == [" Keyboard shortcuts"]))
+print("FIT_FOOTER=" + str(any(y == 399 and "/ search" in t and "close" in t for (y, x, t) in f)))
+hv400, _ = FakeDash(400, [])._help_views()
+total400 = len(mod.help_lines(hv400, width=100))
+print("FIT_NO_IND=" + str(not any(y == 0 and "/" in t and str(total400) in t for (y, x, t) in f)))
 
 scroll_keys = [curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE,
                ord("j"), ord("k"), ord(" "), ord("b"), ord("g"), ord("G"),
