@@ -756,7 +756,9 @@ class DashSettingsModelsMixin:
 
             put(
                 h - 1, 0,
-                " ↑/↓=move  Tab=switch section  Enter=confirm  Esc/q=cancel",
+                " ↑/↓=move  Tab=switch section  Enter=confirm  Esc/q=cancel"
+                if not modes else
+                " ↑/↓=move  Tab/←/→=switch section  Enter=confirm  Esc/q=cancel",
                 dim,
             )
             self.scr.refresh()
@@ -770,19 +772,25 @@ class DashSettingsModelsMixin:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if modes and ch in (curses.KEY_LEFT, curses.KEY_RIGHT):
-                # ← / → move between the two columns (models, effort | mode)
-                ch = 9 if (ch == curses.KEY_RIGHT) != (field == 2) else -1
-                if ch == -1:
-                    continue
-            if ch == 9:  # Tab
+            # Tab steps through the sections; with a Mode list, ← / → move
+            # between the two columns (models and effort | mode).
+            to_field = None
+            if ch == 9:
+                to_field = (field + 1) % fields
+            elif modes and ch == curses.KEY_RIGHT and field != 2:
+                to_field = 2
+            elif modes and ch == curses.KEY_LEFT and field == 2:
+                to_field = 0
+            if to_field is not None:
                 if field == 0:
                     chosen_model = models[model_sel][0]
                 elif field == 1:
                     chosen_effort = efforts[effort_sel][0]
                 else:
                     chosen_mode = modes[mode_sel][0]
-                field = (field + 1) % fields
+                field = to_field
+            if to_field is not None:
+                pass
             elif (nav := (
                 menu_nav(ch, model_sel, len(models), len(models), vi=True)
                 if field == 0 else
