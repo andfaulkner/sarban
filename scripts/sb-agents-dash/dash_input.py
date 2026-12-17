@@ -389,10 +389,10 @@ class DashInputMixin:
     def _tooltip_text(self):
         """Full text of whatever is focused: a tab, topbar / view button,
         the keep-awake button, else the selected row."""
-        def button(items, idx):
+        def button(items, idx, y):
             x0, x1, action = items[idx]
             try:
-                label = self.scr.instr(MODELS_Y, x0, x1 - x0).decode("utf-8", "replace").strip()
+                label = self.scr.instr(y, x0, x1 - x0).decode("utf-8", "replace").strip()
             except curses.error:
                 label = ""
             return f"{label or action.strip('_')} ({action.strip('_').replace('_', ' ')}) — Enter to use"
@@ -415,9 +415,11 @@ class DashInputMixin:
             if (0 <= self._topbar_focus < len(self._topbar_items)
                     and self._topbar_items[self._topbar_focus][2] == "_action_setup"):
                 return self._setup_tooltip()
-            return button(self._topbar_items, self._topbar_focus)
+            return button(self._topbar_items, self._topbar_focus,
+                          Dashboard._topbar_y(self, self._topbar_focus))
         if self._view_focus is not None and self._view_items:
-            return button(self._view_items, self._view_focus)
+            return button(self._view_items, self._view_focus,
+                          Dashboard._row_y(self, VIEW_Y))
         rows = getattr(self, "rows", None) or []
         if 0 <= self.cursor < len(rows):
             row = rows[self.cursor]
@@ -425,6 +427,12 @@ class DashInputMixin:
             state = row.get("state") or ""
             return f"{name} [{state}]" if state else str(name)
         return ""
+
+    def _topbar_y(self, idx):
+        """Screen row of topbar item `idx`: the Models row, or the Devin
+        row under it when Devin wrapped (_topbar_rows)."""
+        rows = getattr(self, "_topbar_rows", ()) or ()
+        return rows[idx] if idx is not None and 0 <= idx < len(rows) else MODELS_Y
 
     def _tooltip_anchor(self):
         """(y, x0, x1) of the focused item on screen, or None when unknown."""
@@ -455,9 +463,11 @@ class DashInputMixin:
             sp = self._cog_span
             return (TABS_TOP_Y, sp[0], sp[1]) if sp else None
         if self._topbar_focus is not None and self._topbar_items:
-            return span(self._topbar_items, self._topbar_focus, MODELS_Y)
+            return span(self._topbar_items, self._topbar_focus,
+                        Dashboard._topbar_y(self, self._topbar_focus))
         if self._view_focus is not None and self._view_items:
-            return span(self._view_items, self._view_focus, VIEW_Y)
+            return span(self._view_items, self._view_focus,
+                        Dashboard._row_y(self, VIEW_Y))
         if self._cursor_y is not None:
             return (self._cursor_y, 0, w)
         return None
