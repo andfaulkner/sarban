@@ -696,7 +696,7 @@ class DashSettingsModelsMixin:
             cur_effort = cur_effort or _get_effort_level()
         model_w = max(16, *(display_width(alias) for _, alias in models))
         effort_w = max(8, *(display_width(label) for _, label in efforts))
-        mode_x = 10 + model_w
+        mode_x = 14 + model_w  # 6 blank cells between the model marker and Mode
         own_mode = _get_default_mode() if modes else ""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         fields = 3 if modes else 2
