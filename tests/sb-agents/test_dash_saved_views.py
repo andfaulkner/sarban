@@ -502,7 +502,7 @@ class ViewBlockTests(TempFiles):
         d._safe_addstr = lambda y, x, text, attr=0: cells.append((y, x, text, attr))
         d._draw_view_block(w, sort, group)
         # One character per cell: "\0" fills the second cell of an emoji,
-        # and the emoji written past curses (⏏️) are laid over their blanks.
+        # and overlay glyphs are laid over their curses blanks.
         rows = {}
         overlays = [(y, x, text, 0) for y, x, text, _ in d._overlays or ()]
         for y, x, text, _ in cells + overlays:
@@ -523,10 +523,10 @@ class ViewBlockTests(TempFiles):
 
     def test_save_and_load_sit_at_the_right_end_of_the_row(self):
         # Full labels from 153 columns with these names; icons only below.
-        for w, want in ((160, "│ 💾 save ^S │ │ ⏏️ load ^L │"),
-                        (180, "│ 💾 save ^S │ │ ⏏️ load ^L │"),
-                        (140, "│ 💾 │ │ ⏏️ │"),
-                        (100, "│ 💾 │ │ ⏏️ │")):
+        for w, want in ((160, "│ 💾 save ^S │ │ 📂 load ^L │"),
+                        (180, "│ 💾 save ^S │ │ 📂 load ^L │"),
+                        (140, "│ 💾 │ │ 📂 │"),
+                        (100, "│ 💾 │ │ 📂 │")):
             d, rows = self.draw(w)
             self.assertEqual([a for _, _, a in d._view_items][-2:], VIEW_ACTIONS[-2:])
             if w >= 140:
