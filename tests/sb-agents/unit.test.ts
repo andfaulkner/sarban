@@ -983,6 +983,32 @@ describe("sb bg", () => {
       expect(err.stderr).toContain("requires CATEGORY, NAME, and PROMPT");
     }
   });
+
+  it("launches nothing in a folder Claude Code does not trust, with no terminal to ask on", async () => {
+    const { execaSync } = await import("execa");
+    const tmp = mkdtempSync(join(tmpdir(), "sb-bg-trust-"));
+    const bin = join(tmp, "bin");
+    const log = join(tmp, "calls.log");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "claude $*" >> "${log}"\n`, { mode: 0o755 });
+    try {
+      execaSync("bash", [SB_BG, "WCAG", "name", "prompt"], {
+        cwd: tmp,
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          SB_AGENTS_CLAUDE_CONFIG: join(tmp, "claude.json"),
+        },
+      });
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("Not launched: Claude Code does not trust this folder");
+      // Neither the trust prompt (it needs a terminal) nor the job was started.
+      expect(existsSync(log)).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 // ── Dash ───────────────────────────────────────────────────────────────────
