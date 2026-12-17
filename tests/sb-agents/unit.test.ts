@@ -62,6 +62,7 @@ const CHAINS_DATA_TESTS = join(__dirname, "test_chains.py");
 const LAUNCHED_BY_TESTS = join(__dirname, "test_launched_by.py");
 const VIEWS_DATA_TESTS = join(__dirname, "test_views.py");
 const BRANCHES_DATA_TESTS = join(__dirname, "test_branches.py");
+const DASH_BRANCH_MODAL_TESTS = join(__dirname, "test_dash_branch_modal.py");
 const DASH_SAVED_VIEWS_TESTS = join(__dirname, "test_dash_saved_views.py");
 const DASH_UNDO_TESTS = join(__dirname, "test_dash_undo.py");
 const DASH_RESTART_TESTS = join(__dirname, "test_dash_restart.py");
@@ -1355,6 +1356,12 @@ describe("dash", () => {
   it("branch data layer (git branches, tags, switch, merge) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [BRANCHES_DATA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("branch name focus stop and branch modal unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_BRANCH_MODAL_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
