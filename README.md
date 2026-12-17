@@ -257,6 +257,8 @@ A ticket often spans several repos. `./sb ticket` remembers which repos and bran
 
 `./sb prs` and `./sb jira` print those two tabs as plain text. `./sb agents-cli` does the job management from the shell: `list`, `tag`, `archive`, `restore`, `rename`, `prompts`, `queue`, `zombies`, `doctor` and more (`./sb agents-cli help`).
 
+**A folder Claude Code does not trust yet.** Claude Code starts no background job in a folder until you have answered its trust question there. When you start or queue a job, or launch a chain, in such a folder, the dashboard opens Claude Code on its own screen so you can answer. It closes once you have: yes starts the job, no cancels it. `./sb bg` and setup do the same, and `./sb agents-cli trust` asks from the shell.
+
 **Exact job states.** Run this once:
 
 ```bash
