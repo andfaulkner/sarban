@@ -926,6 +926,72 @@ class TestMerge(WriteTestBase):
         self.assertEqual(self.sh("stash", "list", cwd=self.clone), "")
 
 
+class TestDeleteLocal(WriteTestBase):
+    def test_delete_a_merged_branch(self):
+        self.two_branches()
+        self.sh("switch", "-q", "main")
+        self.sh("merge", "-q", "--no-edit", "feat")
+        res = self.w(br.delete_local_branch, self.repo, "feat")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["branch"], "feat")
+        self.assertNotIn("feat", self.names(br.list_branches(self.repo)))
+        self.assertFalse(res["unmerged"])
+
+    def test_delete_unmerged_without_force_fails(self):
+        self.two_branches()
+        self.sh("switch", "-q", "main")
+        res = self.w(br.delete_local_branch, self.repo, "feat")
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["unmerged"])
+        self.assertIn("feat", self.names(br.list_branches(self.repo)))
+
+    def test_force_delete_unmerged(self):
+        self.two_branches()
+        self.sh("switch", "-q", "main")
+        res = self.w(br.delete_local_branch, self.repo, "feat", force=True)
+        self.assertTrue(res["ok"], res)
+        self.assertNotIn("feat", self.names(br.list_branches(self.repo)))
+
+    def test_cannot_delete_checked_out_branch(self):
+        self.two_branches()
+        res = self.w(br.delete_local_branch, self.repo, "feat")
+        self.assertFalse(res["ok"])
+        self.assertIn("checked-out", res["message"])
+        self.assertIn("feat", self.names(br.list_branches(self.repo)))
+
+    def test_cannot_delete_nonexistent_branch(self):
+        res = self.w(br.delete_local_branch, self.repo, "nope")
+        self.assertFalse(res["ok"])
+        self.assertIn("not a local branch", res["message"])
+
+    def test_no_name(self):
+        res = self.w(br.delete_local_branch, self.repo, "")
+        self.assertFalse(res["ok"])
+        self.assertIn("No branch", res["message"])
+
+
+class TestDeleteRemote(WriteTestBase):
+    def test_delete_a_remote_branch(self):
+        self.with_origin()
+        res = self.w(br.delete_remote_branch, self.clone, "origin", "feat")
+        self.assertTrue(res["ok"], res)
+        remotes = self.names(br.list_branches(self.clone, remotes=True))
+        self.assertNotIn("origin/feat", remotes)
+
+    def test_delete_nonexistent_remote_branch_fails(self):
+        self.with_origin()
+        res = self.w(br.delete_remote_branch, self.clone, "origin", "nope")
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["message"])
+
+    def test_no_remote_or_branch(self):
+        res = self.w(br.delete_remote_branch, self.repo, "", "feat")
+        self.assertFalse(res["ok"])
+        self.assertIn("No remote", res["message"])
+        res = self.w(br.delete_remote_branch, self.repo, "origin", "")
+        self.assertFalse(res["ok"])
+
+
 # ── plain listing ──────────────────────────────────────────────────────────
 
 class TestRender(RepoTestBase):
