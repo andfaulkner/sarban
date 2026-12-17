@@ -8,9 +8,10 @@
 # branch of the repo the dash runs in (the _branches data layer, read when
 # the box opens and after `r`), in one of three sorts; Enter switches to the
 # one under the cursor, `m` merges the current branch into another (asking
-# first whether to pull that one), then leaves it checked out, and `p` pulls
-# main (else master). Tags lists the tags and marks the latest one in the
-# history of HEAD. A pull only fast-forwards; nothing is pushed.
+# first whether to pull that one), then leaves it checked out, `p` pulls
+# main (else master), and `d` deletes the branch under the cursor (local
+# only or remote only, never both; warns when unmerged). Tags lists the tags
+# and marks the latest one in the history of HEAD. A pull only fast-forwards.
 
 BRANCH_TAB_BRANCHES, BRANCH_TAB_TAGS = "branches", "tags"
 BRANCH_TABS = (BRANCH_TAB_BRANCHES, BRANCH_TAB_TAGS)
