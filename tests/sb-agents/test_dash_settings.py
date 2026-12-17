@@ -476,6 +476,7 @@ class SettingsSectionsTests(unittest.TestCase):
             "Claude Code model",
             "Claude Code effort level",
             "Mode new Claude jobs start in",
+            "Devin (off hides it and blocks new Devin sessions)",
             "Devin model",
         ]),
         ("Stuck jobs", [

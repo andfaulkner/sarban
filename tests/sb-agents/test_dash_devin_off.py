@@ -307,12 +307,15 @@ class MenuTests(DevinCase):
 
     def test_off_the_help_has_no_devin_keys(self):
         d = self.jobs_dash()
-        text = lambda: " ".join(  # noqa: E731
-            f"{k} {v}" for _t, rows in d._help_sections() for k, v in rows)
-        self.assertIn("Devin", text())
+        keys = lambda: [  # noqa: E731
+            k for _t, rows in d._help_sections() for k, _v in rows]
+        for key in ("N / Ctrl-Alt-N", "Ctrl-Alt-A"):
+            self.assertIn(key, keys())
         dash.set_devin_off(True)
-        self.assertNotIn("Devin", text())
-
+        for key in ("N / Ctrl-Alt-N", "Ctrl-Alt-A"):
+            self.assertNotIn(key, keys())
+        d.tab = dash.TAB_JIRA
+        self.assertNotIn("N / Ctrl-Alt-N", keys())
 
 if __name__ == "__main__":
     unittest.main()
