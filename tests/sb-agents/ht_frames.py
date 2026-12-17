@@ -135,8 +135,11 @@ class Dash:
 CLOCK_RE = re.compile(r"\s+\d{2}:\d{2}(?::\d{2})?\s*$")
 # At 80 columns the header is clipped mid-"auto:120s"; where it is clipped depends
 # on the digit count of the (masked) sync age, so every clipped form maps to one.
+# Row 0 folds as it narrows: "☕ Stay Awake" may lose its words (or be
+# dropped) and "⚙ Settings" may lose "Settings".
 AWAKE_RE = re.compile(
-    r"\s+(?:▸ )?☕ Stay Awake(?: \d+h\d{2}m)?(?: ◂)?(?:\s+(?:▸ )?⚙(?: ◂)?)?\s*$")
+    r"\s+(?:(?:▸ )?☕(?: Stay Awake)?(?: \d+h\d{2}m)?(?: ◂)?\s+)?"
+    r"(?:▸ )?⚙(?: Settings)?(?: ◂)?\s*$")
 AUTO_CLIPPED_RE = re.compile(r"auto:(?:1(?:20?)?)?$")
 
 
