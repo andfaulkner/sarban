@@ -4,13 +4,17 @@
 Covers the focus stop (drawn after `🌿`, the arrow keys between it, the
 folder name and the stuck chip / RAM above, Enter, a click, Esc, the
 tooltip, and a title line with no branch on it) and the modal of
-dash_branch.py on its Branches tab: the cursor on the current branch,
-every row reachable, `s` sort and its pref, `r` remotes and its pref,
-`/` filter, `c` copy, Enter to switch (with the question when files are
-changed or jobs are working), the mouse, the Tab switch and the footer.
+dash_branch.py. Branches tab: the cursor on the current branch, every
+row reachable, `s` sort and its pref, `r` remotes and its pref, `/`
+filter, `c` copy, Enter to switch (with the question when files are
+changed or jobs are working), `m` merge (the refusals, the target picker
+and its default, the confirm, every outcome), the mouse, the Tab switch
+and the footer. Tags tab: the latest-tag header, `◆`, the cursor, `s`
+and its pref, `/`, `c`, "No tags".
 
-The modal tests patch the _branches data layer; one test switches branch
-in a temp git repo under $TMPDIR. Nothing touches the workspace repo.
+The modal tests patch the _branches data layer; RealRepo and RealMerge
+switch, merge and read tags in temp git repos under $TMPDIR. Nothing
+touches the workspace repo.
 
 Run directly:  python3 tests/sb-agents/test_dash_branch_modal.py
 """
