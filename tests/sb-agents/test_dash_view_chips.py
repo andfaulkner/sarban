@@ -54,8 +54,8 @@ def make(**attrs):
 
 def draw(w, **attrs):
     """Draw the view block at width w. Returns (dash, writes, rows):
-    writes are (y, x, text, attr); rows map y to the drawn cells, an emoji
-    taking two."""
+    writes are (y, x, text, attr); rows map y to the drawn cells, one
+    character per cell, "\\0" in the second cell of an emoji."""
     d = make(**attrs)
     writes = []
     d._safe_addstr = lambda y, x, text, attr=0: writes.append((y, x, text, attr))
@@ -70,14 +70,14 @@ def draw(w, **attrs):
             row[x] = c
             x += 1
             if dash.char_width(c) == 2:
-                row[x] = ""
+                row[x] = "\0"
                 x += 1
     return d, writes, {y: "".join(r) for y, r in rows.items()}
 
 
 def box_text(d, rows, action):
     x0, x1, _ = next(i for i in d._view_items if i[2] == action)
-    return rows[dash.VIEW_Y][x0:x1]
+    return rows[dash.VIEW_Y][x0:x1].replace("\0", "")
 
 
 class GlyphCellsTests(unittest.TestCase):
