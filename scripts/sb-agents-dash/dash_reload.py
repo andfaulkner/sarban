@@ -116,6 +116,9 @@ class DashReloadMixin:
         meta["opened_at"] = now
         if launch["cat"]:
             meta["category"] = launch["cat"]
+        intent = (launch["job"].get("intent") or "").strip()
+        if intent:
+            meta["launch_intent"] = intent
         save = getattr(self, "_save_sidecar", None)
         if save:
             save()
