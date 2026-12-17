@@ -954,10 +954,10 @@ class WiringTests(MoveBase):
         self.assertIn("_action_move_to_queue",
                       [e[2] for e in dash.job_action_entries(member, 0)])
 
-    def test_multi_select_menu_entry_after_pause(self):
+    def test_multi_select_menu_entry_after_link_pr(self):
         row = {"kind": dash.ROW_JOB, "id": "j1"}
         entries = dash.job_action_entries(row, 2)
-        at = [e[0] for e in entries].index("Pause / resume")
+        at = [e[0] for e in entries].index("Link to a PR…")
         self.assertEqual(entries[at + 1], self.ENTRY)
 
     def test_no_menu_says_move_to_a_queue(self):

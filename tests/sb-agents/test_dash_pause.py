@@ -245,7 +245,7 @@ class Entries(unittest.TestCase):
     def test_selection_menu(self):
         es = self.labels(row("j"), 2)
         names = [e[0] for e in es]
-        self.assertEqual(names.index("Pause / resume"), names.index("Stop") + 1)
+        self.assertEqual(names.index("Stop"), names.index("Pause / resume") + 1)
 
     def test_headers(self):
         chain = {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x", "name": "x",
