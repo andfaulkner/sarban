@@ -34,6 +34,11 @@ def _load(name, filename):
 dash = _load("dash", "sb-agents-dash.py")
 helper = dash._helper
 
+# The folder these tests run in counts as trusted by Claude Code, whatever the
+# machine's ~/.claude.json says: no test here opens its trust prompt
+# (test_trust.py covers that).
+dash._helper.dir_trusted = lambda cwd, config_path=None: True
+
 SETTLE = helper.QUEUE_SETTLE_SECS
 
 _tmp_links = tempfile.TemporaryDirectory()

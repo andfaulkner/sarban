@@ -26,6 +26,11 @@ import test_dash_jira as tj  # noqa: E402
 dash = tj.dash
 helper = dash._helper
 
+# The folder these tests run in counts as trusted by Claude Code, whatever the
+# machine's ~/.claude.json says: no test here opens its trust prompt
+# (test_trust.py covers that).
+dash._helper.dir_trusted = lambda cwd, config_path=None: True
+
 ENTRY = ("Mode for new Claude jobs…", "M", "_action_pick_job_mode", ())
 
 

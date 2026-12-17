@@ -25,6 +25,11 @@ _spec = importlib.util.spec_from_file_location(
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
+# The folder these tests run in counts as trusted by Claude Code, whatever the
+# machine's ~/.claude.json says: no test here opens its trust prompt
+# (test_trust.py covers that).
+dash._helper.dir_trusted = lambda cwd, config_path=None: True
+
 
 def make_dashboard():
     d = dash.Dashboard.__new__(dash.Dashboard)

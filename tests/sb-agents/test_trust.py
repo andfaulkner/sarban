@@ -327,7 +327,11 @@ class LaunchPathTests(unittest.TestCase):
         d._move_targets = lambda skip: [target]
         d._fuzzy_pick = mock.Mock(return_value=target)
         chain = {"title": "X", "path": "/nowhere/x-prompt.md"}
-        self.refused(d, lambda d: self.assertFalse(d._enqueue_chain(chain)))
+        with mock.patch.object(dash._chains, "project_root",
+                               return_value="/nowhere"):
+            ask = self.refused(
+                d, lambda d: self.assertFalse(d._enqueue_chain(chain)))
+        ask.assert_called_once_with("/nowhere")
         self.assertEqual(d.flash_msg, "Not queued: folder not trusted")
 
     def test_a_chain_file(self):
