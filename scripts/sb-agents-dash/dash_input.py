@@ -64,6 +64,7 @@ class DashInputMixin:
             raise KeyboardInterrupt
         if ch == curses.KEY_RESIZE:
             self._panel_dirty = True  # the divider may have moved
+            self._overlays_sent = None  # the repaint wipes overlay glyphs
             if getattr(self, "panel_hosted", False):
                 # tmux keeps old cells when a pane grows (zoom, split in a
                 # narrow window), and ncurses' idea of them goes stale:

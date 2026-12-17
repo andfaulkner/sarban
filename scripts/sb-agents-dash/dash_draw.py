@@ -186,6 +186,14 @@ class DashDrawMixin:
     # True once a real curses screen owns fd 1 (set in __init__). Tests and
     # the --render paths leave it False, so nothing is written to fd 1.
     _overlay_tty = False
+    # What _write_overlays last wrote and when: (overlays, monotonic time),
+    # or None when the glyphs may have been wiped since (a modal drawn over
+    # the dashboard, a resize). draw() runs every 100 ms; rewriting the same
+    # bytes each time would keep the terminal busy for good.
+    _overlays_sent = None
+    # Some screens repaint stdscr past draw() (the legend, the editor): a
+    # glyph they wiped comes back within this many seconds at most.
+    OVERLAY_REFRESH_SECS = 2.0
 
     def _overlay(self, y, x, text, attr):
         """Show `text` (an OVERLAY_GLYPHS glyph) at (y, x) after the next
@@ -203,7 +211,14 @@ class DashDrawMixin:
         over the dashboard draws with flush=False, so no glyph lands on it.
         """
         if not self._overlays or not self._overlay_tty:
+            self._overlays_sent = None
             return
+        now = time.monotonic()
+        key = tuple(self._overlays)
+        sent = self._overlays_sent
+        if sent and sent[0] == key and now - sent[1] < self.OVERLAY_REFRESH_SECS:
+            return
+        self._overlays_sent = (key, now)
         out = ["\x1b7"]
         for y, x, text, attr in self._overlays:
             sgr = overlay_sgr(attr)
@@ -840,3 +855,7 @@ class DashDrawMixin:
         if flush:
             self.scr.refresh()
             self._write_overlays()
+        else:
+            # A modal goes on top: when it closes, ncurses repaints the
+            # cells under each glyph, so the next flush writes them again.
+            self._overlays_sent = None
