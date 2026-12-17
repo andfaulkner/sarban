@@ -7,7 +7,7 @@
 # hold every box with full labels (docs/todos/todo-agents-compact-top-rows.md).
 VIEW_CHIP_EMOJI = (
     ("_toggle_prioritize", "⭐"),
-    ("_action_toggle_only_chains", "⛓️"),
+    ("_action_toggle_only_chains", "🔗"),
     ("_toggle_flat_view", "🫓"),
     ("_action_toggle_only_queues", "📥"),
 )
@@ -15,7 +15,7 @@ VIEW_CHIP_EMOJI = (
 # Glyphs ncurses and the terminal size differently (N-class base + VS16:
 # ncurses counts 1 cell, the terminal draws 2). Curses gets two blank cells
 # in their place; Dashboard._write_overlays paints the glyph on top.
-OVERLAY_GLYPHS = ("⛓️", "⏏️")
+OVERLAY_GLYPHS = ("⏏️",)
 
 # The save / load boxes at the right edge: (emoji, word, key hint, action).
 # Full form "<emoji> <word> <hint>"; they fold to the emoji alone together
