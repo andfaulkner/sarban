@@ -103,7 +103,7 @@ class DashKeysMouseMixin:
         curses.KEY_END, ord("G") - 32, ord("/"), ord("f"), ord("s"), 9,
         ord("g"), ord("b"), ord("n"), ord("N"), 14, KEY_NEW_DEVIN, ord("r"),
         ord("S"), ord("?"), ord("m"), ord("M"), ord("u"), 25, curses.KEY_MOUSE,
-        curses.KEY_RESIZE,
+        curses.KEY_RESIZE, ord("v"), ord("i"),
     })
 
     def _handle_key(self, ch):
