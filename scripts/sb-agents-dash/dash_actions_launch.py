@@ -499,7 +499,7 @@ class DashActionsLaunchMixin:
                 cursor, sel = max(cursor - 1, 0), None
             elif ch in (4, curses.KEY_SF):
                 cursor, sel = min(cursor + JUMP_ROWS, len(rows) - 1), None
-            elif ch in (curses.KEY_SR,):
+            elif ch in (21, curses.KEY_SR):
                 cursor, sel = max(cursor - JUMP_ROWS, 0), None
             elif ch == curses.KEY_NPAGE:
                 cursor, sel = min(cursor + avail, len(rows) - 1), None
