@@ -96,7 +96,7 @@ The dashboard's code is in `scripts/sb-agents-dash/`; the entry file only loads 
   (`⛅` works, `☁️` drifts), append VS16 only to W/F bases, and use text
   presentation (no VS16) for 1-cell glyphs (`⛓`, `▣`). Check any new glyph
   in the real terminal, not just in Python.
-- When the UI must show an N-class glyph with VS16 (`⛓️`), never pass it to
+- When the UI must show an N-class glyph with VS16 (`⛓️`, `⏏️`), never pass it to
   curses: put two blank cells there, then after `refresh()` write the glyph
   straight to the terminal (save cursor, CUP, SGR, glyph, reset, restore),
   only on a tty and never over a modal (`_write_overlays` in `dash_draw.py`).
