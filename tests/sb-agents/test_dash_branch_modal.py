@@ -301,22 +301,23 @@ class Drawing(unittest.TestCase):
 # ── The modal ───────────────────────────────────────────────────────────────
 
 def br(name, current=False, remote=False, commit=0, opened=0, created=0,
-       author="Ann", subject="work"):
+       author="Ann", subject="work", merged=None):
     return {"name": name, "short": name.split("/", 1)[1] if remote else name,
             "remote": remote, "current": current, "sha": "abc",
             "commit_at": NOW - commit, "opened_at": NOW - opened if opened else 0,
             "created_at": NOW - created if created else 0, "author": author,
-            "subject": subject, "upstream": ""}
+            "subject": subject, "upstream": "", "merged": merged}
 
 
 LOCAL = [
     br("main", current=True, commit=5000, opened=10, created=900000),
-    br("feat/a", commit=100, opened=50, created=1000),
-    br("old-thing", commit=800000, created=700000),
-    br("zeta", commit=2000, created=5),
+    br("feat/a", commit=100, opened=50, created=1000, merged=False),
+    br("old-thing", commit=800000, created=700000, merged=True),
+    br("zeta", commit=2000, created=5, merged=False),
 ]
-REMOTE = LOCAL + [br("origin/main", remote=True, commit=5000),
-                  br("origin/wip", remote=True, commit=30)]
+REMOTE = LOCAL + [br("origin/main", remote=True, commit=5000, merged=True),
+                  br("origin/wip", remote=True, commit=30, merged=False)]
+MAIN_BASE = {"name": "main", "ref": "refs/heads/main"}
 
 TAGS = [
     {"name": "v1.0", "at": NOW - 86400 * 30, "sha": "a", "subject": "first", "annotated": True},
@@ -373,6 +374,7 @@ class ModalBase(unittest.TestCase):
             mock.patch.object(dash.curses, "color_pair", return_value=0),
             mock.patch.object(B, "is_repo", return_value=True),
             mock.patch.object(B, "list_branches", side_effect=self.list_branches),
+            mock.patch.object(B, "merge_base", side_effect=lambda cwd: self.base),
             mock.patch.object(B, "dirty_files", side_effect=lambda cwd: list(self.dirty)),
             mock.patch.object(B, "switch_branch", side_effect=self.switch_branch),
             mock.patch.object(B, "current_branch",
@@ -383,6 +385,7 @@ class ModalBase(unittest.TestCase):
             mock.patch.object(B, "latest_tag", side_effect=lambda cwd: self.latest),
         ]
         self.tags, self.latest = list(TAGS), dict(LATEST)
+        self.base = dict(MAIN_BASE)
         self.merge_into = mock.Mock(side_effect=lambda cwd, target: dict(
             self.merge_result, target=target))
         self.merge_result = {"ok": True, "stage": "done", "source": "feat/a",
@@ -471,6 +474,25 @@ class ModalOpen(ModalBase):
         self.assertTrue(rows[1].startswith("   feat/a"))
         for r in rows:
             self.assertEqual(dash.display_width(r), 100)
+
+    def test_the_merged_column_and_its_base(self):
+        self.run_modal([ESC])
+        self.assertIn("4 branches  ·  merged into: main", self.screen.line(2))
+        rows = {self.screen.line(y)[3:15].strip(): self.screen.line(y) for y in range(3, 7)}
+        self.assertIn("  base  ", rows["main"])
+        self.assertIn("  not merged  ", rows["feat/a"])
+        self.assertRegex(rows["old-thing"], r"  merged {6}")
+        merged_attr = next(a for x, t, a in self.screen.frames[-1][3]
+                           if t.strip() == "base")
+        self.assertTrue(merged_attr & curses.A_DIM)
+
+    def test_no_base_no_merged_column(self):
+        self.base = None
+        self.run_modal([ESC])
+        self.assertIn("no main or master: merged not shown", self.screen.line(2))
+        text = "\n".join(self.screen.line(y) for y in range(3, 7))
+        self.assertNotIn("merged", text)
+        self.assertNotIn("base", text)
 
     def test_q_closes(self):
         self.run_modal([ord("q"), ord("x")])
@@ -949,6 +971,24 @@ class PureHelpers(unittest.TestCase):
             self.assertEqual(sum(dash.display_width(t) for t, _ in cells), width)
         cells = dict((k, t) for t, k in dash.branch_row_cells(b, "name", 20, 8, 100, now=NOW))
         self.assertEqual(cells["age"].strip(), "2h")
+
+    def test_merged_cells(self):
+        self.assertEqual(dash.branch_merged_text(br("a", merged=True)), "merged")
+        self.assertEqual(dash.branch_merged_text(br("a", merged=False)), "not merged")
+        self.assertEqual(dash.branch_merged_text(br("main")), "base")
+        self.assertEqual(dash.branch_base_text(MAIN_BASE), "merged into: main")
+        self.assertEqual(dash.branch_base_text({"name": "master"}), "merged into: master")
+        self.assertEqual(dash.branch_base_text(None), "no main or master: merged not shown")
+        b = br("feat/x", merged=False, subject="x" * 200)
+        for width in (30, 60, 100):
+            cells = dash.branch_row_cells(b, "name", 14, 16, width, now=NOW,
+                                          merged_w=dash.BRANCH_MERGED_CELLS)
+            self.assertEqual(sum(dash.display_width(t) for t, _ in cells), width)
+        cells = dict((k, t) for t, k in dash.branch_row_cells(
+            b, "name", 20, 8, 100, now=NOW, merged_w=dash.BRANCH_MERGED_CELLS))
+        self.assertEqual(cells["merged"], "  not merged")
+        kinds = [k for _t, k in dash.branch_row_cells(b, "name", 20, 8, 100, now=NOW)]
+        self.assertNotIn("merged", kinds)
 
     def test_the_age_follows_the_sort(self):
         b = br("x", commit=86400 * 3, opened=60, created=86400 * 20)

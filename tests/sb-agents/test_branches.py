@@ -423,6 +423,58 @@ class TestRealSorts(RepoTestBase):
                          ["main", "mid", "old", "zed"])
 
 
+class TestMerged(RepoTestBase):
+    def merged(self, cwd=None, remotes=False):
+        return {b["name"]: b["merged"] for b in br.list_branches(cwd or self.repo, remotes=remotes)}
+
+    def test_merge_base_is_main(self):
+        self.sh("branch", "master")
+        self.assertEqual(br.merge_base(self.repo), {"name": "main", "ref": "refs/heads/main"})
+
+    def test_merge_base_is_master_when_there_is_no_main(self):
+        self.sh("branch", "-m", "main", "master")
+        self.assertEqual(br.merge_base(self.repo), {"name": "master", "ref": "refs/heads/master"})
+
+    def test_merge_base_falls_back_to_origin(self):
+        self.with_origin()
+        self.sh("switch", "-q", "-c", "work", cwd=self.clone)
+        self.sh("branch", "-D", "main", cwd=self.clone)
+        self.assertEqual(br.merge_base(self.clone),
+                         {"name": "origin/main", "ref": "refs/remotes/origin/main"})
+
+    def test_no_main_or_master_means_no_base_and_merged_is_none(self):
+        self.sh("branch", "-m", "main", "trunk")
+        self.sh("branch", "feat")
+        self.assertIsNone(br.merge_base(self.repo))
+        self.assertEqual(self.merged(), {"trunk": None, "feat": None})
+
+    def test_branches_are_marked_merged_or_not(self):
+        self.branch_from_main("done", T0 + DAY)
+        self.branch_from_main("open", T0 + 2 * DAY)
+        self.sh("switch", "-q", "main")
+        self.sh("merge", "-q", "--no-edit", "--no-ff", "done", stamp=T0 + 3 * DAY)
+        self.sh("branch", "fresh")  # no commits of its own: in main's history
+        self.assertEqual(self.merged(),
+                         {"main": None, "done": True, "open": False, "fresh": True})
+
+    def test_judged_against_master_when_there_is_no_main(self):
+        self.sh("branch", "-m", "main", "master")
+        self.sh("switch", "-q", "-c", "feat")
+        self.commit("b.txt", "b\n", "feat work", T0 + DAY)
+        self.assertEqual(self.merged(), {"master": None, "feat": False})
+
+    def test_remote_branches_are_judged_too(self):
+        self.with_origin()
+        got = self.merged(self.clone, remotes=True)
+        self.assertEqual(got, {"main": None, "origin/main": True, "origin/feat": False})
+        self.assertNotIn("origin/feat", br.merged_names(self.clone, "refs/heads/main"))
+
+    def test_merged_names_never_raises(self):
+        self.assertEqual(br.merged_names(self.root / "missing", "refs/heads/main"), set())
+        self.assertEqual(br.merged_names(self.repo, ""), set())
+        self.assertIsNone(br.merge_base(self.root / "missing"))
+
+
 class TestDefaultAndMergeTarget(RepoTestBase):
     def test_main_wins(self):
         self.sh("branch", "master")
