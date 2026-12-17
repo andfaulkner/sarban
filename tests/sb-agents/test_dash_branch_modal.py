@@ -557,7 +557,7 @@ class ModalFilterCopy(ModalBase):
         self.run_modal([ord("/"), ord("z"), ord("q"), ESC, ESC])
         self.assertTrue(any("/zq" in f.get(2, [(0, "", 0)])[0][1]
                             for f in self.screen.frames))
-        self.assertIn("No branch matches", self.screen.text(-3))
+        self.assertIn("No branch matches", self.screen.text(-2))
         self.assertEqual(self.switched, [])
 
     def test_backspace_and_esc_clears_then_closes(self):
@@ -601,8 +601,9 @@ class ModalMouse(ModalBase):
     def test_a_click_moves_and_a_double_click_switches(self):
         mouse = [(0, 5, dash.BRANCH_LIST_TOP + 2, 0, curses.BUTTON1_CLICKED),
                  (0, 5, dash.BRANCH_LIST_TOP + 1, 0, curses.BUTTON1_DOUBLE_CLICKED)]
-        self.run_modal([curses.KEY_MOUSE, curses.KEY_MOUSE])
+        self.run_modal([curses.KEY_MOUSE, ESC], mouse=mouse[:1])
         self.assertEqual(self.switched, [])
+        self.assertEqual(self.screen.cursor_name(), "old-thing")
         self.run_modal([curses.KEY_MOUSE, curses.KEY_MOUSE], mouse=mouse)
         self.assertEqual(self.switched, ["feat/a"])
 
@@ -621,8 +622,8 @@ class ModalMouse(ModalBase):
         x_tags = title.index(" Tags ") + 1
         x_sort = title.index("sort:")
         x_rem = title.index("remotes:")
-        mouse = [(0, x_sort, 0, 0, curses.BUTTON1_CLICKED),
-                 (0, x_rem, 0, 0, curses.BUTTON1_CLICKED),
+        mouse = [(0, x_rem, 0, 0, curses.BUTTON1_CLICKED),   # before sort moves it
+                 (0, x_sort, 0, 0, curses.BUTTON1_CLICKED),
                  (0, x_tags, 0, 0, curses.BUTTON1_CLICKED)]
         self.run_modal([curses.KEY_MOUSE] * 3 + [ESC], mouse=mouse)
         self.assertEqual(self.prefs(), {"branch_sort": "created",
@@ -632,7 +633,7 @@ class ModalMouse(ModalBase):
 
 class ModalTabs(ModalBase):
     def test_tab_flips_to_the_tags_placeholder_and_back(self):
-        self.run_modal([TAB, ENTER, ord("s"), ord("j"), curses.KEY_BTAB, ENTER])
+        self.run_modal([TAB, ENTER, ord("s"), ord("j"), curses.KEY_BTAB, ord("j"), ENTER])
         texts = [Screen.text(self.screen, i) for i in range(len(self.screen.frames))]
         tags_frame = texts[1]
         self.assertIn("[Tags]", tags_frame)
