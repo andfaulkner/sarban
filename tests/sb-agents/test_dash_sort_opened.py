@@ -181,39 +181,35 @@ def kinds(rows):
 
 
 class OpenedSortMarkedQueueTests(unittest.TestCase):
-    """The queue hangs off `r`, which is pinned, current or active."""
+    """The queue hangs off `r`, which is pinned, current or active.
+    A marked queue respects its tier in the opened sort, like every
+    other sort."""
 
     MARKS = ("pins", "current_set", "active_set")
 
-    def test_a_job_opened_later_goes_above_a_marked_queue(self):
+    def test_a_marked_queue_leads_the_unmarked_jobs(self):
         jobs = [job("r", 2, "working"), job("d", 3), job("old", 1)]
         queue = [entry("q1", "r")]
         for mark in self.MARKS:
             with self.subTest(mark=mark):
                 got = order(rows(jobs, queue=queue, **{mark: {"r"}}))
-                self.assertEqual(got, ["d", "queuehdr:r", "r", "old"])
+                self.assertEqual(got, ["queuehdr:r", "r", "d", "old"])
 
-    def test_a_folded_marked_queue_sorts_the_same_way(self):
+    def test_a_folded_marked_queue_leads_too(self):
         jobs = [job("r", 2, "working"), job("d", 3), job("old", 1)]
         got = order(rows(
             jobs, queue=[entry("q1", "r")], collapsed_queues={"r"},
             active_set={"r"},
         ))
-        self.assertEqual(got, ["d", "queuehdr:r", "old"])
+        self.assertEqual(got, ["queuehdr:r", "d", "old"])
 
-    def test_a_marked_queue_opened_last_leads_the_unmarked_jobs(self):
-        jobs = [job("r", 5, "working"), job("d", 3), job("old", 1)]
-        got = order(rows(jobs, queue=[entry("q1", "r")], pins={"r"}))
-        self.assertEqual(got, ["queuehdr:r", "r", "d", "old"])
-
-    def test_marked_jobs_without_a_queue_still_lead(self):
+    def test_marked_jobs_with_a_queue_in_their_tier(self):
         jobs = [job("p", 1), job("r", 2, "working"), job("d", 3)]
         got = rows(jobs, queue=[entry("q1", "r")], pins={"p", "r"})
-        self.assertEqual(order(got), ["p", "d", "queuehdr:r", "r"])
-        # One line, under the pinned job: none around the queue.
+        self.assertEqual(order(got), ["p", "queuehdr:r", "r", "d"])
         self.assertEqual(
             [k for k in kinds(got) if k != dash.ROW_BLOCK_END],
-            ["p", dash.ROW_SEPARATOR, "d", "queuehdr:r", "r"],
+            ["p", "queuehdr:r", "r", dash.ROW_SEPARATOR, "d"],
         )
 
     def test_the_queue_header_keeps_its_mark(self):
@@ -228,12 +224,12 @@ class OpenedSortMarkedQueueTests(unittest.TestCase):
         queue = [entry("h1", "r", job_id="p")]
         sidecar = {"p": {"opened_at": stamp(4)}}
         got = order(rows(jobs, sidecar, queue=queue, pins={"r"}))
-        self.assertEqual(got, ["y", "queuehdr:r", "r", "x"])
+        self.assertEqual(got, ["queuehdr:r", "r", "y", "x"])
 
-    def test_other_sorts_keep_a_marked_queue_in_its_tier(self):
+    def test_every_sort_keeps_a_marked_queue_in_its_tier(self):
         jobs = [job("r", 2), job("d", 3), job("old", 1)]
         queue = [entry("q1", "r")]
-        for sort_key in ("date", "age", "name", "state", "manual"):
+        for sort_key in ("date", "age", "name", "state", "manual", "opened"):
             with self.subTest(sort=sort_key):
                 got = order(rows(jobs, queue=queue, pins={"r"},
                                  sort_key=sort_key))
