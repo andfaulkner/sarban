@@ -110,6 +110,9 @@ const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
 // Keep the dashboard from listing the developer's real Devin sessions.
 process.env.SB_AGENTS_DEVIN_BIN = "sb-agents-test-no-devin";
+// Force devin_available() to return True so tests that expect Devin UI
+// entries pass even though the fake binary is not on PATH.
+process.env.SB_DEVIN = "1";
 // Same for the PR-link caches the dashboard writes on every recompute.
 process.env.SB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "sb-agents-test-pr-links.json");
 process.env.SB_AGENTS_LIVE_CACHE = join(tmpdir(), "sb-agents-test-live-cache.json");
