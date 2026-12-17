@@ -107,6 +107,51 @@ class TestCtrlO(unittest.TestCase):
         self.assertEqual(order[i - 1], "nl")
         self.assertEqual(order[i + 1], "nonl")
 
+    def test_ctrl_o_in_a_claude_job_prompt_picks_the_mode_too(self):
+        d = self._setup("claude")
+        d._job_editor_modes = True
+        d.job_mode = "plan"
+        d._action_pick_job_model_effort.return_value = (
+            "claude-sonnet-5-5", "high", "acceptEdits")
+        _run_editor(d)
+        d._action_pick_job_model_effort.assert_called_once_with(mode="plan")
+        self.assertEqual(d._job_model_override, "claude-sonnet-5-5")
+        self.assertEqual(d._job_mode_override, "acceptEdits")
+        self.assertEqual(d.job_mode, "plan")  # M is left as it is
+        self.assertEqual(
+            d.seen_flash[1], "Job override: Sonnet 5.5 high, acceptEdits mode")
+
+    def test_ctrl_o_picker_starts_on_the_mode_picked_before(self):
+        d = self._setup("claude")
+        d._job_editor_modes = True
+        d.job_mode = "plan"
+        d._job_mode_override = ""
+        d._action_pick_job_model_effort.return_value = ("sonnet", "low", "")
+        _run_editor(d)
+        d._action_pick_job_model_effort.assert_called_once_with(mode="")
+
+    def test_ctrl_o_bypass_is_asked_about_first(self):
+        for ok, want in ((True, "bypassPermissions"), (False, None)):
+            with self.subTest(ok=ok):
+                d = self._setup("claude")
+                d._job_editor_modes = True
+                d.job_mode = ""
+                d._confirm = mock.Mock(return_value=ok)
+                d._action_pick_job_model_effort.return_value = (
+                    "sonnet", "low", "bypassPermissions")
+                _run_editor(d)
+                d._confirm.assert_called_once()
+                self.assertEqual(getattr(d, "_job_mode_override", None), want)
+                self.assertEqual(d._job_model_override, "sonnet")
+                self.assertEqual(d.seen_flash[1].endswith("(bypass declined)"),
+                                 not ok)
+
+    def test_ctrl_o_outside_a_job_prompt_has_no_mode(self):
+        d = self._setup("claude")
+        d._job_editor_modes = False
+        _run_editor(d)
+        d._action_pick_job_model_effort.assert_called_once_with()
+
     def test_ctrl_o_devin_cancel_keeps_overrides(self):
         d = self._setup("devin")
         d._action_pick_job_devin_model.return_value = None
@@ -201,31 +246,51 @@ class TestEditAndLaunchBackend(unittest.TestCase):
 class TestQueuedCtrlO(unittest.TestCase):
     """Ctrl-O on a queued row opens the picker without the prompt editor."""
 
-    def _dash(self, pick, backend="claude"):
+    def _dash(self, pick, backend="claude", mode=""):
         d = dash.Dashboard.__new__(dash.Dashboard)
         d.flash_msg = ""
         d.jobs_dir = "jobs"
         d.cursor = 0
         d.rows = [{"kind": dash.ROW_QUEUED, "qid": "q1", "id": "queued:q1"}]
         d._queued_entry = lambda qid: {"id": qid, "backend": backend,
-                                       "model": "", "effort": ""}
+                                       "model": "", "effort": "", "mode": mode}
         d._queued_reload_to = mock.Mock()
         d._edit_text = mock.Mock()
+        d._confirm = mock.Mock(return_value=True)
         d._action_pick_job_model_effort = mock.Mock(return_value=pick)
         d._action_pick_job_devin_model = mock.Mock(return_value=pick[0])
         return d
 
     def test_enter_saves_pick_without_editing_prompt(self):
-        d = self._dash(("claude-sonnet-5-5", "high"))
+        d = self._dash(("claude-sonnet-5-5", "high", ""))
         with mock.patch.object(dash._helper, "update_queue_entry") as upd:
             d._action_queued_model_effort()
         upd.assert_called_once_with(
-            "jobs", "q1", model="claude-sonnet-5-5", effort="high")
+            "jobs", "q1", model="claude-sonnet-5-5", effort="high", mode="")
         d._edit_text.assert_not_called()
         d._queued_reload_to.assert_called_once_with("queued:q1")
 
+    def test_a_claude_entry_picks_its_mode_too(self):
+        d = self._dash(("sonnet", "low", "acceptEdits"), mode="plan")
+        with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+            d._action_queued_model_effort()
+        d._action_pick_job_model_effort.assert_called_once_with(mode="plan")
+        upd.assert_called_once_with(
+            "jobs", "q1", model="sonnet", effort="low", mode="acceptEdits")
+        self.assertIn("acceptEdits mode", d.flash_msg)
+        self.assertIsNone(d._job_mode_override)
+
+    def test_a_declined_bypass_keeps_the_entry_mode(self):
+        d = self._dash(("sonnet", "low", "bypassPermissions"), mode="plan")
+        d._confirm.return_value = False
+        with mock.patch.object(dash._helper, "update_queue_entry") as upd:
+            d._action_queued_model_effort()
+        d._confirm.assert_called_once()
+        upd.assert_called_once_with(
+            "jobs", "q1", model="sonnet", effort="low", mode="plan")
+
     def test_cancel_changes_nothing(self):
-        d = self._dash((None, None))
+        d = self._dash((None, None, None))
         with mock.patch.object(dash._helper, "update_queue_entry") as upd:
             d._action_queued_model_effort()
         upd.assert_not_called()
