@@ -55,6 +55,7 @@ class DashInitMixin:
     _scope_span = None
     _scope_focus = False
     _branch_span = None
+    _branch_focus = False
     _branch_cache = (0.0, "")
     _tooltip = None  # (text, y, x0, x1) of the open tooltip modal
     _tooltip_sticky = False  # when True, tooltip stays visible across navigation

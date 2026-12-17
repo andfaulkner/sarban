@@ -239,8 +239,23 @@ class DashDrawMixin:
                         attr = curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD
                     self._safe_addstr(TABS_BASE_Y, lx, label, attr)
                     self._scope_span = (lx, lx + lw)
+            # The branch name too: Enter / click opens the branch modal.
+            branch_marker = "─ 🌿 "
+            at = counts_text.find(branch_marker)
+            if at >= 0:
+                branch = counts_text[at + len(branch_marker):].split("  [")[0].rstrip()
+                bx = counts_x + display_width(counts_text[:at + len(branch_marker)])
+                bw = display_width(branch)
+                if branch and bx + bw <= w:
+                    attr = curses.color_pair(C_DIM) | curses.A_UNDERLINE
+                    if self._branch_focus:
+                        attr = curses.color_pair(C_CYAN) | curses.A_UNDERLINE | curses.A_BOLD
+                    self._safe_addstr(TABS_BASE_Y, bx, branch, attr)
+                    self._branch_span = (bx, bx + bw)
         if self._scope_focus and not self._scope_span:
             self._scope_focus = False
+        if self._branch_focus and not self._branch_span:
+            self._branch_focus = False
         # Digital 24-hour clock, top right (row 0 is empty right of the tab tops).
         clock = format_clock()
         clock_x = w - 1 - len(clock)
