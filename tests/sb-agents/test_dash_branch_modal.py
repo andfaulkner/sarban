@@ -748,7 +748,6 @@ class ModalMerge(ModalBase):
     def test_esc_in_the_picker_or_the_confirm_does_nothing(self):
         d = self.merge(keys=[ord("m"), ESC], pick=mock.Mock(return_value=None))
         d._choice_dialog.assert_not_called()
-        self.merge = self.merge
         self.merge(keys=[ord("m"), ESC], picks=[None])
         self.merge_into.assert_not_called()
 
@@ -823,14 +822,14 @@ class ModalMerge(ModalBase):
             self.lists = []
             self.merge_result = {"ok": False, "stage": stage, "source": "feat/a",
                                  "message": f"{stage} said no"}
-            d = self.merge(keys=[ord("m"), ord("j"), ENTER])
+            d = self.merge(keys=[ord("m"), ESC, ord("x")])
             title, sections = d._show_text_modal.call_args.args
             self.assertEqual(title, "Could not merge feat/a into main")
             self.assertEqual(sections[0][1], f"{stage} said no")
             self.assertEqual(sections[1][1], "The repo is on feat/a.")
             self.assertEqual(d.flash_msg, "")
             self.assertEqual(self.lists, [False, False])           # re-read after it
-            self.assertEqual(self.switched[-1], "zeta")            # still in the modal
+            self.assertEqual(next(self.left), ord("x"))            # Esc closed, not m
 
 
 class ModalTags(ModalBase):
