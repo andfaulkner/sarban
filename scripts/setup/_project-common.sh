@@ -501,8 +501,7 @@ project_machine_tools() {
     info "claude not found — skipping Claude Code plugins"
     return 0
   fi
-  local default=n
-  [[ "$type" == polyrepo ]] && default=y
+  local default=y
   ask_yes_no "Install the Claude Code plugins Sarban uses?" "$default" || return 0
   local scope=project
   if [[ "$type" == single ]]; then
