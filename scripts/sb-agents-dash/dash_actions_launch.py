@@ -729,10 +729,12 @@ class DashActionsLaunchMixin:
         history = load_prompt_history()
         # Ctrl-O offers a Mode list only for a Claude job's prompt
         self._job_editor_modes = backend == "claude"
+        self._job_editor_base = label
         try:
             prompt = self._edit_job_prompt(label, initial, history)
         finally:
             self._job_editor_modes = False
+            self._job_editor_base = None
         if prompt is None:
             return
         record_prompt_history(prompt)
@@ -761,27 +763,29 @@ class DashActionsLaunchMixin:
                              link_pr_url=link_pr_url, link_jira_key=link_jira_key,
                              model=job_model, effort=job_effort, mode=job_mode)
 
+    def _job_editor_label(self, base):
+        """`base` and what the job in the prompt editor launches with:
+        [model effort] when overridden and, for a Claude job, [<mode> mode]
+        when it starts in one or one was picked for it. Ctrl-O redraws the
+        editor title with it (_job_editor_base)."""
+        tag = ""
+        mo = getattr(self, "_job_model_override", "")
+        eo = getattr(self, "_job_effort_override", "")
+        parts = [p for p in (model_display_name(mo) if mo else "", eo) if p]
+        if parts:
+            tag = f" [{' '.join(parts)}]"
+        mode = self._job_launch_mode()
+        picked = getattr(self, "_job_mode_override", None) is not None
+        if getattr(self, "_job_backend", "claude") == "claude" and (mode or picked):
+            tag += f" [{job_mode_label(mode)} mode]"
+        return base + tag
+
     def _edit_job_prompt(self, label, initial, history):
         """The prompt editor of _edit_and_launch, reopened while an
         [image: …] marker names a missing file. None when cancelled."""
-        backend = getattr(self, "_job_backend", "claude")
         while True:
-            override_tag = ""
-            mo = getattr(self, "_job_model_override", "")
-            eo = getattr(self, "_job_effort_override", "")
-            if mo or eo:
-                parts = []
-                if mo:
-                    parts.append(model_display_name(mo))
-                if eo:
-                    parts.append(eo)
-                override_tag = f" [{' '.join(parts)}]"
-            mode = self._job_launch_mode()
-            picked = getattr(self, "_job_mode_override", None) is not None
-            if backend == "claude" and (mode or picked):
-                override_tag += f" [{job_mode_label(mode)} mode]"
             prompt = self._edit_text(
-                label + override_tag, multiline=True, required=True,
+                self._job_editor_label(label), multiline=True, required=True,
                 confirm_cancel=True, complete_slash=True, allow_images=True,
                 initial=initial, hint=self.JOB_EDITOR_HINT, history=history,
                 allow_templates=True,
