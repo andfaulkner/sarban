@@ -467,8 +467,8 @@ describe('setup-single.sh: plugins', () => {
         'esac\nexit 1',
     );
     const repo = sb.gitRepo('repo');
-    // Settings: yes to all; branch; groups; CLAUDE.md no; exclude; hook; plugins yes.
-    const r = sb.run(SINGLE, [], { cwd: repo, input: 'a\n\n\n\n\nn\n\n\ny\n' });
+    // Settings: yes to all; four groups; CLAUDE.md no; exclude; hook; plugins yes.
+    const r = sb.run(SINGLE, [], { cwd: repo, input: 'a\n\n\n\n\n\nn\n\n\ny\n' });
     expect(r.status, r.out).toBe(0);
     const settings = JSON.parse(readFileSync(path.join(REPO_ROOT, '.claude', 'settings.json'), 'utf-8'));
     const declared = Object.keys(settings.enabledPlugins ?? {});
@@ -481,7 +481,7 @@ describe('setup-single.sh: plugins', () => {
   it('skips the plugins with a note when claude has no local scope', () => {
     sb.stub('claude', '[[ "$1 $2 $3" == "plugin install --help" ]] && echo "--scope user|project"; exit 1');
     const repo = sb.gitRepo('repo');
-    const r = sb.run(SINGLE, [], { cwd: repo, input: 'a\n\n\n\n\nn\n\n\ny\n' });
+    const r = sb.run(SINGLE, [], { cwd: repo, input: 'a\n\n\n\n\n\nn\n\n\ny\n' });
     expect(r.status, r.out).toBe(0);
     expect(r.stdout).toContain('This claude has no local plugin scope');
     expect(sb.calls()).not.toMatch(/^claude plugin install \S+ --scope/m);
