@@ -805,37 +805,12 @@ def queue_opened_times(queue, held_jobs, queue_clusters=None):
     return out
 
 
-# Flash tail when a job a queue hangs off is pinned or marked under the
-# opened sort: the queue stays where it is (see queue_untiered_ids).
-QUEUE_MARK_NOTE = " · sort: opened lists a queue by opened time, not by its mark"
-
-
-def queue_untiered_ids(enriched, queue, sort_key):
-    """Ids of the jobs whose own pin, current or active mark does not place
-    them under the `opened` sort: each job a queue hangs off.
-    A queue is drawn at that job's row, so in its tier it would stay above
-    every unmarked job, however recently one was opened. Under this sort a
-    queue goes by opened time alone, among the unmarked jobs; the mark still
-    shows on its header and counts again in every other sort.
-    Left as they are: a job in a job group (the group's own mark places it)
-    and a chain step (a chain keeps one tier for all its steps)."""
-    if sort_key != "opened" or not queue:
-        return set()
-    heads = queue_base_ids(queue)
-    return {
-        e["id"] for e in enriched
-        if e["id"] in heads and not e.get("grouped")
-        and not _helper.match_chain(e["name"])
-    }
-
-
 def _sort_enriched(items, sort_key, manual_order=None):
     """Sort enriched jobs; current > pinned > unpinned. Within a tier the
     date/age/run/mem sorts put blocked, then working, then idle jobs first.
     The opened sort does not: inside a tier it is newest-opened first and
     nothing else, so a job opened just now is above a working job (and the
-    queue behind it) that was opened earlier. A job a queue hangs off has
-    no tier under it (`untiered`, see queue_untiered_ids).
+    queue behind it) that was opened earlier.
     Jobs that tie on the chosen sort (no memory, same category, same state)
     are listed newest-opened first: every sort below is stable and starts
     from that order, never from the order the job folders were read in.
