@@ -2,6 +2,135 @@
 # Not a module. sb-agents-dash.py runs this file in its own namespace (see
 # PARTS there), so imports and names from earlier parts are in scope.
 
+# Chips of the view block that carry an emoji, by action, in screen order.
+# Full form "<emoji> <word>"; folded to the emoji alone when the row cannot
+# hold every box with full labels (docs/todos/todo-agents-compact-top-rows.md).
+VIEW_CHIP_EMOJI = (
+    ("_toggle_prioritize", "⭐"),
+    ("_action_toggle_only_chains", "⛓️"),
+    ("_toggle_flat_view", "🫓"),
+    ("_action_toggle_only_queues", "📥"),
+)
+
+# Glyphs ncurses and the terminal size differently (N-class base + VS16:
+# ncurses counts 1 cell, the terminal draws 2). Curses gets two blank cells
+# in their place; Dashboard._write_overlays paints the glyph on top.
+OVERLAY_GLYPHS = ("⛓️",)
+
+VIEW_RIGHT_DEFS = (
+    ("", "save", " ^S", "_action_save_view"),
+    ("", "load", " ^L", "_action_load_view"),
+)
+
+
+def _view_left_defs(sort_name, group_name, flat_value, folded):
+    words = {
+        "_toggle_prioritize": "prioritized",
+        "_action_toggle_only_chains": "chains",
+        "_toggle_flat_view": flat_value,
+        "_action_toggle_only_queues": "queues",
+    }
+    defs = [
+        ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
+        ("group: ", group_name, " g", "_action_pick_group_mode"),
+        ("", "active", "", "_action_toggle_hide_done"),
+    ]
+    for action, emoji in VIEW_CHIP_EMOJI:
+        if folded:
+            defs.append((emoji, "", "", action))
+        else:
+            defs.append((emoji + " ", words[action], "", action))
+    defs.append(("", "?", "", "_action_show_legend"))
+    return defs
+
+
+def view_block_boxes(rule_len, sort_name, group_name, flat_value):
+    """
+    Lay out the view block for a rule of `rule_len` cells. Returns
+    (placed, folded): placed is [(x, (prefix, value, hint, action, inner))]
+    in screen order, inner in cells. Full labels when every box fits;
+    else the emoji chips fold to the emoji alone, and then today's rules
+    apply: the right boxes shrink, then the left ones drop from the end.
+    """
+    def box(prefix, value, hint, action):
+        return (prefix, value, hint, action,
+                glyph_cells(prefix + value + hint) + 2)
+
+    def build(folded):
+        # Right-side boxes (save/load) are placed at the right edge. Space
+        # for them is reserved before left-side boxes are laid out, so a
+        # left-side overflow does not prevent them from appearing.
+        right = [box(*d) for d in VIEW_RIGHT_DEFS]
+        right_used = sum(b[4] + 3 for b in right)
+        # Shrink the right side until at least sort + group still fit in
+        # the left budget (their combined width is roughly 40 at most).
+        MIN_LEFT = 40
+        while right and 1 + right_used + MIN_LEFT > rule_len:
+            right_used -= right.pop()[4] + 3
+        # Left-side boxes by priority: the first that does not fit in the
+        # budget left over and every one after it are skipped.
+        defs = _view_left_defs(sort_name, group_name, flat_value, folded)
+        left = []
+        used = 1
+        budget = rule_len - right_used
+        for d in defs:
+            b = box(*d)
+            if used + b[4] + 2 > budget:
+                break
+            left.append(b)
+            used += b[4] + 3
+        whole = len(right) == len(VIEW_RIGHT_DEFS) and len(left) == len(defs)
+        return left, right, whole
+
+    left, right, whole = build(False)
+    folded = not whole
+    if folded:
+        left, right, _ = build(True)
+    # Screen order, which is also the ←/→ focus order: the left-hand boxes
+    # from column 1, then the right-hand ones ending where the rule ends
+    # (the same column as the ≡ button on the Models row).
+    placed = []
+    x = 1
+    for b in left:
+        placed.append((x, b))
+        x += b[4] + 3
+    x = rule_len - sum(b[4] + 3 for b in right) + 1
+    for b in right:
+        placed.append((x, b))
+        x += b[4] + 3
+    return placed, folded
+
+
+def _curses_text(text):
+    """`text` with each overlay glyph swapped for two blank cells."""
+    for g in OVERLAY_GLYPHS:
+        text = text.replace(g, "  ")
+    return text
+
+
+def overlay_sgr(attr):
+    """SGR parameters ("1;7;36") for a curses attribute, for text written
+    past ncurses by Dashboard._write_overlays."""
+    params = []
+    if attr & curses.A_BOLD:
+        params.append("1")
+    if attr & curses.A_DIM:
+        params.append("2")
+    if attr & curses.A_REVERSE:
+        params.append("7")
+    try:
+        fg, _bg = curses.pair_content(curses.pair_number(attr))
+    except (curses.error, ValueError, TypeError):
+        fg = -1
+    if 0 <= fg < 8:
+        params.append(str(30 + fg))
+    elif 8 <= fg < 16:
+        params.append(str(90 + fg - 8))
+    elif fg >= 16:
+        params.append(f"38;5;{fg}")
+    return ";".join(params)
+
+
 class DashDrawMixin:
     # ── Drawing ────────────────────────────────────────────────────────
 
@@ -18,107 +147,92 @@ class DashDrawMixin:
         "_action_toggle_only_queues",
     ))
 
+    # Text written straight to the terminal after the refresh: (y, x, text,
+    # curses attr). Set by draw(); see _write_overlays.
+    _overlays = ()
+    # True once a real curses screen owns fd 1 (set in __init__). Tests and
+    # the --render paths leave it False, so nothing is written to fd 1.
+    _overlay_tty = False
+
+    def _overlay(self, y, x, text, attr):
+        """Show `text` (an OVERLAY_GLYPHS glyph) at (y, x) after the next
+        refresh. The caller has drawn blank cells under it in curses."""
+        if not isinstance(self._overlays, list):
+            self._overlays = []
+        self._overlays.append((y, x, text, attr))
+
+    def _write_overlays(self):
+        """
+        Paint the overlays past ncurses: save the cursor and attributes,
+        move, write, restore. ncurses holds blanks in those cells, so its
+        idea of the row stays right; a repaint of them wipes the glyph
+        until this runs again after the next draw(flush=True). A modal
+        over the dashboard draws with flush=False, so no glyph lands on it.
+        """
+        if not self._overlays or not self._overlay_tty:
+            return
+        out = ["\x1b7"]
+        for y, x, text, attr in self._overlays:
+            sgr = overlay_sgr(attr)
+            out.append(f"\x1b[{y + 1};{x + 1}H\x1b[0{';' if sgr else ''}{sgr}m"
+                       f"{text}\x1b[0m")
+        out.append("\x1b8")
+        try:
+            os.write(1, "".join(out).encode("utf-8"))
+        except OSError:
+            pass
+
     def _draw_view_block(self, w, sort_name, group_name):
         rule = list("─" * max(w - 1, 0))
-        hide_on = getattr(self, "hide_done", False)
-        prio_on = getattr(self, "prioritize", True)
-        flat_on = getattr(self, "flat_view", False)
-        chains_on = getattr(self, "only_chains", False)
-        groups_on = getattr(self, "only_groups", False)
         lit = set()
-        if hide_on:
-            lit.add("_action_toggle_hide_done")
-        if prio_on:
-            lit.add("_toggle_prioritize")
-        if flat_on:
-            lit.add("_toggle_flat_view")
-        if chains_on:
-            lit.add("_action_toggle_only_chains")
-        if groups_on:
-            lit.add("_action_toggle_only_groups")
-        if getattr(self, "only_queues", False):
-            lit.add("_action_toggle_only_queues")
-        flat_value = "flat" if flat_on else "grouped"
-        # Right-side boxes (save/load) are placed at the right edge. Space
-        # for them is reserved before left-side boxes are laid out, so a
-        # left-side overflow does not prevent them from appearing. At very
-        # narrow widths the right side is dropped back to what fits.
-        right_defs = (
-            ("", "save", " ^S", "_action_save_view"),
-            ("", "load", " ^L", "_action_load_view"),
-        )
-        right = []
-        right_used = 0
-        for prefix, value, hint, action in right_defs:
-            inner = len(prefix) + len(value) + len(hint) + 2
-            right.append((prefix, value, hint, action, inner))
-            right_used += inner + 3
-        # Shrink the right side until at least sort + group still fit in
-        # the left budget (their combined width is roughly 40 at most).
-        MIN_LEFT = 40
-        while right and 1 + right_used + MIN_LEFT > len(rule):
-            dropped = right.pop()
-            right_used -= dropped[4] + 3
-        # Left-side boxes by priority: the first that does not fit in the
-        # budget left over and every one after it are skipped.
-        left = []
-        used = 1
-        budget = len(rule) - right_used
-        for prefix, value, hint, action in (
-            ("sort: ", sort_name, " s", "_action_pick_sort_mode"),
-            ("group: ", group_name, " g", "_action_pick_group_mode"),
-            ("", "active", "", "_action_toggle_hide_done"),
-            ("", "prioritized", "", "_toggle_prioritize"),
-            ("⛓ ", "chains", "", "_action_toggle_only_chains"),
-            ("≣ ", flat_value, "", "_toggle_flat_view"),
-            ("", "queues", "", "_action_toggle_only_queues"),
-            ("", "?", "", "_action_show_legend"),
+        for action, name, default in (
+            ("_action_toggle_hide_done", "hide_done", False),
+            ("_toggle_prioritize", "prioritize", True),
+            ("_toggle_flat_view", "flat_view", False),
+            ("_action_toggle_only_chains", "only_chains", False),
+            ("_action_toggle_only_groups", "only_groups", False),
+            ("_action_toggle_only_queues", "only_queues", False),
         ):
-            inner = len(prefix) + len(value) + len(hint) + 2
-            if used + inner + 2 > budget:
-                break
-            left.append((prefix, value, hint, action, inner))
-            used += inner + 3
-        # Screen order, which is also the ←/→ focus order: the left-hand boxes
-        # from column 1, then the right-hand ones ending where the rule ends
-        # (the same column as the ≡ button on the Models row).
-        placed = []
-        x = 1
-        for box in left:
-            placed.append((x, box))
-            x += box[4] + 3
-        x = len(rule) - sum(box[4] + 3 for box in right) + 1
-        for box in right:
-            placed.append((x, box))
-            x += box[4] + 3
+            if getattr(self, name, default):
+                lit.add(action)
+        flat_value = "flat" if getattr(self, "flat_view", False) else "grouped"
+        placed, _folded = view_block_boxes(
+            len(rule), sort_name, group_name, flat_value)
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
         items = []
         for i, (x, (prefix, value, hint, action, inner)) in enumerate(placed):
             self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
             self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
+            cprefix = _curses_text(prefix)
             if self._view_focus == i:
                 if action in lit:
-                    focus_attr = (curses.color_pair(C_CYAN)
-                                  | curses.A_REVERSE | curses.A_BOLD)
+                    prefix_attr = (curses.color_pair(C_CYAN)
+                                   | curses.A_REVERSE | curses.A_BOLD)
                 else:
-                    focus_attr = (curses.color_pair(C_CYAN) | curses.A_BOLD)
+                    prefix_attr = (curses.color_pair(C_CYAN) | curses.A_BOLD)
                 self._safe_addstr(
-                    VIEW_Y, x + 1, f" {prefix}{value}{hint} ",
-                    focus_attr,
+                    VIEW_Y, x + 1, f" {cprefix}{value}{hint} ", prefix_attr,
                 )
             elif action in lit:
+                prefix_attr = curses.A_REVERSE | curses.A_BOLD
                 self._safe_addstr(
-                    VIEW_Y, x + 1, f" {prefix}{value} ",
-                    curses.A_REVERSE | curses.A_BOLD,
+                    VIEW_Y, x + 1, f" {cprefix}{value} ", prefix_attr,
                 )
             else:
-                self._safe_addstr(VIEW_Y, x + 1, " " + prefix, curses.color_pair(C_DIM) | curses.A_DIM)
-                vx = x + 1 + 1 + len(prefix)
+                prefix_attr = dim
+                self._safe_addstr(VIEW_Y, x + 1, " " + cprefix, dim)
+                vx = x + 2 + glyph_cells(prefix)
                 self._safe_addstr(VIEW_Y, vx, value, 0)
                 if hint:
                     self._safe_addstr(
                         VIEW_Y, vx + len(value), hint, curses.A_BOLD | curses.A_DIM
                     )
+            for g in OVERLAY_GLYPHS:
+                at = prefix.find(g)
+                if at >= 0:
+                    self._overlay(
+                        VIEW_Y, x + 2 + glyph_cells(prefix[:at]), g, prefix_attr)
             rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
             items.append((x, x + inner + 2, action))
         self._safe_addstr(TABLE_TOP_Y, 0, "".join(rule), curses.A_DIM)
@@ -139,6 +253,7 @@ class DashDrawMixin:
         self._scope_span = None
         self._branch_span = None
         self._view_items = ()
+        self._overlays = []
         self._cursor_y = None
         lay = self._layout()
         if h < lay.rows_y + 2 or w < 40:
@@ -644,3 +759,4 @@ class DashDrawMixin:
 
         if flush:
             self.scr.refresh()
+            self._write_overlays()
