@@ -306,9 +306,9 @@ class JobsHelpCategoryTests(unittest.TestCase):
     def test_each_section_has_its_keys(self):
         for title, keys in (
             ("Move around", ["↑ / ↓", "Home / End", "↑ (at top row)"]),
-            ("Search & filter", ["/ or f", "*", "z", "click ⛓ chains", "click queues"]),
-            ("Sort & group", ["s", "g", "b / click group box", "click prioritized",
-                              "click ≣ grouped/flat", "Ctrl-S / Ctrl-L"]),
+            ("Search & filter", ["/ or f", "*", "z", "click ⛓ chains", "click 📥 queues"]),
+            ("Sort & group", ["s", "g", "b / click group box", "click ⭐ prioritized",
+                              "click 🫓 grouped/flat", "Ctrl-S / Ctrl-L"]),
             ("Expand & collapse", ["Enter / → / e", "←", "E"]),
             ("Start a job", ["n / Ctrl-N", "N / Ctrl-Alt-N", "d", "H"]),
             ("Prompt editor", ["Ctrl-O", "Ctrl-V", "Ctrl-Y", "↑ (when empty)",
@@ -691,7 +691,7 @@ class HelpTabViewTests(unittest.TestCase):
         frame = d.frames[0]
         all_text = " ".join(t for (_, _, t) in frame)
         self.assertNotIn("click ⛓ chains", all_text)
-        self.assertNotIn("click queues", all_text)
+        self.assertNotIn("click 📥 queues", all_text)
 
     def test_state_column_is_on_buttons_view(self):
         d = run([9, ord("q")])
