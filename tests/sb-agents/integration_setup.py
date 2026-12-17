@@ -2,7 +2,8 @@
 """Sarban setup from the real dashboard, driven through the headless terminal
 `ht` (plan docs/todos/todo-sarban-project-setup.md, Part 6). Everything is
 isolated: temp HOME, jobs dir, prefs, settings file and stub commands first
-on PATH (claude and gh fail, pinchtab is "installed", npm installs nothing).
+on PATH (claude only answers its trust prompt, gh fails, pinchtab is
+"installed", npm installs nothing).
 
 Scenario 1, a temp git repo and a stub setup program ($SB_AGENTS_SETUP_BIN):
   - the empty Jobs tab shows the setup block and its Setup button, and the
@@ -19,6 +20,8 @@ scripts/setup/setup-project.sh:
   - the picker's Polyrepo workspace runs the real setup with no codebase box
   - its prompts are answered on the terminal, and the repo selector (raw
     keys from /dev/tty) is driven for real: Space drops alpha, Enter keeps beta
+  - setup opens Claude Code's trust prompt for the folder (a stand-in claude
+    that asks on the terminal); "y" makes the folder trusted
   - the dashboard comes back showing `Setup finished: polyrepo`; the record says polyrepo
     and .claude/selected-repos.txt lists beta only
 
@@ -66,7 +69,18 @@ def stub(name, body):
     path.chmod(0o755)
 
 
-stub("claude", "exit 1")
+# claude: `claude /exit` is how setup and the dashboard open Claude Code's
+# trust prompt. This one asks on the terminal and saves a "y" in the temp
+# ~/.claude.json as Claude Code does; every other call fails.
+stub("claude", f"""
+[ "$1" = /exit ] || exit 1
+printf 'FAKE CLAUDE CODE: trust %s? [y/N] ' "$(pwd -P)"
+read -r answer </dev/tty
+[ "$answer" = y ] || exit 1
+{sys.executable} -c 'import json, sys
+json.dump({{"projects": {{sys.argv[2]: {{"hasTrustDialogAccepted": True}}}}}}, open(sys.argv[1], "w"))' \
+  "$HOME/.claude.json" "$(pwd -P)"
+""")
 stub("gh", "exit 1")
 stub("npm", "exit 1")
 stub("pinchtab", 'echo "pinchtab 1.0.0"')
@@ -270,6 +284,7 @@ def scenario_stub():
 # What to type at each prompt of the real setup, by the prompt's text. A
 # prompt not listed gets Enter (its default).
 ANSWERS = (
+    ("FAKE CLAUDE CODE: trust", "y"),
     ("with Claude", "n"),
     ("Install the turn hook", "n"),
     ("Claude Code plugins", "n"),
@@ -355,6 +370,14 @@ def scenario_real():
               sel.read_text() if sel.exists() else "missing")
         calls = (root / "calls.log").read_text() if (root / "calls.log").exists() else ""
         check("2 claude -p was never called", "claude -p" not in calls, calls)
+        check("2 setup opened Claude Code's trust prompt once",
+              calls.count("claude /exit") == 1, calls)
+        try:
+            projects = json.loads((root / "home/.claude.json").read_text())["projects"]
+        except (OSError, KeyError, ValueError):
+            projects = {}
+        check("2 the answer made the folder trusted",
+              projects.get(str(ws), {}).get("hasTrustDialogAccepted") is True, projects)
     finally:
         d.stop()
 
