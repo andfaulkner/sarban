@@ -10,24 +10,24 @@
 ──────────────────────│ Expand / collapse chain        Enter / e                                 │─────────────────────
    🔀       a1000002  │ Link to a PR…                  L                                         │opus 5.5    xhigh  [+]
   ────────────────────│ Park chain in a queue…         Q                                         │
-✅ 🧰       a1000001  │ New Claude job…                n / Ctrl-N                                │sonnet 5.5  high   [+]
-   🤖       a1000007  │ Chain launcher…                H                                         │                   [+]
-   🔍       a1000011  │ New Devin session…             N / Ctrl-Alt-N                            │                   [+]
-   💬       a1000008  │ Prompt history…                I                                         │                   [+]
-   ♿       a1000003  │ Toggle active ⭐               !                                         │                   [+]
-            a1000009  │ Toggle current 🔥              c                                         │fable 5.2   max    [+]
-            a1000010  │ Toggle pin 📌                  t                                         │                   [+]
-            a1000012  │ Toggle done ✅                 D                                         │                   [+]
-   🔗                 │ Promote tier                   +                                         │
-   🔗       a1000004  │ Demote tier                    -                                         │  opus 5.5         [+]
-   🔗       a1000005  │ Move up                        <                                         │  sonnet 5.5  mediu[+]
-   🔗       a1000006  │ Move down                      >                                         │  haiku 5.5   low  [+]
-                      │ New group from this chain…     G                                         │
-                      │ Add to a group…                Ctrl-G                                    │
-                      │ Rename chain…                  Ctrl-R                                    │
+✅ 🧰       a1000001  │ Toggle active ⭐               !                                         │sonnet 5.5  high   [+]
+   🤖       a1000007  │ Toggle current 🔥              c                                         │                   [+]
+   🔍       a1000011  │ Toggle pin 📌                  t                                         │                   [+]
+   💬       a1000008  │ Toggle done ✅                 D                                         │                   [+]
+   ♿       a1000003  │ Promote tier                   +                                         │                   [+]
+            a1000009  │ Demote tier                    -                                         │fable 5.2   max    [+]
+            a1000010  │ Rename chain…                  Ctrl-R                                    │                   [+]
+            a1000012  │ New group from this chain…     G                                         │                   [+]
+   🔗                 │ Add to a group…                Ctrl-G                                    │
+   🔗       a1000004  │ Move up                        <                                         │  opus 5.5         [+]
+   🔗       a1000005  │ Move down                      >                                         │  sonnet 5.5  mediu[+]
+   🔗       a1000006  │ Copy chain name                y                                         │  haiku 5.5   low  [+]
                       │ Archive                        a                                         │
                       │ Delete                         x                                         │
-                      │ Copy chain name                y                                         │
+                      │ New Claude job…                n / Ctrl-N                                │
+                      │ New Devin session…             N / Ctrl-Alt-N                            │
+                      │ Chain launcher…                H                                         │
+                      │ Prompt history…                I                                         │
                       │ Undo last change               u                                         │
                       │ Redo                           Ctrl-Y                                    │
                       │ Show only this project's jobs  *                                         │

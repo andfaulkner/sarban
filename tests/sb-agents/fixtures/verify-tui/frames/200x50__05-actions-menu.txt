@@ -15,24 +15,24 @@
    🔍       a1000011       done      YY-MM-DD HH:MM    6d     │ Expand / collapse chain        Enter / e                                 │W] Second look at the cache layer
    💬       a1000008       done      YY-MM-DD HH:MM   1mo     │ Link to a PR…                  L                                         │] Catch up on the review channel
    ♿       a1000003       stopped   YY-MM-DD HH:MM    2w     │ Park chain in a queue…         Q                                         │ Audit the checkout form
-            a1000009       done      YY-MM-DD HH:MM    3d     │ New Claude job…                n / Ctrl-N                                │23 Add an export button
-            a1000010       stopped   YY-MM-DD HH:MM    3d     │ Chain launcher…                H                                         │24 Fix the date picker
-            a1000012       done      YY-MM-DD HH:MM   11h     │ New Devin session…             N / Ctrl-Alt-N                            │ed scratch job
-   🔗                    ▾ ⛓   Widget (3/3 steps: 2 done, 1 fa│ Prompt history…                I                                         │
-   🔗       a1000004     │   done      YY-MM-DD HH:MM    4d   │ Toggle active ⭐               !                                         │et Chain [1/3] Plan the widget
-   🔗       a1000005     │   done      YY-MM-DD HH:MM    4d   │ Toggle current 🔥              c                                         │et Chain [2/3] Build the widget
-   🔗       a1000006     │   failed    YY-MM-DD HH:MM    4d   │ Toggle pin 📌                  t                                         │et Chain [3/3] Check the widget
-                         └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ Toggle done ✅                 D                                         │
-                                                              │ Promote tier                   +                                         │
-                                                              │ Demote tier                    -                                         │
+            a1000009       done      YY-MM-DD HH:MM    3d     │ Toggle active ⭐               !                                         │23 Add an export button
+            a1000010       stopped   YY-MM-DD HH:MM    3d     │ Toggle current 🔥              c                                         │24 Fix the date picker
+            a1000012       done      YY-MM-DD HH:MM   11h     │ Toggle pin 📌                  t                                         │ed scratch job
+   🔗                    ▾ ⛓   Widget (3/3 steps: 2 done, 1 fa│ Toggle done ✅                 D                                         │
+   🔗       a1000004     │   done      YY-MM-DD HH:MM    4d   │ Promote tier                   +                                         │et Chain [1/3] Plan the widget
+   🔗       a1000005     │   done      YY-MM-DD HH:MM    4d   │ Demote tier                    -                                         │et Chain [2/3] Build the widget
+   🔗       a1000006     │   failed    YY-MM-DD HH:MM    4d   │ Rename chain…                  Ctrl-R                                    │et Chain [3/3] Check the widget
+                         └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ New group from this chain…     G                                         │
+                                                              │ Add to a group…                Ctrl-G                                    │
                                                               │ Move up                        <                                         │
                                                               │ Move down                      >                                         │
-                                                              │ New group from this chain…     G                                         │
-                                                              │ Add to a group…                Ctrl-G                                    │
-                                                              │ Rename chain…                  Ctrl-R                                    │
+                                                              │ Copy chain name                y                                         │
                                                               │ Archive                        a                                         │
                                                               │ Delete                         x                                         │
-                                                              │ Copy chain name                y                                         │
+                                                              │ New Claude job…                n / Ctrl-N                                │
+                                                              │ New Devin session…             N / Ctrl-Alt-N                            │
+                                                              │ Chain launcher…                H                                         │
+                                                              │ Prompt history…                I                                         │
                                                               │ Undo last change               u                                         │
                                                               │ Redo                           Ctrl-Y                                    │
                                                               │ Show only this project's jobs  *                                         │
