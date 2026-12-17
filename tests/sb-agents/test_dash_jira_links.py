@@ -551,7 +551,7 @@ class LaunchTests(unittest.TestCase):
             d._edit_and_launch("L", link_jira_key="PROJ-2")
         d._launch_job.assert_called_once_with(
             "PROJ-2", "Implement PROJ-2: x", "Implement PROJ-2: x\n\nbody",
-            group_id=None, link_pr_url=None, link_jira_key="PROJ-2", model="", effort="")
+            group_id=None, link_pr_url=None, link_jira_key="PROJ-2", model="", effort="", mode="")
 
 
 class LinkJobTests(unittest.TestCase):
