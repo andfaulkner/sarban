@@ -260,8 +260,11 @@ def scenario_stub():
 
         # Open the rerun box via the ≡ menu: right-click on empty space
         # in the job area opens _global_menu which includes Rerun setup.
+        time.sleep(0.5)
         d.right_click(10, 10)
-        ok = d.wait("Rerun setup")
+        ok = d.wait("Rerun setup", secs=10)
+        frame = d.view()
+        show("1 after right-click", frame)
         d.send("<Enter>")
         frame = d.view()
         show("1 rerun box", frame)
