@@ -1,12 +1,13 @@
 ---
 name: feature-chain
 description: >
-  Plan a feature and build it with a chain: write the plan doc, turn it into a
-  chain file, launch the chain so every step is a normal chain job in
-  ./sb agents, then watch it to the end and report the outcome. The invoking
-  job stays `working` until the last step finishes, and looks into a step that
-  blocks, goes quiet or fails, fixing what it safely can. Works in any
-  repository.
+  Plan a feature and build it, with a chain when the work is big enough for
+  one. Sizes the work first: a small or tightly coupled feature is built
+  directly in this session. A bigger one gets a plan doc and a chain file, and
+  the chain is launched so every step is a normal chain job in ./sb agents,
+  watched to the end and reported on. The invoking job stays `working` until
+  the last step finishes, and looks into a step that blocks, goes quiet or
+  fails, fixing what it safely can. Works in any repository.
   TRIGGER when: the user wants a feature planned AND built by a chain of
   background agents in one go, or says "plan this and run it as a chain".
   NOT for writing a chain file only (create-chain), or a Jira ticket taken to
