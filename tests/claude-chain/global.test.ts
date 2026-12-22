@@ -381,6 +381,14 @@ describe("feature-chain skill", () => {
     expect(skill).toContain("`sarban chain-watch`");
     expect(skill).toContain("install.sh");
   });
+
+  it("decides whether to chain before it writes a plan doc", () => {
+    const decide = skill.indexOf("### Decide: chain or build it here");
+    const build = skill.indexOf("### Build it here");
+    expect(decide).toBeGreaterThan(-1);
+    expect(build).toBeGreaterThan(decide);
+    expect(skill.indexOf("## 2. Write the plan doc")).toBeGreaterThan(build);
+  });
 });
 
 describe("create-chain skill", () => {

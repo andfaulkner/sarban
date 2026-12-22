@@ -20,14 +20,15 @@ argument-hint: "[TICKET-ID] <feature description> [--review]"
 
 # Feature Chain
 
-Plan a feature, write the plan to a doc, turn the plan into a chain file, run
-the chain, and stay with it until the last step finishes. Then report what
-happened.
+Work out what the feature needs, then decide whether it is worth a chain
+(step 1). If it is not, build it in this session and report. If it is, write
+the plan to a doc, turn the plan into a chain file, run the chain, and stay
+with it until the last step finishes. Then report what happened.
 
-This skill works in any repository. It uses two commands on `PATH`:
+This skill works in any repository. A chain uses two commands on `PATH`:
 `claude-chain` (the runner) and `chain-watch` (detached launch, status, wait).
-**Find them first** with `command -v chain-watch claude-chain`. If they are
-missing:
+**Once you have decided to chain, find them** with
+`command -v chain-watch claude-chain`. If they are missing:
 
 - In a Sarban workspace (the directory has `./sb` and `scripts/chain-watch.py`),
   use `scripts/chain-watch.py` and `scripts/claude-chain` wherever this skill
@@ -55,9 +56,11 @@ nested under the job's own row.
 
 - A feature description, a ticket ID, or both.
 - `--review`: stop after the plan and chain files are written and ask before
-  launching. Without it, go straight from planning to launch.
+  launching. Without it, go straight from planning to launch. When there is no
+  chain, stop before the first edit instead: show a short plan and wait for a
+  yes.
 
-## 1. Understand the feature
+## 1. Understand the feature and size it
 
 1. If there is a ticket ID, fetch the ticket. If you cannot, ask the user to
    paste it.
@@ -73,7 +76,49 @@ nested under the job's own row.
    broad searches to a subagent.
 5. Ask the user only when you cannot plan without the answer, and ask
    everything in one message. Otherwise pick the reasonable reading and record
-   it under Assumptions in the plan.
+   it under Assumptions in the plan (or in the report, when there is no chain).
+
+### Decide: chain or build it here
+
+A chain costs a plan doc, a chain file and several fresh agents that know
+nothing of this session. It pays off only when there is enough separate work.
+
+List the pieces of work that are still to do. A piece is real build work that
+can be checked and committed by itself. Tests for a piece belong to that
+piece. A final test run, a doc touch-up and a commit are not pieces.
+
+| What the list looks like | Do |
+|--------------------------|----|
+| Three or more pieces, and each can be handed to a fresh agent through a written plan | Chain |
+| One or two pieces | Build it here |
+| The pieces keep changing the same few functions, or each depends on details only found while doing the one before | Build it here |
+| The user has to make a choice partway through | Build it here |
+| You cannot tell | Build it here. You can still chain the rest later |
+
+Running this skill, or asking for "a chain", does not settle it: the user
+wants a chain when it makes sense. Chain a smaller job only when the user says
+to do so whatever its size ("chain it even though it's small").
+
+Say what you decided and why in one line, for example `Building this directly:
+it is one change in two files.` Then carry on without asking. To chain, go to
+step 2. Otherwise follow the next section; steps 2 to 8 are only for a chain.
+
+### Build it here
+
+1. With `--review`, show a short plan and wait for a yes.
+2. Work on the branch the project's rules call for: a feature branch from the
+   base branch, or the current branch in the Sarban workspace repo itself.
+3. Build it and run the project's checks (tests, lint). Write a plan doc only
+   if the user asked for one.
+4. Commit when the project's rules or the user say to, in the project's commit
+   format.
+5. Report in plain English: what was built, that you did not use a chain and
+   why, what you checked and anything that failed, assumptions, branch and
+   commits. In a background job, end with `result: <one-line outcome>`.
+
+If the work turns out bigger than it looked and what is left now meets the
+chain row of the table, finish and commit the piece you are on, then go to
+step 2 for the rest.
 
 ## 2. Write the plan doc
 
@@ -106,7 +151,8 @@ so the plan must stand alone. Include:
 Sizing the steps:
 
 - Use the fewest steps that make sense. A step should end in a state that can
-  be checked and committed.
+  be checked and committed. If only one or two build steps are left once the
+  plan is written, build it here instead (step 1).
 - A later step may rely only on what an earlier step left on disk or in git.
 - Make the last step a check of the whole feature: run the tests and the lint,
   compare the result with the plan, and write a final status saying what works
